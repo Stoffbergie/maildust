@@ -24,7 +24,7 @@ export function showToast(options: {
     data: { tone: options.tone ?? "neutral" },
     timeout: options.timeout ?? (options.tone === "error" ? 8000 : 5000),
     ...(options.action === undefined
-      ? {}
+      ? { actionProps: undefined }
       : {
           actionProps: {
             children: options.action.label,

@@ -1,12 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { SearchIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { APP_COMMANDS, hasConversationTarget } from "~/commands";
+import { APP_COMMANDS, isCommandAvailable } from "~/commands";
 import { shortAccountNames } from "~/lib/accountNames";
 import { mailboxName, orderedMailboxes } from "~/lib/mailboxOrder";
 import { cn } from "~/lib/utils";
 import { draftTitle, draftsAtom, reopenDraft } from "~/state/compose";
+import { desktopSettingsAtom, refreshDesktopSettings } from "~/state/desktopSettings";
 import { visibleMailboxesAtom } from "~/state/mail";
 import { accounts } from "~/state/mailData";
 import { splitsAtom } from "~/state/places";
@@ -57,14 +58,13 @@ function useCommandItems(): ReadonlyArray<PaletteItem> {
   const everyAccount = useAtomValue(accounts.atom).value ?? [];
   const splits = useAtomValue(splitsAtom);
   const drafts = useAtomValue(draftsAtom);
+  useAtomValue(desktopSettingsAtom);
+  useEffect(() => refreshDesktopSettings(), []);
   const names = shortAccountNames(everyAccount);
-  const hasTarget = hasConversationTarget();
   const goCommands = APP_COMMANDS.filter((command) => command.group === "Go to");
   const otherCommands = APP_COMMANDS.filter(
     (command) =>
-      command.group !== "Go to" &&
-      command.keyboardOnly !== true &&
-      (command.needsConversation !== true || hasTarget),
+      command.group !== "Go to" && command.keyboardOnly !== true && isCommandAvailable(command),
   );
   const items: Array<PaletteItem> = goCommands.map((command) => ({
     id: command.id,
@@ -83,9 +83,11 @@ function useCommandItems(): ReadonlyArray<PaletteItem> {
     });
   }
   for (const command of otherCommands) {
+    const state = command.state?.() ?? null;
     items.push({
       id: command.id,
       title: command.title,
+      ...(state === null ? {} : { detail: state }),
       section: command.group,
       run: command.run,
     });

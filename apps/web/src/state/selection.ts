@@ -375,6 +375,25 @@ function nextAfterRemoval(
   return null;
 }
 
+/**
+ * Moves the keyboard and the reader on to the conversation after these, as they leave the list,
+ * so the next step is already there.
+ */
+export function stepPastRows(removedIds: ReadonlySet<ConversationId>) {
+  const { rows: listRows, listKey } = readResolved();
+  const open = appAtomRegistry.get(openConversationAtom);
+  const openLeaves = open === null || removedIds.has(open.row.conversationId);
+  clearPicked();
+  if (!openLeaves) return;
+  const next = nextAfterRemoval(listRows, removedIds);
+  if (next === null) {
+    setFocus(listKey, null);
+    closeConversation();
+  } else {
+    openConversation(next);
+  }
+}
+
 /** The messages of each row an action works on. */
 function messagesFor(
   action: MessageAction,
@@ -416,18 +435,7 @@ export function actOnRows(
   const targets = messagesFor(action, rows);
   if (targets.length === 0) return;
   settleAwaitingFor(rows);
-  if (isMoveAction(action)) {
-    const { rows: listRows, listKey } = readResolved();
-    const removedIds = new Set(rows.map((row) => row.conversationId));
-    const next = nextAfterRemoval(listRows, removedIds);
-    clearPicked();
-    if (next === null) {
-      setFocus(listKey, null);
-      closeConversation();
-    } else {
-      openConversation(next);
-    }
-  }
+  if (isMoveAction(action)) stepPastRows(new Set(rows.map((row) => row.conversationId)));
   const label = doneLabel(action, rows.length);
   void actOnMessages(action, targets, label === undefined ? {} : { label });
 }

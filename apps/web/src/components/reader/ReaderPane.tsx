@@ -14,6 +14,9 @@ import {
 import { useRef, useState } from "react";
 
 import { commandById, replyToFocused } from "~/commands";
+import { displayName } from "~/lib/addresses";
+import { isDesktop } from "~/lib/desktop";
+import { openLatestDetailAtom } from "~/state/openMessage";
 import { visibleListFamily } from "~/state/lists";
 import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
 import { conversationReadyAtom } from "~/state/reader";
@@ -36,6 +39,9 @@ import { Tooltip } from "../ui/tooltip";
 import { Conversation } from "./Conversation";
 
 function MoreMenu({ disabled }: { readonly disabled: boolean }) {
+  const detail = useAtomValue(openLatestDetailAtom);
+  const picked = useAtomValue(resolvedSelectionAtom).picked.size;
+  const single = detail !== null && picked <= 1;
   return (
     <Menu>
       <Tooltip label="More">
@@ -50,6 +56,19 @@ function MoreMenu({ disabled }: { readonly disabled: boolean }) {
       <MenuPopup>
         <MenuItem onClick={() => openPalette("move")}>Move to mailbox…</MenuItem>
         <MenuItem onClick={() => commandById("junk")?.run()}>Move to Junk</MenuItem>
+        {single && detail.unsubscribe !== undefined ? (
+          <MenuItem onClick={() => commandById("unsubscribe")?.run()}>Unsubscribe</MenuItem>
+        ) : null}
+        {single ? (
+          <MenuItem onClick={() => commandById("sweep-sender")?.run()}>
+            Archive everything from {displayName(detail.summary.from)}
+          </MenuItem>
+        ) : null}
+        {single && isDesktop() ? (
+          <MenuItem onClick={() => commandById("copy-link")?.run()}>
+            Copy link to this email
+          </MenuItem>
+        ) : null}
       </MenuPopup>
     </Menu>
   );

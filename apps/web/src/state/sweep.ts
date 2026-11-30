@@ -1,0 +1,97 @@
+import {
+  MAIL_METHODS,
+  MAX_ACTION_MESSAGES,
+  type ConversationId,
+  type MessageRef,
+  type MessageSummary,
+} from "@mailbridge/contracts";
+import * as Exit from "effect/Exit";
+
+import { displayName } from "../lib/addresses";
+import { showToast, toastManager } from "../lib/toasts";
+import { pluralize } from "../lib/utils";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import * as MailClient from "../rpc/client";
+import { runMail } from "../rpc/runtime";
+import { actOnMessages } from "./actions";
+import { mailboxes } from "./mailData";
+import { openLatestDetail } from "./openMessage";
+import { refOf } from "./scopes";
+import { openConversationAtom, resolvedSelectionAtom, stepPastRows } from "./selection";
+
+const TOAST_ID = "sweep";
+
+function findSender(message: MessageRef) {
+  return runMail(
+    MailClient.MailClient.use((client) => client[MAIL_METHODS.sweepFindSender]({ message })),
+  );
+}
+
+/**
+ * A message a sweep found, as a summary an action can carry. The sweep gives only where each
+ * message is; the account comes from its mailbox, and the rest stays as the open message.
+ */
+function asSummary(ref: MessageRef, template: MessageSummary): MessageSummary {
+  const all = appAtomRegistry.get(mailboxes.atom).value ?? [];
+  const accountId = all.find((mailbox) => mailbox.id === ref.mailboxId)?.accountId;
+  return {
+    ...template,
+    id: ref.id,
+    key: ref.key,
+    mailboxId: ref.mailboxId,
+    accountId: accountId ?? template.accountId,
+    labels: [],
+  };
+}
+
+function conversationsIn(ids: ReadonlySet<string>): ReadonlySet<ConversationId> {
+  const { rows } = appAtomRegistry.get(resolvedSelectionAtom);
+  return new Set(
+    rows
+      .filter((row) => row.members.some((member) => ids.has(member.id)))
+      .map((row) => row.conversationId),
+  );
+}
+
+/**
+ * Archives every inbox conversation the open message's sender is in, across accounts, as one
+ * action that undo takes back. A large sender shows how far it has got.
+ */
+export async function sweepOpenSender() {
+  const detail = openLatestDetail();
+  const open = appAtomRegistry.get(openConversationAtom);
+  if (detail === null || open === null) return;
+  const sender = displayName(detail.summary.from);
+  const found = await findSender(refOf(detail.summary));
+  if (Exit.isFailure(found)) {
+    showToast({ title: `Couldn't find mail from ${sender}`, tone: "error" });
+    return;
+  }
+  const { messages, conversations } = found.value;
+  if (messages.length === 0) return;
+  const targets = messages.map((ref) => asSummary(ref, detail.summary));
+  stepPastRows(conversationsIn(new Set(messages.map((ref) => ref.id))));
+  const label = `Archived ${pluralize(conversations, "conversation")} from ${sender}`;
+  const large = messages.length > MAX_ACTION_MESSAGES;
+  if (large) {
+    showToast({
+      id: TOAST_ID,
+      title: `Archiving mail from ${sender}`,
+      description: `0 of ${messages.length.toLocaleString()}`,
+      timeout: 0,
+    });
+  }
+  await actOnMessages({ _tag: "archive" }, targets, {
+    label,
+    onProgress: (done, total) => {
+      if (!large || done >= total) return;
+      showToast({
+        id: TOAST_ID,
+        title: `Archiving mail from ${sender}`,
+        description: `${done.toLocaleString()} of ${total.toLocaleString()}`,
+        timeout: 0,
+      });
+    },
+  });
+  if (large) toastManager.close(TOAST_ID);
+}

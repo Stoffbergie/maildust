@@ -1,4 +1,4 @@
-import { commandById, hasConversationTarget, replyToFocused } from "./commands";
+import { commandById, hasConversationTarget, isCommandAvailable, replyToFocused } from "./commands";
 import { revealListRow } from "./lib/listReveal";
 import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
@@ -46,7 +46,7 @@ function revealFocusedRow() {
 function run(event: KeyboardEvent, commandId: string) {
   const command = commandById(commandId);
   if (command === undefined) return;
-  if (command.needsConversation === true && !hasConversationTarget()) return;
+  if (!isCommandAvailable(command)) return;
   event.preventDefault();
   command.run();
   revealFocusedRow();
@@ -71,6 +71,10 @@ const PLAIN_KEYS: Readonly<Record<string, string>> = {
   a: "reply-all",
   f: "forward",
   m: "toggle-sidebar",
+  y: "copy-code",
+  b: "unsubscribe",
+  w: "sweep-sender",
+  l: "open-action",
   "/": "search",
 };
 

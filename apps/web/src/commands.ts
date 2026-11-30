@@ -9,7 +9,24 @@ import { startNewMessage, startReply } from "./state/compose";
 import { visibleMailboxesAtom } from "./state/mail";
 import { findMailboxByRole } from "./state/mailData";
 import { goToPlace, moveSplit } from "./state/places";
+import {
+  copyOpenCode,
+  openMessageHasAction,
+  openMessageHasCode,
+  openOpenAction,
+} from "./state/quickActions";
 import { detailAtomFor } from "./state/reader";
+import { canCopyMessageLink, copyLinkToOpenMessage } from "./state/messageLinks";
+import { openLatestDetail } from "./state/openMessage";
+import {
+  hasDesktopSettings,
+  loginState,
+  mailLinksState,
+  makeDefaultMailApp,
+  toggleLaunchAtLogin,
+} from "./state/desktopSettings";
+import { sweepOpenSender } from "./state/sweep";
+import { openMessageOffersUnsubscribe, unsubscribeFromOpen } from "./state/unsubscribe";
 import { PLACE_NAMES } from "./state/scopes";
 import { startSearch } from "./state/search";
 import {
@@ -45,6 +62,10 @@ export interface AppCommand {
   readonly needsConversation?: boolean;
   /** Left out of the palette, for commands that only make sense from the keyboard. */
   readonly keyboardOnly?: boolean;
+  /** Offered only while this holds, for actions only some messages allow. */
+  readonly available?: () => boolean;
+  /** The current state of a setting, shown beside the command in the palette. */
+  readonly state?: () => string | null;
   readonly run: () => void;
 }
 
@@ -250,6 +271,51 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     run: moveToJunk,
   },
   {
+    id: "copy-code",
+    title: "Copy the code",
+    group: "Conversations",
+    keys: [["Y"]],
+    needsConversation: true,
+    available: openMessageHasCode,
+    run: copyOpenCode,
+  },
+  {
+    id: "open-action",
+    title: "Open the message's main link",
+    group: "Conversations",
+    keys: [["L"]],
+    needsConversation: true,
+    available: openMessageHasAction,
+    run: openOpenAction,
+  },
+  {
+    id: "unsubscribe",
+    title: "Unsubscribe",
+    group: "Conversations",
+    keys: [["B"]],
+    needsConversation: true,
+    available: openMessageOffersUnsubscribe,
+    run: () => void unsubscribeFromOpen(),
+  },
+  {
+    id: "sweep-sender",
+    title: "Archive everything from this sender",
+    group: "Conversations",
+    keys: [["W"]],
+    needsConversation: true,
+    available: () => openLatestDetail() !== null,
+    run: () => void sweepOpenSender(),
+  },
+  {
+    id: "copy-link",
+    title: "Copy a link to this email",
+    group: "Conversations",
+    keys: [],
+    needsConversation: true,
+    available: canCopyMessageLink,
+    run: () => void copyLinkToOpenMessage(),
+  },
+  {
     id: "undo",
     title: "Undo",
     group: "Conversations",
@@ -337,6 +403,24 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     run: toggleSidebar,
   },
   {
+    id: "default-mail-app",
+    title: "Make Mailbridge the default mail app",
+    group: "App",
+    keys: [],
+    available: hasDesktopSettings,
+    state: mailLinksState,
+    run: () => void makeDefaultMailApp(),
+  },
+  {
+    id: "launch-at-login",
+    title: "Start Mailbridge at login",
+    group: "App",
+    keys: [],
+    available: hasDesktopSettings,
+    state: loginState,
+    run: () => void toggleLaunchAtLogin(),
+  },
+  {
     id: "palette",
     title: "Command palette",
     group: "App",
@@ -373,4 +457,10 @@ export function commandById(id: string): AppCommand | undefined {
 
 export function hasConversationTarget(): boolean {
   return targetRows().length > 0;
+}
+
+/** Whether a command can run now: it has what it acts on, and the message allows it. */
+export function isCommandAvailable(command: AppCommand): boolean {
+  if (command.needsConversation === true && !hasConversationTarget()) return false;
+  return command.available?.() ?? true;
 }

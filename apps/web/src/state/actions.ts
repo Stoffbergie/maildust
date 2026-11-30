@@ -106,11 +106,13 @@ function sendInChunks(
   action: MessageAction,
   targets: ReadonlyArray<MessageSummary>,
   scopeKey: ScopeKey,
+  onProgress: ((done: number, total: number) => void) | undefined,
 ) {
   const chunks: Array<ReadonlyArray<MessageSummary>> = [];
   for (let start = 0; start < targets.length; start += MAX_ACTION_MESSAGES) {
     chunks.push(targets.slice(start, start + MAX_ACTION_MESSAGES));
   }
+  let done = 0;
   return runMail(
     Effect.forEach(chunks, (chunk) =>
       MailClient.MailClient.use((client) =>
@@ -118,6 +120,13 @@ function sendInChunks(
           action,
           messages: chunk.map((message) => refInScope(message, scopeKey)),
         }),
+      ).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            done += chunk.length;
+            onProgress?.(done, targets.length);
+          }),
+        ),
       ),
     ).pipe(Effect.map((results) => results.flatMap((result) => result.outcomes))),
   );
@@ -250,7 +259,12 @@ function putBack(leftBehind: ReadonlyArray<LeftBehind>) {
 export async function actOnMessages(
   action: MessageAction,
   targets: ReadonlyArray<MessageSummary>,
-  options: { readonly quiet?: boolean; readonly label?: string } = {},
+  options: {
+    readonly quiet?: boolean;
+    readonly label?: string;
+    /** Called after each batch Mail finishes, for a long action to show how far it is. */
+    readonly onProgress?: (done: number, total: number) => void;
+  } = {},
 ): Promise<void> {
   if (targets.length === 0) return;
   const id = nextPendingId++;
@@ -265,7 +279,7 @@ export async function actOnMessages(
   };
   addPending(entry);
   const scopeKey = appAtomRegistry.get(currentScopeAtom);
-  const exit = await sendInChunks(action, targets, scopeKey);
+  const exit = await sendInChunks(action, targets, scopeKey, options.onProgress);
   if (Exit.isFailure(exit)) {
     replacePending(id, null);
     reportFailure(action, targets.length, failureOf(exit));
