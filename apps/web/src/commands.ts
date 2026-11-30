@@ -2,23 +2,23 @@ import type { ConversationSummary, MessageDetail, ReplyKind } from "@mailbridge/
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 
-import { focusSearchField } from "./lib/focus";
 import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { undoLastAction } from "./state/actions";
 import { startNewMessage, startReply } from "./state/compose";
+import { visibleMailboxesAtom } from "./state/mail";
+import { findMailboxByRole } from "./state/mailData";
 import { goToPlace, moveSplit } from "./state/places";
 import { detailAtomFor } from "./state/reader";
 import { PLACE_NAMES } from "./state/scopes";
+import { startSearch } from "./state/search";
 import {
   actOnRows,
   clearPicked,
-  closeConversation,
   extendPickedTo,
   moveFocus,
   moveFocusToEdge,
   openFocused,
-  readingAtom,
   resolvedSelectionAtom,
   selectAll,
   targetRows,
@@ -27,29 +27,29 @@ import {
   toggleReadOnRows,
 } from "./state/selection";
 import { takeTypeAhead } from "./state/typeAhead";
-import { openPalette, setShortcutsOpen, toggleNavPanel } from "./state/ui";
+import { openPalette, setShortcutsOpen, toggleSidebar } from "./state/ui";
 
 export type CommandGroup = "Move around" | "Conversations" | "Write" | "Go to" | "App";
 
-/** What the screen shows, which decides the commands that apply and the hints at the bottom. */
-export type CommandContext = "list" | "reading";
-
+/**
+ * Something the app can do. `keys` are the shortcuts that do it, kept for the reference the user
+ * opens from the command palette; they are never drawn anywhere else.
+ */
 export interface AppCommand {
   readonly id: string;
   readonly title: string;
   readonly group: CommandGroup;
-  /** Key labels as drawn, one entry per alternative. */
-  readonly shortcuts: ReadonlyArray<ReadonlyArray<string>>;
-  /** Shown only with a conversation to act on. */
+  readonly keys: ReadonlyArray<ReadonlyArray<string>>;
+  /** Offered only with a conversation to act on. */
   readonly needsConversation?: boolean;
-  /** Where the command applies; omitted means everywhere. */
-  readonly contexts?: ReadonlyArray<CommandContext>;
+  /** Left out of the palette, for commands that only make sense from the keyboard. */
+  readonly keyboardOnly?: boolean;
   readonly run: () => void;
 }
 
 export const MOD = isMac ? "⌘" : "Ctrl";
 
-function focusedConversation(): ConversationSummary | null {
+function singleTarget(): ConversationSummary | null {
   const rows = targetRows();
   return rows.length === 1 ? (rows[0] ?? null) : null;
 }
@@ -61,14 +61,13 @@ async function latestDetail(row: ConversationSummary): Promise<MessageDetail | n
   return result._tag === "Success" ? result.value : null;
 }
 
-/** Opens a reply of this kind at the bottom of the focused conversation, opening it if needed. */
+/** Opens the composer to answer the open conversation in this way. */
 export function replyToFocused(kind: ReplyKind) {
-  const row = focusedConversation();
+  const row = singleTarget();
   if (row === null) {
     takeTypeAhead();
     return;
   }
-  if (appAtomRegistry.get(readingAtom) === null) openFocused();
   void latestDetail(row).then((detail) => {
     if (detail === null) {
       takeTypeAhead();
@@ -89,74 +88,77 @@ function pickFocused() {
   if (focus !== null) togglePicked(focus);
 }
 
+/** Moves the open conversation, or the picked ones, to their account's Junk mailbox. */
+function moveToJunk() {
+  const rows = targetRows();
+  const allMailboxes = appAtomRegistry.get(visibleMailboxesAtom).value ?? [];
+  const accountIds = new Set(rows.map((row) => row.latest.accountId));
+  for (const accountId of accountIds) {
+    const junk = findMailboxByRole(allMailboxes, accountId, "junk");
+    if (junk === undefined) continue;
+    actOnRows(
+      { _tag: "move", mailboxId: junk.id },
+      rows.filter((row) => row.latest.accountId === accountId),
+    );
+  }
+}
+
 export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
   {
     id: "next",
     title: "Next conversation",
     group: "Move around",
-    shortcuts: [["J"], ["↓"]],
+    keys: [["J"], ["↓"]],
     run: () => moveFocus(1),
   },
   {
     id: "previous",
     title: "Previous conversation",
     group: "Move around",
-    shortcuts: [["K"], ["↑"]],
+    keys: [["K"], ["↑"]],
     run: () => moveFocus(-1),
   },
   {
     id: "open",
-    title: "Open",
+    title: "Open the selected conversation",
     group: "Move around",
-    shortcuts: [["↩"], ["O"]],
-    contexts: ["list"],
-    needsConversation: true,
+    keys: [["O"]],
+    keyboardOnly: true,
     run: openFocused,
-  },
-  {
-    id: "back",
-    title: "Back to the list",
-    group: "Move around",
-    shortcuts: [["Esc"]],
-    contexts: ["reading"],
-    run: closeConversation,
   },
   {
     id: "first",
     title: "First conversation",
     group: "Move around",
-    shortcuts: [[MOD, "↑"]],
+    keys: [[MOD, "↑"]],
     run: () => moveFocusToEdge("first"),
   },
   {
     id: "last",
     title: "Last loaded conversation",
     group: "Move around",
-    shortcuts: [[MOD, "↓"]],
+    keys: [[MOD, "↓"]],
     run: () => moveFocusToEdge("last"),
   },
   {
     id: "next-split",
-    title: "Next split",
+    title: "Next account",
     group: "Move around",
-    shortcuts: [["Tab"]],
-    contexts: ["list"],
+    keys: [["Tab"]],
     run: () => moveSplit(1),
   },
   {
     id: "previous-split",
-    title: "Previous split",
+    title: "Previous account",
     group: "Move around",
-    shortcuts: [["⇧", "Tab"]],
-    contexts: ["list"],
+    keys: [["⇧", "Tab"]],
     run: () => moveSplit(-1),
   },
   {
     id: "pick",
     title: "Select conversation",
     group: "Move around",
-    shortcuts: [["X"]],
-    contexts: ["list"],
+    keys: [["X"]],
     needsConversation: true,
     run: pickFocused,
   },
@@ -164,47 +166,52 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     id: "extend-down",
     title: "Select the next one too",
     group: "Move around",
-    shortcuts: [["⇧", "↓"]],
-    contexts: ["list"],
+    keys: [
+      ["⇧", "↓"],
+      ["⇧", "J"],
+    ],
+    keyboardOnly: true,
     run: () => extendSelection(1),
   },
   {
     id: "extend-up",
     title: "Select the previous one too",
     group: "Move around",
-    shortcuts: [["⇧", "↑"]],
-    contexts: ["list"],
+    keys: [
+      ["⇧", "↑"],
+      ["⇧", "K"],
+    ],
+    keyboardOnly: true,
     run: () => extendSelection(-1),
   },
   {
     id: "select-all",
     title: "Select all loaded",
     group: "Move around",
-    shortcuts: [[MOD, "A"]],
-    contexts: ["list"],
+    keys: [[MOD, "A"]],
     run: selectAll,
   },
   {
     id: "deselect",
     title: "Clear selection",
     group: "Move around",
-    shortcuts: [["Esc"]],
-    contexts: ["list"],
+    keys: [["Esc"]],
+    keyboardOnly: true,
     run: clearPicked,
   },
   {
     id: "done",
-    title: "Mark done",
+    title: "Archive",
     group: "Conversations",
-    shortcuts: [["E"]],
+    keys: [["E"]],
     needsConversation: true,
     run: () => actOnRows({ _tag: "archive" }),
   },
   {
     id: "trash",
-    title: "Move to Trash",
+    title: "Delete",
     group: "Conversations",
-    shortcuts: [["#"], ["⌫"]],
+    keys: [["#"], ["⌫"]],
     needsConversation: true,
     run: () => actOnRows({ _tag: "trash" }),
   },
@@ -212,7 +219,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     id: "toggle-flag",
     title: "Flag or unflag",
     group: "Conversations",
-    shortcuts: [["S"]],
+    keys: [["S"]],
     needsConversation: true,
     run: toggleFlagOnRows,
   },
@@ -220,7 +227,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     id: "toggle-read",
     title: "Mark read or unread",
     group: "Conversations",
-    shortcuts: [["U"]],
+    keys: [["U"]],
     needsConversation: true,
     run: toggleReadOnRows,
   },
@@ -228,29 +235,37 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     id: "move",
     title: "Move to mailbox…",
     group: "Conversations",
-    shortcuts: [["V"]],
+    keys: [["V"]],
     needsConversation: true,
     run: () => openPalette("move"),
+  },
+  {
+    id: "junk",
+    title: "Move to Junk",
+    group: "Conversations",
+    keys: [["!"]],
+    needsConversation: true,
+    run: moveToJunk,
   },
   {
     id: "undo",
     title: "Undo",
     group: "Conversations",
-    shortcuts: [["Z"], [MOD, "Z"]],
+    keys: [["Z"], [MOD, "Z"]],
     run: undoLastAction,
   },
   {
     id: "compose",
     title: "New message",
     group: "Write",
-    shortcuts: [["C"], [MOD, "N"]],
+    keys: [["C"], [MOD, "N"]],
     run: startNewMessage,
   },
   {
     id: "reply",
     title: "Reply",
     group: "Write",
-    shortcuts: [["R"]],
+    keys: [["R"]],
     needsConversation: true,
     run: () => replyToFocused("reply"),
   },
@@ -258,7 +273,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     id: "reply-all",
     title: "Reply all",
     group: "Write",
-    shortcuts: [["A"], ["↩"]],
+    keys: [["A"], ["↩"]],
     needsConversation: true,
     run: () => replyToFocused("replyAll"),
   },
@@ -266,82 +281,87 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     id: "forward",
     title: "Forward",
     group: "Write",
-    shortcuts: [["F"]],
+    keys: [["F"]],
     needsConversation: true,
     run: () => replyToFocused("forward"),
   },
   {
     id: "go-inbox",
-    title: `Go to ${PLACE_NAMES.inbox}`,
+    title: PLACE_NAMES.inbox,
     group: "Go to",
-    shortcuts: [["G", "I"]],
+    keys: [["G", "I"]],
     run: () => goToPlace("inbox"),
   },
   {
     id: "go-flagged",
-    title: `Go to ${PLACE_NAMES.flagged}`,
+    title: PLACE_NAMES.flagged,
     group: "Go to",
-    shortcuts: [["G", "F"]],
+    keys: [["G", "F"]],
     run: () => goToPlace("flagged"),
   },
   {
     id: "go-drafts",
-    title: `Go to ${PLACE_NAMES.drafts}`,
+    title: PLACE_NAMES.drafts,
     group: "Go to",
-    shortcuts: [["G", "D"]],
+    keys: [["G", "D"]],
     run: () => goToPlace("drafts"),
   },
   {
     id: "go-sent",
-    title: `Go to ${PLACE_NAMES.sent}`,
+    title: PLACE_NAMES.sent,
     group: "Go to",
-    shortcuts: [["G", "S"]],
+    keys: [["G", "S"]],
     run: () => goToPlace("sent"),
   },
   {
     id: "go-junk",
-    title: `Go to ${PLACE_NAMES.junk}`,
+    title: PLACE_NAMES.junk,
     group: "Go to",
-    shortcuts: [["G", "J"]],
+    keys: [["G", "J"]],
     run: () => goToPlace("junk"),
-  },
-  {
-    id: "places",
-    title: "Show places",
-    group: "Go to",
-    shortcuts: [["M"]],
-    run: toggleNavPanel,
   },
   {
     id: "search",
     title: "Search mail",
     group: "App",
-    shortcuts: [["/"]],
-    run: focusSearchField,
+    keys: [["/"]],
+    run: startSearch,
+  },
+  {
+    id: "toggle-sidebar",
+    title: "Show or hide the sidebar",
+    group: "App",
+    keys: [["M"], [MOD, "\\"]],
+    run: toggleSidebar,
   },
   {
     id: "palette",
     title: "Command palette",
     group: "App",
-    shortcuts: [[MOD, "K"]],
+    keys: [[MOD, "K"]],
+    keyboardOnly: true,
     run: () => openPalette("commands"),
   },
   {
     id: "shortcuts",
     title: "Keyboard shortcuts",
     group: "App",
-    shortcuts: [["?"]],
+    keys: [],
     run: () => setShortcutsOpen(true),
   },
 ];
 
-/** Shortcuts that only exist inside a message being written, listed for reference. */
+/** Shortcuts that only exist inside the composer, for the reference. */
 export const COMPOSE_SHORTCUTS: ReadonlyArray<{
   readonly title: string;
   readonly keys: ReadonlyArray<string>;
 }> = [
   { title: "Send", keys: [MOD, "↩"] },
-  { title: "Change sender", keys: [MOD, "⇧", "F"] },
+  { title: "Change who it is from", keys: [MOD, "⇧", "F"] },
+  { title: "Bold", keys: [MOD, "B"] },
+  { title: "Italic", keys: [MOD, "I"] },
+  { title: "Underline", keys: [MOD, "U"] },
+  { title: "Link", keys: [MOD, "K"] },
   { title: "Close and keep the draft", keys: ["Esc"] },
 ];
 
@@ -351,8 +371,4 @@ export function commandById(id: string): AppCommand | undefined {
 
 export function hasConversationTarget(): boolean {
   return targetRows().length > 0;
-}
-
-export function appliesIn(command: AppCommand, context: CommandContext): boolean {
-  return command.contexts === undefined || command.contexts.includes(context);
 }

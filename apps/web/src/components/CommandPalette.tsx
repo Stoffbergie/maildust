@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { SearchIcon } from "lucide-react";
 import { useState } from "react";
 
-import { APP_COMMANDS, type CommandContext, appliesIn, hasConversationTarget } from "~/commands";
+import { APP_COMMANDS, hasConversationTarget } from "~/commands";
 import { shortAccountNames } from "~/lib/accountNames";
 import { mailboxName, orderedMailboxes } from "~/lib/mailboxOrder";
 import { cn } from "~/lib/utils";
@@ -11,18 +11,17 @@ import { visibleMailboxesAtom } from "~/state/mail";
 import { accounts } from "~/state/mailData";
 import { splitsAtom } from "~/state/places";
 import { mailboxScopeKey } from "~/state/scopes";
-import { actOnRows, readingAtom, selectScope, targetRows } from "~/state/selection";
+import { actOnRows, selectScope, targetRows } from "~/state/selection";
 import { closePalette, paletteAtom } from "~/state/ui";
 
-import { Dialog, DialogPopup } from "./ui/dialog";
-import { Keys } from "./ui/kbd";
+import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
+import { ICON } from "./ui/icons";
 
 interface PaletteItem {
   readonly id: string;
   readonly title: string;
   readonly detail?: string;
   readonly section: string;
-  readonly keys?: ReadonlyArray<string>;
   /** Shown only once something is typed, so the first screen stays short. */
   readonly onlyWhenSearching?: boolean;
   readonly run: () => void;
@@ -58,29 +57,26 @@ function useCommandItems(): ReadonlyArray<PaletteItem> {
   const everyAccount = useAtomValue(accounts.atom).value ?? [];
   const splits = useAtomValue(splitsAtom);
   const drafts = useAtomValue(draftsAtom);
-  const context: CommandContext = useAtomValue(readingAtom) === null ? "list" : "reading";
   const names = shortAccountNames(everyAccount);
   const hasTarget = hasConversationTarget();
   const goCommands = APP_COMMANDS.filter((command) => command.group === "Go to");
   const otherCommands = APP_COMMANDS.filter(
     (command) =>
       command.group !== "Go to" &&
-      command.id !== "palette" &&
-      appliesIn(command, context) &&
+      command.keyboardOnly !== true &&
       (command.needsConversation !== true || hasTarget),
   );
   const items: Array<PaletteItem> = goCommands.map((command) => ({
     id: command.id,
-    title: command.title.replace(/^Go to /, ""),
+    title: command.title,
     section: "Go to",
-    ...(command.shortcuts[0] === undefined ? {} : { keys: command.shortcuts[0] }),
     run: command.run,
   }));
   for (const split of splits.slice(1)) {
     items.push({
       id: `split:${split.scopeKey}`,
       title: split.label,
-      detail: "split",
+      detail: "account",
       section: "Go to",
       onlyWhenSearching: true,
       run: () => selectScope(split.scopeKey),
@@ -91,7 +87,6 @@ function useCommandItems(): ReadonlyArray<PaletteItem> {
       id: command.id,
       title: command.title,
       section: command.group,
-      ...(command.shortcuts[0] === undefined ? {} : { keys: command.shortcuts[0] }),
       run: command.run,
     });
   }
@@ -100,7 +95,7 @@ function useCommandItems(): ReadonlyArray<PaletteItem> {
       id: `draft:${draft.id}`,
       title: draftTitle(draft),
       detail: "draft",
-      section: "Outbox",
+      section: "Unsent drafts",
       run: () => reopenDraft(draft.id),
     });
   }
@@ -135,8 +130,8 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
 
   return (
     <div className="flex min-h-0 flex-col" data-palette={mode}>
-      <div className="flex h-12 shrink-0 items-center gap-3 border-hairline border-b px-4">
-        <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
+      <div className="flex h-field shrink-0 items-center gap-3 border-b border-composer-divider px-5">
+        <SearchIcon {...ICON} className="shrink-0 text-icon" aria-hidden="true" />
         <input
           autoFocus
           value={query}
@@ -158,12 +153,14 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
               choose(shown[active]);
             }
           }}
-          className="h-full min-w-0 flex-1 select-text bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
+          className="h-full min-w-0 flex-1 select-text bg-transparent text-fg outline-none placeholder:text-muted"
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox">
+      <div className="min-h-0 flex-1 overflow-y-auto p-1" role="listbox">
         {shown.length === 0 ? (
-          <p className="px-3 py-6 text-[14px] text-muted-foreground">Nothing matches “{query}”.</p>
+          <p className="flex h-option items-center px-4 text-secondary">
+            Nothing matches “{query}”.
+          </p>
         ) : null}
         {shown.map((item, index) => {
           const previous = shown[index - 1];
@@ -171,7 +168,7 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
           return (
             <div key={item.id}>
               {showSection ? (
-                <div className="px-3 pt-3 pb-1 font-medium text-[12.5px] text-muted-foreground first:pt-1.5">
+                <div className="px-4 pt-3 pb-1 text-label text-muted first:pt-2">
                   {item.section}
                 </div>
               ) : null}
@@ -184,16 +181,14 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
                 }}
                 onClick={() => choose(item)}
                 className={cn(
-                  "flex h-9 items-center gap-3 rounded-lg px-3 text-[14px]",
-                  index === active && "bg-accent-tint",
+                  "flex h-option items-center gap-2 rounded-button px-4",
+                  index === active && "bg-popover-chosen",
                 )}
               >
-                <span className="min-w-0 truncate">{item.title}</span>
+                <span className="min-w-0 truncate text-fg">{item.title}</span>
                 {item.detail === undefined ? null : (
-                  <span className="min-w-0 truncate text-[13px] text-muted-foreground">{item.detail}</span>
+                  <span className="min-w-0 truncate text-icon">{item.detail}</span>
                 )}
-                <span className="flex-1" />
-                {item.keys === undefined ? null : <Keys keys={item.keys} />}
               </div>
             </div>
           );
@@ -203,7 +198,7 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
   );
 }
 
-/** Everything the app can do, with each shortcut beside it, found by typing. */
+/** Everything the app can do, and every place and mailbox, found by typing. */
 export function CommandPalette() {
   const palette = useAtomValue(paletteAtom);
   return (
@@ -213,7 +208,13 @@ export function CommandPalette() {
         if (!open) closePalette();
       }}
     >
-      <DialogPopup className="top-[14vh] max-h-[min(30rem,72vh)] max-w-[560px] translate-y-0">
+      <DialogPopup
+        className="max-h-[min(30rem,72vh)] w-[min(560px,calc(100vw-32px))]"
+        data-palette-dialog=""
+      >
+        <DialogTitle className="sr-only">
+          {palette.mode === "move" ? "Move to" : "Command palette"}
+        </DialogTitle>
         {palette.open ? <PaletteBody key={palette.mode} mode={palette.mode} /> : null}
       </DialogPopup>
     </Dialog>

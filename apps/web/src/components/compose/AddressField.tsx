@@ -7,9 +7,16 @@ import { displayName, formatAddress, isValidAddress, parseAddressList } from "~/
 import { cn } from "~/lib/utils";
 import { suggestAddresses } from "~/state/contacts";
 
+import { SenderAvatar } from "../SenderAvatar";
+import { FieldRow } from "./FieldRow";
+
 const COMMIT_KEYS = new Set(["Enter", ",", ";"]);
 
-function AddressToken({
+/**
+ * A recipient: their icon and name. Hovering the icon turns it into a remove button in the same
+ * place, so nothing moves; clicking the name puts the address back into the field to edit.
+ */
+function RecipientChip({
   address,
   onRemove,
   onEdit,
@@ -21,44 +28,49 @@ function AddressToken({
   const valid = isValidAddress(address.address);
   return (
     <span
-      className={cn(
-        "inline-flex h-6 max-w-full items-center gap-0.5 rounded-full pr-0.5 pl-2.5 text-[13.5px]",
-        valid
-          ? "bg-key text-foreground"
-          : "bg-destructive/10 text-destructive ring-1 ring-destructive/40",
-      )}
+      className="group/chip inline-flex h-chip max-w-full items-center gap-2 rounded-full bg-chip pr-2.5 pl-1"
       data-address-token={valid ? "valid" : "invalid"}
       title={valid ? formatAddress(address) : `${address.address} is not a valid address`}
     >
-      <button type="button" className="truncate" onClick={onEdit} tabIndex={-1}>
-        {displayName(address)}
-      </button>
+      <span className="relative flex size-5 shrink-0">
+        <SenderAvatar address={address} size={20} className="group-hover/chip:invisible" />
+        <button
+          type="button"
+          aria-label={`Remove ${displayName(address)}`}
+          tabIndex={-1}
+          onClick={onRemove}
+          className="invisible absolute inset-0 flex items-center justify-center rounded-full bg-send text-fg group-hover/chip:visible"
+        >
+          <XIcon size={12} strokeWidth={2.6} />
+        </button>
+      </span>
       <button
         type="button"
-        aria-label={`Remove ${displayName(address)}`}
         tabIndex={-1}
-        onClick={onRemove}
-        className="flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+        onClick={onEdit}
+        className={cn("truncate text-left", valid ? "text-fg" : "text-danger")}
       >
-        <XIcon className="size-2.5" strokeWidth={2.5} />
+        {displayName(address)}
       </button>
     </span>
   );
 }
 
-/** An address line that turns typed, pasted and suggested addresses into tokens. */
+/** A recipient row: typed, pasted and suggested addresses become chips. */
 export function AddressField({
   label,
   addresses,
   onChange,
   autoFocus = false,
   trailing,
+  inputRef,
 }: {
   readonly label: string;
   readonly addresses: ReadonlyArray<Address>;
   readonly onChange: (addresses: ReadonlyArray<Address>) => void;
   readonly autoFocus?: boolean;
   readonly trailing?: React.ReactNode;
+  readonly inputRef?: React.Ref<HTMLInputElement>;
 }) {
   const [text, setText] = useState("");
   const [highlight, setHighlight] = useState(0);
@@ -111,11 +123,10 @@ export function AddressField({
   }
 
   return (
-    <div className="relative flex min-h-9 items-start gap-3 py-1.5" data-address-field={label}>
-      <span className="mt-[3px] w-14 shrink-0 text-[14px] text-muted-foreground">{label}</span>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+    <FieldRow label={label} wraps data-address-field={label}>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
         {addresses.map((address, index) => (
-          <AddressToken
+          <RecipientChip
             key={address.address}
             address={address}
             onRemove={() => onChange(addresses.filter((_, position) => position !== index))}
@@ -126,6 +137,7 @@ export function AddressField({
           />
         ))}
         <input
+          ref={inputRef}
           autoFocus={autoFocus}
           value={text}
           aria-label={label}
@@ -147,14 +159,14 @@ export function AddressField({
             setFocused(false);
             commitText();
           }}
-          className="h-6 min-w-24 flex-1 select-text bg-transparent text-[14px] outline-none"
+          className="h-chip min-w-24 flex-1 select-text bg-transparent text-fg outline-none"
         />
       </div>
       {trailing}
       {suggestions.length > 0 ? (
         <div
           role="listbox"
-          className="absolute top-full left-16 z-20 mt-1 w-80 overflow-hidden rounded-xl border border-hairline bg-surface p-1.5 shadow-[0_16px_40px_-16px_rgb(0_0_0/35%)]"
+          className="absolute top-full left-[calc(var(--spacing-field-label)+32px)] z-20 mt-1 flex w-80 flex-col gap-0.5 rounded-popover border border-popover-border bg-popover p-1 shadow-popover"
         >
           {suggestions.map((suggestion) => (
             <button
@@ -167,18 +179,16 @@ export function AddressField({
                 add([suggestion]);
               }}
               className={cn(
-                "flex w-full flex-col rounded-lg px-2.5 py-1.5 text-left",
-                suggestion === highlighted && "bg-accent-tint",
+                "flex h-option w-full items-center gap-2 rounded-button pr-2.5 pl-3 text-left",
+                suggestion === highlighted && "bg-popover-chosen",
               )}
             >
-              <span className="truncate text-[13.5px]">{displayName(suggestion)}</span>
-              <span className="truncate text-[12.5px] text-muted-foreground">
-                {suggestion.address}
-              </span>
+              <span className="shrink-0 font-medium text-fg">{displayName(suggestion)}</span>
+              <span className="min-w-0 truncate text-icon">{suggestion.address}</span>
             </button>
           ))}
         </div>
       ) : null}
-    </div>
+    </FieldRow>
   );
 }

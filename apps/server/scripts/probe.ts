@@ -169,9 +169,7 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
     `${named.length} of ${sendable.length} named; kinds ${[...new Set(accounts.value.map((account) => account.kind))].join(", ")}`,
   );
   const identities = sendable.flatMap((account) => account.identities);
-  const loginNames = identities.filter((identity) =>
-    /\.onmicrosoft\.com$/i.test(identity.address),
-  );
+  const loginNames = identities.filter((identity) => /\.onmicrosoft\.com$/i.test(identity.address));
   const iCloudOutsiders = accounts.value
     .filter((account) => mode === "readonly" && account.kind === "icloud")
     .flatMap((account) => account.identities)
@@ -396,7 +394,8 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
     "conversations.list a place across accounts",
     sentPlace.value.conversations.every((row) =>
       row.members.every(
-        (member) => sentIds.has(member.mailboxId) || member.labels.some((label) => sentIds.has(label)),
+        (member) =>
+          sentIds.has(member.mailboxId) || member.labels.some((label) => sentIds.has(label)),
       ),
     ),
     `${sentPlace.value.conversations.length} Sent rows, ${sentPlace.ms.toFixed(1)} ms`,

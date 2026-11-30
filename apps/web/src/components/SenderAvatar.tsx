@@ -2,13 +2,26 @@ import { useAtomValue } from "@effect/atom-react";
 import type { Address } from "@mailbridge/contracts";
 import { useEffect } from "react";
 
-import { avatarHue, initials } from "~/lib/addresses";
+import { initials, tintIndex } from "~/lib/addresses";
 import { cn } from "~/lib/utils";
-import { requestSenderIcon, senderIconsAtom } from "~/state/senderIcons";
+import { ownAddressesAtom } from "~/state/places";
+import {
+  type SenderIconSize,
+  requestSenderIcon,
+  senderIconKey,
+  senderIconsAtom,
+} from "~/state/senderIcons";
+
+const SIZE_CLASSES: Record<SenderIconSize, string> = {
+  20: "size-5 text-mono-20",
+  28: "size-7 text-mono-28",
+  36: "size-9 text-mono-36",
+};
 
 /**
- * A sender's icon in a fixed square, so nothing moves when it arrives. A quiet monogram holds the
- * space; the icon replaces it only once fully decoded, and a sender without one keeps the monogram.
+ * A sender's round icon. Its space is always reserved: a monogram on a tint chosen from the
+ * address holds it, and a real picture replaces the monogram only once fully decoded, so nothing
+ * shifts or flickers. A sender with no picture keeps the monogram.
  */
 export function SenderAvatar({
   address,
@@ -16,27 +29,24 @@ export function SenderAvatar({
   className,
 }: {
   readonly address: Address;
-  readonly size: 20 | 28;
+  readonly size: SenderIconSize;
   readonly className?: string;
 }) {
   const id = address.address.trim().toLowerCase();
-  const icon = useAtomValue(senderIconsAtom).get(id) ?? null;
+  const icon = useAtomValue(senderIconsAtom).get(senderIconKey(id, size)) ?? null;
+  const own = useAtomValue(ownAddressesAtom).has(id);
   useEffect(() => {
-    requestSenderIcon(id);
-  }, [id]);
-  const hue = avatarHue(address);
+    requestSenderIcon(id, size);
+  }, [id, size]);
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "relative inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full font-semibold",
-        size === 20 ? "size-5 text-[9.5px]" : "size-7 text-[11px]",
+        "sender-icon relative inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full font-semibold",
+        SIZE_CLASSES[size],
         className,
       )}
-      style={{
-        background: `light-dark(oklch(0.92 0.03 ${hue}), oklch(0.32 0.035 ${hue}))`,
-        color: `light-dark(oklch(0.4 0.07 ${hue}), oklch(0.86 0.05 ${hue}))`,
-      }}
+      data-tint={own ? "own" : String(tintIndex(address))}
       data-sender-avatar={icon === null ? "monogram" : "icon"}
     >
       {icon === null ? (

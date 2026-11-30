@@ -270,9 +270,7 @@ export function plainTextOf(mail: ParsedMail): string {
   return "";
 }
 
-export const messageContent = Effect.fn("emlx.messageContent")(function* (
-  parsed: ParsedMessage,
-) {
+export const messageContent = Effect.fn("emlx.messageContent")(function* (parsed: ParsedMessage) {
   const { mail } = parsed;
   const html = typeof mail.html === "string" ? mail.html : null;
   const inlineImages =

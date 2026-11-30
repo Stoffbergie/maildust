@@ -1,35 +1,67 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ConversationSummary, MessageDetail, MessageSummary } from "@mailbridge/contracts";
-import { FlagIcon, PaperclipIcon } from "lucide-react";
+import type {
+  Address,
+  ConversationSummary,
+  MessageDetail,
+  MessageSummary,
+} from "@mailbridge/contracts";
 import { useState } from "react";
 
-import { replyToFocused } from "~/commands";
-import { shortAccountNames } from "~/lib/accountNames";
-import { displayName, formatAddress, hasAddress } from "~/lib/addresses";
-import { cn, formatListDate, formatLongDate, pluralize } from "~/lib/utils";
-import { draftsAtom, replyDraftFor } from "~/state/compose";
+import { displayName, formatAddress } from "~/lib/addresses";
+import { cn, formatLongDate, formatReaderDate, formatShortDay } from "~/lib/utils";
 import { accounts } from "~/state/mailData";
+import { accountNamesAtom, ownAddressesAtom } from "~/state/places";
 import { applyPendingToSummary, pendingActionsAtom } from "~/state/pending";
 import { conversationFamily, detailAtomFor } from "~/state/reader";
 import { refOf } from "~/state/scopes";
 
-import { ComposeForm } from "../compose/ComposeForm";
 import { SenderAvatar } from "../SenderAvatar";
-import { Keys } from "../ui/kbd";
 import { Attachments } from "./Attachments";
 import { MessageBody } from "./MessageBody";
 
-function RecipientLine({ detail }: { readonly detail: MessageDetail }) {
+function isOwn(address: Address, own: ReadonlySet<string>): boolean {
+  return own.has(address.address.trim().toLowerCase());
+}
+
+function senderName(address: Address, own: ReadonlySet<string>): string {
+  return isOwn(address, own) ? "You" : displayName(address);
+}
+
+function recipientsPhrase(detail: MessageDetail, own: ReadonlySet<string>): string {
+  const recipients = [...detail.to, ...detail.cc];
+  const includesYou = recipients.some((recipient) => isOwn(recipient, own));
+  const others = recipients.filter((recipient) => !isOwn(recipient, own));
+  const first = others[0];
+  if (includesYou) {
+    if (first === undefined) return "to you";
+    if (others.length === 1) return `to you and ${displayName(first)}`;
+    return `to you and ${others.length} others`;
+  }
+  if (first === undefined) return "to undisclosed recipients";
+  if (others.length === 1) return `to ${displayName(first)}`;
+  return `to ${displayName(first)} and ${others.length - 1} others`;
+}
+
+/** "to you, at Personal": who it went to and which account, opening into every header. */
+function RecipientLine({
+  detail,
+  accountName,
+}: {
+  readonly detail: MessageDetail;
+  readonly accountName: string | null;
+}) {
+  const own = useAtomValue(ownAddressesAtom);
   const [open, setOpen] = useState(false);
-  const names = [...detail.to, ...detail.cc].map(displayName);
+  const phrase = recipientsPhrase(detail, own);
   if (!open) {
     return (
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="max-w-full truncate text-left text-[13px] text-muted-foreground hover:text-foreground"
+        className="max-w-full truncate text-left text-label text-secondary hover:text-fg-read"
+        data-recipient-line=""
       >
-        to {names.length === 0 ? "undisclosed recipients" : names.join(", ")}
+        {accountName === null ? phrase : `${phrase}, at ${accountName}`}
       </button>
     );
   }
@@ -45,121 +77,105 @@ function RecipientLine({ detail }: { readonly detail: MessageDetail }) {
   rows.push(["Date", formatLongDate(detail.sentAt ?? detail.summary.receivedAt)]);
   return (
     <dl
-      className="mt-1 grid select-text grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px]"
+      className="grid select-text grid-cols-[auto_1fr] gap-x-3 pt-0.5 text-label"
       onDoubleClick={() => setOpen(false)}
+      data-recipient-details=""
     >
       {rows.map(([label, value]) => (
         <div key={label} className="contents">
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="min-w-0 break-words">{value}</dd>
+          <dt className="text-secondary">{label}</dt>
+          <dd className="min-w-0 break-words text-fg-read">{value}</dd>
         </div>
       ))}
     </dl>
   );
 }
 
-function ExpandedMessage({
+function OpenMessage({
   summary,
+  accountName,
   onCollapse,
-  collapsible,
+  separated,
 }: {
   readonly summary: MessageSummary;
-  readonly onCollapse: () => void;
-  readonly collapsible: boolean;
+  readonly accountName: string | null;
+  readonly onCollapse: (() => void) | null;
+  readonly separated: boolean;
 }) {
   const detail = useAtomValue(detailAtomFor(summary));
+  const own = useAtomValue(ownAddressesAtom);
   const loaded = detail._tag === "Success" ? detail.value : null;
   return (
-    <article className="py-6" data-message-card="expanded" data-message-id={summary.id}>
-      <header className="flex items-start gap-3">
-        <SenderAvatar address={summary.from} size={28} />
+    <article
+      className={cn(separated && "border-b border-hairline pb-6")}
+      data-message-card="open"
+      data-message-id={summary.id}
+    >
+      <header className="flex items-center gap-3 pt-4.5 pb-5.5">
+        <SenderAvatar address={summary.from} size={36} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <div
-            className={cn("flex items-baseline gap-2", collapsible && "cursor-pointer")}
-            onClick={collapsible ? onCollapse : undefined}
+          <span
+            className={cn("truncate font-medium text-fg", onCollapse !== null && "cursor-pointer")}
+            onClick={onCollapse ?? undefined}
           >
-            <span className="min-w-0 truncate font-semibold">{displayName(summary.from)}</span>
-            {hasAddress(summary.from) ? (
-              <span className="hidden min-w-0 truncate text-[13px] text-muted-foreground sm:inline">
-                {summary.from.address}
-              </span>
-            ) : null}
-            <span className="ml-auto shrink-0 text-[13px] text-muted-foreground tabular-nums">
-              {formatLongDate(loaded?.sentAt ?? summary.receivedAt)}
-            </span>
-          </div>
-          {loaded === null ? <div className="h-5" /> : <RecipientLine detail={loaded} />}
+            {senderName(summary.from, own)}
+          </span>
+          {loaded === null ? (
+            <span className="h-4.5" />
+          ) : (
+            <RecipientLine detail={loaded} accountName={accountName} />
+          )}
         </div>
+        <span className="tabular shrink-0 self-start text-meta text-secondary">
+          {formatReaderDate(loaded?.sentAt ?? summary.receivedAt)}
+        </span>
       </header>
-      <div className="mt-4 pl-10">
-        {detail._tag === "Failure" && loaded === null ? (
-          <p className="text-[14px] text-muted-foreground" data-detail-missing="">
-            This message is no longer here. It may have moved or been deleted in Mail.
-          </p>
-        ) : null}
-        {loaded === null ? (
-          <div className="min-h-16" />
-        ) : (
-          <>
-            <MessageBody body={loaded.body} />
-            <Attachments message={refOf(loaded.summary)} attachments={loaded.attachments} />
-          </>
-        )}
-      </div>
+      {detail._tag === "Failure" && loaded === null ? (
+        <p className="text-body text-secondary" data-detail-missing="">
+          This message is no longer here. It may have moved or been deleted in Mail.
+        </p>
+      ) : null}
+      {loaded === null ? (
+        <div className="min-h-16" />
+      ) : (
+        <>
+          <MessageBody body={loaded.body} />
+          <Attachments message={refOf(loaded.summary)} attachments={loaded.attachments} />
+        </>
+      )}
     </article>
   );
 }
 
-function CollapsedMessage({
+function EarlierMessage({
   summary,
-  onExpand,
+  lastInRun,
+  onOpen,
 }: {
   readonly summary: MessageSummary;
-  readonly onExpand: () => void;
+  readonly lastInRun: boolean;
+  readonly onOpen: () => void;
 }) {
+  const own = useAtomValue(ownAddressesAtom);
   return (
     <button
       type="button"
-      onClick={onExpand}
-      className="-mx-3 flex h-11 w-[calc(100%+1.5rem)] items-center gap-3 rounded-lg px-3 text-left hover:bg-hover"
-      data-message-card="collapsed"
+      onClick={onOpen}
+      className={cn(
+        "flex w-full items-center gap-3 pt-5 pb-4 text-left outline-none",
+        lastInRun && "border-b border-hairline",
+      )}
+      data-message-card="earlier"
     >
-      <SenderAvatar address={summary.from} size={20} className="mx-1" />
-      <span className={cn("w-40 shrink-0 truncate", !summary.isRead && "font-semibold")}>
-        {displayName(summary.from)}
+      <SenderAvatar address={summary.from} size={28} />
+      <span className={cn("shrink-0", summary.isRead ? "text-fg-read" : "font-medium text-fg")}>
+        {senderName(summary.from, own)}
       </span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary.snippet}</span>
-      {summary.hasAttachments ? (
-        <PaperclipIcon aria-label="Has attachments" className="size-3.5 shrink-0 text-muted-foreground" />
-      ) : null}
-      <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
-        {formatListDate(summary.receivedAt)}
+      <span className="min-w-0 flex-1 truncate text-secondary">{summary.snippet}</span>
+      <span className="tabular shrink-0 text-meta text-secondary">
+        {formatShortDay(summary.receivedAt)}
       </span>
     </button>
-  );
-}
-
-function ReplyPrompt({ to }: { readonly to: MessageSummary }) {
-  return (
-    <div
-      className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 border-hairline border-t pt-5 text-[13px] text-muted-foreground"
-      data-reply-prompt=""
-    >
-      <button
-        type="button"
-        onClick={() => replyToFocused("reply")}
-        className="flex h-9 min-w-0 flex-1 items-center gap-3 rounded-lg border border-hairline px-3 text-left text-[14px] hover:bg-hover"
-      >
-        <span className="min-w-0 flex-1 truncate">Reply to {displayName(to.from)}…</span>
-        <Keys keys={["R"]} />
-      </button>
-      <span className="flex items-center gap-1.5">
-        <Keys keys={["↩"]} /> reply all
-      </span>
-      <span className="flex items-center gap-1.5">
-        <Keys keys={["F"]} /> forward
-      </span>
-    </div>
   );
 }
 
@@ -168,14 +184,14 @@ function sameMessage(left: MessageSummary, right: MessageSummary): boolean {
 }
 
 /**
- * A conversation, oldest first, in the reading column. Earlier messages are one line each; the
- * newest and any unread are open. A reply being written sits at the bottom.
+ * A conversation, oldest first. Earlier messages are one line each and open in place when
+ * clicked; the newest and any unread are open. Nothing follows the last message.
  */
 export function Conversation({ row }: { readonly row: ConversationSummary }) {
   const conversation = useAtomValue(conversationFamily(row.conversationId));
   const pending = useAtomValue(pendingActionsAtom);
-  const drafts = useAtomValue(draftsAtom);
   const everyAccount = useAtomValue(accounts.atom).value ?? [];
+  const names = useAtomValue(accountNamesAtom);
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const loadedAt = conversation._tag === "Success" ? conversation.timestamp : 0;
   const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
@@ -185,9 +201,7 @@ export function Conversation({ row }: { readonly row: ConversationSummary }) {
     .map((message) => applyPendingToSummary(message, pending, loadedAt))
     .toSorted((left, right) => (left.receivedAt < right.receivedAt ? -1 : 1));
   const newest = messages.at(-1) ?? focus;
-  const reply = replyDraftFor(drafts, row.conversationId);
-  const accountName = shortAccountNames(everyAccount).get(focus.accountId);
-  const flagged = messages.some((message) => message.isFlagged);
+  const accountName = everyAccount.length > 1 ? (names.get(focus.accountId) ?? null) : null;
 
   function isOpen(message: MessageSummary): boolean {
     const choice = toggled.get(message.id);
@@ -200,43 +214,33 @@ export function Conversation({ row }: { readonly row: ConversationSummary }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[760px] px-6 pt-6 pb-24" data-conversation={row.conversationId}>
-      <h2
-        className="select-text text-balance font-semibold text-[26px] leading-[1.2] tracking-[-0.015em]"
-        data-reader-subject=""
-      >
+    <div className="flex flex-col" data-conversation={row.conversationId}>
+      <h2 className="select-text text-balance text-subject text-fg" data-reader-subject="">
         {focus.subject === "" ? "(No subject)" : focus.subject}
       </h2>
-      <p className="mt-2 flex items-center gap-3 text-[13px] text-muted-foreground">
-        {messages.length > 1 ? <span>{pluralize(messages.length, "message")}</span> : null}
-        {everyAccount.length > 1 && accountName !== undefined ? <span>{accountName}</span> : null}
-        {flagged ? (
-          <span className="flex items-center gap-1 text-flag">
-            <FlagIcon className="size-3.5 fill-current" /> Flagged
-          </span>
-        ) : null}
-      </p>
-      <div className="mt-4 flex flex-col">
-        {messages.map((message) =>
-          isOpen(message) ? (
-            <ExpandedMessage
+      {messages.map((message, index) => {
+        const next = messages[index + 1];
+        if (isOpen(message)) {
+          const isNewest = message.id === newest.id;
+          return (
+            <OpenMessage
               key={message.id}
               summary={message}
-              collapsible={message.id !== newest.id}
-              onCollapse={() => toggle(message.id, false)}
+              accountName={accountName}
+              separated={!isNewest && next !== undefined && isOpen(next)}
+              onCollapse={isNewest ? null : () => toggle(message.id, false)}
             />
-          ) : (
-            <CollapsedMessage key={message.id} summary={message} onExpand={() => toggle(message.id, true)} />
-          ),
-        )}
-      </div>
-      {reply === undefined ? (
-        <ReplyPrompt to={newest} />
-      ) : (
-        <div className="mt-2 border-hairline border-t pt-5" data-inline-reply="">
-          <ComposeForm key={reply.id} draft={reply} variant="inline" />
-        </div>
-      )}
+          );
+        }
+        return (
+          <EarlierMessage
+            key={message.id}
+            summary={message}
+            lastInRun={next === undefined || isOpen(next)}
+            onOpen={() => toggle(message.id, true)}
+          />
+        );
+      })}
     </div>
   );
 }

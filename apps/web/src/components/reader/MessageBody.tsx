@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import hankenLatinExtended from "@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-ext-wght-normal.woff2?inline";
+import hankenLatin from "@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2?inline";
 import type { MessageBody as MessageBodyContent } from "@mailbridge/contracts";
 import { CloudDownloadIcon, EllipsisIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -7,8 +9,10 @@ import type * as React from "react";
 import { isWebLink, openWebLink } from "~/lib/links";
 import { cn } from "~/lib/utils";
 import { startMessageFromLink } from "~/state/compose";
+
 import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
 
+import { ICON } from "../ui/icons";
 
 /**
  * Nothing runs, and nothing but images, fonts, media and stylesheets loads: a message looks the way
@@ -52,24 +56,37 @@ export function followMessageLink(href: string) {
   if (isWebLink(href)) openWebLink(href);
 }
 
+function token(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+const FRAME_FONT_FACES = `@font-face{font-family:"Hanken Grotesk";font-style:normal;font-weight:100 900;font-display:block;src:url(${hankenLatin}) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"Hanken Grotesk";font-style:normal;font-weight:100 900;font-display:block;src:url(${hankenLatinExtended}) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}`;
+
+/**
+ * The frame's document. A message that sets its own colours keeps them on a paper ground; any
+ * other message is set in the app's type and colours, the scheme included.
+ */
 function frameDocument(html: string, scheme: ColorScheme, designed: boolean): string {
-  const themed = scheme === "dark" && !designed;
-  const text = themed ? "#e6e6e9" : "#1d1d1f";
-  const link = themed ? "#6cb2ff" : "#0a66d6";
-  const quote = themed ? "#a1a1aa" : "#6e6e73";
-  const rule = themed ? "rgba(255,255,255,.18)" : "rgba(0,0,0,.14)";
-  const hideQuotes = QUOTE_SELECTORS.map((selector) => `body:not(.${SHOW_QUOTES_CLASS}) ${selector}`).join(",");
+  const themed = !designed;
+  const text = themed ? token("--fg-body") : "#1d1d1f";
+  const strong = themed ? token("--fg") : "#000";
+  const quote = themed ? token("--secondary") : "#6e6e73";
+  const rule = themed ? token("--hairline-strong") : "rgba(0,0,0,.14)";
+  const colorScheme = themed ? scheme : "light";
+  const hideQuotes = QUOTE_SELECTORS.map(
+    (selector) => `body:not(.${SHOW_QUOTES_CLASS}) ${selector}`,
+  ).join(",");
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>
-:root{color-scheme:${themed ? "dark" : "light"}}
+${FRAME_FONT_FACES}
+:root{color-scheme:${colorScheme}}
 html,body{margin:0;padding:0;background:transparent}
 ${hideQuotes}{display:none!important}
-body{font:14.5px/1.6 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;color:${text};overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
-a{color:${link}}
+body{font:15px/25px "Hanken Grotesk",system-ui,sans-serif;color:${text};overflow-wrap:anywhere;-webkit-font-smoothing:antialiased;font-synthesis:none}
+${themed ? `b,strong{color:${strong};font-weight:600}a{color:${strong};text-decoration-color:${quote};text-underline-offset:.18em}p{margin:0 0 16px}p:last-child{margin-bottom:0}` : "p:first-child{margin-top:0}"}
 img{max-width:100%;height:auto}
 table{max-width:100%}
 pre{white-space:pre-wrap}
-blockquote{margin:.6em 0 .6em .2em;padding-left:.9em;border-left:2px solid ${rule};color:${quote}}
-p:first-child{margin-top:0}
+blockquote{margin:16px 0;padding-left:14px;border-left:2px solid ${rule};color:${quote}}
 </style></head><body>${html}</body></html>`;
 }
 
@@ -81,7 +98,13 @@ p:first-child{margin-top:0}
  * The document is written into the frame and measured before the browser paints, so the message
  * appears at its full size in one frame. A frame loaded from `srcdoc` would paint empty first.
  */
-export function HtmlFrame({ html, foldQuotes = true }: { readonly html: string; readonly foldQuotes?: boolean }) {
+export function HtmlFrame({
+  html,
+  foldQuotes = true,
+}: {
+  readonly html: string;
+  readonly foldQuotes?: boolean;
+}) {
   const scheme = useAtomValue(colorSchemeAtom);
   const designed = DESIGNED_MARKERS.test(html);
   const [height, setHeight] = useState(MIN_FRAME_HEIGHT);
@@ -141,7 +164,7 @@ export function HtmlFrame({ html, foldQuotes = true }: { readonly html: string; 
 
   return (
     <div
-      className={cn(designed && scheme === "dark" && "rounded-lg bg-paper p-4")}
+      className={cn(designed && scheme === "dark" && "rounded-row bg-paper p-4")}
       data-body="html"
       data-designed={designed || undefined}
     >
@@ -153,12 +176,20 @@ export function HtmlFrame({ html, foldQuotes = true }: { readonly html: string; 
         className="block w-full border-0"
         style={{ height }}
       />
-      {hasQuotes ? <QuoteToggle shown={quotesShown} onToggle={() => setQuotesShown(!quotesShown)} /> : null}
+      {hasQuotes ? (
+        <QuoteToggle shown={quotesShown} onToggle={() => setQuotesShown(!quotesShown)} />
+      ) : null}
     </div>
   );
 }
 
-function QuoteToggle({ shown, onToggle }: { readonly shown: boolean; readonly onToggle: () => void }) {
+function QuoteToggle({
+  shown,
+  onToggle,
+}: {
+  readonly shown: boolean;
+  readonly onToggle: () => void;
+}) {
   return (
     <button
       type="button"
@@ -166,10 +197,10 @@ function QuoteToggle({ shown, onToggle }: { readonly shown: boolean; readonly on
       aria-expanded={shown}
       aria-label={shown ? "Hide quoted text" : "Show quoted text"}
       title={shown ? "Hide quoted text" : "Show quoted text"}
-      className="mt-2 flex h-5 items-center rounded-md bg-key px-2 text-muted-foreground hover:text-foreground"
+      className="mt-4 flex h-5 w-8.5 items-center justify-center rounded-full border border-pill-border text-icon hover:text-fg"
       data-quote-toggle=""
     >
-      <EllipsisIcon className="size-4" />
+      <EllipsisIcon size={14} strokeWidth={2.2} />
     </button>
   );
 }
@@ -189,7 +220,7 @@ function linkify(line: string): React.ReactNode[] {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-primary underline"
+        className="text-fg underline decoration-secondary"
         onClick={(event) => {
           event.preventDefault();
           followMessageLink(href);
@@ -242,7 +273,10 @@ function splitQuoted(text: string): { readonly own: string; readonly quoted: str
 function TextBlocks({ text }: { readonly text: string }) {
   return textBlocks(text).map((block) =>
     block.quoted ? (
-      <blockquote key={block.start} className="my-1 border-hairline border-l-2 pl-3 text-muted-foreground">
+      <blockquote
+        key={block.start}
+        className="my-4 border-hairline-strong border-l-2 pl-3.5 text-secondary"
+      >
         {linkify(block.text)}
       </blockquote>
     ) : (
@@ -259,7 +293,7 @@ function PlainText({ text }: { readonly text: string }) {
   const [shown, setShown] = useState(false);
   return (
     <div
-      className="select-text whitespace-pre-wrap break-words text-[14.5px] leading-[1.6]"
+      className="select-text whitespace-pre-wrap break-words text-body text-fg-body"
       data-body="text"
     >
       <TextBlocks text={own} />
@@ -276,11 +310,8 @@ function PlainText({ text }: { readonly text: string }) {
 export function MessageBody({ body }: { readonly body: MessageBodyContent }) {
   if (!body.isDownloaded) {
     return (
-      <p
-        className="flex items-center gap-2 text-[14px] text-muted-foreground"
-        data-body="not-downloaded"
-      >
-        <CloudDownloadIcon className="size-4 shrink-0" />
+      <p className="flex items-center gap-2 text-body text-secondary" data-body="not-downloaded">
+        <CloudDownloadIcon {...ICON} className="shrink-0" aria-hidden="true" />
         Apple Mail hasn't downloaded this message yet. It appears here as soon as Mail has it.
       </p>
     );
@@ -289,5 +320,5 @@ export function MessageBody({ body }: { readonly body: MessageBodyContent }) {
     return <HtmlFrame html={body.html} />;
   }
   if (body.text !== null && body.text.trim() !== "") return <PlainText text={body.text} />;
-  return <p className="text-[13px] text-muted-foreground italic">This message has no text.</p>;
+  return <p className="text-body text-secondary">This message has no text.</p>;
 }

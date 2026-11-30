@@ -164,7 +164,8 @@ export function sanitizeMessageHtml(html: string, options: SanitizeOptions): str
     const { style, background, ...rest } = attributes;
     const cleaned: sanitizeHtml.Attributes = { ...rest };
     if (style !== undefined) cleaned.style = cleanCss(style, inlineImages);
-    const backgroundSource = background === undefined ? null : resolveSource(background, inlineImages);
+    const backgroundSource =
+      background === undefined ? null : resolveSource(background, inlineImages);
     if (backgroundSource !== null) cleaned.background = backgroundSource;
     return cleaned;
   };

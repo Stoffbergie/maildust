@@ -1,49 +1,25 @@
-import { mergeProps } from "@base-ui/react/merge-props";
-import { useRender } from "@base-ui/react/use-render";
-import { cva, type VariantProps } from "class-variance-authority";
+import type * as React from "react";
 
 import { cn } from "~/lib/utils";
 
-const buttonVariants = cva(
-  "relative inline-flex shrink-0 cursor-default items-center justify-center gap-1.5 whitespace-nowrap rounded-md border font-medium outline-none transition-[background-color,color,box-shadow] focus-visible:ring-2 focus-visible:ring-ring/70 disabled:pointer-events-none disabled:opacity-45 aria-disabled:pointer-events-none aria-disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-  {
-    defaultVariants: { size: "default", variant: "outline" },
-    variants: {
-      size: {
-        default: "h-7 px-2.5 text-[13px]",
-        sm: "h-6 px-2 text-[13px] [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-8 px-3.5 text-[13px]",
-        icon: "size-7",
-        "icon-sm": "size-6 [&_svg:not([class*='size-'])]:size-3.5",
-      },
-      variant: {
-        default:
-          "border-transparent bg-accent text-accent-foreground shadow-xs hover:bg-accent/90 active:bg-accent/85",
-        outline:
-          "border-input bg-background text-foreground shadow-xs hover:bg-hover active:bg-key dark:bg-white/[0.04] dark:hover:bg-white/[0.08]",
-        ghost:
-          "border-transparent text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground active:bg-foreground/[0.09] data-[pressed]:bg-foreground/[0.08] data-[pressed]:text-foreground",
-        destructive:
-          "border-transparent bg-destructive text-white shadow-xs hover:bg-destructive/90",
-        link: "h-auto border-transparent px-0 text-accent hover:underline",
-      },
-    },
-  },
-);
-
-type ButtonProps = useRender.ComponentProps<"button"> & VariantProps<typeof buttonVariants>;
-
-function Button({ className, variant, size, render, ...props }: ButtonProps) {
-  const defaultProps = {
-    className: cn(buttonVariants({ size, variant }), className),
-    "data-slot": "button",
-    type: render === undefined ? ("button" as const) : undefined,
-  };
-  return useRender({
-    defaultTagName: "button",
-    props: mergeProps<"button">(defaultProps, props),
-    render,
-  });
+/**
+ * A worded button. `soft` is the quiet filled button the composer sends with; `plain` is text on
+ * the ground that fills on hover.
+ */
+export function Button({
+  tone = "soft",
+  className,
+  ...props
+}: React.ComponentProps<"button"> & { readonly tone?: "soft" | "plain" }) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "app-no-drag inline-flex h-icon-button shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-button px-3.5 font-medium text-ui outline-none disabled:pointer-events-none disabled:opacity-45",
+        tone === "soft" ? "bg-send text-fg hover:brightness-110" : "text-fg-read hover:bg-soft",
+        className,
+      )}
+      {...props}
+    />
+  );
 }
-
-export { Button, buttonVariants };

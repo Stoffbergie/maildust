@@ -1,0 +1,189 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { ConversationSummary } from "@mailbridge/contracts";
+import {
+  ArchiveIcon,
+  EllipsisIcon,
+  FlagIcon,
+  ForwardIcon,
+  MailIcon,
+  MailOpenIcon,
+  ReplyAllIcon,
+  ReplyIcon,
+  Trash2Icon,
+} from "lucide-react";
+import { useState } from "react";
+
+import { commandById, replyToFocused } from "~/commands";
+import { visibleListFamily } from "~/state/lists";
+import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
+import { conversationReadyAtom } from "~/state/reader";
+import {
+  actOnRows,
+  currentListKeyAtom,
+  openConversationAtom,
+  resolvedSelectionAtom,
+  targetRows,
+  toggleFlagOnRows,
+  toggleReadOnRows,
+} from "~/state/selection";
+import { openPalette } from "~/state/ui";
+
+import { ICON } from "../ui/icons";
+import { IconButton } from "../ui/icon-button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Tooltip } from "../ui/tooltip";
+import { Conversation } from "./Conversation";
+
+function MoreMenu({ disabled }: { readonly disabled: boolean }) {
+  return (
+    <Menu>
+      <Tooltip label="More">
+        <MenuTrigger
+          disabled={disabled}
+          aria-label="More"
+          className="app-no-drag flex size-icon-button shrink-0 items-center justify-center rounded-button text-icon outline-none hover:bg-soft focus-visible:bg-soft disabled:pointer-events-none disabled:opacity-40 data-popup-open:bg-soft"
+        >
+          <EllipsisIcon {...ICON} />
+        </MenuTrigger>
+      </Tooltip>
+      <MenuPopup>
+        <MenuItem onClick={() => openPalette("move")}>Move to mailbox…</MenuItem>
+        <MenuItem onClick={() => commandById("junk")?.run()}>Move to Junk</MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+/**
+ * The top line of the message pane: what to do with the conversation on the left, how to answer
+ * it on the right. With several conversations picked, the left side acts on all of them.
+ */
+function Actions({ row }: { readonly row: ConversationSummary | null }) {
+  const picked = useAtomValue(resolvedSelectionAtom).picked.size;
+  useAtomValue(openConversationAtom);
+  const targets = row === null && picked === 0 ? [] : targetRows();
+  const none = targets.length === 0;
+  const flagged = targets.length > 0 && targets.every((target) => target.isFlagged);
+  const unread = targets.some((target) => target.unreadCount > 0);
+  const canAnswer = targets.length === 1;
+  return (
+    <div
+      className="app-drag flex h-topline shrink-0 items-center gap-0.5 px-actions pt-topline-pad"
+      data-reader-actions=""
+    >
+      <IconButton label="Archive" disabled={none} onClick={() => actOnRows({ _tag: "archive" })}>
+        <ArchiveIcon {...ICON} />
+      </IconButton>
+      <IconButton label="Delete" disabled={none} onClick={() => actOnRows({ _tag: "trash" })}>
+        <Trash2Icon {...ICON} />
+      </IconButton>
+      <IconButton label={flagged ? "Unflag" : "Flag"} disabled={none} onClick={toggleFlagOnRows}>
+        <FlagIcon {...ICON} className={flagged ? "fill-amber text-amber" : undefined} />
+      </IconButton>
+      <IconButton
+        label={unread ? "Mark read" : "Mark unread"}
+        disabled={none}
+        onClick={toggleReadOnRows}
+      >
+        {unread ? <MailOpenIcon {...ICON} /> : <MailIcon {...ICON} />}
+      </IconButton>
+      <MoreMenu disabled={none} />
+      {picked > 1 ? (
+        <span className="tabular pl-3 text-meta text-secondary" data-picked-count="">
+          {picked} selected
+        </span>
+      ) : null}
+      <span className="flex-1" />
+      <IconButton
+        label="Reply"
+        primary
+        disabled={!canAnswer}
+        onClick={() => replyToFocused("reply")}
+      >
+        <ReplyIcon {...ICON} />
+      </IconButton>
+      <IconButton
+        label="Reply all"
+        disabled={!canAnswer}
+        onClick={() => replyToFocused("replyAll")}
+      >
+        <ReplyAllIcon {...ICON} />
+      </IconButton>
+      <IconButton label="Forward" disabled={!canAnswer} onClick={() => replyToFocused("forward")}>
+        <ForwardIcon {...ICON} />
+      </IconButton>
+    </div>
+  );
+}
+
+function emptyCopy(listKey: ListKey): { readonly title: string; readonly body: string } {
+  const source = listSourceFromKey(listKey);
+  if (source._tag === "search") {
+    return { title: "Nothing matches", body: "Try fewer words, or take a narrowing away." };
+  }
+  const location = locationOf(source.scopeKey);
+  if (location._tag === "mailbox")
+    return { title: "Empty", body: "This mailbox has nothing in it." };
+  switch (location.place) {
+    case "inbox":
+      return { title: "All done", body: "Your inbox is empty. New mail appears here on its own." };
+    case "flagged":
+      return {
+        title: "Nothing flagged",
+        body: "Flag a conversation to keep it here until it is done.",
+      };
+    case "drafts":
+      return { title: "No drafts", body: "Messages you start and keep for later wait here." };
+    case "sent":
+      return { title: "Nothing sent", body: "Mail you send appears here." };
+    case "junk":
+      return { title: "No junk", body: "Mail flagged as junk lands here." };
+    default:
+      return { title: "Empty", body: `${PLACE_NAMES[location.place]} has nothing in it.` };
+  }
+}
+
+/** The one time no message is open: the place is truly empty. Set in type, where the subject goes. */
+function EmptyPlace({ listKey }: { readonly listKey: ListKey }) {
+  const copy = emptyCopy(listKey);
+  return (
+    <div className="flex flex-col gap-2" data-reader-empty="">
+      <h2 className="text-subject text-fg">{copy.title}</h2>
+      <p className="max-w-[46ch] text-body text-secondary">{copy.body}</p>
+    </div>
+  );
+}
+
+/**
+ * The message pane. A newly opened conversation replaces the shown one only once it can be drawn
+ * whole, so moving on never shows a half-built page. The pane is empty only when the list it
+ * belongs to is ready and has nothing in it.
+ */
+export function ReaderPane() {
+  const requested = useAtomValue(openConversationAtom)?.row ?? null;
+  const listKey = useAtomValue(currentListKeyAtom);
+  const list = useAtomValue(visibleListFamily(listKey));
+  const ready = useAtomValue(conversationReadyAtom(requested));
+  const [shown, setShown] = useState<ConversationSummary | null>(requested);
+  if (requested !== null && ready && shown !== requested) setShown(requested);
+  const listIsEmpty = list.status === "ready" && list.rows.length === 0;
+  const empty = requested === null && listIsEmpty;
+  const showing = empty ? null : shown;
+  return (
+    <section
+      aria-label="Message"
+      className="flex h-full min-w-0 flex-1 flex-col"
+      data-reader={empty ? "empty" : "open"}
+    >
+      <Actions row={showing} />
+      <div
+        key={showing?.conversationId ?? "empty"}
+        className="min-h-0 flex-1 overflow-y-auto px-reader pt-2.5 pb-6"
+        data-reader-scroll=""
+      >
+        {empty ? <EmptyPlace listKey={listKey} /> : null}
+        {showing === null ? null : <Conversation key={showing.conversationId} row={showing} />}
+      </div>
+    </section>
+  );
+}

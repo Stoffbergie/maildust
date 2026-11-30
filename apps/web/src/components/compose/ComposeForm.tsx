@@ -1,53 +1,29 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Placeholder } from "@tiptap/extensions";
-import { EditorContent, type Editor, useEditor, useEditorState } from "@tiptap/react";
+import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import {
-  BoldIcon,
-  CircleAlertIcon,
-  ItalicIcon,
-  ListIcon,
-  ListOrderedIcon,
-  PaperclipIcon,
-  Trash2Icon,
-  XIcon,
-} from "lucide-react";
+import { EllipsisIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 
-import { MOD } from "~/commands";
-import { displayName } from "~/lib/addresses";
 import { formatFileSize, isMac } from "~/lib/utils";
 import {
   type ComposeDraft,
   addFilesToDraft,
-  closeCompose,
-  discardDraft,
-  draftProblem,
-  editAsNewDraft,
+  composerFocusAtom,
   removeAttachment,
-  replyFocusAtom,
   sendDraft,
   updateDraft,
 } from "~/state/compose";
 import { takeTypeAhead } from "~/state/typeAhead";
 import { fromPickerAtom, setFromPicker } from "~/state/ui";
 
+import { FileTypeIcon } from "../reader/Attachments";
 import { HtmlFrame } from "../reader/MessageBody";
-import { Button } from "../ui/button";
-import { Keys } from "../ui/kbd";
-import { Tooltip } from "../ui/tooltip";
 import { AddressField } from "./AddressField";
-import { FromPicker } from "./FromPicker";
-
-export type ComposeVariant = "page" | "inline";
-
-const KIND_LEAD: Record<ComposeDraft["kind"], string> = {
-  new: "New message",
-  reply: "Reply",
-  replyAll: "Reply all",
-  forward: "Forward",
-};
+import { ComposerToolbar } from "./ComposerToolbar";
+import { FieldRow } from "./FieldRow";
+import { FromField } from "./FromField";
 
 function isSendShortcut(event: KeyboardEvent | React.KeyboardEvent) {
   const mod = isMac ? event.metaKey : event.ctrlKey;
@@ -59,121 +35,67 @@ function isSenderShortcut(event: React.KeyboardEvent) {
   return mod && event.shiftKey && event.key.toLowerCase() === "f";
 }
 
-function FormatButton({
-  label,
-  active,
-  onClick,
-  children,
-}: {
-  readonly label: string;
-  readonly active: boolean;
-  readonly onClick: () => void;
-  readonly children: React.ReactNode;
-}) {
-  return (
-    <Tooltip label={label} side="top">
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={label}
-        aria-pressed={active}
-        data-pressed={active ? "" : undefined}
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={onClick}
-      >
-        {children}
-      </Button>
-    </Tooltip>
-  );
+function isLinkShortcut(event: KeyboardEvent) {
+  const mod = isMac ? event.metaKey : event.ctrlKey;
+  return mod && !event.shiftKey && event.key.toLowerCase() === "k";
 }
 
-function FormatBar({ editor }: { readonly editor: Editor }) {
-  const state = useEditorState({
-    editor,
-    selector: ({ editor: current }) => ({
-      bold: current.isActive("bold"),
-      italic: current.isActive("italic"),
-      bullet: current.isActive("bulletList"),
-      ordered: current.isActive("orderedList"),
-    }),
-  });
+/** The message being answered, folded behind a small control but sent with the reply. */
+function QuotedFold({ draft }: { readonly draft: ComposeDraft }) {
+  const [open, setOpen] = useState(false);
+  if (draft.quoted === null) return null;
+  const author = draft.quoted.author ?? "The original";
+  const words =
+    draft.kind === "forward"
+      ? "The forwarded message is included below"
+      : `${author}'s message is included below`;
   return (
-    <div className="flex items-center">
-      <FormatButton label="Bold" active={state.bold} onClick={() => editor.chain().focus().toggleBold().run()}>
-        <BoldIcon />
-      </FormatButton>
-      <FormatButton
-        label="Italic"
-        active={state.italic}
-        onClick={() => editor.chain().focus().toggleItalic().run()}
-      >
-        <ItalicIcon />
-      </FormatButton>
-      <FormatButton
-        label="Bulleted list"
-        active={state.bullet}
-        onClick={() => editor.chain().focus().toggleBulletList().run()}
-      >
-        <ListIcon />
-      </FormatButton>
-      <FormatButton
-        label="Numbered list"
-        active={state.ordered}
-        onClick={() => editor.chain().focus().toggleOrderedList().run()}
-      >
-        <ListOrderedIcon />
-      </FormatButton>
+    <div className="flex flex-col gap-4 pt-1.5" data-quoted={open ? "open" : "folded"}>
+      <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? "Hide the included message" : "Show the included message"}
+          onClick={() => setOpen(!open)}
+          className="flex h-5 w-8.5 shrink-0 items-center justify-center rounded-full border border-pill-border text-icon outline-none hover:text-fg"
+        >
+          <EllipsisIcon size={14} strokeWidth={2.2} />
+        </button>
+        <span className="text-secondary">{words}</span>
+      </div>
+      {open ? <HtmlFrame html={draft.quoted.html} foldQuotes={false} /> : null}
     </div>
   );
 }
 
-function QuotedOriginal({ draft }: { readonly draft: ComposeDraft }) {
-  const [open, setOpen] = useState(false);
-  if (draft.quoted === null) return null;
-  if (open) {
-    return (
-      <div className="mt-4 opacity-90" data-quoted="">
-        <HtmlFrame html={draft.quoted.html} foldQuotes={false} />
-      </div>
-    );
-  }
-  return (
-    <button
-      type="button"
-      onClick={() => setOpen(true)}
-      title={draft.quoted.header}
-      className="mt-4 max-w-full truncate text-left text-[13px] text-muted-foreground hover:text-foreground"
-      data-quoted=""
-    >
-      {draft.kind === "forward" ? "Forwarded message below" : draft.quoted.header}
-    </button>
-  );
-}
-
-function AttachmentList({ draft }: { readonly draft: ComposeDraft }) {
+function ComposeAttachments({ draft }: { readonly draft: ComposeDraft }) {
   if (draft.attachments.length === 0 && draft.pendingAttachments === 0) return null;
   return (
-    <div className="mt-4 flex flex-wrap gap-1.5" data-compose-attachments="">
+    <div className="flex flex-wrap gap-2.5 pt-1.5" data-compose-attachments="">
       {draft.attachments.map((attachment) => (
         <span
           key={attachment.id}
-          className="flex h-8 max-w-64 items-center gap-2 rounded-lg border border-hairline pr-1 pl-2.5 text-[13px]"
+          className="group/file flex h-attachment max-w-80 items-center gap-2.5 rounded-row bg-chip pr-3.5 pl-2.75"
         >
-          <PaperclipIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate">{attachment.fileName}</span>
-          <span className="shrink-0 text-muted-foreground">{formatFileSize(attachment.size)}</span>
-          <button
-            type="button"
-            aria-label={`Remove ${attachment.fileName}`}
-            onClick={() => removeAttachment(draft.id, attachment.id)}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
-          >
-            <XIcon className="size-3.5" />
-          </button>
+          <FileTypeIcon mimeType={attachment.mimeType} />
+          <span className="min-w-0 truncate text-fg-body">{attachment.fileName}</span>
+          <span className="relative flex shrink-0 items-center justify-end">
+            <span className="tabular text-meta text-secondary group-hover/file:invisible">
+              {formatFileSize(attachment.size)}
+            </span>
+            <button
+              type="button"
+              aria-label={`Remove ${attachment.fileName}`}
+              onClick={() => removeAttachment(draft.id, attachment.id)}
+              className="invisible absolute -right-1.5 flex size-7 items-center justify-center rounded-button text-icon hover:bg-send hover:text-fg focus-visible:visible group-hover/file:visible"
+            >
+              <XIcon size={14} strokeWidth={2.2} />
+            </button>
+          </span>
         </span>
       ))}
       {draft.pendingAttachments > 0 ? (
-        <span className="flex h-8 items-center px-2 text-[13px] text-muted-foreground">
+        <span className="flex h-attachment items-center text-secondary">
           Adding {draft.pendingAttachments === 1 ? "a file" : `${draft.pendingAttachments} files`}…
         </span>
       ) : null}
@@ -181,52 +103,29 @@ function AttachmentList({ draft }: { readonly draft: ComposeDraft }) {
   );
 }
 
-function isUntouchedReply(draft: ComposeDraft): boolean {
-  return draft.text.trim() === "" && draft.attachments.length === 0 && draft.kind !== "forward";
+function wantsRecipientsFirst(draft: ComposeDraft): boolean {
+  return draft.kind === "forward" || draft.to.length + draft.cc.length + draft.bcc.length === 0;
 }
 
 /**
- * Writing a message, as a sentence: who it is from, who it is to, what it says. The page variant
- * fills the main column; the inline variant sits at the bottom of the conversation it answers.
- * Command-Enter sends, Escape leaves and keeps the draft.
+ * The composer: To, From and Subject as lines, the message in a rich text editor, then the
+ * format bar with Send. The same form serves a new message, a reply, reply all and forward.
  */
-export function ComposeForm({
-  draft,
-  variant,
-}: {
-  readonly draft: ComposeDraft;
-  readonly variant: ComposeVariant;
-}) {
+export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
   const [attempted, setAttempted] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [showCcBcc, setShowCcBcc] = useState(draft.showCcBcc);
-  const [editingRecipients, setEditingRecipients] = useState(
-    variant === "page" || draft.kind === "forward" || draft.to.length === 0,
-  );
-  const fileInput = useRef<HTMLInputElement>(null);
+  const [showCc, setShowCc] = useState(draft.cc.length > 0 || draft.showCcBcc);
+  const [showBcc, setShowBcc] = useState(draft.bcc.length > 0);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const toInput = useRef<HTMLInputElement>(null);
   const handledFocus = useRef(0);
-  const replyFocus = useAtomValue(replyFocusAtom);
+  const focusRequest = useAtomValue(composerFocusAtom);
   const pickerOpen = useAtomValue(fromPickerAtom) === draft.id;
-  const problem = draftProblem(draft);
-  const mayHaveSent = draft.status._tag === "uncertain";
-  let failure: string | null = null;
-  if (draft.status._tag === "failed" || draft.status._tag === "uncertain") {
-    failure = draft.status.message;
-  }
-  const shownProblem = failure ?? (attempted ? problem : null);
+  const draftId = draft.id;
 
   function send() {
     setAttempted(true);
-    void sendDraft(draft.id);
-  }
-
-  function leave() {
-    if (variant === "page") {
-      closeCompose();
-      return;
-    }
-    if (isUntouchedReply(draft)) discardDraft(draft.id);
-    else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    void sendDraft(draftId);
   }
 
   const editor = useEditor(
@@ -236,24 +135,30 @@ export function ComposeForm({
           heading: false,
           codeBlock: false,
           horizontalRule: false,
-          link: { openOnClick: false, autolink: true },
+          link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
         }),
         Placeholder.configure({
-          placeholder: draft.kind === "forward" ? "Add a note" : "Write",
+          placeholder: draft.kind === "forward" ? "Add a note" : "Write your message",
         }),
       ],
       content: draft.html === "" ? draft.initialHtml : draft.html,
       editorProps: {
         attributes: {
-          class: "tiptap text-[15px] leading-[1.6]",
-          "aria-label": "Message body",
+          "aria-label": "Message",
           "data-compose-editor": "",
         },
         handleKeyDown: (_view, event) => {
-          if (!isSendShortcut(event)) return false;
-          event.preventDefault();
-          send();
-          return true;
+          if (isSendShortcut(event)) {
+            event.preventDefault();
+            send();
+            return true;
+          }
+          if (isLinkShortcut(event)) {
+            event.preventDefault();
+            setLinkOpen(true);
+            return true;
+          }
+          return false;
         },
       },
       onUpdate: ({ editor: current }) => {
@@ -268,12 +173,16 @@ export function ComposeForm({
 
   useEffect(() => {
     if (editor === null) return;
-    if (replyFocus.draftId !== draft.id || replyFocus.serial === handledFocus.current) return;
-    handledFocus.current = replyFocus.serial;
-    editor.commands.focus("end");
+    if (focusRequest.draftId !== draft.id || focusRequest.serial === handledFocus.current) return;
+    handledFocus.current = focusRequest.serial;
     const typed = takeTypeAhead();
+    if (wantsRecipientsFirst(draft) && typed === "") {
+      toInput.current?.focus();
+      return;
+    }
+    editor.commands.focus("end");
     if (typed !== "") editor.commands.insertContent(typed);
-  }, [editor, replyFocus, draft.id]);
+  }, [editor, focusRequest, draft]);
 
   const wasPickerOpen = useRef(pickerOpen);
   useEffect(() => {
@@ -281,12 +190,10 @@ export function ComposeForm({
     wasPickerOpen.current = pickerOpen;
   }, [pickerOpen, editor]);
 
-  const recipientsSummary = [...draft.to, ...draft.cc].map(displayName).join(", ");
-
   return (
     <div
-      className="relative flex flex-col"
-      data-compose={variant}
+      className="relative flex min-h-0 flex-1 flex-col"
+      data-compose={draft.kind}
       onKeyDown={(event) => {
         if (event.defaultPrevented) return;
         if (isSendShortcut(event)) {
@@ -297,12 +204,6 @@ export function ComposeForm({
         if (isSenderShortcut(event)) {
           event.preventDefault();
           setFromPicker(draft.id);
-          return;
-        }
-        if (event.key === "Escape" && !pickerOpen) {
-          event.preventDefault();
-          event.stopPropagation();
-          leave();
         }
       }}
       onDragOver={(event) => {
@@ -321,66 +222,56 @@ export function ComposeForm({
         void addFilesToDraft(draft.id, [...event.dataTransfer.files]);
       }}
     >
-      <div className="flex min-h-9 items-center gap-3">
-        <span className="w-14 shrink-0 text-[14px] text-muted-foreground">
-          {variant === "inline" ? KIND_LEAD[draft.kind] : "From"}
-        </span>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {variant === "inline" ? <span className="text-[14px] text-muted-foreground">from</span> : null}
-          <FromPicker draft={draft} />
-        </div>
-      </div>
-      {editingRecipients ? (
-        <>
-          <AddressField
-            label="To"
-            addresses={draft.to}
-            onChange={(to) => updateDraft(draft.id, { to })}
-            autoFocus={variant === "page" ? draft.to.length === 0 : draft.kind === "forward"}
-            trailing={
-              showCcBcc ? null : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowCcBcc(true);
-                    updateDraft(draft.id, { showCcBcc: true });
-                  }}
-                  className="mt-[3px] shrink-0 text-[13.5px] text-muted-foreground hover:text-foreground"
-                >
-                  Cc Bcc
-                </button>
-              )
-            }
-          />
-          {showCcBcc ? (
-            <>
-              <AddressField label="Cc" addresses={draft.cc} onChange={(cc) => updateDraft(draft.id, { cc })} />
-              <AddressField
-                label="Bcc"
-                addresses={draft.bcc}
-                onChange={(bcc) => updateDraft(draft.id, { bcc })}
-              />
-            </>
-          ) : null}
-        </>
-      ) : (
-        <div className="flex min-h-9 items-center gap-3">
-          <span className="w-14 shrink-0 text-[14px] text-muted-foreground">To</span>
-          <button
-            type="button"
-            onClick={() => setEditingRecipients(true)}
-            className="min-w-0 truncate rounded-md px-1.5 py-1 text-left text-[14px] hover:bg-hover"
-            data-recipients-summary=""
-          >
-            {recipientsSummary}
-          </button>
-        </div>
-      )}
-      {variant === "page" ? (
+      <AddressField
+        label="To"
+        addresses={draft.to}
+        inputRef={toInput}
+        onChange={(to) => updateDraft(draft.id, { to })}
+        trailing={
+          <span className="flex shrink-0 items-center gap-3 self-center">
+            {showCc ? null : (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCc(true);
+                  updateDraft(draft.id, { showCcBcc: true });
+                }}
+                className="text-secondary outline-none hover:text-fg"
+              >
+                Cc
+              </button>
+            )}
+            {showBcc ? null : (
+              <button
+                type="button"
+                onClick={() => setShowBcc(true)}
+                className="text-secondary outline-none hover:text-fg"
+              >
+                Bcc
+              </button>
+            )}
+          </span>
+        }
+      />
+      {showCc ? (
+        <AddressField
+          label="Cc"
+          addresses={draft.cc}
+          onChange={(cc) => updateDraft(draft.id, { cc })}
+        />
+      ) : null}
+      {showBcc ? (
+        <AddressField
+          label="Bcc"
+          addresses={draft.bcc}
+          onChange={(bcc) => updateDraft(draft.id, { bcc })}
+        />
+      ) : null}
+      <FromField draft={draft} />
+      <FieldRow label="Subject">
         <input
           value={draft.subject}
           aria-label="Subject"
-          placeholder="Subject"
           onChange={(event) => updateDraft(draft.id, { subject: event.target.value })}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
@@ -388,70 +279,34 @@ export function ComposeForm({
               editor?.commands.focus("start");
             }
           }}
-          className="mt-4 h-10 select-text bg-transparent font-semibold text-[22px] tracking-[-0.01em] outline-none placeholder:font-normal placeholder:text-muted-foreground"
+          className="h-8 min-w-0 flex-1 select-text bg-transparent font-medium text-fg outline-none"
         />
-      ) : null}
-      <div
-        className={variant === "page" ? "mt-3 min-h-48 cursor-text" : "mt-3 min-h-24 cursor-text"}
-        onClick={() => editor?.commands.focus()}
-      >
-        <EditorContent editor={editor} />
-      </div>
-      <QuotedOriginal draft={draft} />
-      <AttachmentList draft={draft} />
-      {shownProblem === null ? null : (
-        <p role="alert" className="mt-4 flex items-start gap-2 text-[14px] text-destructive" data-compose-problem="">
-          <CircleAlertIcon className="mt-0.5 size-4 shrink-0" />
-          <span>{shownProblem}</span>
-        </p>
-      )}
-      <footer className="mt-5 flex items-center gap-1">
-        {mayHaveSent ? (
-          <Button variant="default" size="lg" onClick={() => editAsNewDraft(draft.id)} data-edit-as-new="">
-            Edit as new message
-          </Button>
-        ) : (
-          <Button
-            variant="default"
-            size="lg"
-            onClick={send}
-            disabled={draft.status._tag === "submitting" || draft.status._tag === "scheduled"}
-            data-send-button=""
-          >
-            {failure === null ? "Send" : "Try again"}
-            <Keys
-              keys={[MOD, "↩"]}
-              className="[&_kbd]:border-transparent [&_kbd]:bg-accent-foreground/15 [&_kbd]:text-accent-foreground"
-            />
-          </Button>
-        )}
-        <span className="mx-2 h-5 w-px bg-hairline" />
-        {editor === null ? null : <FormatBar editor={editor} />}
-        <Tooltip label="Attach files" side="top">
-          <Button variant="ghost" size="icon" aria-label="Attach files" onClick={() => fileInput.current?.click()}>
-            <PaperclipIcon />
-          </Button>
-        </Tooltip>
-        <input
-          ref={fileInput}
-          type="file"
-          multiple
-          hidden
-          onChange={(event) => {
-            void addFilesToDraft(draft.id, [...(event.target.files ?? [])]);
-            event.target.value = "";
+      </FieldRow>
+      <div className="min-h-0 flex-1 overflow-y-auto" data-compose-body="">
+        <div
+          className="flex min-h-editor cursor-text flex-col gap-4 px-5 pt-5.5 pb-7"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) editor?.commands.focus("end");
           }}
+        >
+          <EditorContent editor={editor} />
+          <QuotedFold draft={draft} />
+          <ComposeAttachments draft={draft} />
+        </div>
+      </div>
+      {editor === null ? null : (
+        <ComposerToolbar
+          draft={draft}
+          editor={editor}
+          attempted={attempted}
+          linkOpen={linkOpen}
+          onLinkOpenChange={setLinkOpen}
+          onSend={send}
         />
-        <span className="flex-1" />
-        <Tooltip label="Discard draft" side="top">
-          <Button variant="ghost" size="icon" aria-label="Discard draft" onClick={() => discardDraft(draft.id)}>
-            <Trash2Icon />
-          </Button>
-        </Tooltip>
-      </footer>
+      )}
       {dragging ? (
-        <div className="pointer-events-none absolute -inset-3 flex items-center justify-center rounded-xl border-2 border-accent/60 border-dashed bg-accent-tint font-medium text-[14px] text-accent">
-          Drop files to attach
+        <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-row border-2 border-hairline-strong border-dashed bg-composer/90 text-secondary">
+          Drop files to attach them
         </div>
       ) : null}
     </div>

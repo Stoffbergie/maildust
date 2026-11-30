@@ -53,6 +53,8 @@ export interface ComposeAttachment {
 }
 
 export interface QuotedOriginal {
+  /** The first name of who wrote the message being answered, for the folded line. */
+  readonly author?: string | undefined;
   readonly header: string;
   readonly html: string;
   readonly text: string;
@@ -76,9 +78,9 @@ export type DraftStatus =
 export interface ComposeDraft {
   readonly id: string;
   readonly kind: "new" | ReplyKind;
-  /** The conversation a reply or forward is written in, at the bottom of that conversation. */
+  /** The conversation a reply or forward answers. */
   readonly conversationId: ConversationId | null;
-  /** That conversation's list row when the reply began, to open it again from the outbox. */
+  /** That conversation's list row when the reply began. */
   readonly conversationRow: ConversationSummary | null;
   readonly accountId: AccountId | null;
   readonly fromAddress: string | null;
@@ -228,21 +230,24 @@ function blankDraft(): ComposeDraft {
 
 function openDraft(draft: ComposeDraft) {
   appAtomRegistry.update(draftsAtom, (current) => [...current, draft]);
-  if (draft.conversationId === null) appAtomRegistry.set(openDraftIdAtom, draft.id);
-  else requestReplyFocus(draft.id);
+  showInComposer(draft.id);
 }
 
-/** Asks the inline reply of a conversation to take the keyboard, with the cursor at the end. */
-export const replyFocusAtom = Atom.make<{ readonly draftId: string; readonly serial: number }>({
+/**
+ * Asks the composer to put the cursor where typing should go, and to take any text typed before
+ * it opened. Each request has a new serial so the same draft can ask again.
+ */
+export const composerFocusAtom = Atom.make<{ readonly draftId: string; readonly serial: number }>({
   draftId: "",
   serial: 0,
 }).pipe(Atom.keepAlive);
 
-export function requestReplyFocus(draftId: string) {
-  appAtomRegistry.update(replyFocusAtom, (current) => ({ draftId, serial: current.serial + 1 }));
+function showInComposer(draftId: string) {
+  appAtomRegistry.set(openDraftIdAtom, draftId);
+  appAtomRegistry.update(composerFocusAtom, (current) => ({ draftId, serial: current.serial + 1 }));
 }
 
-/** The reply or forward being written at the bottom of a conversation, if there is one. */
+/** The reply or forward being written to a conversation, if there is one. */
 export function replyDraftFor(
   drafts: ReadonlyArray<ComposeDraft>,
   conversationId: ConversationId,
@@ -285,25 +290,11 @@ export function startNewMessage() {
 }
 
 export function reopenDraft(id: string) {
-  const draft = readDraft(id);
-  if (draft === undefined) return;
-  if (draft.conversationId !== null) {
-    reopenReply(draft);
-    return;
-  }
-  appAtomRegistry.set(openDraftIdAtom, id);
+  if (readDraft(id) === undefined) return;
+  showInComposer(id);
 }
 
-let reopenReply: (draft: ComposeDraft) => void = () => undefined;
-
-/** Lets the view open the conversation a reply belongs to, to show the reply where it was left. */
-export function setReplyOpener(open: (draft: ComposeDraft) => void) {
-  reopenReply = (draft) => {
-    open(draft);
-    requestReplyFocus(draft.id);
-  };
-}
-
+/** Closes the composer and keeps the draft, unless nothing was written in it. */
 export function closeCompose() {
   const id = appAtomRegistry.get(openDraftIdAtom);
   appAtomRegistry.set(openDraftIdAtom, null);
@@ -312,13 +303,32 @@ export function closeCompose() {
   if (draft !== undefined && draft.status._tag === "editing" && isEmpty(draft)) removeDraft(id);
 }
 
+/** Throws a draft away. Undo brings it back as it was. */
 export function discardDraft(id: string) {
+  const draft = readDraft(id);
+  if (draft === undefined) return;
   removeDraft(id);
+  if (isEmpty(draft)) return;
+  const restore = () => {
+    clearUndo(restore);
+    dismissToast(`discard-${id}`);
+    if (readDraft(id) !== undefined) return;
+    appAtomRegistry.update(draftsAtom, (current) => [...current, draft]);
+    showInComposer(id);
+  };
+  setUndo({ label: "Discard", run: restore });
+  showToast({
+    id: `discard-${id}`,
+    title: "Draft discarded",
+    action: { label: "Undo", run: restore },
+  });
 }
 
 function isEmpty(draft: ComposeDraft): boolean {
+  if (draft.kind !== "new") {
+    return draft.text.trim() === "" && draft.attachments.length === 0 && draft.kind !== "forward";
+  }
   return (
-    draft.kind === "new" &&
     draft.to.length === 0 &&
     draft.cc.length === 0 &&
     draft.bcc.length === 0 &&
@@ -335,9 +345,7 @@ function prefixedSubject(subject: string, prefix: "Re:" | "Fwd:"): string {
 }
 
 function ownAddresses(): ReadonlyArray<string> {
-  return allAccounts().flatMap((account) =>
-    account.identities.map((identity) => identity.address),
-  );
+  return allAccounts().flatMap((account) => account.identities.map((identity) => identity.address));
 }
 
 function withoutAddresses(
@@ -361,6 +369,12 @@ function originalBody(detail: MessageDetail): { readonly html: string; readonly 
   return { html, text };
 }
 
+function firstName(address: Address): string {
+  const name = displayName(address);
+  if (name.includes("@")) return name.slice(0, name.indexOf("@"));
+  return name.split(" ")[0] ?? name;
+}
+
 function quoteFor(kind: ReplyKind, detail: MessageDetail): QuotedOriginal {
   const { summary } = detail;
   const body = originalBody(detail);
@@ -375,6 +389,7 @@ function quoteFor(kind: ReplyKind, detail: MessageDetail): QuotedOriginal {
       ...(detail.cc.length > 0 ? [`Cc: ${formatAddressList(detail.cc)}`] : []),
     ];
     return {
+      author: firstName(summary.from),
       header: "Forwarded message",
       html: `<div>${lines.map(escapeHtml).join("<br>")}</div><br>${body.html}`,
       text: `${lines.join("\n")}\n\n${body.text}`,
@@ -382,6 +397,7 @@ function quoteFor(kind: ReplyKind, detail: MessageDetail): QuotedOriginal {
   }
   const header = `On ${sentAt}, ${formatAddress(summary.from)} wrote:`;
   return {
+    author: firstName(summary.from),
     header,
     html: `<div>${escapeHtml(header)}</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">${body.html}</blockquote>`,
     text: `${header}\n${quoteText(body.text)}`,
@@ -408,14 +424,14 @@ function sendingAccountFor(detail: MessageDetail): SenderChoice | null {
 }
 
 /**
- * Starts a reply, reply all or forward at the bottom of the message's conversation, threaded with
- * its headers. A reply already being written there is picked up instead.
+ * Opens the composer on a reply, reply all or forward, threaded with the message's headers. A
+ * reply already being written to that conversation is picked up instead.
  */
 export function startReply(kind: ReplyKind, detail: MessageDetail, row: ConversationSummary) {
   const { summary } = detail;
   const existing = replyDraftFor(appAtomRegistry.get(draftsAtom), summary.conversationId);
   if (existing !== undefined) {
-    requestReplyFocus(existing.id);
+    showInComposer(existing.id);
     return;
   }
   const sender = sendingAccountFor(detail);
@@ -715,7 +731,9 @@ export async function sendDraft(draftId: string) {
   if (draft.status._tag !== "editing" && draft.status._tag !== "failed") return;
   const sendId = SendId.make(randomId());
   rememberSender(draft);
-  updateDraft(draftId, { status: { _tag: "scheduled", sendId, sendAt: Date.now() + UNDO_SEND_MILLIS } });
+  updateDraft(draftId, {
+    status: { _tag: "scheduled", sendId, sendAt: Date.now() + UNDO_SEND_MILLIS },
+  });
   closeIfOpen(draftId);
   if ((await persistDrafts()) === "failed") {
     failDraft(draftId, "Couldn't save the message before sending, so it was not sent. Try again.");

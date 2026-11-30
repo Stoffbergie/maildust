@@ -7,7 +7,7 @@ function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
   return (
     <kbd
       className={cn(
-        "pointer-events-none inline-flex h-[19px] min-w-[19px] select-none items-center justify-center rounded-[5px] border border-hairline bg-key px-1 font-medium font-sans text-[12px] text-muted-foreground leading-none",
+        "pointer-events-none inline-flex h-[19px] min-w-[19px] select-none items-center justify-center rounded-[5px] border border-hairline bg-soft px-1 font-medium text-label text-secondary leading-none",
         className,
       )}
       data-slot="kbd"
@@ -27,7 +27,13 @@ function KbdGroup({ className, ...props }: React.ComponentProps<"span">) {
 }
 
 /** A shortcut: its keys pressed together, as keycaps. */
-function Keys({ keys, className }: { readonly keys: ReadonlyArray<string>; readonly className?: string }) {
+function Keys({
+  keys,
+  className,
+}: {
+  readonly keys: ReadonlyArray<string>;
+  readonly className?: string;
+}) {
   return (
     <KbdGroup className={className}>
       {keys.map((key) => (

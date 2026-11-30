@@ -1,5 +1,6 @@
 import { Atom } from "effect/reactivity";
 
+import { readStored, writeStored } from "../lib/storage";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
 export type PaletteMode = "commands" | "move";
@@ -23,22 +24,28 @@ export function setShortcutsOpen(open: boolean) {
   appAtomRegistry.set(shortcutsOpenAtom, open);
 }
 
-/** The places panel that slides in from the left. `edge` means the pointer opened it. */
-export const navPanelAtom = Atom.make<"closed" | "keyboard" | "edge">("closed").pipe(
+const SIDEBAR_KEY = "mailbridge:sidebar-collapsed";
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === "boolean";
+}
+
+/** Whether the sidebar is folded away. The choice is remembered across launches. */
+export const sidebarCollapsedAtom = Atom.make(readStored(SIDEBAR_KEY, false, isBoolean)).pipe(
   Atom.keepAlive,
 );
 
-export function openNavPanel(how: "keyboard" | "edge") {
-  appAtomRegistry.set(navPanelAtom, how);
+export function toggleSidebar() {
+  const collapsed = !appAtomRegistry.get(sidebarCollapsedAtom);
+  appAtomRegistry.set(sidebarCollapsedAtom, collapsed);
+  writeStored(SIDEBAR_KEY, collapsed);
 }
 
-export function closeNavPanel() {
-  appAtomRegistry.set(navPanelAtom, "closed");
-}
+/** Whether every account is listed in the sidebar, not only the first few. */
+export const accountsExpandedAtom = Atom.make(false).pipe(Atom.keepAlive);
 
-export function toggleNavPanel() {
-  const open = appAtomRegistry.get(navPanelAtom) !== "closed";
-  appAtomRegistry.set(navPanelAtom, open ? "closed" : "keyboard");
+export function toggleAccountsExpanded() {
+  appAtomRegistry.update(accountsExpandedAtom, (expanded) => !expanded);
 }
 
 /** Set after G while the next letter picks where to go. */

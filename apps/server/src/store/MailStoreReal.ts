@@ -341,9 +341,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const getMessageDetail = Effect.fn("MailStoreReal.getMessageDetail")(function* (
-    ref: MessageRef,
-  ) {
+  const getMessageDetail = Effect.fn("MailStoreReal.getMessageDetail")(function* (ref: MessageRef) {
     const located = yield* locateOrFail(ref);
     const parsed = yield* readParsed(located);
     if (parsed === null) return yield* database.use((store) => detailFromIndex(store, located));

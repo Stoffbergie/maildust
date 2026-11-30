@@ -33,9 +33,12 @@ const layerHttpServer = Layer.unwrap(
 );
 
 /** The request logger is off because socket URLs carry the launch token. */
-const layerRoutes = HttpRouter.serve(Layer.mergeAll(Ws.layer, layerHealth, layerSenderIconStandIn), {
-  disableLogger: true,
-});
+const layerRoutes = HttpRouter.serve(
+  Layer.mergeAll(Ws.layer, layerHealth, layerSenderIconStandIn),
+  {
+    disableLogger: true,
+  },
+);
 
 export const layer = (bootstrap: ServerBootstrap | undefined) =>
   layerRoutes.pipe(

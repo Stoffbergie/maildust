@@ -366,7 +366,11 @@ interface SearchRequest {
   readonly filters?: SearchFilters | undefined;
 }
 
-function searchPlan(store: OpenMailStore, catalog: MailboxCatalog, input: SearchRequest): Plan | null {
+function searchPlan(
+  store: OpenMailStore,
+  catalog: MailboxCatalog,
+  input: SearchRequest,
+): Plan | null {
   const pattern = likePattern(input.query);
   const matchers: Array<Filter> = [];
   const candidates: Array<Filter> = [];
@@ -591,7 +595,13 @@ export function listConversationPage(
   page: PageRequest,
 ): ConversationPage {
   const plan = scopePlan(catalog, scope);
-  return conversationPage(store, catalog, plan, { filters: plan.filters, matches: () => true }, page);
+  return conversationPage(
+    store,
+    catalog,
+    plan,
+    { filters: plan.filters, matches: () => true },
+    page,
+  );
 }
 
 export function searchConversationPage(

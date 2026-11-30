@@ -105,7 +105,8 @@ function propertyValue(value: unknown): unknown {
 
 function stringsIn(value: unknown): ReadonlyArray<string> {
   if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.filter((entry): entry is string => typeof entry === "string");
+  if (Array.isArray(value))
+    return value.filter((entry): entry is string => typeof entry === "string");
   return [];
 }
 

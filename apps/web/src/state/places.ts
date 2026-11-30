@@ -6,6 +6,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { visibleMailboxesAtom } from "./mail";
 import { accounts } from "./mailData";
 import {
+  PLACE_NAMES,
   type PlaceKind,
   type ScopeKey,
   currentScopeAtom,
@@ -86,6 +87,94 @@ export function moveSplit(delta: number) {
   const index = splits.findIndex((split) => split.scopeKey === current);
   const next = splits[(index + delta + splits.length) % splits.length];
   if (next !== undefined) selectScope(next.scopeKey);
+}
+
+/** Short, distinct names for the accounts. */
+export const accountNamesAtom = Atom.make((get) =>
+  shortAccountNames(get(accounts.atom).value ?? []),
+);
+
+/** Every address the owner sends from, lower-cased, to tell their own messages apart. */
+export const ownAddressesAtom = Atom.make((get): ReadonlySet<string> => {
+  const everyAccount = get(accounts.atom).value ?? [];
+  return new Set(
+    everyAccount.flatMap((account) =>
+      account.identities.map((identity) => identity.address.trim().toLowerCase()),
+    ),
+  );
+});
+
+export interface PlaceEntry {
+  readonly place: PlaceKind;
+  readonly label: string;
+  readonly count: number;
+  /** Whether the count is unread mail, drawn in amber, rather than a quiet total. */
+  readonly countIsUnread: boolean;
+}
+
+function totalIn(mailboxes: ReadonlyArray<Mailbox>, role: Mailbox["role"]): number {
+  return mailboxes
+    .filter((mailbox) => mailbox.role === role)
+    .reduce((total, mailbox) => total + mailbox.totalCount, 0);
+}
+
+/** The five places with their counts: Inbox counts unread mail, Drafts counts drafts. */
+export const placeEntriesAtom = Atom.make((get): ReadonlyArray<PlaceEntry> => {
+  const allMailboxes = get(visibleMailboxesAtom).value ?? [];
+  return NAV_PLACES.map((place) => {
+    if (place === "inbox") {
+      return {
+        place,
+        label: PLACE_NAMES.inbox,
+        count: unreadIn(allMailboxes, null),
+        countIsUnread: true,
+      };
+    }
+    if (place === "drafts") {
+      return {
+        place,
+        label: PLACE_NAMES.drafts,
+        count: totalIn(allMailboxes, "drafts"),
+        countIsUnread: false,
+      };
+    }
+    return { place, label: PLACE_NAMES[place], count: 0, countIsUnread: false };
+  });
+});
+
+export interface AccountEntry {
+  readonly accountId: AccountId;
+  readonly label: string;
+  readonly unread: number;
+}
+
+/** Every account that receives mail, with its unread inbox count. */
+export const accountEntriesAtom = Atom.make((get): ReadonlyArray<AccountEntry> => {
+  const everyAccount = get(accounts.atom).value ?? [];
+  const allMailboxes = get(visibleMailboxesAtom).value ?? [];
+  const names = get(accountNamesAtom);
+  return everyAccount
+    .filter((account) => account.kind !== "local")
+    .map((account) => ({
+      accountId: account.id,
+      label: names.get(account.id) ?? account.name,
+      unread: unreadIn(allMailboxes, account.id),
+    }));
+});
+
+/**
+ * Narrows the place on screen to one account, or widens it back to every account when that
+ * account is already the one shown. From a single mailbox it goes to that account's Inbox.
+ */
+export function chooseAccount(accountId: AccountId) {
+  const current = appAtomRegistry.get(currentScopeAtom);
+  const location = locationOf(current);
+  if (location._tag === "mailbox") {
+    selectScope(placeScopeKey("inbox", accountId));
+    return;
+  }
+  const next = location.accountId === accountId ? null : accountId;
+  selectScope(withAccount(current, next));
 }
 
 /** Goes to a place across every account. */

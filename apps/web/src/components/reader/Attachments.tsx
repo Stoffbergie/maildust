@@ -2,7 +2,6 @@ import type { AttachmentMeta, MessageRef } from "@mailbridge/contracts";
 import {
   CloudDownloadIcon,
   DownloadIcon,
-  EyeIcon,
   FileArchiveIcon,
   FileIcon,
   FileImageIcon,
@@ -12,24 +11,28 @@ import {
 
 import { deliverAttachment } from "~/lib/attachments";
 import { isDesktop } from "~/lib/desktop";
-import { cn, formatFileSize } from "~/lib/utils";
+import { formatFileSize } from "~/lib/utils";
 
+import { ICON } from "../ui/icons";
 import { Tooltip } from "../ui/tooltip";
 
-function FileTypeIcon({ mimeType }: { readonly mimeType: string }) {
-  const className = "size-4.5 shrink-0 text-accent";
-  if (mimeType.startsWith("image/")) return <FileImageIcon className={className} />;
+export function FileTypeIcon({ mimeType }: { readonly mimeType: string }) {
+  const props = { ...ICON, className: "shrink-0 text-icon", "aria-hidden": true };
+  if (mimeType.startsWith("image/")) return <FileImageIcon {...props} />;
   if (mimeType === "application/pdf" || mimeType.startsWith("text/")) {
-    return <FileTextIcon className={className} />;
+    return <FileTextIcon {...props} />;
   }
   if (mimeType.includes("spreadsheet") || mimeType.includes("excel") || mimeType.includes("csv")) {
-    return <FileSpreadsheetIcon className={className} />;
+    return <FileSpreadsheetIcon {...props} />;
   }
   if (mimeType.includes("zip") || mimeType.includes("compressed")) {
-    return <FileArchiveIcon className={className} />;
+    return <FileArchiveIcon {...props} />;
   }
-  return <FileIcon className={className} />;
+  return <FileIcon {...props} />;
 }
+
+const CHIP_CLASS =
+  "group relative flex h-attachment min-w-0 max-w-80 items-center gap-2.5 rounded-row bg-soft pr-3.5 pl-2.75";
 
 function AttachmentChip({
   message,
@@ -38,67 +41,53 @@ function AttachmentChip({
   readonly message: MessageRef;
   readonly attachment: AttachmentMeta;
 }) {
+  const size = formatFileSize(attachment.size);
   if (!attachment.isDownloaded) {
     return (
-      <Tooltip label="Apple Mail hasn't downloaded this attachment yet. It will appear once Mail syncs it.">
-        <div
-          className="flex h-11 min-w-0 max-w-64 items-center gap-2.5 rounded-lg border border-hairline border-dashed px-2.5 text-muted-foreground"
-          data-attachment="not-downloaded"
-        >
-          <CloudDownloadIcon className="size-4.5 shrink-0" />
-          <div className="flex min-w-0 flex-col">
-            <span className="truncate text-[13px]">{attachment.fileName}</span>
-            <span className="text-[12.5px]">Not downloaded · {formatFileSize(attachment.size)}</span>
-          </div>
+      <Tooltip label="Apple Mail hasn't downloaded this yet. It appears once Mail has it.">
+        <div className={CHIP_CLASS} data-attachment="not-downloaded">
+          <CloudDownloadIcon {...ICON} className="shrink-0 text-muted" aria-hidden="true" />
+          <span className="min-w-0 truncate text-secondary">{attachment.fileName}</span>
+          <span className="tabular shrink-0 text-meta text-muted">{size}</span>
         </div>
       </Tooltip>
     );
   }
   return (
-    <div
-      className="group flex h-11 min-w-0 max-w-64 items-center rounded-lg border border-hairline bg-background hover:bg-hover dark:bg-white/[0.03]"
-      data-attachment="ready"
-    >
+    <div className={CHIP_CLASS} data-attachment="ready">
       <button
         type="button"
         onClick={() => void deliverAttachment(message, attachment, "open")}
-        className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-2.5 text-left outline-none"
+        onKeyDown={(event) => {
+          if (event.key !== " " || !isDesktop()) return;
+          event.preventDefault();
+          void deliverAttachment(message, attachment, "quickLook");
+        }}
+        className="absolute inset-0 rounded-row outline-none focus-visible:outline-2"
         aria-label={`Open ${attachment.fileName}`}
-      >
-        <FileTypeIcon mimeType={attachment.mimeType} />
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate text-[13px]">{attachment.fileName}</span>
-          <span className="text-[12.5px] text-muted-foreground">{formatFileSize(attachment.size)}</span>
-        </span>
-      </button>
-      {isDesktop() ? (
-        <Tooltip label="Quick Look">
+      />
+      <FileTypeIcon mimeType={attachment.mimeType} />
+      <span className="pointer-events-none min-w-0 truncate text-fg-body">
+        {attachment.fileName}
+      </span>
+      <span className="relative flex shrink-0 items-center justify-end">
+        <span className="tabular text-meta text-secondary group-hover:invisible">{size}</span>
+        <Tooltip label="Save to Downloads">
           <button
             type="button"
-            onClick={() => void deliverAttachment(message, attachment, "quickLook")}
-            aria-label={`Quick Look ${attachment.fileName}`}
-            className="ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+            onClick={() => void deliverAttachment(message, attachment, "save")}
+            aria-label={`Save ${attachment.fileName}`}
+            className="invisible absolute -right-1.5 flex size-7 items-center justify-center rounded-button text-icon outline-none hover:bg-chip hover:text-fg focus-visible:visible group-hover:visible"
           >
-            <EyeIcon className="size-3.5" />
+            <DownloadIcon size={15} strokeWidth={2.2} />
           </button>
         </Tooltip>
-      ) : null}
-      <Tooltip label="Save to Downloads">
-        <button
-          type="button"
-          onClick={() => void deliverAttachment(message, attachment, "save")}
-          aria-label={`Save ${attachment.fileName}`}
-          className={cn(
-            "mr-1.5 ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100",
-          )}
-        >
-          <DownloadIcon className="size-3.5" />
-        </button>
-      </Tooltip>
+      </span>
     </div>
   );
 }
 
+/** A message's files: one quiet chip each. Clicking opens it; saving appears on hover. */
 export function Attachments({
   message,
   attachments,
@@ -109,7 +98,7 @@ export function Attachments({
   const shown = attachments.filter((attachment) => !attachment.isInline);
   if (shown.length === 0) return null;
   return (
-    <div className="mt-4 flex flex-wrap gap-2" data-attachments="">
+    <div className="flex flex-wrap gap-2.5 pt-6.5" data-attachments="">
       {shown.map((attachment) => (
         <AttachmentChip key={attachment.id} message={message} attachment={attachment} />
       ))}

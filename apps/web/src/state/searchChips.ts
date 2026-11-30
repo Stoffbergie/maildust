@@ -45,7 +45,8 @@ function rankedSenders(rows: ReadonlyArray<ConversationSummary>) {
 
 function rankedAccounts(rows: ReadonlyArray<ConversationSummary>): ReadonlyArray<AccountId> {
   const counts = new Map<AccountId, number>();
-  for (const row of rows) counts.set(row.latest.accountId, (counts.get(row.latest.accountId) ?? 0) + 1);
+  for (const row of rows)
+    counts.set(row.latest.accountId, (counts.get(row.latest.accountId) ?? 0) + 1);
   return [...counts.entries()]
     .toSorted((left, right) => right[1] - left[1])
     .map(([accountId]) => accountId);
@@ -74,7 +75,8 @@ export const searchChipsAtom = Atom.make((get): ReadonlyArray<SearchChip> => {
       senders.push({ address, name: address });
     }
   }
-  const accountIds = everyAccount.length > 1 ? rankedAccounts(baseRows).slice(0, MAX_ACCOUNT_CHIPS) : [];
+  const accountIds =
+    everyAccount.length > 1 ? rankedAccounts(baseRows).slice(0, MAX_ACCOUNT_CHIPS) : [];
   if (search.accountId !== null && !accountIds.includes(search.accountId)) {
     accountIds.push(search.accountId);
   }

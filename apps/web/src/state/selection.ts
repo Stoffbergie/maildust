@@ -12,13 +12,7 @@ import { visibleListFamily, hasMore, loadMore } from "./lists";
 import { engineStatusAtom } from "./mail";
 import { isMoveAction } from "./pending";
 import { prefetchConversation } from "./reader";
-import {
-  type ListKey,
-  type ScopeKey,
-  currentScopeAtom,
-  listKeyFor,
-  memberSummary,
-} from "./scopes";
+import { type ListKey, type ScopeKey, currentScopeAtom, listKeyFor, memberSummary } from "./scopes";
 import { endSearch, isSearching, searchAtom, searchFiltersOf } from "./search";
 
 export { currentScopeAtom };
@@ -57,8 +51,18 @@ export const selectionAtom = Atom.make<Selection>({
   anchorId: null,
 }).pipe(Atom.keepAlive);
 
-/** The conversation open in the reader, as it looked when it was opened, or null in the list. */
-export const readingAtom = Atom.make<ConversationSummary | null>(null).pipe(Atom.keepAlive);
+/** The conversation open in the message pane, as it looked when opened, and the list it came from. */
+export interface OpenConversation {
+  readonly row: ConversationSummary;
+  readonly listKey: ListKey;
+}
+
+/**
+ * The open conversation. A message is always open: choosing a place or finishing a search opens
+ * the list's first conversation, and moving one away opens the next. It is null only while the
+ * list it would come from is empty.
+ */
+export const openConversationAtom = Atom.make<OpenConversation | null>(null).pipe(Atom.keepAlive);
 
 export interface ResolvedSelection {
   readonly listKey: ListKey;
@@ -137,29 +141,34 @@ function markOpened(row: ConversationSummary) {
   );
 }
 
-/** Opens a conversation in place of the list and marks it read, the way Mail does. */
+/** Opens a conversation in the message pane and marks it read, the way Mail does. */
 export function openConversation(row: ConversationSummary) {
   focusRow(row);
-  appAtomRegistry.set(readingAtom, row);
+  const { listKey } = readResolved();
+  appAtomRegistry.set(openConversationAtom, { row, listKey });
   markOpened(row);
 }
 
+/** Opens the row the keyboard is on, when it is not already the open one. */
 export function openFocused() {
   const { focus, rows } = readResolved();
   const target = focus ?? rows[0];
   if (target !== undefined) openConversation(target);
 }
 
-/** Back to the list, on the row that was open. */
-export function closeConversation() {
-  appAtomRegistry.set(readingAtom, null);
+export function openRowId(): ConversationId | null {
+  return appAtomRegistry.get(openConversationAtom)?.row.conversationId ?? null;
 }
 
-export function isReading(): boolean {
-  return appAtomRegistry.get(readingAtom) !== null;
+function closeConversation() {
+  appAtomRegistry.set(openConversationAtom, null);
 }
 
-function pick(listKey: ListKey, picked: ReadonlySet<ConversationId>, anchorId: ConversationId | null) {
+function pick(
+  listKey: ListKey,
+  picked: ReadonlySet<ConversationId>,
+  anchorId: ConversationId | null,
+) {
   appAtomRegistry.update(selectionAtom, (current) => ({
     ...current,
     pickedList: picked.size === 0 ? null : listKey,
@@ -182,7 +191,9 @@ export function extendPickedTo(row: ConversationSummary) {
   const { listKey, rows, focus } = readResolved();
   const anchorId = appAtomRegistry.get(selectionAtom).anchorId ?? focus?.conversationId ?? null;
   const anchorIndex = rows.findIndex((candidate) => candidate.conversationId === anchorId);
-  const targetIndex = rows.findIndex((candidate) => candidate.conversationId === row.conversationId);
+  const targetIndex = rows.findIndex(
+    (candidate) => candidate.conversationId === row.conversationId,
+  );
   if (anchorIndex === -1 || targetIndex === -1) {
     togglePicked(row);
     return;
@@ -195,8 +206,8 @@ export function extendPickedTo(row: ConversationSummary) {
 }
 
 /**
- * Moves the keyboard to the next or previous conversation. While reading, the next one opens in
- * place; with `extend`, the rows passed over join the selection.
+ * Opens the next or previous conversation. With `extend`, the keyboard moves without opening and
+ * the rows passed over join the selection.
  */
 export function moveFocus(delta: number, extend = false) {
   const { rows, focusIndex } = readResolved();
@@ -210,16 +221,14 @@ export function moveFocus(delta: number, extend = false) {
     extendPickedTo(next);
     return;
   }
-  if (isReading()) openConversation(next);
-  else focusRow(next);
+  openConversation(next);
 }
 
 export function moveFocusToEdge(edge: "first" | "last") {
   const { rows } = readResolved();
   const target = edge === "first" ? rows[0] : rows.at(-1);
   if (target === undefined) return;
-  if (isReading()) openConversation(target);
-  else focusRow(target);
+  openConversation(target);
 }
 
 export function selectAll() {
@@ -236,20 +245,71 @@ export function hasPicked(): boolean {
   return readResolved().picked.size > 0;
 }
 
-/** Changes place or split. The new list comes back on the row it was left on. */
+/**
+ * Changes place or account. The new list opens on the row it was left on, or its first, as soon
+ * as it has rows.
+ */
 export function selectScope(scopeKey: ScopeKey) {
   endSearch();
-  closeConversation();
   clearPicked();
   appAtomRegistry.set(currentScopeAtom, scopeKey);
+}
+
+/**
+ * Ends a search. A result that is open stays open when the list being returned to has it too;
+ * otherwise that list's own conversation opens again.
+ */
+export function leaveSearch() {
+  const open = appAtomRegistry.get(openConversationAtom);
+  endSearch();
+  if (open === null) return;
+  const { rows, listKey } = readResolved();
+  const stillThere = rows.find((row) => row.conversationId === open.row.conversationId);
+  if (stillThere === undefined) return;
+  setFocus(listKey, stillThere.conversationId);
+  appAtomRegistry.set(openConversationAtom, { row: open.row, listKey });
+}
+
+/** Finishes a search by opening its first result. */
+export function finishSearch() {
+  const { rows } = readResolved();
+  const first = rows[0];
+  if (first !== undefined) openConversation(first);
+}
+
+/**
+ * Keeps a conversation open: whenever the list on screen is not a search and the open
+ * conversation came from another list, the list's own conversation opens as soon as it has one,
+ * and an empty list leaves the message pane empty.
+ */
+export function startKeepingConversationOpen(): () => void {
+  const run = () => {
+    if (isSearching(appAtomRegistry.get(searchAtom))) return;
+    const resolved = readResolved();
+    const open = appAtomRegistry.get(openConversationAtom);
+    if (open !== null && open.listKey === resolved.listKey) return;
+    if (resolved.focus !== null) {
+      openConversation(resolved.focus);
+      return;
+    }
+    const list = appAtomRegistry.get(visibleListFamily(resolved.listKey));
+    if (list.status === "ready" && list.rows.length === 0 && open !== null) closeConversation();
+  };
+  const check = () => queueMicrotask(run);
+  const unsubscribe = appAtomRegistry.subscribe(resolvedSelectionAtom, check);
+  run();
+  return unsubscribe;
 }
 
 /** The rows an action applies to: the picked ones, or the one the keyboard is on. */
 export function targetRows(): ReadonlyArray<ConversationSummary> {
   const { rows, picked, focus } = readResolved();
   if (picked.size > 0) return rows.filter((row) => picked.has(row.conversationId));
-  const reading = appAtomRegistry.get(readingAtom);
-  if (reading !== null) return [focus?.conversationId === reading.conversationId ? focus : reading];
+  const open = appAtomRegistry.get(openConversationAtom);
+  if (open !== null) {
+    const current = rows.find((row) => row.conversationId === open.row.conversationId);
+    return [current ?? open.row];
+  }
   return focus === null ? [] : [focus];
 }
 
@@ -306,7 +366,10 @@ function doneLabel(action: MessageAction, count: number): string | undefined {
  * Acts on the picked rows or the focused one. Moving conversations away moves the keyboard on
  * to the next one first, and keeps the reader open on it, so the next step is already there.
  */
-export function actOnRows(action: MessageAction, explicitRows?: ReadonlyArray<ConversationSummary>) {
+export function actOnRows(
+  action: MessageAction,
+  explicitRows?: ReadonlyArray<ConversationSummary>,
+) {
   const rows = explicitRows ?? targetRows();
   const targets = messagesFor(action, rows);
   if (targets.length === 0) return;
@@ -318,10 +381,8 @@ export function actOnRows(action: MessageAction, explicitRows?: ReadonlyArray<Co
     if (next === null) {
       setFocus(listKey, null);
       closeConversation();
-    } else if (isReading()) {
-      openConversation(next);
     } else {
-      focusRow(next);
+      openConversation(next);
     }
   }
   const label = doneLabel(action, rows.length);

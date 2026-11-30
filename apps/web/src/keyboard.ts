@@ -1,28 +1,25 @@
-import { appliesIn, commandById, type CommandContext, hasConversationTarget } from "./commands";
+import { commandById, hasConversationTarget, replyToFocused } from "./commands";
 import { revealListRow } from "./lib/listReveal";
 import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { openDraftIdAtom } from "./state/compose";
 import { GO_KEYS, goToPlace } from "./state/places";
+import { searchAtom } from "./state/search";
 import { searchChipsAtom } from "./state/searchChips";
-import { endSearch, searchAtom } from "./state/search";
 import {
   clearPicked,
-  closeConversation,
   hasPicked,
-  readingAtom,
+  leaveSearch,
+  openRowId,
   resolvedSelectionAtom,
 } from "./state/selection";
-import { addToTypeAhead, beginTypeAhead, eraseFromTypeAhead, isTypingAhead } from "./state/typeAhead";
 import {
-  fromPickerAtom,
-  goPrefixAtom,
-  navPanelAtom,
-  paletteAtom,
-  setGoPrefix,
-  shortcutsOpenAtom,
-} from "./state/ui";
-import { replyToFocused } from "./commands";
+  addToTypeAhead,
+  beginTypeAhead,
+  eraseFromTypeAhead,
+  isTypingAhead,
+} from "./state/typeAhead";
+import { goPrefixAtom, paletteAtom, setGoPrefix, shortcutsOpenAtom } from "./state/ui";
 
 const GO_PREFIX_MILLIS = 1_500;
 
@@ -37,15 +34,9 @@ function overlayOpen(): boolean {
   return (
     appAtomRegistry.get(paletteAtom).open ||
     appAtomRegistry.get(shortcutsOpenAtom) ||
-    appAtomRegistry.get(navPanelAtom) !== "closed" ||
-    appAtomRegistry.get(fromPickerAtom) !== null ||
     appAtomRegistry.get(openDraftIdAtom) !== null ||
     document.querySelector("[role=menu]") !== null
   );
-}
-
-function currentContext(): CommandContext {
-  return appAtomRegistry.get(readingAtom) === null ? "list" : "reading";
 }
 
 function revealFocusedRow() {
@@ -55,7 +46,6 @@ function revealFocusedRow() {
 function run(event: KeyboardEvent, commandId: string) {
   const command = commandById(commandId);
   if (command === undefined) return;
-  if (!appliesIn(command, currentContext())) return;
   if (command.needsConversation === true && !hasConversationTarget()) return;
   event.preventDefault();
   command.run();
@@ -69,6 +59,7 @@ const PLAIN_KEYS: Readonly<Record<string, string>> = {
   x: "pick",
   e: "done",
   "#": "trash",
+  "!": "junk",
   Backspace: "trash",
   Delete: "trash",
   s: "toggle-flag",
@@ -79,15 +70,20 @@ const PLAIN_KEYS: Readonly<Record<string, string>> = {
   r: "reply",
   a: "reply-all",
   f: "forward",
-  m: "places",
+  m: "toggle-sidebar",
   "/": "search",
-  "?": "shortcuts",
+};
+
+const SHIFT_KEYS: Readonly<Record<string, string>> = {
+  J: "extend-down",
+  K: "extend-up",
 };
 
 const MOD_KEYS: Readonly<Record<string, string>> = {
   n: "compose",
   z: "undo",
   a: "select-all",
+  "\\": "toggle-sidebar",
   ArrowUp: "first",
   ArrowDown: "last",
 };
@@ -121,12 +117,10 @@ function handleEscape(event: KeyboardEvent): boolean {
     clearPicked();
     return true;
   }
-  if (appAtomRegistry.get(readingAtom) !== null) {
-    closeConversation();
+  if (appAtomRegistry.get(searchAtom).active) {
+    leaveSearch();
     revealFocusedRow();
-    return true;
   }
-  if (appAtomRegistry.get(searchAtom).active) endSearch();
   return true;
 }
 
@@ -145,6 +139,15 @@ function handleTab(event: KeyboardEvent): boolean {
   return true;
 }
 
+/** Enter opens the selected row when it is not the open one, and otherwise replies to all. */
+function handleEnter(event: KeyboardEvent): boolean {
+  if (event.key !== "Enter") return false;
+  const { focus } = appAtomRegistry.get(resolvedSelectionAtom);
+  const focusIsOpen = focus === null || focus.conversationId === openRowId();
+  run(event, focusIsOpen ? "reply-all" : "open");
+  return true;
+}
+
 function handleSearchChip(event: KeyboardEvent): boolean {
   if (!/^[1-9]$/.test(event.key)) return false;
   const chip = appAtomRegistry.get(searchChipsAtom)[Number(event.key) - 1];
@@ -156,11 +159,13 @@ function handleSearchChip(event: KeyboardEvent): boolean {
 
 /**
  * Typing to reply. A capital letter, typed with Shift and nothing else, starts a sentence: it
- * opens the reply with that letter in it. Lowercase letters stay single-key shortcuts, and Shift
- * with a symbol (# or ?) is a shortcut too. Every key after the first goes into the reply.
+ * opens the composer with that letter in it. Lowercase letters stay single-key shortcuts, and
+ * Shift with a symbol (#, !) or with J and K, which extend the selection, is a shortcut too.
+ * Every key after the first goes into the reply.
  */
 function isSentenceStart(event: KeyboardEvent): boolean {
   if (event.altKey || event.ctrlKey || event.metaKey) return false;
+  if (SHIFT_KEYS[event.key] !== undefined) return false;
   return event.key.length === 1 && /^\p{Lu}$/u.test(event.key);
 }
 
@@ -187,7 +192,7 @@ function handleTypeAhead(event: KeyboardEvent): boolean {
   return true;
 }
 
-/** The app's keyboard map. Dialogs, panels and text fields keep their own keys. */
+/** The app's keyboard map. Dialogs, menus and text fields keep their own keys. */
 export function handleGlobalKeyDown(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing) return;
   const mod = isMac ? event.metaKey : event.ctrlKey;
@@ -210,11 +215,13 @@ export function handleGlobalKeyDown(event: KeyboardEvent) {
   if (handleEscape(event)) return;
   if (handleTab(event)) return;
   if (handleArrows(event)) return;
-  if (event.key === "Enter") {
-    run(event, currentContext() === "list" ? "open" : "reply-all");
+  if (handleEnter(event)) return;
+  if (handleSearchChip(event)) return;
+  const shifted = event.shiftKey ? SHIFT_KEYS[event.key] : undefined;
+  if (shifted !== undefined) {
+    run(event, shifted);
     return;
   }
-  if (handleSearchChip(event)) return;
   if (handleTypeToReply(event)) return;
   if (!event.shiftKey && key === "g") {
     event.preventDefault();

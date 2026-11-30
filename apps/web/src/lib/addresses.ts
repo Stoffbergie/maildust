@@ -87,14 +87,15 @@ export function initials(address: Address): string {
   return `${first}${second}`.toUpperCase();
 }
 
-const AVATAR_HUES = [255, 200, 160, 120, 30, 340, 290, 60];
+const TINT_COUNT = 10;
 
-export function avatarHue(address: Address): number {
+/** One of the ten monogram tints, chosen from the address so a sender always gets the same one. */
+export function tintIndex(address: Address): number {
   let hash = 0;
   for (const character of address.address.toLowerCase()) {
     hash = (hash * 31 + character.charCodeAt(0)) | 0;
   }
-  return AVATAR_HUES[Math.abs(hash) % AVATAR_HUES.length] ?? 255;
+  return Math.abs(hash) % TINT_COUNT;
 }
 
 export function sameAddress(left: string, right: string): boolean {

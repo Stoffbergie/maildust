@@ -2,7 +2,11 @@ import { type CxOptions, cx } from "class-variance-authority";
 import { extendTailwindMerge } from "tailwind-merge";
 
 const twMerge = extendTailwindMerge({
-  extend: { theme: { text: ["2xs", "3xs"] } },
+  extend: {
+    theme: {
+      text: ["title", "subject", "body", "ui", "meta", "label", "mono-20", "mono-28", "mono-36"],
+    },
+  },
 });
 
 export function cn(...inputs: CxOptions) {
@@ -10,7 +14,7 @@ export function cn(...inputs: CxOptions) {
 }
 
 const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+const WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const MONTH_DAY_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const FULL_DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
   year: "2-digit",
@@ -34,6 +38,39 @@ function startOfDay(date: Date): number {
 
 /** Mail's list style: a time today, "Yesterday", a weekday this week, then a short date. */
 export function formatListDate(isoDate: string, now: Date = new Date()): string {
+  const date = new Date(isoDate);
+  const daysAgo = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MILLIS);
+  if (daysAgo <= 0) return TIME_FORMAT.format(date);
+  if (daysAgo === 1) return "Yesterday";
+  if (daysAgo < 7) return WEEKDAY_FORMAT.format(date);
+  if (date.getFullYear() === now.getFullYear()) return MONTH_DAY_FORMAT.format(date);
+  return FULL_DATE_FORMAT.format(date);
+}
+
+const READER_DAY_FORMAT = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
+const READER_DAY_YEAR_FORMAT = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+/** The open message's date: "Today, 4:53 PM", "Yesterday, 9:10 AM", then the day and time. */
+export function formatReaderDate(isoDate: string, now: Date = new Date()): string {
+  const date = new Date(isoDate);
+  const daysAgo = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MILLIS);
+  const time = TIME_FORMAT.format(date);
+  if (daysAgo <= 0) return `Today, ${time}`;
+  if (daysAgo === 1) return `Yesterday, ${time}`;
+  if (date.getFullYear() === now.getFullYear()) return `${READER_DAY_FORMAT.format(date)}, ${time}`;
+  return `${READER_DAY_YEAR_FORMAT.format(date)}, ${time}`;
+}
+
+/** An earlier message's day: a weekday this week, then a short date. */
+export function formatShortDay(isoDate: string, now: Date = new Date()): string {
   const date = new Date(isoDate);
   const daysAgo = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MILLIS);
   if (daysAgo <= 0) return TIME_FORMAT.format(date);
