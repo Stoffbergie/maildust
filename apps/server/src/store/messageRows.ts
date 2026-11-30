@@ -1,0 +1,157 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Mail keys messages by an MD5 of their Message-ID, and SQLite rows come from node:sqlite.
+import { createHash } from "node:crypto";
+import type { SQLOutputValue } from "node:sqlite";
+
+import {
+  AccountId,
+  ConversationId,
+  MailboxId,
+  MessageCursor,
+  MessageId,
+  MessageKey,
+  type MessageSummary,
+} from "@mailbridge/contracts";
+import * as DateTime from "effect/DateTime";
+
+import type { MailboxCatalog } from "./mailboxCatalog.ts";
+
+export type SqlRow = Record<string, SQLOutputValue>;
+
+const SNIPPET_LENGTH = 200;
+const STAND_IN_KEY_DOMAIN = "@mailbridge.invalid>";
+const UNKNOWN_SENDER = "unknown";
+
+/** Everything a list row needs, from Mail's index and the search index's snippets. */
+export const SUMMARY_COLUMNS = `
+  m.ROWID AS rowId,
+  m.global_message_id AS globalId,
+  m.conversation_id AS conversationId,
+  m.mailbox AS mailboxRowId,
+  m.subject_prefix AS subjectPrefix,
+  s.subject AS subject,
+  a.address AS senderAddress,
+  a.comment AS senderName,
+  m.date_received AS receivedAt,
+  coalesce(nullif(substr(sm.summary, 1, 400), ''), d.snippet, '') AS snippet,
+  m.read AS isRead,
+  m.flagged AS isFlagged,
+  EXISTS (SELECT 1 FROM attachments att WHERE att.message = m.ROWID) AS hasAttachments,
+  (SELECT group_concat(l.mailbox_id) FROM labels l WHERE l.message_id = m.ROWID) AS labelIds,
+  g.message_id_header AS messageIdHeader`;
+
+export const SUMMARY_JOINS = `
+  LEFT JOIN subjects s ON s.ROWID = m.subject
+  LEFT JOIN addresses a ON a.ROWID = m.sender
+  LEFT JOIN summaries sm ON sm.ROWID = m.summary
+  LEFT JOIN message_global_data g ON g.ROWID = m.global_message_id
+  LEFT JOIN search.documents d ON d.global_id = m.global_message_id`;
+
+export function numberColumn(row: SqlRow, column: string): number {
+  const value = row[column];
+  if (typeof value === "number") return value;
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "string") return Number(value);
+  return 0;
+}
+
+export function textColumn(row: SqlRow, column: string): string | null {
+  const value = row[column];
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "bigint") return String(value);
+  return null;
+}
+
+export function isoFromUnixSeconds(seconds: number): string {
+  return DateTime.formatIso(DateTime.makeUnsafe(seconds * 1000));
+}
+
+export function collapseWhitespace(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+export function makeSnippet(text: string): string {
+  const collapsed = collapseWhitespace(text);
+  if (collapsed.length <= SNIPPET_LENGTH) return collapsed;
+  return collapsed.slice(0, SNIPPET_LENGTH);
+}
+
+function bareMessageId(header: string): string {
+  const trimmed = header.trim();
+  if (trimmed.startsWith("<") && trimmed.endsWith(">")) return trimmed.slice(1, -1);
+  return trimmed;
+}
+
+/** A message's key: its Message-ID in angle brackets, or a stand-in when it has none. */
+export function messageKeyFor(header: string | null, globalId: number): MessageKey {
+  if (header !== null && bareMessageId(header) !== "") {
+    return MessageKey.make(`<${bareMessageId(header)}>`);
+  }
+  return MessageKey.make(`<global-${globalId}${STAND_IN_KEY_DOMAIN}`);
+}
+
+export type KeyLookup =
+  | { readonly _tag: "messageId"; readonly hash: bigint; readonly header: string }
+  | { readonly _tag: "globalId"; readonly globalId: number };
+
+/**
+ * Mail stores `messages.message_id` as the first eight bytes of the MD5 of the Message-ID without
+ * its angle brackets, read as a little-endian signed integer, and indexes it.
+ */
+export function keyLookupFor(key: MessageKey): KeyLookup {
+  const standIn = /^<global-(\d+)@mailbridge\.invalid>$/.exec(key);
+  if (standIn !== null) return { _tag: "globalId", globalId: Number(standIn[1]) };
+  const bare = bareMessageId(key);
+  const digest = createHash("md5").update(bare, "utf8").digest();
+  return { _tag: "messageId", hash: digest.readBigInt64LE(0), header: bare };
+}
+
+export function headerMatches(header: string | null, lookup: KeyLookup): boolean {
+  if (lookup._tag !== "messageId") return true;
+  return header !== null && bareMessageId(header) === lookup.header;
+}
+
+export function encodeCursor(receivedAt: number, rowId: number): MessageCursor {
+  return MessageCursor.make(`v1.${receivedAt}.${rowId}`);
+}
+
+export function decodeCursor(cursor: string): { receivedAt: number; rowId: number } | null {
+  const match = /^v1\.(-?\d+)\.(\d+)$/.exec(cursor);
+  if (match === null) return null;
+  return { receivedAt: Number(match[1]), rowId: Number(match[2]) };
+}
+
+export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary {
+  const rowId = numberColumn(row, "rowId");
+  const mailboxRowId = numberColumn(row, "mailboxRowId");
+  const mailbox = catalog.byRowId.get(mailboxRowId);
+  const prefix = textColumn(row, "subjectPrefix") ?? "";
+  const senderAddress = textColumn(row, "senderAddress");
+  const senderName = textColumn(row, "senderName");
+  const labelIds = textColumn(row, "labelIds");
+  return {
+    id: MessageId.make(String(rowId)),
+    key: messageKeyFor(textColumn(row, "messageIdHeader"), numberColumn(row, "globalId")),
+    conversationId: ConversationId.make(String(numberColumn(row, "conversationId"))),
+    accountId: mailbox?.accountId ?? AccountId.make("unknown"),
+    mailboxId: MailboxId.make(String(mailboxRowId)),
+    subject: `${prefix}${textColumn(row, "subject") ?? ""}`,
+    from: {
+      name: senderName === null || senderName.trim() === "" ? null : senderName,
+      address: senderAddress === null || senderAddress === "" ? UNKNOWN_SENDER : senderAddress,
+    },
+    receivedAt: isoFromUnixSeconds(numberColumn(row, "receivedAt")),
+    snippet: makeSnippet(textColumn(row, "snippet") ?? ""),
+    isRead: numberColumn(row, "isRead") !== 0,
+    isFlagged: numberColumn(row, "isFlagged") !== 0,
+    hasAttachments: numberColumn(row, "hasAttachments") !== 0,
+    labels:
+      labelIds === null || labelIds === ""
+        ? []
+        : labelIds.split(",").map((labelId) => MailboxId.make(labelId)),
+  };
+}
+
+/** A list of row ids as a `json_each` parameter. */
+export function idsParameter(ids: ReadonlyArray<number>): string {
+  return JSON.stringify(ids);
+}

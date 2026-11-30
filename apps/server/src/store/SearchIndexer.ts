@@ -1,0 +1,279 @@
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Semaphore from "effect/Semaphore";
+
+import {
+  messageDataDirectory,
+  parseMessageBytes,
+  plainTextOf,
+  readMessageFile,
+} from "./emlxMessage.ts";
+import { readCatalog } from "./mailboxCatalog.ts";
+import * as MailStoreDatabase from "./MailStoreDatabase.ts";
+import type { OpenMailStore } from "./MailStoreDatabase.ts";
+import { idsParameter, makeSnippet, numberColumn, type SqlRow } from "./messageRows.ts";
+
+const BATCH_SIZE = 25;
+const MAX_INDEXED_CHARACTERS = 100_000;
+const MAX_IMMEDIATE_MESSAGES = 50;
+const PAUSE_BETWEEN_BATCHES = Duration.millis(2);
+const SWEEP_INTERVAL = Duration.minutes(10);
+const UNAVAILABLE_RETRY = Duration.seconds(10);
+
+/** What the search index knows about a message's body. */
+const DocumentState = {
+  fileMissing: 0,
+  indexed: 1,
+  unparseable: 2,
+} as const;
+type DocumentState = (typeof DocumentState)[keyof typeof DocumentState];
+
+interface PendingMessage {
+  readonly rowId: number;
+  readonly globalId: number;
+  readonly mailboxRowId: number;
+  readonly receivedAt: number;
+}
+
+interface IndexedDocument {
+  readonly globalId: number;
+  readonly state: DocumentState;
+  readonly snippet: string;
+  readonly body: string | null;
+}
+
+/**
+ * Keeps Mailbridge's full-text index of message bodies, in its application support folder.
+ * Builds newest first in the background so search returns correct partial results while it runs.
+ */
+export class SearchIndexer extends Context.Service<
+  SearchIndexer,
+  {
+    /**
+     * Indexes these messages now, ahead of the background build, so new mail is searchable.
+     * Returns the ones whose message file Mail has not written yet.
+     */
+    readonly indexNow: (rowIds: ReadonlyArray<number>) => Effect.Effect<ReadonlyArray<number>>;
+  }
+>()("@mailbridge/server/store/SearchIndexer") {}
+
+const PENDING_COLUMNS =
+  "m.ROWID AS rowId, m.global_message_id AS globalId, m.mailbox AS mailboxRowId, m.date_received AS receivedAt";
+
+const NOT_YET_INDEXED = `NOT EXISTS (
+  SELECT 1 FROM search.documents d WHERE d.global_id = m.global_message_id AND d.state != ${DocumentState.fileMissing}
+)`;
+
+function toPending(row: SqlRow): PendingMessage {
+  return {
+    rowId: numberColumn(row, "rowId"),
+    globalId: numberColumn(row, "globalId"),
+    mailboxRowId: numberColumn(row, "mailboxRowId"),
+    receivedAt: numberColumn(row, "receivedAt"),
+  };
+}
+
+/**
+ * Deletes from a contentless FTS5 table write tombstone pages whose row ids exceed 2^53, and
+ * node:sqlite throws when it reports such a last insert row id as a number. Big integers avoid it.
+ */
+function writerStatement(store: OpenMailStore, sql: string) {
+  const statement = store.searchWriter.prepare(sql);
+  statement.setReadBigInts(true);
+  return statement;
+}
+
+function inTransaction(store: OpenMailStore, work: () => void) {
+  store.searchWriter.exec("BEGIN");
+  try {
+    work();
+    store.searchWriter.exec("COMMIT");
+  } catch (error) {
+    store.searchWriter.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+const make = Effect.gen(function* () {
+  const database = yield* MailStoreDatabase.MailStoreDatabase;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const writes = yield* Semaphore.make(1);
+
+  const readDocument = Effect.fn("SearchIndexer.readDocument")(function* (message: PendingMessage) {
+    const located = yield* database.use((store) => {
+      const mailbox = readCatalog(store).byRowId.get(message.mailboxRowId);
+      if (mailbox === undefined) return null;
+      return messageDataDirectory(store.location, mailbox, message.rowId);
+    });
+    if (located === null) {
+      const missingMailbox: IndexedDocument = {
+        globalId: message.globalId,
+        state: DocumentState.unparseable,
+        snippet: "",
+        body: null,
+      };
+      return missingMailbox;
+    }
+    const file = yield* readMessageFile(located, message.rowId).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    );
+    if (file === null) {
+      const missingFile: IndexedDocument = {
+        globalId: message.globalId,
+        state: DocumentState.fileMissing,
+        snippet: "",
+        body: null,
+      };
+      return missingFile;
+    }
+    return yield* parseMessageBytes(file.raw).pipe(
+      Effect.map((mail): IndexedDocument => {
+        const text = plainTextOf(mail).slice(0, MAX_INDEXED_CHARACTERS);
+        return {
+          globalId: message.globalId,
+          state: DocumentState.indexed,
+          snippet: makeSnippet(text),
+          body: text,
+        };
+      }),
+      Effect.catchTags({
+        MessageParseError: () =>
+          Effect.succeed<IndexedDocument>({
+            globalId: message.globalId,
+            state: DocumentState.unparseable,
+            snippet: "",
+            body: null,
+          }),
+      }),
+    );
+  });
+
+  const writeDocuments = (documents: ReadonlyArray<IndexedDocument>) =>
+    writes.withPermits(1)(
+      database.use((store) => {
+        const upsertDocument = writerStatement(
+          store,
+          "INSERT OR REPLACE INTO documents (global_id, state, snippet) VALUES (?, ?, ?)",
+        );
+        const removeBody = writerStatement(store, "DELETE FROM bodies WHERE rowid = ?");
+        const insertBody = writerStatement(store, "INSERT INTO bodies (rowid, body) VALUES (?, ?)");
+        inTransaction(store, () => {
+          for (const document of documents) {
+            upsertDocument.run(document.globalId, document.state, document.snippet);
+            removeBody.run(document.globalId);
+            if (document.body !== null && document.body !== "")
+              insertBody.run(document.globalId, document.body);
+          }
+        });
+      }),
+    );
+
+  const indexMessages = Effect.fn("SearchIndexer.indexMessages")(function* (
+    messages: ReadonlyArray<PendingMessage>,
+  ) {
+    const documents: Array<IndexedDocument> = [];
+    const withoutFile: Array<number> = [];
+    for (const message of messages) {
+      const document = yield* readDocument(message);
+      documents.push(document);
+      if (document.state === DocumentState.fileMissing) withoutFile.push(message.rowId);
+      yield* Effect.yieldNow;
+    }
+    if (documents.length > 0) yield* writeDocuments(documents);
+    return withoutFile;
+  });
+
+  const nextBatch = (after: PendingMessage | null) =>
+    database.use((store) => {
+      const keyset = after === null ? "" : "AND (m.date_received, m.ROWID) < (?, ?)";
+      const params = after === null ? [] : [after.receivedAt, after.rowId];
+      return store
+        .statement(
+          `SELECT ${PENDING_COLUMNS} FROM messages m INDEXED BY messages_deleted_date_received_index
+           WHERE m.deleted = 0 ${keyset} AND ${NOT_YET_INDEXED}
+           ORDER BY m.date_received DESC, m.ROWID DESC LIMIT ${BATCH_SIZE}`,
+        )
+        .all(...params)
+        .map(toPending);
+    });
+
+  const removeOrphans = database.use((store) => {
+    const orphans = store
+      .statement(
+        `SELECT d.global_id AS globalId FROM search.documents d WHERE NOT EXISTS (
+           SELECT 1 FROM messages m INDEXED BY messages_global_message_id_mailbox_index WHERE m.global_message_id = d.global_id
+         )`,
+      )
+      .all()
+      .map((row) => numberColumn(row, "globalId"));
+    if (orphans.length === 0) return 0;
+    const removeDocument = writerStatement(store, "DELETE FROM documents WHERE global_id = ?");
+    const removeBody = writerStatement(store, "DELETE FROM bodies WHERE rowid = ?");
+    inTransaction(store, () => {
+      for (const globalId of orphans) {
+        removeDocument.run(globalId);
+        removeBody.run(globalId);
+      }
+    });
+    return orphans.length;
+  });
+
+  const runPass = Effect.gen(function* () {
+    const startedAt = yield* Clock.currentTimeMillis;
+    let after: PendingMessage | null = null;
+    let indexed = 0;
+    while (true) {
+      const batch: ReadonlyArray<PendingMessage> = yield* nextBatch(after);
+      const last = batch.at(-1);
+      if (last === undefined) break;
+      yield* indexMessages(batch);
+      indexed += batch.length;
+      after = last;
+      yield* Effect.sleep(PAUSE_BETWEEN_BATCHES);
+    }
+    const removed = yield* writes.withPermits(1)(removeOrphans);
+    const finishedAt = yield* Clock.currentTimeMillis;
+    if (indexed > 0 || removed > 0) {
+      yield* Effect.logInfo("Search index pass finished", {
+        indexed,
+        removed,
+        seconds: Math.round((finishedAt - startedAt) / 1000),
+      });
+    }
+  });
+
+  yield* runPass.pipe(
+    Effect.andThen(Effect.sleep(SWEEP_INTERVAL)),
+    Effect.catchTags({ MailStoreUnavailableError: () => Effect.sleep(UNAVAILABLE_RETRY) }),
+    Effect.forever,
+    Effect.forkScoped,
+  );
+
+  const indexNow = Effect.fn("SearchIndexer.indexNow")(function* (rowIds: ReadonlyArray<number>) {
+    if (rowIds.length === 0) return [];
+    const pending = yield* database.use((store) =>
+      store
+        .statement(
+          `SELECT ${PENDING_COLUMNS} FROM messages m
+           WHERE m.ROWID IN (SELECT value FROM json_each(?)) AND m.deleted = 0 AND ${NOT_YET_INDEXED}`,
+        )
+        .all(idsParameter(rowIds.slice(0, MAX_IMMEDIATE_MESSAGES)))
+        .map(toPending),
+    );
+    return yield* indexMessages(pending);
+  });
+
+  return SearchIndexer.of({
+    indexNow: Effect.fn("SearchIndexer.indexNowIfReadable")((rowIds: ReadonlyArray<number>) =>
+      indexNow(rowIds).pipe(
+        Effect.catchTags({ MailStoreUnavailableError: () => Effect.succeed([]) }),
+      ),
+    ),
+  });
+});
+
+export const layer = Layer.effect(SearchIndexer, make);
