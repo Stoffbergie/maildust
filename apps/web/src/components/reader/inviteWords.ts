@@ -75,7 +75,8 @@ export function whenInWords(invite: CalendarInvite, now: Date = new Date()): str
   const startWords = `${dayInWords(start, now)}, ${TIME_FORMAT.format(start)}`;
   if (invite.end === null) return startWords;
   const end = new Date(invite.end);
-  if (!sameLocalDay(start, end)) {
+  const lastMoment = new Date(Math.max(start.getTime(), end.getTime() - 1));
+  if (!sameLocalDay(start, lastMoment)) {
     return `${startWords} – ${dayInWords(end, now)}, ${TIME_FORMAT.format(end)}`;
   }
   const duration = durationInWords(end.getTime() - start.getTime());
