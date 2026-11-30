@@ -83,6 +83,19 @@ export interface ResolvedSelection {
   readonly focus: ConversationSummary | null;
 }
 
+/** The picked conversations still in the list: one that left it is no longer picked. */
+function pickedAmong(
+  picked: ReadonlySet<ConversationId>,
+  rows: ReadonlyArray<ConversationSummary>,
+): ReadonlySet<ConversationId> {
+  if (picked.size === 0) return NO_IDS;
+  const present = new Set<ConversationId>();
+  for (const row of rows) {
+    if (picked.has(row.conversationId)) present.add(row.conversationId);
+  }
+  return present.size === 0 ? NO_IDS : present;
+}
+
 /** The selection matched against the list as it is now. */
 export const resolvedSelectionAtom = Atom.make((get): ResolvedSelection => {
   const listKey = get(currentListKeyAtom);
@@ -92,7 +105,7 @@ export const resolvedSelectionAtom = Atom.make((get): ResolvedSelection => {
   let focusIndex = -1;
   if (focusId !== null) focusIndex = rows.findIndex((row) => row.conversationId === focusId);
   if (focusIndex === -1 && rows.length > 0) focusIndex = 0;
-  const picked = selection.pickedList === listKey ? selection.picked : NO_IDS;
+  const picked = selection.pickedList === listKey ? pickedAmong(selection.picked, rows) : NO_IDS;
   return {
     listKey,
     rows,

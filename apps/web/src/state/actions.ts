@@ -359,7 +359,8 @@ export async function actOnMessages(
     });
   }
   if (options.quiet) return;
-  const label = failure === null ? options.label : undefined;
+  const allApplied = failure === null && failedReasons.length === 0;
+  const label = allApplied ? options.label : undefined;
   offerUndo(action, targets, outcomes, scopeKey, label);
 }
 
