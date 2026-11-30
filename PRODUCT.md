@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-Written from the owner's principles in `AGENTS.md` and their direct decisions during the keyboard-first redesign. Lines marked _(inferred)_ were not confirmed by the owner in an interview.
+Written from the owner's principles in `AGENTS.md` and their direct decisions while designing the interface they signed off. Lines marked _(inferred)_ were not confirmed by the owner in an interview.
 
 ## Platform
 
@@ -25,9 +25,10 @@ It reads the mail Apple Mail already keeps on the Mac, so lists, search and open
 ## Operating Context
 
 - The owner runs the packaged app all day beside their other work. Apple Mail runs hidden in the background and must never appear, move or take focus because of Mailbridge.
-- The interaction model is keyboard-first and modelled on a keyboard-driven mail client the owner admires: one focused column, single-key shortcuts, a command palette, split inbox tabs, undo send. The model is borrowed; that product's name, look and copy are not.
+- The interaction model is keyboard-first and modelled on a keyboard-driven mail client the owner admires: single-key shortcuts, a command palette, type to reply, undo send, moving on to the next conversation. The model is borrowed; that product's name, look and copy are not. The layout is the owner's own: sidebar, list and message always on screen, with a message always open.
 - Places the owner actually uses: Inbox, Flagged, Drafts, Sent, and Junk as a quiet fifth, each unified across accounts. Every other mailbox stays reachable through search and move, out of the way.
-- The unified inbox across all accounts is the view the app opens on and returns to.
+- The unified inbox across all accounts is the view the app opens on and returns to. Accounts in the sidebar narrow the place on screen to one account.
+- No shortcut is printed anywhere. The owner: "Keyboard hints remove that completely." A shortcuts reference opens only from the command palette.
 
 ## Capabilities and Constraints
 
@@ -56,4 +57,4 @@ No marketing claims, testimonials or metrics exist. Measured facts in `AGENTS.md
 
 ## Accessibility & Inclusion
 
-Every action is reachable from the keyboard and teaches its shortcut. Text meets WCAG AA contrast in light and dark. _(inferred)_ Motion stays short and respects reduced-motion settings.
+Every action is reachable from the keyboard; shortcuts are listed in a reference the user opens from the command palette, never printed in the interface. Text meets WCAG AA contrast in light and dark. _(inferred)_ Motion stays short and respects reduced-motion settings.
