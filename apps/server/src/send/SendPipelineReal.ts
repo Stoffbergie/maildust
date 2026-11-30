@@ -189,17 +189,29 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * The account's own copy of the sent message, found by the Message-ID we built. The imported
-   * copy and Mail's Outbox are hidden folders, so only the synced copy can match.
+   * The account's own copy of the sent message, found by the Message-ID we built, in a Sent
+   * mailbox or carrying a Gmail Sent label. The imported copy and Mail's Outbox are hidden
+   * folders, so only the synced copy can match.
    */
-  const findSentCopy = (accountId: AccountId, messageKey: MessageKey) =>
-    store
-      .findMessagesByKey(messageKey)
-      .pipe(
-        Effect.map((copies) =>
-          Option.fromUndefinedOr(copies.find((copy) => copy.accountId === accountId)),
-        ),
-      );
+  const findSentCopy = Effect.fn("SendPipelineReal.findSentCopy")(function* (
+    accountId: AccountId,
+    messageKey: MessageKey,
+  ) {
+    const copies = yield* store.findMessagesByKey(messageKey);
+    const mailboxes = yield* store.listMailboxes;
+    const sentMailboxIds = new Set(
+      mailboxes
+        .filter((mailbox) => mailbox.accountId === accountId && mailbox.role === "sent")
+        .map((mailbox) => mailbox.id),
+    );
+    const sentCopy = copies.find(
+      (copy) =>
+        copy.accountId === accountId &&
+        (sentMailboxIds.has(copy.mailboxId) ||
+          copy.labels.some((label) => sentMailboxIds.has(label))),
+    );
+    return Option.fromUndefinedOr(sentCopy);
+  });
 
   /** Polls until `lookup` finds something or the time is up. Store errors count as not yet. */
   const pollFor = Effect.fn("SendPipelineReal.pollFor")(function* <A, E>(
