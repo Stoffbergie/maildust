@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-electron
+.repos
+.DS_Store
+*.log
+.env*
+.t3
+out
+release

@@ -1,0 +1,88 @@
+# Mailbridge
+
+Mailbridge is a fast desktop mail client for macOS that has no accounts of its own. Apple Mail stays signed in and keeps syncing in the background; Mailbridge reads Mail's local store directly and drives Mail for every write. The user never signs in to anything.
+
+"Mailbridge" is a working name.
+
+## What can never be compromised
+
+1. **Speed.** Lists, search and opening a message must feel instant. Reads come from the local store in single-digit milliseconds; keep that budget through the wire and into the UI. Send small payloads, virtualise every list, never block a click on a round trip.
+2. **Never interrupt the user.** Apple Mail must never appear, move, or take focus because of something Mailbridge did. See "Keeping Mail invisible".
+3. **Never damage mail.** The Mail store is opened read-only. Every write goes through Mail itself.
+
+## Architecture
+
+The layout, tooling and patterns deliberately mirror T3 Code. A read-only copy of it lives at `.repos/t3code`. Before writing code in an area, read how T3 Code does it and follow the same pattern. Start with its `AGENTS.md`, then `docs/internals/01_architecture.md`, `02_effect-services.md`, `09_connection-runtime.md`, `10_web-ui.md` and `16_performance-regressions.md`. Never edit or import from `.repos`.
+
+- `packages/contracts` holds Effect Schema wire contracts and the RPC definitions. No runtime logic.
+- `packages/shared` holds small runtime helpers shared by server and clients, with subpath exports and no barrel.
+- `apps/server` is a Node WebSocket server built from Effect services with thin transport handlers. It owns the Mail store reader, the change watcher, the Mail controller and the send pipeline.
+- `apps/web` is the React and Vite UI. It stays dumb: it renders state and sends commands.
+- `apps/desktop` is the Electron shell that bundles and starts the server and hosts the web UI.
+
+Use the same versions as T3 Code's `pnpm-workspace.yaml` catalog wherever a dependency overlaps: pnpm workspaces with a catalog, Vite+ (`vp`), Node 26, TypeScript checked with `effect-tsgo`, oxlint, Effect 4, React 19, TanStack Router, `@effect/atom-react`, Tailwind 4, Base UI and `@legendapp/list`.
+
+Complexity belongs at the adapter boundary. Everything that knows about Apple Mail's file layout, database schema or scripting lives in the server behind service interfaces. Nothing outside those adapters may mention a table name, a file path inside `~/Library/Mail`, or AppleScript.
+
+## How Apple Mail behaves
+
+Everything here was measured on macOS 27.2.1 on 2026-11-30. `spike/` holds the scripts that proved it; treat them as reference behaviour, not as code to ship.
+
+### Reading
+
+- The index is the SQLite database `~/Library/Mail/V10/MailData/Envelope Index`. Open it read-only. It is in WAL mode and Mail writes to it constantly. The `V10` directory name changes between macOS releases, so resolve it at runtime and check the schema on open.
+- Tables used so far: `messages` (`ROWID`, `subject`, `subject_prefix`, `sender`, `mailbox`, `date_received`, `date_sent`, `read`, `flagged`, `deleted`, `conversation_id`), `subjects`, `addresses` (`address`, `comment` holding the display name), `mailboxes` (`url`), and `labels` (`message_id`, `mailbox_id`).
+- A mailbox URL looks like `imap://<account-uuid>/INBOX`, `ews://<account-uuid>/Inbox` or `local://<uuid>/Outbox`, with percent-encoded path segments.
+- Gmail keeps every message in `[Gmail]/All Mail` and expresses Inbox, Sent and the rest as rows in `labels`. A Gmail inbox query must go through `labels`.
+- The stored subject has its `Re:` or `Fwd:` prefix split off into `subject_prefix`.
+- Message bodies are files named `<ROWID>.emlx` under the account folder. A file starts with a line holding the byte length of the RFC 822 message that follows. `<ROWID>.partial.emlx` means the attachments are not downloaded yet; the body is still there.
+- Measured speed on a store of 116,000 messages: newest fifty in 0.5 ms, subject search in 8 ms, one body read and parsed in 0.05 ms.
+- A message's `ROWID` changes when it moves between mailboxes. Use the RFC `Message-ID` to find it again after a move.
+- Mail's sync only runs while the Mail app is running. With Mail quit the store is readable but goes stale.
+
+### Acting on messages
+
+- Mail accepts AppleScript commands addressed as `first message of mailbox "<path>" of account "<name>" whose id is <ROWID>`. Scoping to the exact account and mailbox is what makes it fast: about 140 ms, against two seconds for an unscoped lookup. In mailboxes of 20,000 messages it took 300 to 630 ms.
+- Mark read, mark unread, flag, unflag and delete (move to Trash) all worked. Forty of forty read toggles were reflected in the index within a millisecond of the command returning.
+- Roughly 110 ms of every command is the cost of starting `osascript`. Keep one long-lived scripting process instead of spawning per command.
+- `delete mailbox` is broken on this macOS and always fails.
+
+### Sending
+
+Sending through Mail's own compose path is unusable: every scripted route wraps the body as a quotation and adds the signature. The route that works:
+
+1. Build the complete RFC 822 message ourselves: headers, text and HTML parts, attachments, and `In-Reply-To` and `References` for replies.
+2. Write it into a one-message mbox file at `<Name>.mbox/mbox` and run `import Mail mailbox at (POSIX file "<Name>.mbox")`. Mail imports it into a new local folder `Import/<Name>`, or `Import-<N>/<Name>` when `Import` already exists. Find the real path from the index, never by guessing.
+3. Run `redirect <that message> without opening window`, add the `to`, `cc` and `bcc` recipients, set `sender` to the address of the account to send from, and `send`.
+4. Delete the imported message. The emptied folder stays behind and cannot be removed without showing Mail's window, so leave it.
+
+Measured: about half a second per send, sixteen of sixteen delivered intact from a Gmail account and one from an Exchange account. Formatting, attachments up to 3 MB, non-ASCII subjects and file names, cc, bcc and reply threading all survived. Recipients come only from what is added to the redirect, never from the headers of the built message, so the headers and the added recipients must be kept in agreement. Mail re-encodes the message, so it is not byte-identical, and adds `Resent-From` and `Resent-To` headers.
+
+### Keeping Mail invisible
+
+- When Mail is hidden, `redirect` un-hides it and its window reappears. With Mail's viewer window minimised, sends leave it minimised. Before any send, if Mail is hidden and its viewer window is not minimised, minimise it first; that is invisible while Mail is hidden.
+- If the user has Mail open and visible, leave its windows alone.
+- Start Mail with `open -g -j -a Mail` when it is not running. Never activate it.
+- Never use anything that shows a dialog or sheet in Mail. A sheet forces the window on screen.
+
+## Safety rules while developing
+
+These protect the real mailbox on the machine you are working on.
+
+- **Never send email.** Do not run the send pipeline, `redirect`, `send`, or `import Mail mailbox` against the real Mail app. Build it, type-check it, and exercise it against a fake Mail controller. The project owner runs the live send check.
+- **Never change real mail.** Do not mark, flag, move or delete real messages. No Apple events to Mail at all from development or verification runs.
+- **Never quit, launch, activate, hide or resize Mail**, and never touch Shortcuts or System Settings.
+- **Never write inside `~/Library/Mail`.** Open the index read-only. Reading it to verify your work is expected.
+- Never print message bodies, subjects or addresses into logs, commits or reports. Report counts and timings.
+- Stop every process you start, and only by the PID you captured when you started it. Never kill by name or pattern.
+- Install packages only from the public npm registry. No other network services.
+
+## Conventions
+
+- Readability over brevity: clear names, explicit control flow, named options. No nested ternaries, dense expressions or premature abstractions.
+- No inline or block comments. JSDoc only on critical public APIs.
+- Inferred types over annotations. No `any`.
+- Do not add unit or integration test files unless asked. Prove behaviour by running the real workflow and reporting what you observed.
+- Conventional commit messages in plain language, describing the change only.
+- Work in a git worktree, never in the main checkout.
+- Do not commit plans, notes or scratch files.
