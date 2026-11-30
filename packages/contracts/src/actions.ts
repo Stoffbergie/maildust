@@ -1,0 +1,45 @@
+import * as Schema from "effect/Schema";
+
+import { MailboxId } from "./baseSchemas.ts";
+import { MessageRef, MessageSummary } from "./mail.ts";
+
+export const MAX_ACTION_MESSAGES = 500;
+
+export const MessageAction = Schema.TaggedUnion({
+  markRead: {},
+  markUnread: {},
+  flag: {},
+  unflag: {},
+  archive: {},
+  trash: {},
+  move: { mailboxId: MailboxId },
+});
+export type MessageAction = typeof MessageAction.Type;
+
+export const MessageActionInput = Schema.Struct({
+  action: MessageAction,
+  messages: Schema.Array(MessageRef).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_ACTION_MESSAGES),
+  ),
+});
+export type MessageActionInput = typeof MessageActionInput.Type;
+
+export const MessageActionFailureReason = Schema.Literals(["notFound", "rejected", "timedOut"]);
+export type MessageActionFailureReason = typeof MessageActionFailureReason.Type;
+
+/**
+ * One outcome per requested message, in request order. `applied.message` is the message as it
+ * is now, so an optimistic row can be replaced. It is null when the message left the mailbox
+ * and its new copy is not indexed yet; the change stream reports it when it is.
+ */
+export const MessageActionOutcome = Schema.TaggedUnion({
+  applied: { ref: MessageRef, message: Schema.NullOr(MessageSummary) },
+  failed: { ref: MessageRef, reason: MessageActionFailureReason },
+});
+export type MessageActionOutcome = typeof MessageActionOutcome.Type;
+
+export const MessageActionResult = Schema.Struct({
+  outcomes: Schema.Array(MessageActionOutcome),
+});
+export type MessageActionResult = typeof MessageActionResult.Type;

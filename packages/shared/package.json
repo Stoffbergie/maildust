@@ -1,0 +1,22 @@
+{
+  "name": "@mailbridge/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./connectionUrl": {
+      "types": "./src/connectionUrl.ts",
+      "import": "./src/connectionUrl.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit"
+  },
+  "dependencies": {
+    "@mailbridge/contracts": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
