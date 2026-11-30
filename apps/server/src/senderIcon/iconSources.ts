@@ -46,7 +46,7 @@ function concatenate(chunks: ReadonlyArray<Uint8Array>): Uint8Array {
  * A GET with a time limit and a byte limit, read as a stream so a huge body is cut off early.
  * The client refuses anything but a public HTTPS address, on every redirect too.
  */
-const fetchLimited = Effect.fn("SenderIcons.fetchLimited")(function* (
+export const fetchLimited = Effect.fn("SenderIcons.fetchLimited")(function* (
   client: PublicHttpClient,
   url: string,
   maxBytes: number,

@@ -7,7 +7,7 @@ import { CloudDownloadIcon, EllipsisIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
-import { htmlToText } from "~/lib/html";
+import { htmlToText, isDesignedHtml } from "~/lib/html";
 import { isWebLink, openWebLink } from "~/lib/links";
 import { cn } from "~/lib/utils";
 import { startMessageFromLink } from "~/state/compose";
@@ -17,7 +17,9 @@ import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
 
 import { ICON } from "../ui/icons";
 import { linkParcels, splitByParcels } from "./parcelLinks";
+import { fitPicturesToGround } from "./pictureTone";
 import { watchPlainTextSelection, watchQuoteSelection } from "./quoteSelection";
+import { type ThemePalette, adaptMessageToTheme } from "./themeAdaptation";
 
 /**
  * Nothing runs, and nothing but images, fonts, media and stylesheets loads: a message looks the way
@@ -37,7 +39,8 @@ const QUOTE_SELECTORS = [
   "#appendonsend ~ *",
 ];
 const SHOW_QUOTES_CLASS = "mailbridge-show-quotes";
-const DESIGNED_MARKERS = /bgcolor\s*=|background(-color)?\s*:|[^-]color\s*:/i;
+/** A message that brings its own dark variant, the way mail clients are told about one. */
+const DARK_VARIANT_MARKER = /prefers-color-scheme\s*:\s*dark/i;
 const MIN_FRAME_HEIGHT = 24;
 
 /**
@@ -68,23 +71,65 @@ function token(name: string): string {
 const FRAME_FONT_FACES = `@font-face{font-family:"Hanken Grotesk";font-style:normal;font-weight:100 900;font-display:block;src:url(${hankenLatin}) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"Hanken Grotesk";font-style:normal;font-weight:100 900;font-display:block;src:url(${hankenLatinExtended}) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}`;
 
 /**
- * The frame's document. A message that sets its own colours keeps them on a paper ground; any
- * other message is set in the app's type and colours, the scheme included.
+ * How a message's HTML is set. One that sets no colours of its own is `themed`: written in the
+ * app's type and colours. One its sender designed is `adapted`, re-set in the app's theme, or
+ * `original` when the user asked to see it exactly as it was sent.
  */
-function frameDocument(html: string, scheme: ColorScheme, designed: boolean): string {
-  const themed = !designed;
-  const text = themed ? token("--fg-body") : "#1d1d1f";
-  const strong = themed ? token("--fg") : "#000";
-  const quote = themed ? token("--secondary") : "#6e6e73";
-  const rule = themed ? token("--hairline-strong") : "rgba(0,0,0,.14)";
-  const colorScheme = themed ? scheme : "light";
+type FrameLook = "themed" | "adapted" | "original";
+
+function lookOf(html: string, showOriginal: boolean): FrameLook {
+  if (!isDesignedHtml(html)) return "themed";
+  return showOriginal ? "original" : "adapted";
+}
+
+/** What a designed message falls back to where it sets nothing itself: black on white. */
+const SENDER_DEFAULTS = {
+  text: "#1d1d1f",
+  strong: "#000",
+  quote: "#6e6e73",
+  rule: "rgba(0,0,0,.14)",
+};
+
+function themePalette(scheme: ColorScheme): ThemePalette {
+  return {
+    ground: token("--ground"),
+    raised: [token("--soft"), token("--chip")],
+    hairline: token("--hairline-strong"),
+    text: token("--fg-body"),
+    strong: token("--fg"),
+    soft: token("--icon"),
+    quiet: token("--secondary"),
+    fontFamily: '"Hanken Grotesk", system-ui, sans-serif',
+    isDark: scheme === "dark",
+  };
+}
+
+/** The colour scheme a frame is in, which the frame's element has to share to stay see-through. */
+function frameScheme(look: FrameLook, scheme: ColorScheme): ColorScheme {
+  return look === "original" ? "light" : scheme;
+}
+
+/**
+ * The frame's document. A themed message is written in the app's colours. A designed one is
+ * written with the sender's defaults, to be re-set in the theme once it is laid out, or left as
+ * sent on a paper ground.
+ */
+function frameDocument(html: string, scheme: ColorScheme, look: FrameLook): string {
+  const themed = look === "themed";
+  const text = themed ? token("--fg-body") : SENDER_DEFAULTS.text;
+  const strong = themed ? token("--fg") : SENDER_DEFAULTS.strong;
+  const quote = themed ? token("--secondary") : SENDER_DEFAULTS.quote;
+  const rule = themed ? token("--hairline-strong") : SENDER_DEFAULTS.rule;
+  const colorScheme = frameScheme(look, scheme);
+  const ground = look === "original" ? token("--paper") : "transparent";
   const hideQuotes = QUOTE_SELECTORS.map(
     (selector) => `body:not(.${SHOW_QUOTES_CLASS}) ${selector}`,
   ).join(",");
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>
 ${FRAME_FONT_FACES}
 :root{color-scheme:${colorScheme}}
-html,body{margin:0;padding:0;background:transparent}
+html{margin:0;padding:0;background:${ground}}
+body{margin:0;padding:0;background:transparent}
 ${hideQuotes}{display:none!important}
 body{font:15px/25px "Hanken Grotesk",system-ui,sans-serif;color:${text};overflow-wrap:anywhere;-webkit-font-smoothing:antialiased;font-synthesis:none}
 ${themed ? `b,strong{color:${strong};font-weight:600}a{color:${strong};text-decoration-color:${quote};text-underline-offset:.18em}p{margin:0 0 16px}p:last-child{margin-bottom:0}` : "p:first-child{margin-top:0}"}
@@ -130,6 +175,7 @@ export function HtmlFrame({
   foldQuotes = true,
   parcels = NO_PARCELS,
   quoteAs,
+  showOriginal = false,
 }: {
   readonly html: string;
   readonly foldQuotes?: boolean;
@@ -137,15 +183,17 @@ export function HtmlFrame({
   /** A message in the reader: its selection can be quoted and its keys reach the app. */
   /** The message this is, in the reader: text selected in it can be quoted in a reply to it. */
   readonly quoteAs?: MessageRefKey | undefined;
+  /** Shows a designed message exactly as it was sent, on paper, and not re-set in the theme. */
+  readonly showOriginal?: boolean;
 }) {
   const scheme = useAtomValue(colorSchemeAtom);
-  const designed = DESIGNED_MARKERS.test(html);
+  const look = lookOf(html, showOriginal);
   const [height, setHeight] = useState(MIN_FRAME_HEIGHT);
   const [hasQuotes, setHasQuotes] = useState(false);
   const [quotesShown, setQuotesShown] = useState(!foldQuotes);
   const quotesShownNow = useRef(quotesShown);
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const content = frameDocument(html, scheme, designed);
+  const content = frameDocument(html, scheme, look);
 
   useLayoutEffect(() => {
     const frameDocumentNode = frameRef.current?.contentDocument;
@@ -153,6 +201,12 @@ export function HtmlFrame({
     frameDocumentNode.open();
     frameDocumentNode.write(content);
     frameDocumentNode.close();
+    if (look === "adapted") {
+      const keepPanels = scheme === "dark" && DARK_VARIANT_MARKER.test(content);
+      fitPicturesToGround(
+        adaptMessageToTheme(frameDocumentNode, themePalette(scheme), { keepPanels }),
+      );
+    }
     linkParcels(frameDocumentNode, parcels);
     frameDocumentNode.body?.classList.toggle(SHOW_QUOTES_CLASS, quotesShownNow.current);
     const quotes = frameDocumentNode.querySelector(QUOTE_SELECTORS.join(","));
@@ -217,7 +271,7 @@ export function HtmlFrame({
       frameDocumentNode.removeEventListener("click", openLink);
       frameDocumentNode.removeEventListener("auxclick", openLink);
     };
-  }, [content, frameRef, quotesShownNow, parcels, quoteAs]);
+  }, [content, look, scheme, frameRef, quotesShownNow, parcels, quoteAs]);
 
   useLayoutEffect(() => {
     quotesShownNow.current = quotesShown;
@@ -225,18 +279,14 @@ export function HtmlFrame({
   }, [quotesShown, quotesShownNow, frameRef]);
 
   return (
-    <div
-      className={cn(designed && scheme === "dark" && "rounded-row bg-paper p-4")}
-      data-body="html"
-      data-designed={designed || undefined}
-    >
+    <div data-body="html" data-look={look}>
       <iframe
         ref={frameRef}
         title="Message"
         sandbox="allow-same-origin"
         referrerPolicy="no-referrer"
-        className="block w-full border-0"
-        style={{ height }}
+        className={cn("block w-full border-0", look === "original" && "rounded-row")}
+        style={{ height, colorScheme: frameScheme(look, scheme) }}
       />
       {hasQuotes ? (
         <QuoteToggle shown={quotesShown} onToggle={() => setQuotesShown(!quotesShown)} />
@@ -419,6 +469,7 @@ export function MessageBody({
   body,
   parcels = NO_PARCELS,
   plain = false,
+  showOriginal = false,
   message,
 }: {
   readonly body: MessageBodyContent;
@@ -427,6 +478,8 @@ export function MessageBody({
   readonly parcels?: ReadonlyArray<ParcelTracking> | undefined;
   /** Clean reading: the mail as plain text in the app's own type, whatever its design. */
   readonly plain?: boolean;
+  /** A designed message exactly as it was sent, not re-set in the theme. */
+  readonly showOriginal?: boolean;
 }) {
   if (!body.isDownloaded) {
     return (
@@ -441,7 +494,9 @@ export function MessageBody({
     if (text.trim() !== "") return <PlainText text={text} parcels={parcels} quoteAs={message} />;
   }
   if (body.html !== null && body.html.trim() !== "") {
-    return <HtmlFrame html={body.html} parcels={parcels} quoteAs={message} />;
+    return (
+      <HtmlFrame html={body.html} parcels={parcels} quoteAs={message} showOriginal={showOriginal} />
+    );
   }
   if (body.text !== null && body.text.trim() !== "") {
     return <PlainText text={body.text} parcels={parcels} quoteAs={message} />;

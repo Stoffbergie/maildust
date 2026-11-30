@@ -116,6 +116,8 @@ export interface SanitizeOptions {
 }
 
 const REMOTE_SOURCE = /^https?:\/\//i;
+/** Tags whose text is never part of what a message shows, dropped with their contents. */
+const HIDDEN_TEXT_TAGS = ["script", "style", "textarea", "option", "noscript", "title"];
 
 function contentIdOf(url: string): string | null {
   const match = /^cid:(.+)$/i.exec(url.trim());
@@ -154,9 +156,21 @@ function cleanCss(css: string, inlineImages: InlineImages): string {
 }
 
 /**
+ * A message's `<body>` as a block that keeps what the sender put on it: its classes, its style
+ * and its `bgcolor`. The page background, and the dark variant a message hangs on a body class,
+ * would otherwise be lost with the tag.
+ */
+function pageBlock(attributes: sanitizeHtml.Attributes): sanitizeHtml.Attributes {
+  const { bgcolor, style, ...rest } = attributes;
+  const background = bgcolor === undefined ? "" : `background-color:${bgcolor};`;
+  return { ...rest, style: `${background}${style ?? ""}` };
+}
+
+/**
  * Sanitises a message's HTML for display: no scripts and no event handlers. Remote images, fonts
  * and stylesheets stay, so a message looks the way its sender made it. Images referenced by
- * content id are inlined from the message itself.
+ * content id are inlined from the message itself. The document's title is not shown, and its
+ * body becomes a block that keeps the page's own colours.
  */
 export function sanitizeMessageHtml(html: string, options: SanitizeOptions): string {
   const { inlineImages } = options;
@@ -187,10 +201,15 @@ export function sanitizeMessageHtml(html: string, options: SanitizeOptions): str
     allowedSchemesByTag: { img: ["data", "http", "https"], link: ["http", "https"] },
     allowProtocolRelative: false,
     allowVulnerableTags: true,
+    nonTextTags: HIDDEN_TEXT_TAGS,
     exclusiveFilter: (frame) =>
       frame.tag === "link" && (frame.attribs.rel ?? "").toLowerCase() !== "stylesheet",
     transformTags: {
       "*": (tagName, attributes) => ({ tagName, attribs: cleanStyle(attributes) }),
+      body: (_tagName, attributes) => ({
+        tagName: "div",
+        attribs: cleanStyle(pageBlock(attributes)),
+      }),
       a: (tagName, attributes) => ({
         tagName,
         attribs: { ...cleanStyle(attributes), rel: "noopener noreferrer" },

@@ -11,6 +11,7 @@ export * from "./rpc.ts";
 export * from "./identity.ts";
 export * from "./unsubscribeOffer.ts";
 export * from "./unsubscribe.ts";
+export * from "./messagePicture.ts";
 export * from "./senderIcon.ts";
 export * from "./senderName.ts";
 export * from "./quickActions.ts";

@@ -159,7 +159,7 @@ Amber is the only colour. Everything else is one ground, two fills, two hairline
 
 ## Typography
 
-**Family:** Hanken Grotesk, variable, self-hosted from `@fontsource-variable/hanken-grotesk`. Message bodies written by hand are set in it too, inside the message frame; designed newsletters keep their own type on a paper ground.
+**Family:** Hanken Grotesk, variable, self-hosted from `@fontsource-variable/hanken-grotesk`. Message bodies written by hand are set in it too, inside the message frame. A designed message is re-set in the theme: its page becomes the ground, its panels the soft fills, its grey text the text steps and its stock fonts this family, while brand colours, buttons, pictures and chosen fonts stay the sender's. "Show original colours" shows it as sent, on paper.
 
 Times and counts use tabular numerals (`tabular`). Nothing is smaller than 13px except monograms.
 

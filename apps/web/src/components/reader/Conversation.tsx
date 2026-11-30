@@ -13,7 +13,7 @@ import { accounts } from "~/state/mailData";
 import { accountNamesAtom, ownAddressesAtom } from "~/state/places";
 import { applyPendingToSummary, pendingActionsAtom } from "~/state/pending";
 import { conversationFamily, detailAtomFor } from "~/state/reader";
-import { plainReadingAtom } from "~/state/messageView";
+import { originalDesignAtom, plainReadingAtom } from "~/state/messageView";
 import { linkedMessageAtom } from "~/state/messageLinks";
 import { messageRefKey, refOf } from "~/state/scopes";
 import { openConversationAtom } from "~/state/selection";
@@ -110,6 +110,7 @@ function OpenMessage({
 }) {
   const detail = useAtomValue(detailAtomFor(summary));
   const plain = useAtomValue(plainReadingAtom).ids.has(summary.conversationId);
+  const showOriginal = useAtomValue(originalDesignAtom).ids.has(summary.conversationId);
   const own = useAtomValue(ownAddressesAtom);
   const loaded = detail._tag === "Success" ? detail.value : null;
   return (
@@ -154,6 +155,7 @@ function OpenMessage({
             body={loaded.body}
             parcels={loaded.parcels}
             plain={plain}
+            showOriginal={showOriginal}
             message={messageRefKey(refOf(summary))}
           />
           <Attachments message={refOf(loaded.summary)} attachments={loaded.attachments} />

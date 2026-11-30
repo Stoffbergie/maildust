@@ -32,7 +32,13 @@ import {
   makeDefaultMailApp,
   toggleLaunchAtLogin,
 } from "./state/desktopSettings";
-import { openMessageHasHtml, togglePlainReading } from "./state/messageView";
+import {
+  openMessageHasHtml,
+  openMessageIsDesigned,
+  showsOriginalDesign,
+  toggleOriginalDesign,
+  togglePlainReading,
+} from "./state/messageView";
 import { sweepOpenSender } from "./state/sweep";
 import { openMessageOffersUnsubscribe, unsubscribeFromOpen } from "./state/unsubscribe";
 import { PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
@@ -344,6 +350,16 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     needsConversation: true,
     available: openMessageHasHtml,
     run: togglePlainReading,
+  },
+  {
+    id: "original-design",
+    title: "Show the email's original colours",
+    group: "Conversations",
+    keys: [],
+    needsConversation: true,
+    available: openMessageIsDesigned,
+    state: () => (showsOriginalDesign() ? "On" : null),
+    run: toggleOriginalDesign,
   },
   {
     id: "copy-link",

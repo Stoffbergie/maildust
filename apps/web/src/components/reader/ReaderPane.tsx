@@ -16,7 +16,8 @@ import { useRef, useState } from "react";
 import { commandById, replyToFocused } from "~/commands";
 import { displayName } from "~/lib/addresses";
 import { isDesktop } from "~/lib/desktop";
-import { plainReadingAtom } from "~/state/messageView";
+import { isDesignedHtml } from "~/lib/html";
+import { originalDesignAtom, plainReadingAtom } from "~/state/messageView";
 import { openLatestDetailAtom } from "~/state/openMessage";
 import { visibleListFamily } from "~/state/lists";
 import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
@@ -54,6 +55,7 @@ function MoreMenu({
   const picked = useAtomValue(resolvedSelectionAtom).picked.size;
   const single = detail !== null && picked <= 1;
   const plainIds = useAtomValue(plainReadingAtom).ids;
+  const originalIds = useAtomValue(originalDesignAtom).ids;
   return (
     <Menu>
       <Tooltip label="More">
@@ -87,6 +89,13 @@ function MoreMenu({
             {plainIds.has(detail.summary.conversationId)
               ? "Show as designed"
               : "Read as plain text"}
+          </MenuItem>
+        ) : null}
+        {single && detail.body.html !== null && isDesignedHtml(detail.body.html) ? (
+          <MenuItem onClick={run("original-design")}>
+            {originalIds.has(detail.summary.conversationId)
+              ? "Match my theme"
+              : "Show original colours"}
           </MenuItem>
         ) : null}
         {single && isDesktop() ? (
