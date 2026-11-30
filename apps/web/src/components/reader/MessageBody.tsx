@@ -11,6 +11,7 @@ import { htmlToText, isDesignedHtml } from "~/lib/html";
 import { isWebLink, openWebLink } from "~/lib/links";
 import { cn } from "~/lib/utils";
 import { startMessageFromLink } from "~/state/compose";
+import { reservePictureSpace } from "~/state/pictureSizes";
 import { enlargeImage, setHoveredLink } from "~/state/messageView";
 
 import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
@@ -201,6 +202,7 @@ export function HtmlFrame({
     frameDocumentNode.open();
     frameDocumentNode.write(content);
     frameDocumentNode.close();
+    reservePictureSpace(frameDocumentNode);
     if (look === "adapted") {
       frameDocumentNode.body?.classList.add(SHOW_QUOTES_CLASS);
       const keepPanels = scheme === "dark" && DARK_VARIANT_MARKER.test(content);

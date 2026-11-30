@@ -16,6 +16,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { mailRuntime, runMail } from "../rpc/runtime";
 import { rememberAddresses } from "./contacts";
+import { sizePictures } from "./pictureSizes";
 import { type MessageRefKey, messageRefFromKey, messageRefKey, refOf } from "./scopes";
 
 const WARM_TTL = "5 minutes";
@@ -26,7 +27,10 @@ type DetailKey = MessageRefKey;
 const liveDetails = new Set<DetailKey>();
 const liveConversations = new Set<ConversationId>();
 
-/** A message's full detail. Kept warm for a few minutes after it leaves the screen. */
+/**
+ * A message's full detail, with the sizes of its pictures found out before it counts as loaded,
+ * so the message can be laid out once. Kept warm for a few minutes after it leaves the screen.
+ */
 export const messageDetailFamily = Atom.family((key: DetailKey) =>
   mailRuntime
     .atom((get) => {
@@ -39,6 +43,7 @@ export const messageDetailFamily = Atom.family((key: DetailKey) =>
         Effect.tap((detail) =>
           Effect.sync(() => rememberAddresses([...detail.to, ...detail.cc, ...detail.replyTo])),
         ),
+        Effect.tap((detail) => Effect.promise(() => sizePictures(detail.body.html))),
       );
     })
     .pipe(Atom.setIdleTTL(WARM_TTL)),
