@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 import {
   type CalendarComponent,
   type ContentLine,
+  allLines,
   findComponents,
   firstLine,
 } from "./icalendar.ts";
@@ -68,12 +69,18 @@ function fieldsAsUtc(fields: LocalFields): number {
   );
 }
 
+/** Zone names come from senders, so only the most recent few are remembered. */
+const MAX_REMEMBERED_ZONES = 64;
 const namedZones = new Map<string, DateTime.TimeZone | null>();
 
 function namedZone(name: string): DateTime.TimeZone | null {
   const cached = namedZones.get(name);
   if (cached !== undefined) return cached;
   const zone = Option.getOrNull(DateTime.zoneMakeNamed(name));
+  if (namedZones.size >= MAX_REMEMBERED_ZONES) {
+    const oldest = namedZones.keys().next();
+    if (oldest.done !== true) namedZones.delete(oldest.value);
+  }
   namedZones.set(name, zone);
   return zone;
 }
@@ -108,11 +115,13 @@ function daysIn(year: number, month: number): number {
   return Math.round((Date.UTC(year, month, 1) - Date.UTC(year, month - 1, 1)) / DAY_MILLIS);
 }
 
+const NTH_WEEKDAY_PATTERN = /^([+-]?[1-5])(SU|MO|TU|WE|TH|FR|SA)$/;
+
 /** The day of `month` in `year` named by `BYDAY` such as `-1SU` (last Sunday) or `2MO`. */
 function nthWeekdayOfMonth(year: number, month: number, byDay: string): number | null {
-  const match = /^([+-]?\d)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(byDay.trim().toUpperCase());
+  const match = NTH_WEEKDAY_PATTERN.exec(byDay);
   if (match === null) return null;
-  const ordinal = match[1] === undefined ? 1 : Number(match[1]);
+  const ordinal = Number(match[1]);
   const weekday = WEEKDAYS.indexOf(match[2] ?? "");
   const daysInMonth = daysIn(year, month);
   if (ordinal > 0) {
@@ -130,58 +139,142 @@ function ruleParts(value: string): ReadonlyMap<string, string> {
   for (const piece of value.split(";")) {
     const equals = piece.indexOf("=");
     if (equals > 0) {
-      parts.set(piece.slice(0, equals).trim().toUpperCase(), piece.slice(equals + 1).trim());
+      parts.set(
+        piece.slice(0, equals).trim().toUpperCase(),
+        piece
+          .slice(equals + 1)
+          .trim()
+          .toUpperCase(),
+      );
     }
   }
   return parts;
 }
 
-/** When an observance (a STANDARD or DAYLIGHT block) starts in `year`, as wall-clock millis. */
-function onsetInYear(observance: CalendarComponent, year: number): number | null {
+/**
+ * A time written in an observance as wall-clock millis before its change, which is how its
+ * `DTSTART` and `RDATE` are written; a UTC time (`Z`) is moved there by `offsetFrom`.
+ */
+function observanceWallClock(value: string, offsetFrom: number): number | null {
+  const fields = parseLocalFields(value);
+  if (fields === null) return null;
+  if (value.trim().endsWith("Z")) return fieldsAsUtc(fields) + offsetFrom;
+  return fieldsAsUtc(fields);
+}
+
+const ZONE_RULE_PARTS = new Set(["FREQ", "INTERVAL", "BYMONTH", "BYDAY", "UNTIL", "COUNT", "WKST"]);
+
+/**
+ * The onsets of a yearly zone rule in the year before `year` and in `year`, or in the last two
+ * years it ran when it stopped before then. Null for a rule this reader cannot follow exactly.
+ */
+function yearlyOnsets(
+  rule: string,
+  start: LocalFields,
+  offsetFrom: number,
+  year: number,
+): ReadonlyArray<number> | null {
+  const parts = ruleParts(rule);
+  if ([...parts.keys()].some((key) => !ZONE_RULE_PARTS.has(key))) return null;
+  if (parts.get("FREQ") !== "YEARLY") return null;
+  if ((parts.get("INTERVAL") ?? "1") !== "1") return null;
+  const month = Number(parts.get("BYMONTH") ?? start.month);
+  if (!Number.isInteger(month) || month < 1 || month > 12) return null;
+  const byDay = parts.get("BYDAY");
+  if (byDay !== undefined && !NTH_WEEKDAY_PATTERN.test(byDay)) return null;
+  const untilValue = parts.get("UNTIL");
+  const countValue = parts.get("COUNT");
+  if (untilValue !== undefined && countValue !== undefined) return null;
+  let until: number | null = null;
+  let lastYear = year;
+  if (untilValue !== undefined) {
+    until = observanceWallClock(untilValue, offsetFrom);
+    if (until === null) return null;
+    lastYear = Math.min(year, DateTime.toPartsUtc(DateTime.makeUnsafe(until)).year);
+  }
+  if (countValue !== undefined) {
+    const count = Number(countValue);
+    if (!Number.isSafeInteger(count) || count < 1) return null;
+    lastYear = Math.min(year, start.year + count - 1);
+  }
+  const onsets: Array<number> = [];
+  for (const candidateYear of [lastYear - 1, lastYear]) {
+    if (candidateYear < start.year) continue;
+    const day = byDay === undefined ? start.day : nthWeekdayOfMonth(candidateYear, month, byDay);
+    if (day === null) continue;
+    const onset = fieldsAsUtc({ ...start, year: candidateYear, month, day });
+    if (until !== null && onset > until) continue;
+    onsets.push(onset);
+  }
+  return onsets;
+}
+
+/**
+ * Every onset of an observance (a STANDARD or DAYLIGHT block) that can be the latest before a
+ * time in `year`: its start, its `RDATE`s and its yearly rule. Null when it cannot be read exactly.
+ */
+function observanceOnsets(
+  observance: CalendarComponent,
+  offsetFrom: number,
+  year: number,
+): ReadonlyArray<number> | null {
   const start = parseLocalFields(firstLine(observance, "DTSTART")?.value ?? "");
   if (start === null) return null;
-  const rule = firstLine(observance, "RRULE");
-  if (rule === undefined) return start.year === year ? fieldsAsUtc(start) : null;
-  if (year < start.year) return null;
-  const parts = ruleParts(rule.value);
-  if (parts.get("FREQ") !== "YEARLY") return null;
-  const month = Number(parts.get("BYMONTH") ?? start.month);
-  const byDay = parts.get("BYDAY");
-  const day = byDay === undefined ? start.day : nthWeekdayOfMonth(year, month, byDay);
-  if (day === null) return null;
-  return fieldsAsUtc({ ...start, year, month, day });
+  const onsets = [fieldsAsUtc(start)];
+  for (const line of allLines(observance, "RDATE")) {
+    if (line.params.get("VALUE")?.toUpperCase() === "PERIOD") return null;
+    for (const value of line.value.split(",")) {
+      const onset = observanceWallClock(value, offsetFrom);
+      if (onset === null) return null;
+      onsets.push(onset);
+    }
+  }
+  const rules = allLines(observance, "RRULE");
+  if (rules.length > 1) return null;
+  const rule = rules[0];
+  if (rule !== undefined) {
+    const yearly = yearlyOnsets(rule.value, start, offsetFrom, year);
+    if (yearly === null) return null;
+    onsets.push(...yearly);
+  }
+  return onsets;
 }
 
-/** The onset of an observance with no rule: its own start, in whatever year that was. */
-function singleOnset(observance: CalendarComponent): number | null {
-  if (firstLine(observance, "RRULE") !== undefined) return null;
-  const start = parseLocalFields(firstLine(observance, "DTSTART")?.value ?? "");
-  return start === null ? null : fieldsAsUtc(start);
+interface Transition {
+  readonly onset: number;
+  readonly offsetFrom: number;
+  readonly offsetTo: number;
 }
 
-/** The offset a VTIMEZONE gives a wall-clock time: the observance that began most recently. */
+/**
+ * The offset a VTIMEZONE gives a wall-clock time: that of the change which happened most recently.
+ * A time skipped by a change forward, or before the first change, keeps the offset from before
+ * it. Null when any part of the definition cannot be followed, so no time is guessed.
+ */
 function vtimezoneOffset(zone: CalendarComponent, fields: LocalFields): number | null {
   const wallClock = fieldsAsUtc(fields);
   const observances = zone.children.filter(
     (child) => child.name === "STANDARD" || child.name === "DAYLIGHT",
   );
-  let best: { readonly onset: number; readonly offset: number } | null = null;
-  let fallback: number | null = null;
+  let latest: Transition | null = null;
+  let earliest: Transition | null = null;
   for (const observance of observances) {
-    const offset = parseUtcOffset(firstLine(observance, "TZOFFSETTO")?.value ?? "");
-    if (offset === null) continue;
-    if (fallback === null || observance.name === "STANDARD") fallback = offset;
-    const onsets = [
-      onsetInYear(observance, fields.year - 1),
-      onsetInYear(observance, fields.year),
-      singleOnset(observance),
-    ];
+    const offsetFrom = parseUtcOffset(firstLine(observance, "TZOFFSETFROM")?.value ?? "");
+    const offsetTo = parseUtcOffset(firstLine(observance, "TZOFFSETTO")?.value ?? "");
+    if (offsetFrom === null || offsetTo === null) return null;
+    const onsets = observanceOnsets(observance, offsetFrom, fields.year);
+    if (onsets === null) return null;
     for (const onset of onsets) {
-      if (onset === null || onset > wallClock) continue;
-      if (best === null || onset > best.onset) best = { onset, offset };
+      const transition = { onset, offsetFrom, offsetTo };
+      if (earliest === null || onset < earliest.onset) earliest = transition;
+      if (onset > wallClock) continue;
+      if (latest === null || onset > latest.onset) latest = transition;
     }
   }
-  return best?.offset ?? fallback;
+  if (latest === null) return earliest === null ? null : earliest.offsetFrom;
+  const skipped = latest.offsetTo - latest.offsetFrom;
+  if (skipped > 0 && wallClock < latest.onset + skipped) return latest.offsetFrom;
+  return latest.offsetTo;
 }
 
 /** An IANA name hidden in a TZID such as `/mozilla.org/20050126_1/Europe/Berlin`. */
