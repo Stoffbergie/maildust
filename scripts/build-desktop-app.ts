@@ -11,13 +11,16 @@ const LOCAL_SIGNING_IDENTITY =
 
 /**
  * Runs after the app is assembled and before it is signed: removes Electron's own demo app, which
- * a custom Electron runtime leaves in place.
+ * a custom Electron runtime leaves in place, and clears the Finder attributes a synced folder
+ * puts on the bundles inside, which code signing refuses.
  */
-const AFTER_PACK_SOURCE = `const fs = require("node:fs");
+const AFTER_PACK_SOURCE = `const childProcess = require("node:child_process");
+const fs = require("node:fs");
 const path = require("node:path");
 exports.default = async function afterPack(context) {
   const app = path.join(context.appOutDir, context.packager.appInfo.productFilename + ".app");
   fs.rmSync(path.join(app, "Contents", "Resources", "default_app.asar"), { force: true });
+  childProcess.execFileSync("xattr", ["-cr", app]);
 };
 `;
 
@@ -77,6 +80,7 @@ function signWithLocalIdentity(appPath: string): void {
     );
     return;
   }
+  run("clear Finder attributes", "xattr", ["-cr", appPath]);
   run(`sign with "${LOCAL_SIGNING_IDENTITY}"`, "codesign", [
     "--force",
     "--deep",
