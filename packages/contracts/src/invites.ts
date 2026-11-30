@@ -55,7 +55,7 @@ export const CalendarInvite = Schema.Struct({
   /** A Teams, Zoom, Meet or Webex link found in the event, if one is plain to see. */
   meetingUrl: Schema.NullOr(Schema.String),
   organizer: Schema.NullOr(InvitePerson),
-  /** People invited, without rooms and other resources; the first hundred of them. */
+  /** People invited, without rooms and other resources: at most a hundred, the owner kept. */
   attendees: Schema.Array(InviteAttendee),
   /** People invited beyond those listed, not counting the organiser. */
   moreAttendees: NonNegativeInt,

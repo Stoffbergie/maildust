@@ -483,7 +483,6 @@ function readEvent(calendar: ReadonlyArray<CalendarComponent>): InviteReading {
   const people = allLines(event, "ATTENDEE")
     .filter((line) => !NOT_PEOPLE.has(line.params.get("CUTYPE")?.toUpperCase() ?? ""))
     .map(attendeeOf);
-  const unlisted = people.slice(MAX_LISTED_ATTENDEES);
   const rule = firstLine(event, "RRULE");
   return {
     _tag: "parsed",
@@ -497,8 +496,8 @@ function readEvent(calendar: ReadonlyArray<CalendarComponent>): InviteReading {
       location: textOf(event, "LOCATION"),
       meetingUrl: meetingLinkOf(event),
       organizer,
-      attendees: people.slice(0, MAX_LISTED_ATTENDEES),
-      moreAttendees: unlisted.filter((attendee) => !isSamePerson(attendee, organizer)).length,
+      attendees: people,
+      moreAttendees: 0,
       repeat: rule === undefined ? null : repeatInWords(rule.value, read.start),
     },
   };
@@ -556,13 +555,48 @@ export function inviteFromParts(parts: ReadonlyArray<CalendarPart>): CalendarInv
   return null;
 }
 
+/**
+ * At most a hundred attendees, the owner's own entries kept among them, and how many others
+ * besides the organiser are left out.
+ */
+function listedAttendees(
+  attendees: ReadonlyArray<InviteAttendee>,
+  organizer: InvitePerson | null,
+): { readonly attendees: ReadonlyArray<InviteAttendee>; readonly moreAttendees: number } {
+  if (attendees.length <= MAX_LISTED_ATTENDEES) return { attendees, moreAttendees: 0 };
+  const owners = attendees.filter((attendee) => attendee.isOwner).length;
+  const ownerRoom = Math.min(owners, MAX_LISTED_ATTENDEES);
+  const otherRoom = MAX_LISTED_ATTENDEES - ownerRoom;
+  const listed: Array<InviteAttendee> = [];
+  let ownersListed = 0;
+  let othersListed = 0;
+  let moreAttendees = 0;
+  for (const attendee of attendees) {
+    if (attendee.isOwner && ownersListed < ownerRoom) {
+      listed.push(attendee);
+      ownersListed += 1;
+      continue;
+    }
+    if (!attendee.isOwner && othersListed < otherRoom) {
+      listed.push(attendee);
+      othersListed += 1;
+      continue;
+    }
+    if (!isSamePerson(attendee, organizer)) moreAttendees += 1;
+  }
+  return { attendees: listed, moreAttendees };
+}
+
 function markOwner<A extends InvitePerson>(person: A, own: ReadonlySet<string>): A {
   const address = person.address?.trim().toLowerCase();
   if (address === undefined || !own.has(address)) return person;
   return { ...person, isOwner: true };
 }
 
-/** The detail with the owner's own addresses marked among its invite's organiser and attendees. */
+/**
+ * The detail with the owner's own addresses marked among its invite's organiser and attendees,
+ * then the attendees cut to a hundred with the owner kept.
+ */
 export function withOwnInvitees(
   detail: MessageDetail,
   accounts: ReadonlyArray<Account>,
@@ -574,12 +608,16 @@ export function withOwnInvitees(
       account.identities.map((identity) => identity.address.trim().toLowerCase()),
     ),
   );
+  const organizer = invite.organizer === null ? null : markOwner(invite.organizer, own);
+  const attendees = invite.attendees.map((attendee) => markOwner(attendee, own));
+  const listed = listedAttendees(attendees, organizer);
   return {
     ...detail,
     invite: {
       ...invite,
-      organizer: invite.organizer === null ? null : markOwner(invite.organizer, own),
-      attendees: invite.attendees.map((attendee) => markOwner(attendee, own)),
+      organizer,
+      attendees: listed.attendees,
+      moreAttendees: invite.moreAttendees + listed.moreAttendees,
     },
   };
 }
