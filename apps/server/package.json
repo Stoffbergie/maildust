@@ -15,10 +15,15 @@
     "@effect/platform-node": "catalog:",
     "@mailbridge/contracts": "workspace:*",
     "@mailbridge/shared": "workspace:*",
-    "effect": "catalog:"
+    "bplist-parser": "catalog:",
+    "effect": "catalog:",
+    "mailparser": "catalog:",
+    "sanitize-html": "catalog:"
   },
   "devDependencies": {
+    "@types/mailparser": "catalog:",
     "@types/node": "catalog:",
+    "@types/sanitize-html": "catalog:",
     "vite-plus": "catalog:"
   }
 }
