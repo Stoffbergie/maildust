@@ -74,6 +74,7 @@ const PLAIN_KEYS: Readonly<Record<string, string>> = {
   y: "copy-code",
   b: "unsubscribe",
   w: "sweep-sender",
+  t: "plain-reading",
   l: "open-action",
   "/": "search",
 };

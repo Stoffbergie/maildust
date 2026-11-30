@@ -25,6 +25,7 @@ import { Sidebar } from "./sidebar/Sidebar";
 import { Toaster } from "./ui/toast";
 import { TooltipProvider } from "./ui/tooltip";
 import { WindowDrop } from "./WindowDrop";
+import { ImageViewer } from "./reader/ImageViewer";
 
 function useAppServices() {
   useEffect(() => followSystemScheme(), []);
@@ -82,6 +83,7 @@ export function AppShell() {
           <CommandPalette />
           <ShortcutsDialog />
           <WindowDrop />
+          <ImageViewer />
         </EngineGate>
       </Toaster>
     </TooltipProvider>

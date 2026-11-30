@@ -6,9 +6,11 @@ import { CloudDownloadIcon, EllipsisIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
+import { htmlToText } from "~/lib/html";
 import { isWebLink, openWebLink } from "~/lib/links";
 import { cn } from "~/lib/utils";
 import { startMessageFromLink } from "~/state/compose";
+import { enlargeImage, setHoveredLink } from "~/state/messageView";
 
 import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
 
@@ -181,11 +183,30 @@ export function HtmlFrame({
     frameDocumentNode.addEventListener("click", openLink);
     frameDocumentNode.addEventListener("auxclick", openLink);
     const stopWatching = inReader ? watchQuoteSelection(frameDocumentNode) : () => undefined;
-    if (inReader) frameDocumentNode.addEventListener("keydown", forwardKeys);
+    const showLink = (event: MouseEvent) => {
+      setHoveredLink(linkAt(event.target)?.getAttribute("href") ?? null);
+    };
+    const hideLink = () => setHoveredLink(null);
+    const openImage = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (target?.tagName !== "IMG" || linkAt(target) !== null) return;
+      const source = (target as HTMLImageElement).currentSrc;
+      if (source !== "") enlargeImage(source);
+    };
+    if (inReader) {
+      frameDocumentNode.addEventListener("keydown", forwardKeys);
+      frameDocumentNode.addEventListener("mouseover", showLink);
+      frameDocumentNode.addEventListener("mouseleave", hideLink);
+      frameDocumentNode.addEventListener("click", openImage);
+    }
     measure();
     return () => {
       stopWatching();
+      hideLink();
       frameDocumentNode.removeEventListener("keydown", forwardKeys);
+      frameDocumentNode.removeEventListener("mouseover", showLink);
+      frameDocumentNode.removeEventListener("mouseleave", hideLink);
+      frameDocumentNode.removeEventListener("click", openImage);
       cancelAnimationFrame(frameRequest);
       observer.disconnect();
       frameDocumentNode.removeEventListener("click", openLink);
@@ -250,6 +271,8 @@ function MessageLink({ href, children }: { readonly href: string; readonly child
       target="_blank"
       rel="noopener noreferrer"
       className="text-fg underline decoration-secondary"
+      onMouseEnter={() => setHoveredLink(href)}
+      onMouseLeave={() => setHoveredLink(null)}
       onClick={(event) => {
         event.preventDefault();
         followMessageLink(href);
@@ -388,9 +411,12 @@ function PlainText({
 export function MessageBody({
   body,
   parcels = NO_PARCELS,
+  plain = false,
 }: {
   readonly body: MessageBodyContent;
   readonly parcels?: ReadonlyArray<ParcelTracking> | undefined;
+  /** Clean reading: the mail as plain text in the app's own type, whatever its design. */
+  readonly plain?: boolean;
 }) {
   if (!body.isDownloaded) {
     return (
@@ -399,6 +425,10 @@ export function MessageBody({
         Apple Mail hasn't downloaded this message yet. It appears here as soon as Mail has it.
       </p>
     );
+  }
+  if (plain) {
+    const text = body.text ?? (body.html === null ? "" : htmlToText(body.html));
+    if (text.trim() !== "") return <PlainText text={text} parcels={parcels} />;
   }
   if (body.html !== null && body.html.trim() !== "") {
     return <HtmlFrame html={body.html} parcels={parcels} inReader />;

@@ -16,6 +16,7 @@ import { useRef, useState } from "react";
 import { commandById, replyToFocused } from "~/commands";
 import { displayName } from "~/lib/addresses";
 import { isDesktop } from "~/lib/desktop";
+import { plainReadingAtom } from "~/state/messageView";
 import { openLatestDetailAtom } from "~/state/openMessage";
 import { visibleListFamily } from "~/state/lists";
 import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
@@ -37,11 +38,13 @@ import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
 import { Conversation } from "./Conversation";
+import { LinkStatus } from "./LinkStatus";
 
 function MoreMenu({ disabled }: { readonly disabled: boolean }) {
   const detail = useAtomValue(openLatestDetailAtom);
   const picked = useAtomValue(resolvedSelectionAtom).picked.size;
   const single = detail !== null && picked <= 1;
+  const plainIds = useAtomValue(plainReadingAtom).ids;
   return (
     <Menu>
       <Tooltip label="More">
@@ -62,6 +65,13 @@ function MoreMenu({ disabled }: { readonly disabled: boolean }) {
         {single ? (
           <MenuItem onClick={() => commandById("sweep-sender")?.run()}>
             Archive everything from {displayName(detail.summary.from)}
+          </MenuItem>
+        ) : null}
+        {single && detail.body.html !== null ? (
+          <MenuItem onClick={() => commandById("plain-reading")?.run()}>
+            {plainIds.has(detail.summary.conversationId)
+              ? "Show as designed"
+              : "Read as plain text"}
           </MenuItem>
         ) : null}
         {single && isDesktop() ? (
@@ -193,7 +203,7 @@ export function ReaderPane() {
   return (
     <section
       aria-label="Message"
-      className="flex h-full min-w-0 flex-1 flex-col"
+      className="relative flex h-full min-w-0 flex-1 flex-col"
       data-reader={empty ? "empty" : "open"}
     >
       <Actions row={showing} />
@@ -217,6 +227,7 @@ export function ReaderPane() {
           />
         )}
       </div>
+      <LinkStatus />
     </section>
   );
 }

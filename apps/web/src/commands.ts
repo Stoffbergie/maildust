@@ -27,6 +27,7 @@ import {
   makeDefaultMailApp,
   toggleLaunchAtLogin,
 } from "./state/desktopSettings";
+import { openMessageHasHtml, togglePlainReading } from "./state/messageView";
 import { sweepOpenSender } from "./state/sweep";
 import { openMessageOffersUnsubscribe, unsubscribeFromOpen } from "./state/unsubscribe";
 import { PLACE_NAMES } from "./state/scopes";
@@ -308,6 +309,15 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     needsConversation: true,
     available: () => openLatestDetail() !== null,
     run: () => void sweepOpenSender(),
+  },
+  {
+    id: "plain-reading",
+    title: "Read as plain text",
+    group: "Conversations",
+    keys: [["T"]],
+    needsConversation: true,
+    available: openMessageHasHtml,
+    run: togglePlainReading,
   },
   {
     id: "copy-link",

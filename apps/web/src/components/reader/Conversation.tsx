@@ -13,9 +13,11 @@ import { accounts } from "~/state/mailData";
 import { accountNamesAtom, ownAddressesAtom } from "~/state/places";
 import { applyPendingToSummary, pendingActionsAtom } from "~/state/pending";
 import { conversationFamily, detailAtomFor } from "~/state/reader";
+import { plainReadingAtom } from "~/state/messageView";
 import { refOf } from "~/state/scopes";
 import { openConversationAtom } from "~/state/selection";
 
+import { ExactTime } from "../ExactTime";
 import { SenderAvatar } from "../SenderAvatar";
 import { Attachments } from "./Attachments";
 import { useOpenAtFirstUnread } from "./firstUnread";
@@ -106,6 +108,7 @@ function OpenMessage({
   readonly separated: boolean;
 }) {
   const detail = useAtomValue(detailAtomFor(summary));
+  const plain = useAtomValue(plainReadingAtom).ids.has(summary.conversationId);
   const own = useAtomValue(ownAddressesAtom);
   const loaded = detail._tag === "Success" ? detail.value : null;
   return (
@@ -129,9 +132,12 @@ function OpenMessage({
             <RecipientLine detail={loaded} accountName={accountName} />
           )}
         </div>
-        <span className="tabular shrink-0 self-start text-meta text-secondary">
+        <ExactTime
+          iso={summary.receivedAt}
+          className="tabular shrink-0 self-start text-meta text-secondary"
+        >
           {formatReaderDate(summary.receivedAt)}
-        </span>
+        </ExactTime>
       </header>
       {detail._tag === "Failure" && loaded === null ? (
         <p className="text-body text-secondary" data-detail-missing="">
@@ -143,7 +149,7 @@ function OpenMessage({
       ) : (
         <>
           <QuickActionChips detail={loaded} />
-          <MessageBody body={loaded.body} parcels={loaded.parcels} />
+          <MessageBody body={loaded.body} parcels={loaded.parcels} plain={plain} />
           <Attachments message={refOf(loaded.summary)} attachments={loaded.attachments} />
         </>
       )}
@@ -176,9 +182,9 @@ function EarlierMessage({
         {senderName(summary.from, own)}
       </span>
       <span className="min-w-0 flex-1 truncate text-secondary">{summary.snippet}</span>
-      <span className="tabular shrink-0 text-meta text-secondary">
+      <ExactTime iso={summary.receivedAt} className="tabular shrink-0 text-meta text-secondary">
         {formatShortDay(summary.receivedAt)}
-      </span>
+      </ExactTime>
     </button>
   );
 }
