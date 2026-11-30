@@ -45,6 +45,7 @@ import {
   UsuallyIncludedInput,
 } from "./people.ts";
 import { SignaturesResult } from "./signatures.ts";
+import { SenderSweep, SenderSweepInput } from "./sweep.ts";
 import { UnsubscribeInput, UnsubscribeOutcome, UnsubscribeReportPageInput } from "./unsubscribe.ts";
 
 export const MAIL_METHODS = {
@@ -70,6 +71,7 @@ export const MAIL_METHODS = {
   peopleUsuallyIncluded: "people.usuallyIncluded",
   peopleGreeting: "people.greeting",
   signaturesList: "signatures.list",
+  sweepFindSender: "sweep.findSender",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -247,6 +249,16 @@ export const SignaturesListRpc = Rpc.make(MAIL_METHODS.signaturesList, {
   success: SignaturesResult,
 });
 
+/**
+ * Every inbox conversation from a message's sender, across accounts, with all their inbox
+ * messages: pass them to `messages.act` with `archive` in batches of `MAX_ACTION_MESSAGES`.
+ */
+export const SweepFindSenderRpc = Rpc.make(MAIL_METHODS.sweepFindSender, {
+  payload: SenderSweepInput,
+  success: SenderSweep,
+  error: Schema.Union([MailStoreUnavailableError, MessageNotFoundError]),
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -270,4 +282,5 @@ export const MailRpcGroup = RpcGroup.make(
   PeopleUsuallyIncludedRpc,
   PeopleGreetingRpc,
   SignaturesListRpc,
+  SweepFindSenderRpc,
 );

@@ -14,7 +14,9 @@ import {
   MessageId,
   MessageKey,
   SendId,
+  MAX_ACTION_MESSAGES,
   SENDER_ICON_PATH,
+  type MessageRef,
   type MailChange,
   type MessageSummary,
   type SendStatus,
@@ -986,11 +988,60 @@ const exerciseFakeUnsubscribe = Effect.fn("probe.exerciseFakeUnsubscribe")(funct
   );
 });
 
+/** Sweeping a sender: every inbox conversation of theirs, and in the fake, one batch archive. */
+const exerciseSenderSweep = Effect.fn("probe.exerciseSenderSweep")(function* (
+  client: MailClient,
+  mode: ProbeMode,
+) {
+  const unified = yield* client[MAIL_METHODS.messagesList]({
+    scope: { _tag: "unifiedInbox" },
+    limit: 50,
+  });
+  const timings: Array<number> = [];
+  let containsOwn = true;
+  let refsResolve = true;
+  let biggest: { readonly messages: ReadonlyArray<MessageRef> } = { messages: [] };
+  let conversations = 0;
+  for (const message of unified.messages) {
+    const ref = { id: message.id, key: message.key, mailboxId: message.mailboxId };
+    const swept = yield* timed(client[MAIL_METHODS.sweepFindSender]({ message: ref }));
+    timings.push(swept.ms);
+    conversations += swept.value.conversations;
+    containsOwn &&= swept.value.messages.some((found) => found.key === message.key);
+    for (const found of swept.value.messages.slice(0, 2)) {
+      const detail = yield* client[MAIL_METHODS.messagesDetail]({ message: found }).pipe(
+        Effect.option,
+      );
+      refsResolve &&= detail._tag === "Some";
+    }
+    if (swept.value.messages.length > biggest.messages.length) biggest = swept.value;
+  }
+  timings.sort((left, right) => left - right);
+  check(
+    "sweep.findSender finds the sender's inbox conversations, including this one",
+    containsOwn && refsResolve,
+    `${unified.messages.length} senders, ${conversations} conversations, largest ${biggest.messages.length} messages, p50 ${percentile(timings, 0.5).toFixed(1)} ms, p95 ${percentile(timings, 0.95).toFixed(1)} ms`,
+  );
+  if (mode !== "fake" || biggest.messages.length === 0) return;
+  const batch = biggest.messages.slice(0, MAX_ACTION_MESSAGES);
+  const archived = yield* client[MAIL_METHODS.messagesAct]({
+    action: { _tag: "archive" },
+    messages: batch,
+  });
+  check(
+    "messages.act archives a whole sweep in one call",
+    archived.outcomes.length === batch.length &&
+      archived.outcomes.every((outcome) => outcome._tag === "applied"),
+    `${batch.length} messages`,
+  );
+});
+
 const exercise = Effect.fn("probe.exercise")(function* (mode: ProbeMode) {
   const client = yield* RpcClient.make(MailRpcGroup);
   const reads = yield* exerciseReads(client, mode);
   if (mode === "readonly") yield* exerciseReadOnlyWrites(client, reads);
   else yield* exerciseFakeWrites(client, reads);
+  yield* exerciseSenderSweep(client, mode);
 });
 
 type ProbeMode = "fake" | "readonly";
