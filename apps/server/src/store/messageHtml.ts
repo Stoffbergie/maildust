@@ -228,13 +228,18 @@ export function sanitizeMessageHtml(html: string, options: SanitizeOptions): San
   return { html: withCleanStyles, remoteImages: sources.outcome() };
 }
 
+function characterFor(codePoint: number): string {
+  const isSurrogate = codePoint >= 0xd800 && codePoint <= 0xdfff;
+  if (codePoint > 0x10ffff || isSurrogate) return "\uFFFD";
+  return String.fromCodePoint(codePoint);
+}
+
 function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name: string) => {
     if (name.startsWith("#x") || name.startsWith("#X")) {
-      return String.fromCodePoint(Number.parseInt(name.slice(2), 16) || 0x20);
+      return characterFor(Number.parseInt(name.slice(2), 16) || 0x20);
     }
-    if (name.startsWith("#"))
-      return String.fromCodePoint(Number.parseInt(name.slice(1), 10) || 0x20);
+    if (name.startsWith("#")) return characterFor(Number.parseInt(name.slice(1), 10) || 0x20);
     return NAMED_ENTITIES[name.toLowerCase()] ?? entity;
   });
 }

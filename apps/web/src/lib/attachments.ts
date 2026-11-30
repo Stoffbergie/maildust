@@ -6,10 +6,26 @@ import { fetchAttachment } from "../state/reader";
 import { showToast } from "./toasts";
 
 const REVOKE_AFTER_MILLIS = 60_000;
+const SCRIPTLESS_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "image/bmp",
+  "application/pdf",
+  "text/plain",
+]);
+
+function cannotRunScript(mimeType: string): boolean {
+  const essence = (mimeType.split(";")[0] ?? "").trim().toLowerCase();
+  return SCRIPTLESS_TYPES.has(essence);
+}
 
 /**
  * Fetches an attachment and opens it in its default app, previews it with Quick Look, or saves it
- * to Downloads. Without the desktop shell, opening and previewing fall back to a new tab.
+ * to Downloads. Without the desktop shell, opening and previewing fall back to a new tab for types
+ * that cannot run script, and to a download for everything else.
  */
 export async function deliverAttachment(
   message: MessageRef,
@@ -41,7 +57,7 @@ export async function deliverAttachment(
   }
   const blob = new Blob([content.data.slice()], { type: content.mimeType });
   const url = URL.createObjectURL(blob);
-  if (mode === "save") {
+  if (mode === "save" || !cannotRunScript(content.mimeType)) {
     const link = document.createElement("a");
     link.href = url;
     link.download = content.fileName;

@@ -32,10 +32,16 @@ export type MessageActionFailureReason = typeof MessageActionFailureReason.Type;
  * One outcome per requested message, in request order. `applied.message` is the message as it
  * is now, so an optimistic row can be replaced. It is null when the message left the mailbox
  * and its new copy is not indexed yet; the change stream reports it when it is.
+ * `failed.message` is set only when the failure left the message somewhere other than where it
+ * was, such as a Gmail archive stopped in Trash: the message as it is now.
  */
 export const MessageActionOutcome = Schema.TaggedUnion({
   applied: { ref: MessageRef, message: Schema.NullOr(MessageSummary) },
-  failed: { ref: MessageRef, reason: MessageActionFailureReason },
+  failed: {
+    ref: MessageRef,
+    reason: MessageActionFailureReason,
+    message: Schema.optionalKey(MessageSummary),
+  },
 });
 export type MessageActionOutcome = typeof MessageActionOutcome.Type;
 

@@ -50,9 +50,13 @@ export interface ResolvedSelection {
   readonly focus: MessageSummary | null;
 }
 
+function accountAndKey(message: MessageSummary): string {
+  return JSON.stringify([message.accountId, message.key]);
+}
+
 /**
  * The selection matched against the list as it is now. A message that moved keeps its key but
- * gets a new id, so a selected row that vanished is found again by its key.
+ * gets a new id, so a selected row that vanished is found again by its key in the same account.
  */
 export const resolvedSelectionAtom = Atom.make((get): ResolvedSelection => {
   const listKey = get(currentListKeyAtom);
@@ -66,7 +70,8 @@ export const resolvedSelectionAtom = Atom.make((get): ResolvedSelection => {
   const indexByKey = new Map<string, number>();
   messages.forEach((message, index) => {
     indexById.set(message.id, index);
-    if (!indexByKey.has(message.key)) indexByKey.set(message.key, index);
+    const messageAccountAndKey = accountAndKey(message);
+    if (!indexByKey.has(messageAccountAndKey)) indexByKey.set(messageAccountAndKey, index);
   });
   const selectedIds = new Set<MessageId>();
   for (const id of selection.ids) {
@@ -75,7 +80,7 @@ export const resolvedSelectionAtom = Atom.make((get): ResolvedSelection => {
       continue;
     }
     if (selection.focus?.id === id) {
-      const movedIndex = indexByKey.get(selection.focus.key);
+      const movedIndex = indexByKey.get(accountAndKey(selection.focus));
       const moved = movedIndex === undefined ? undefined : messages[movedIndex];
       if (moved !== undefined) selectedIds.add(moved.id);
     }
@@ -83,7 +88,7 @@ export const resolvedSelectionAtom = Atom.make((get): ResolvedSelection => {
   const focus = selection.focus;
   let focusIndex = -1;
   if (focus !== null) {
-    focusIndex = indexById.get(focus.id) ?? indexByKey.get(focus.key) ?? -1;
+    focusIndex = indexById.get(focus.id) ?? indexByKey.get(accountAndKey(focus)) ?? -1;
   }
   return { listKey, messages, selectedIds, focusIndex, focus };
 });

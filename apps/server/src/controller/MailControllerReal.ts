@@ -62,6 +62,8 @@ interface ScriptGroup {
 type GroupResult = ReadonlyArray<{
   readonly planned: PlannedMessage;
   readonly result: MessageActionFailureReason | "sent";
+  /** Where a failure left the message, when that is not where it was. */
+  readonly leftIn?: MessageSummary;
 }>;
 
 function isInMailbox(summary: MessageSummary, mailboxId: MailboxId): boolean {
@@ -274,10 +276,30 @@ const make = Effect.gen(function* () {
     return found;
   });
 
+  /** A move out of Trash during a Gmail archive. A timeout or script failure fails each message. */
+  const runMoveOutOfTrash = (options: Parameters<typeof runScript>[0]) =>
+    runScript(options).pipe(
+      Effect.catchTag("MailScriptError", (error) => {
+        if (error.reason === "timedOut") {
+          return Effect.succeed(
+            options.messageIds.map((): MessageActionFailureReason => "timedOut"),
+          );
+        }
+        if (error.reason === "scriptFailed") {
+          return Effect.succeed(
+            options.messageIds.map((): MessageActionFailureReason => "rejected"),
+          );
+        }
+        return Effect.fail(error);
+      }),
+    );
+
   /**
    * Archives Gmail messages the one way Mail can: a move to `[Gmail]/All Mail` keeps the Inbox
    * label, so each message moves to the account's Trash first and from there to All Mail. Its id
    * changes at both steps; the Trash copy is found again by key. It loses its other labels too.
+   * When the second move fails, the message is moved back to where it came from; when that fails
+   * too, the result says where the message is now.
    */
   const archiveGmailGroup = Effect.fn("MailControllerReal.archiveGmailGroup")(function* (
     group: ScriptGroup,
@@ -305,28 +327,56 @@ const make = Effect.gen(function* () {
       yield* Effect.logWarning("A Gmail message moved to Trash for archiving was not found there.");
       outcomes.set(planned.index, "timedOut");
     }
+    const trashIdOf = (planned: PlannedMessage) =>
+      trashCopies.get(planned.index)?.id ?? planned.summary.id;
+    const leftIn = new Map<number, MessageSummary>();
     if (movable.length > 0 && group.destination !== null) {
-      const toAllMail = yield* runScript({
+      const toAllMail = yield* runMoveOutOfTrash({
         action: "move",
         source: trash,
         destination: group.destination,
-        messageIds: movable.map(
-          (planned) => trashCopies.get(planned.index)?.id ?? planned.summary.id,
-        ),
+        messageIds: movable.map(trashIdOf),
         accounts,
       });
+      const stuckInTrash: Array<PlannedMessage> = [];
       for (const [position, planned] of movable.entries()) {
         const result = toAllMail[position] ?? "rejected";
-        if (result !== "sent") {
-          yield* Effect.logWarning("A Gmail message being archived was left in Trash.");
-        }
+        if (result !== "sent") stuckInTrash.push(planned);
         outcomes.set(planned.index, result);
       }
+      if (stuckInTrash.length > 0) {
+        const backHome = yield* runMoveOutOfTrash({
+          action: "move",
+          source: trash,
+          destination: group.source,
+          messageIds: stuckInTrash.map(trashIdOf),
+          accounts,
+        });
+        const notBack = stuckInTrash.filter((_planned, position) => backHome[position] !== "sent");
+        if (notBack.length > 0) {
+          yield* Effect.logWarning(
+            `${notBack.length} Gmail message(s) being archived were left in Trash.`,
+          );
+          const now = yield* store.resolveMessages(
+            notBack.map((planned) => ({
+              ...planned.ref,
+              id: trashIdOf(planned),
+              mailboxId: trash.id,
+            })),
+          );
+          notBack.forEach((planned, position) => {
+            const found = now[position] ?? Option.none();
+            if (Option.isSome(found)) leftIn.set(planned.index, found.value);
+          });
+        }
+      }
     }
-    const groupResult: GroupResult = group.messages.map((planned) => ({
-      planned,
-      result: outcomes.get(planned.index) ?? "rejected",
-    }));
+    const groupResult: GroupResult = group.messages.map((planned) => {
+      const result = outcomes.get(planned.index) ?? "rejected";
+      const now = leftIn.get(planned.index);
+      if (now === undefined) return { planned, result };
+      return { planned, result, leftIn: now };
+    });
     return groupResult;
   });
 
@@ -446,17 +496,30 @@ const make = Effect.gen(function* () {
           if (error.reason === "timedOut" || error.reason === "scriptFailed") {
             const reason: MessageActionFailureReason =
               error.reason === "timedOut" ? "timedOut" : "rejected";
-            return Effect.succeed(group.messages.map((planned) => ({ planned, result: reason })));
+            const failedGroup: GroupResult = group.messages.map((planned) => ({
+              planned,
+              result: reason,
+            }));
+            return Effect.succeed(failedGroup);
           }
           return Effect.fail(toControllerUnavailable(error));
         }),
       );
-      for (const { planned, result } of results) {
+      for (const { planned, result, leftIn } of results) {
         if (result === "sent") {
           sent.push(planned);
           continue;
         }
-        outcomes.set(planned.index, { _tag: "failed", ref: planned.ref, reason: result });
+        if (leftIn === undefined) {
+          outcomes.set(planned.index, { _tag: "failed", ref: planned.ref, reason: result });
+          continue;
+        }
+        outcomes.set(planned.index, {
+          _tag: "failed",
+          ref: planned.ref,
+          reason: result,
+          message: leftIn,
+        });
       }
     }
 

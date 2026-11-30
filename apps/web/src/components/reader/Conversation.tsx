@@ -206,13 +206,19 @@ export function Conversation({ focus }: { readonly focus: MessageSummary }) {
   const loadedAt = conversation._tag === "Success" ? conversation.timestamp : 0;
   const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
   const hasFocus = fromServer.some(
-    (message) => message.id === focus.id || message.key === focus.key,
+    (message) =>
+      message.id === focus.id ||
+      (message.key === focus.key && message.accountId === focus.accountId),
   );
   const messages = (hasFocus ? fromServer : [...fromServer, focus])
     .map((message) => applyPendingToSummary(message, pending, loadedAt))
     .toSorted((left, right) => (left.receivedAt < right.receivedAt ? 1 : -1));
   const current =
-    messages.find((message) => message.id === focus.id || message.key === focus.key) ?? focus;
+    messages.find(
+      (message) =>
+        message.id === focus.id ||
+        (message.key === focus.key && message.accountId === focus.accountId),
+    ) ?? focus;
   const flagged = current.isFlagged;
   function toggle(id: string, expand: boolean) {
     setExpandedIds((previous) => {

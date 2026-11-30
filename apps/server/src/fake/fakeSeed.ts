@@ -501,15 +501,20 @@ export function makeRowId(rowId: number): MessageId {
   return MessageId.make(String(rowId));
 }
 
-/** Finds a message by id, or by key when the id went stale after a move. */
+/**
+ * Finds a message by id, or by key when the id went stale after a move: the copy in the ref's
+ * mailbox, or the only copy in that mailbox's account.
+ */
 export function findMessage(state: FakeMailState, ref: MessageRef): FakeMessage | undefined {
   const byId = state.messages.get(ref.id);
   if (byId !== undefined && byId.summary.key === ref.key) return byId;
-  let sameKeyElsewhere: FakeMessage | undefined;
+  const accountId = state.mailboxes.find((mailbox) => mailbox.id === ref.mailboxId)?.accountId;
+  const sameAccount: Array<FakeMessage> = [];
   for (const message of state.messages.values()) {
     if (message.summary.key !== ref.key) continue;
     if (message.summary.mailboxId === ref.mailboxId) return message;
-    sameKeyElsewhere ??= message;
+    if (message.summary.accountId === accountId) sameAccount.push(message);
   }
-  return sameKeyElsewhere;
+  if (sameAccount.length !== 1) return undefined;
+  return sameAccount[0];
 }

@@ -95,7 +95,11 @@ function visibleRowsByKey(store: OpenMailStore, key: MessageRef["key"]): Readonl
   );
 }
 
-/** Finds a message by id, or by its key when the id went stale because the message moved. */
+/**
+ * Finds a message by id, or by its key when the id went stale because the message moved. The
+ * fallback stays in the account of the ref's mailbox: the copy in that mailbox, or the account's
+ * only copy.
+ */
 function findRow(store: OpenMailStore, ref: MessageRef): SqlRow | null {
   const byId = rowById(store, Number(ref.id));
   if (
@@ -109,7 +113,15 @@ function findRow(store: OpenMailStore, ref: MessageRef): SqlRow | null {
   const sameMailbox = visible.find(
     (row) => String(numberColumn(row, "mailboxRowId")) === ref.mailboxId,
   );
-  return sameMailbox ?? visible[0] ?? null;
+  if (sameMailbox !== undefined) return sameMailbox;
+  const catalog = readCatalog(store);
+  const accountId = catalog.byRowId.get(Number(ref.mailboxId))?.accountId;
+  if (accountId === undefined) return null;
+  const sameAccount = visible.filter(
+    (row) => catalog.byRowId.get(numberColumn(row, "mailboxRowId"))?.accountId === accountId,
+  );
+  if (sameAccount.length !== 1) return null;
+  return sameAccount[0] ?? null;
 }
 
 function locate(store: OpenMailStore, ref: MessageRef): LocatedMessage | null {

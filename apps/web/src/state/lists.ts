@@ -2,6 +2,7 @@ import {
   InvalidCursorError,
   MAIL_METHODS,
   type MailChange,
+  type MailboxRole,
   type MessageCursor,
   type MessagePage,
   type MessageSummary,
@@ -17,9 +18,13 @@ import { runMail } from "../rpc/runtime";
 import { applyPendingToList, pendingActionsAtom } from "./pending";
 import { rememberAddresses } from "./contacts";
 import { failureOf } from "./loadable";
+import { mailboxes } from "./mailData";
 import {
+  FLAGGED_KEY,
   type ListKey,
   type ListSource,
+  type ScopeKey,
+  UNREAD_KEY,
   listSourceFromKey,
   mailboxIdFromScopeKey,
   refOf,
@@ -31,6 +36,7 @@ const MORE_PAGE_SIZE = 200;
 const MAX_TAIL_REFRESHES = 20;
 const SCOPE_IDLE_TTL = "10 minutes";
 const SEARCH_IDLE_TTL = "1 minute";
+const HIDDEN_FROM_FLAGGED_AND_UNREAD = new Set<MailboxRole>(["trash", "junk", "sent", "drafts"]);
 
 export interface ListState {
   readonly status: "loading" | "ready" | "failed";
@@ -221,7 +227,29 @@ function listIsAffected(source: ListSource, change: Extract<MailChange, { _tag: 
   return change.mailboxIds.includes(mailboxId);
 }
 
-/** Rows below the fresh first page that the change touched, re-read one by one. */
+/** Whether a re-read row still belongs in the scope its list shows, as the server decides it. */
+function belongsToScope(message: MessageSummary, scopeKey: ScopeKey | null): boolean {
+  if (scopeKey === null) return true;
+  const mailboxId = mailboxIdFromScopeKey(scopeKey);
+  if (mailboxId !== null) {
+    return message.mailboxId === mailboxId || message.labels.includes(mailboxId);
+  }
+  const allMailboxes = appAtomRegistry.get(mailboxes.atom).value ?? null;
+  if (allMailboxes === null) return true;
+  const roleOf = (id: MessageSummary["mailboxId"]) =>
+    allMailboxes.find((mailbox) => mailbox.id === id)?.role;
+  const storageRole = roleOf(message.mailboxId);
+  const hiddenFromFlaggedAndUnread =
+    storageRole !== undefined && HIDDEN_FROM_FLAGGED_AND_UNREAD.has(storageRole);
+  if (scopeKey === FLAGGED_KEY) return message.isFlagged && !hiddenFromFlaggedAndUnread;
+  if (scopeKey === UNREAD_KEY) return !message.isRead && !hiddenFromFlaggedAndUnread;
+  return [message.mailboxId, ...message.labels].some((id) => roleOf(id) === "inbox");
+}
+
+/**
+ * Rows below the fresh first page that the change touched, re-read one by one. A row that no
+ * longer belongs in the list's scope is dropped.
+ */
 async function refreshTailRows(listKey: ListKey, change: Extract<MailChange, { _tag: "changed" }>) {
   const state = readState(listKey);
   const changedIds = new Set(change.messageIds);
@@ -244,14 +272,23 @@ async function refreshTailRows(listKey: ListKey, change: Extract<MailChange, { _
     ),
   );
   if (Exit.isFailure(exit)) return;
+  const source = listSourceFromKey(listKey);
   const replacements = new Map<string, MessageSummary>();
+  const leftScope = new Set<string>();
   for (const result of exit.value) {
-    if (result._tag === "Some") replacements.set(result.value.id, result.value);
+    if (result._tag === "None") continue;
+    if (belongsToScope(result.value, source.scopeKey)) {
+      replacements.set(result.value.id, result.value);
+    } else {
+      leftScope.add(result.value.id);
+    }
   }
   const current = readState(listKey);
   writeState(listKey, {
     ...current,
-    messages: current.messages.map((message) => replacements.get(message.id) ?? message),
+    messages: current.messages
+      .filter((message) => !leftScope.has(message.id))
+      .map((message) => replacements.get(message.id) ?? message),
   });
 }
 
