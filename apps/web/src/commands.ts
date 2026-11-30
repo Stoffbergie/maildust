@@ -456,6 +456,10 @@ export const COMPOSE_SHORTCUTS: ReadonlyArray<{
   readonly keys: ReadonlyArray<string>;
 }> = [
   { title: "Send", keys: [MOD, "↩"] },
+  { title: "Send and archive the conversation", keys: [MOD, "⇧", "↩"] },
+  { title: "Send anyway, after a concern", keys: [MOD, "↩"] },
+  { title: "Attach the latest screenshot", keys: [MOD, "⇧", "S"] },
+  { title: "Attach the latest download", keys: [MOD, "⇧", "D"] },
   { title: "Change who it is from", keys: [MOD, "⇧", "F"] },
   { title: "Bold", keys: [MOD, "B"] },
   { title: "Italic", keys: [MOD, "I"] },

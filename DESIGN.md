@@ -217,6 +217,28 @@ Subject, then earlier messages one line each (28px icon, name or "You", first wo
 
 To, From and Subject rows, 48px each with a 56px label. Recipients are chips; Cc and Bcc are quiet words at the right that reveal their rows. From shows the account name and address with a chevron and opens a list of every sending identity, the current one checked, filtered by typing. The editor is Tiptap: bold, italic, underline, link, bulleted list and quote, with pasted text taking the surrounding style. In a reply the quoted message is folded behind a small rounded "…" with "Lena's message is included below", and is sent with the reply. The toolbar ends with discard and the soft grey Send.
 
+### Helpers in the reader and list
+
+Each of these is drawn only when it has something to say, in the existing vocabulary.
+
+- **Quick chips**: a code to copy or the one button a message is about, above the body in the attachment chip's shape (soft fill, 36px, radius 8, icon, value in text, a 13px meta word). Nothing on mail without them.
+- **Parcel numbers** are ordinary links in the body.
+- **Link status**: the hovered link's address at the reader's bottom left, 13px secondary text on the popover surface, gone when the pointer leaves.
+- **Seen line**: a 32px line in the list under what arrived since the user last looked, "Already seen" in 13px secondary with a strong hairline after it.
+- **Draft marker**: a 13px square-pen in secondary before the attachment marker on a row with an unsent reply.
+- **Exact times**: every short or relative time shows the full date and time in the tooltip on hover.
+- **Enlarged image**: an image clicked in a message, on the scrim, radius 8 on paper.
+- **Recipients in Sent and Drafts**: rows name who the mail went to, with the first recipient's icon.
+
+### Helpers in the composer
+
+- **Recipient suggestions** are ranked by who the user writes to, in the From list's style.
+- **People usually included** sit after the recipient chips as quiet secondary words with a plus, chip-shaped on hover.
+- **The From warning**: "Usually from …" in 13px secondary at the From row's right, with a "Use it" text button.
+- **Concerns before sending**: a strip above the toolbar, divider above it, one 13px sentence each in the read-text colour; Send reads "Send anyway". Holding Option makes it "Send and archive" on a reply.
+- **The signature** for the From account sits under the editor at reduced strength and is added when the message goes.
+- **Attach** opens a small menu on the desktop: choose files, latest screenshot, latest download.
+
 ### Navigation
 
 Places are text with no icon: Inbox, Flagged, Drafts, Sent, Junk, each across every account. Choosing an account narrows the current place to it; choosing it again widens back. Every other mailbox is reached from the command palette and for moving.
