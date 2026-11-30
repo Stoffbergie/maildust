@@ -316,6 +316,8 @@ interface MessageDraft {
     readonly fileName: string;
     readonly mimeType: string;
     readonly size: number;
+    /** The file's text, in place of made-up bytes. */
+    readonly content?: string;
   }>;
   readonly cc?: ReadonlyArray<Address>;
 }
@@ -376,17 +378,21 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
   const key = MessageKey.make(`<fake-${draft.rowId}@mailbridge.example>`);
   const attachments: Array<FakeAttachment> = [];
   for (const [index, file] of (draft.files ?? []).entries()) {
+    const data =
+      file.content === undefined
+        ? makeAttachmentBytes(file.fileName, file.size)
+        : new TextEncoder().encode(file.content);
     attachments.push({
       meta: {
         id: AttachmentId.make(`${draft.rowId}.${index + 1}`),
         fileName: file.fileName,
         mimeType: file.mimeType,
-        size: file.size,
+        size: data.length,
         isInline: false,
         contentId: null,
         isDownloaded: draft.attachmentsDownloaded,
       },
-      data: makeAttachmentBytes(file.fileName, file.size),
+      data,
     });
   }
   for (let index = 0; index < draft.attachmentCount; index += 1) {
@@ -437,6 +443,9 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
       isRead: draft.isRead,
       isFlagged: draft.isFlagged,
       hasAttachments: attachments.length > 0,
+      ...(attachments.some((attachment) => attachment.meta.fileName.endsWith(".ics"))
+        ? { hasInvite: true }
+        : {}),
       labels: draft.labels,
     },
     sentAt: isoAt(draft.receivedAtMillis - 30_000),
@@ -519,6 +528,8 @@ interface FeaturedMessage {
   readonly isRead: boolean;
   readonly isFlagged?: boolean;
   readonly files?: MessageDraft["files"];
+  /** A calendar invite, written for the time the made-up mailbox is built. */
+  readonly invite?: (nowMillis: number) => string;
   readonly cc?: ReadonlyArray<Address>;
   readonly extraHtml?: string;
 }
@@ -526,6 +537,117 @@ interface FeaturedMessage {
 interface FeaturedConversation {
   readonly subject: string;
   readonly messages: ReadonlyArray<FeaturedMessage>;
+}
+
+/** `YYYYMMDD` for the day `daysAhead` after `nowMillis`, in UTC. */
+function calendarDay(nowMillis: number, daysAhead: number): string {
+  const parts = DateTime.toPartsUtc(DateTime.makeUnsafe(nowMillis + daysAhead * DAY));
+  const month = String(parts.month).padStart(2, "0");
+  const day = String(parts.day).padStart(2, "0");
+  return `${parts.year}${month}${day}`;
+}
+
+/** The weekday after `nowMillis` that is `weekday` (Sunday 0), at least two days out. */
+function daysUntil(nowMillis: number, weekday: number): number {
+  const today = DateTime.toPartsUtc(DateTime.makeUnsafe(nowMillis)).weekDay;
+  const ahead = (weekday - today + 7) % 7;
+  return ahead < 2 ? ahead + 7 : ahead;
+}
+
+function calendarText(lines: ReadonlyArray<string>): string {
+  return [...lines, ""].join("\r\n");
+}
+
+const LONDON_ZONE = [
+  "BEGIN:VTIMEZONE",
+  "TZID:Europe/London",
+  "BEGIN:STANDARD",
+  "DTSTART:19701025T020000",
+  "TZOFFSETFROM:+0100",
+  "TZOFFSETTO:+0000",
+  "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU",
+  "END:STANDARD",
+  "BEGIN:DAYLIGHT",
+  "DTSTART:19700329T010000",
+  "TZOFFSETFROM:+0000",
+  "TZOFFSETTO:+0100",
+  "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU",
+  "END:DAYLIGHT",
+  "END:VTIMEZONE",
+];
+
+function designSyncInvite(nowMillis: number): string {
+  const day = calendarDay(nowMillis, daysUntil(nowMillis, 4));
+  return calendarText([
+    "BEGIN:VCALENDAR",
+    "METHOD:REQUEST",
+    "PRODID:Microsoft Exchange Server 2010",
+    "VERSION:2.0",
+    ...LONDON_ZONE,
+    "BEGIN:VEVENT",
+    "ORGANIZER;CN=Priya Natarajan:mailto:priya@example.net",
+    "ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=Alex Rivera:mailto:alex.rivera@example.com",
+    "ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=Grace Liu:mailto:grace.liu@example.com",
+    "ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=Marcus Lindqvist:mailto:marcus.l@example.net",
+    "ATTENDEE;ROLE=OPT-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE;CN=Hannah Okafor:mailto:hannah.okafor@example.com",
+    "ATTENDEE;CUTYPE=ROOM;PARTSTAT=ACCEPTED;CN=Large room:mailto:large-room@example.net",
+    "RRULE:FREQ=WEEKLY;BYDAY=TH",
+    "UID:fake-design-sync@example.net",
+    "SUMMARY;LANGUAGE=en-GB:Beacon design sync",
+    `DTSTART;TZID=Europe/London:${day}T100000`,
+    `DTEND;TZID=Europe/London:${day}T113000`,
+    "LOCATION:Microsoft Teams Meeting",
+    "X-MICROSOFT-SKYPETEAMSMEETINGURL:https://teams.microsoft.com/l/meetup-join/19%3ameeting_fake%40thread.v2/0",
+    "SEQUENCE:0",
+    "STATUS:CONFIRMED",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ]);
+}
+
+function offsiteCancellation(nowMillis: number): string {
+  const ahead = daysUntil(nowMillis, 1) + 7;
+  return calendarText([
+    "BEGIN:VCALENDAR",
+    "METHOD:CANCEL",
+    "PRODID:-//Google Inc//Google Calendar 70.9054//EN",
+    "VERSION:2.0",
+    "BEGIN:VEVENT",
+    `DTSTART;VALUE=DATE:${calendarDay(nowMillis, ahead)}`,
+    `DTEND;VALUE=DATE:${calendarDay(nowMillis, ahead + 2)}`,
+    "ORGANIZER;CN=Grace Liu:mailto:grace.liu@example.com",
+    "ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;CN=Grace Liu:mailto:grace.liu@example.com",
+    "ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;CN=Alex Rivera:mailto:alex.rivera@example.com",
+    "ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=TENTATIVE;CN=Priya Natarajan:mailto:priya@example.net",
+    "ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;CN=Tomás Ferreira:mailto:tomas@example.org",
+    "UID:fake-atlas-offsite@google.com",
+    "SUMMARY:Atlas team offsite",
+    "LOCATION:Harbour House\\, 12 Quay Street",
+    "SEQUENCE:2",
+    "STATUS:CANCELLED",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ]);
+}
+
+function tripPlanningReply(nowMillis: number): string {
+  const day = calendarDay(nowMillis, daysUntil(nowMillis, 2));
+  return calendarText([
+    "BEGIN:VCALENDAR",
+    "METHOD:REPLY",
+    "PRODID:Microsoft Exchange Server 2010",
+    "VERSION:2.0",
+    "BEGIN:VEVENT",
+    "ATTENDEE;PARTSTAT=ACCEPTED;CN=Hannah Okafor:mailto:hannah.okafor@example.com",
+    "UID:fake-lisbon-planning@rivera.example",
+    "SUMMARY;LANGUAGE=en-GB:Accepted: Lisbon trip planning",
+    `DTSTART:${day}T170000Z`,
+    `DTEND:${day}T173000Z`,
+    "LOCATION:https://meet.google.com/abc-defg-hij",
+    "SEQUENCE:0",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ]);
 }
 
 const LENA: Address = { name: "Lena Fischer", address: "lena.fischer@fastpost.example" };
@@ -537,6 +659,48 @@ const HANNAH: Address = { name: "Hannah Okafor", address: "hannah.okafor@example
  * like it. Each one sits in the Personal inbox; a message from the owner sits in Sent.
  */
 const FEATURED: ReadonlyArray<FeaturedConversation> = [
+  {
+    subject: "Beacon design sync",
+    messages: [
+      {
+        from: { name: "Priya Natarajan", address: "priya@example.net" },
+        ago: 35 * MINUTE,
+        isRead: false,
+        invite: designSyncInvite,
+        paragraphs: [
+          "A short weekly check-in on the Beacon designs while the prototype settles.",
+          "Priya",
+        ],
+      },
+    ],
+  },
+  {
+    subject: "Accepted: Lisbon trip planning",
+    messages: [
+      {
+        from: HANNAH,
+        ago: 2 * HOUR + 40 * MINUTE,
+        isRead: true,
+        invite: tripPlanningReply,
+        paragraphs: ["Hannah Okafor has accepted this invitation."],
+      },
+    ],
+  },
+  {
+    subject: "Canceled event: Atlas team offsite",
+    messages: [
+      {
+        from: { name: "Grace Liu", address: "grace.liu@example.com" },
+        ago: 5 * HOUR + 20 * MINUTE,
+        isRead: true,
+        invite: offsiteCancellation,
+        paragraphs: [
+          "This event has been cancelled. We will find another date once the launch is behind us.",
+          "Grace",
+        ],
+      },
+    ],
+  },
   {
     subject: "Lease renewal for March",
     messages: [
@@ -752,6 +916,19 @@ const FEATURED: ReadonlyArray<FeaturedConversation> = [
   },
 ];
 
+function featuredFiles(
+  featured: FeaturedMessage,
+  nowMillis: number,
+): NonNullable<MessageDraft["files"]> {
+  const files = featured.files ?? [];
+  if (featured.invite === undefined) return files;
+  const content = featured.invite(nowMillis);
+  return [
+    ...files,
+    { fileName: "invite.ics", mimeType: "text/calendar", size: content.length, content },
+  ];
+}
+
 function addFeatured(
   state: Pick<FakeMailState, "accounts" | "mailboxes">,
   messages: Map<MessageId, FakeMessage>,
@@ -797,7 +974,7 @@ function addFeatured(
         subject: conversation.subject,
         body: featured.paragraphs.find((paragraph) => !paragraph.startsWith("Hi ")) ?? "",
         paragraphs: featured.paragraphs,
-        files: featured.files ?? [],
+        files: featuredFiles(featured, nowMillis),
         ...(featured.extraHtml === undefined ? {} : { extraHtml: featured.extraHtml }),
         receivedAtMillis: nowMillis - featured.ago,
         conversationKey,
