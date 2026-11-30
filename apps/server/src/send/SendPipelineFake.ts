@@ -42,7 +42,7 @@ const validateDraft = Effect.fn("SendPipelineFake.validateDraft")(function* (
 ) {
   const account = state.accounts.find((candidate) => candidate.id === draft.accountId);
   if (account === undefined) return yield* new DraftInvalidError({ reason: "unknownAccount" });
-  if (!account.addresses.includes(draft.fromAddress)) {
+  if (!account.identities.some((identity) => identity.address === draft.fromAddress)) {
     return yield* new DraftInvalidError({ reason: "senderNotOnAccount" });
   }
   const recipients = [...draft.to, ...draft.cc, ...draft.bcc];
@@ -85,7 +85,12 @@ function fileSentCopy(
       accountId: draft.accountId,
       mailboxId: placement.mailboxId,
       subject: draft.subject,
-      from: { name: account?.fullName ?? null, address: draft.fromAddress },
+      from: {
+        name:
+          account?.identities.find((identity) => identity.address === draft.fromAddress)?.name ??
+          null,
+        address: draft.fromAddress,
+      },
       receivedAt: isoAt(nowMillis),
       snippet: draft.text.slice(0, 140),
       isRead: true,

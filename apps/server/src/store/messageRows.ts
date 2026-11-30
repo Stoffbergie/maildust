@@ -9,6 +9,8 @@ import {
   MessageCursor,
   MessageId,
   MessageKey,
+  type Address,
+  type ConversationMember,
   type MessageSummary,
 } from "@mailbridge/contracts";
 import * as DateTime from "effect/DateTime";
@@ -38,6 +40,25 @@ export const SUMMARY_COLUMNS = `
   EXISTS (SELECT 1 FROM attachments att WHERE att.message = m.ROWID) AS hasAttachments,
   (SELECT group_concat(l.mailbox_id) FROM labels l WHERE l.message_id = m.ROWID) AS labelIds,
   g.message_id_header AS messageIdHeader`;
+
+/** What a conversation's other messages in a list need: enough to act on them and count them. */
+export const MEMBER_COLUMNS = `
+  m.ROWID AS rowId,
+  m.global_message_id AS globalId,
+  m.mailbox AS mailboxRowId,
+  m.subject AS subjectRowId,
+  m.sender AS senderRowId,
+  a.address AS senderAddress,
+  a.comment AS senderName,
+  m.read AS isRead,
+  m.flagged AS isFlagged,
+  EXISTS (SELECT 1 FROM attachments att WHERE att.message = m.ROWID) AS hasAttachments,
+  (SELECT group_concat(l.mailbox_id) FROM labels l WHERE l.message_id = m.ROWID) AS labelIds,
+  g.message_id_header AS messageIdHeader`;
+
+export const MEMBER_JOINS = `
+  LEFT JOIN addresses a ON a.ROWID = m.sender
+  LEFT JOIN message_global_data g ON g.ROWID = m.global_message_id`;
 
 export const SUMMARY_JOINS = `
   LEFT JOIN subjects s ON s.ROWID = m.subject
@@ -120,14 +141,26 @@ export function decodeCursor(cursor: string): { receivedAt: number; rowId: numbe
   return { receivedAt: Number(match[1]), rowId: Number(match[2]) };
 }
 
+function senderOf(row: SqlRow): Address {
+  const senderAddress = textColumn(row, "senderAddress");
+  const senderName = textColumn(row, "senderName");
+  return {
+    name: senderName === null || senderName.trim() === "" ? null : senderName,
+    address: senderAddress === null || senderAddress === "" ? UNKNOWN_SENDER : senderAddress,
+  };
+}
+
+function labelsOf(row: SqlRow): ReadonlyArray<MailboxId> {
+  const labelIds = textColumn(row, "labelIds");
+  if (labelIds === null || labelIds === "") return [];
+  return labelIds.split(",").map((labelId) => MailboxId.make(labelId));
+}
+
 export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary {
   const rowId = numberColumn(row, "rowId");
   const mailboxRowId = numberColumn(row, "mailboxRowId");
   const mailbox = catalog.byRowId.get(mailboxRowId);
   const prefix = textColumn(row, "subjectPrefix") ?? "";
-  const senderAddress = textColumn(row, "senderAddress");
-  const senderName = textColumn(row, "senderName");
-  const labelIds = textColumn(row, "labelIds");
   return {
     id: MessageId.make(String(rowId)),
     key: messageKeyFor(textColumn(row, "messageIdHeader"), numberColumn(row, "globalId")),
@@ -135,19 +168,33 @@ export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary 
     accountId: mailbox?.accountId ?? AccountId.make("unknown"),
     mailboxId: MailboxId.make(String(mailboxRowId)),
     subject: `${prefix}${textColumn(row, "subject") ?? ""}`,
-    from: {
-      name: senderName === null || senderName.trim() === "" ? null : senderName,
-      address: senderAddress === null || senderAddress === "" ? UNKNOWN_SENDER : senderAddress,
-    },
+    from: senderOf(row),
     receivedAt: isoFromUnixSeconds(numberColumn(row, "receivedAt")),
     snippet: makeSnippet(textColumn(row, "snippet") ?? ""),
     isRead: numberColumn(row, "isRead") !== 0,
     isFlagged: numberColumn(row, "isFlagged") !== 0,
     hasAttachments: numberColumn(row, "hasAttachments") !== 0,
-    labels:
-      labelIds === null || labelIds === ""
-        ? []
-        : labelIds.split(",").map((labelId) => MailboxId.make(labelId)),
+    labels: labelsOf(row),
+  };
+}
+
+/** A row read with `MEMBER_COLUMNS`, with its sender and whether it has attachments. */
+export function toMember(row: SqlRow): {
+  readonly member: ConversationMember;
+  readonly from: Address;
+  readonly hasAttachments: boolean;
+} {
+  return {
+    member: {
+      id: MessageId.make(String(numberColumn(row, "rowId"))),
+      key: messageKeyFor(textColumn(row, "messageIdHeader"), numberColumn(row, "globalId")),
+      mailboxId: MailboxId.make(String(numberColumn(row, "mailboxRowId"))),
+      labels: labelsOf(row),
+      isRead: numberColumn(row, "isRead") !== 0,
+      isFlagged: numberColumn(row, "isFlagged") !== 0,
+    },
+    from: senderOf(row),
+    hasAttachments: numberColumn(row, "hasAttachments") !== 0,
   };
 }
 

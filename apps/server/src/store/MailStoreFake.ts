@@ -4,16 +4,20 @@ import {
   AttachmentNotFoundError,
   DEFAULT_PAGE_SIZE,
   InvalidCursorError,
+  MAX_CONVERSATION_MEMBERS,
   MailboxNotFoundError,
   MessageCursor,
   MessageNotFoundError,
   type AccountId,
+  type Address,
+  type ConversationSummary,
   type ListScope,
   type MailboxId,
   type Mailbox,
   type MessageRef,
   type MessageSummary,
   type SearchField,
+  type SearchFilters,
 } from "@mailbridge/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -46,6 +50,14 @@ function matchesAccount(message: FakeMessage, accountId: AccountId | undefined):
   return accountId === undefined || message.summary.accountId === accountId;
 }
 
+const checkAccount = Effect.fn("MailStoreFake.checkAccount")(function* (
+  state: FakeMailState,
+  accountId: AccountId,
+) {
+  const exists = state.accounts.some((account) => account.id === accountId);
+  if (!exists) return yield* new AccountNotFoundError({ accountId });
+});
+
 const checkScope = Effect.fn("MailStoreFake.checkScope")(function* (
   state: FakeMailState,
   scope: ListScope,
@@ -54,23 +66,33 @@ const checkScope = Effect.fn("MailStoreFake.checkScope")(function* (
     const exists = state.mailboxes.some((mailbox) => mailbox.id === scope.mailboxId);
     if (!exists) return yield* new MailboxNotFoundError({ mailboxId: scope.mailboxId });
   }
-  if ((scope._tag === "flagged" || scope._tag === "unread") && scope.accountId !== undefined) {
-    const accountId = scope.accountId;
-    const exists = state.accounts.some((account) => account.id === accountId);
-    if (!exists) return yield* new AccountNotFoundError({ accountId });
+  const hasAccountFilter =
+    scope._tag === "flagged" || scope._tag === "unread" || scope._tag === "place";
+  if (hasAccountFilter && scope.accountId !== undefined) {
+    yield* checkAccount(state, scope.accountId);
   }
 });
 
-function isInAnInbox(state: FakeMailState, message: FakeMessage): boolean {
+function isInPlace(
+  state: FakeMailState,
+  message: FakeMessage,
+  role: Mailbox["role"],
+  accountId: AccountId | undefined,
+): boolean {
   return state.mailboxes.some(
-    (mailbox) => mailbox.role === "inbox" && isInMailbox(message, mailbox.id),
+    (mailbox) =>
+      mailbox.role === role &&
+      (accountId === undefined || mailbox.accountId === accountId) &&
+      isInMailbox(message, mailbox.id),
   );
 }
 
 function inScope(state: FakeMailState, scope: ListScope, message: FakeMessage): boolean {
   switch (scope._tag) {
     case "unifiedInbox":
-      return isInAnInbox(state, message);
+      return isInPlace(state, message, "inbox", undefined);
+    case "place":
+      return isInPlace(state, message, scope.role, scope.accountId);
     case "mailbox":
       return isInMailbox(message, scope.mailboxId);
     case "flagged": {
@@ -108,6 +130,82 @@ function matchesQuery(message: FakeMessage, query: string, fields: ReadonlyArray
     }
   });
 }
+
+function matchesFilters(message: FakeMessage, filters: SearchFilters | undefined): boolean {
+  if (filters === undefined) return true;
+  const senders = filters.senders ?? [];
+  if (senders.length > 0 && !senders.includes(message.summary.from.address)) return false;
+  if (filters.accountId !== undefined && message.summary.accountId !== filters.accountId) {
+    return false;
+  }
+  if (filters.hasAttachment === true && !message.summary.hasAttachments) return false;
+  if (filters.unread === true && message.summary.isRead) return false;
+  return true;
+}
+
+const MAX_PARTICIPANTS = 4;
+
+function distinctSenders(senders: ReadonlyArray<Address>): ReadonlyArray<Address> {
+  const seen = new Set<string>();
+  const distinct: Array<Address> = [];
+  for (const sender of senders) {
+    const id = sender.address.toLowerCase();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    distinct.push(sender);
+    if (distinct.length === MAX_PARTICIPANTS) break;
+  }
+  return distinct;
+}
+
+/** Groups matching messages into conversations, newest conversation first, the way the store does. */
+function toConversations(matching: ReadonlyArray<FakeMessage>): ReadonlyArray<ConversationSummary> {
+  const groups = new Map<string, Array<FakeMessage>>();
+  for (const message of [...matching].sort(newestFirst)) {
+    const group = groups.get(message.summary.conversationId) ?? [];
+    group.push(message);
+    groups.set(message.summary.conversationId, group);
+  }
+  const conversations: Array<ConversationSummary> = [];
+  for (const group of groups.values()) {
+    const latest = group[0];
+    if (latest === undefined) continue;
+    conversations.push({
+      conversationId: latest.summary.conversationId,
+      latest: latest.summary,
+      messageCount: group.length,
+      unreadCount: group.filter((message) => !message.summary.isRead).length,
+      isFlagged: group.some((message) => message.summary.isFlagged),
+      hasAttachments: group.some((message) => message.summary.hasAttachments),
+      participants: distinctSenders(group.map((message) => message.summary.from)),
+      members: group.slice(0, MAX_CONVERSATION_MEMBERS).map((message) => ({
+        id: message.summary.id,
+        key: message.summary.key,
+        mailboxId: message.summary.mailboxId,
+        labels: message.summary.labels,
+        isRead: message.summary.isRead,
+        isFlagged: message.summary.isFlagged,
+      })),
+    });
+  }
+  return conversations;
+}
+
+const conversationPage = Effect.fn("MailStoreFake.conversationPage")(function* (
+  matching: ReadonlyArray<FakeMessage>,
+  cursor: MessageCursor | undefined,
+  limit: number | undefined,
+) {
+  const offset = yield* decodeOffset(cursor);
+  const size = limit ?? DEFAULT_PAGE_SIZE;
+  const all = toConversations(matching);
+  const slice = all.slice(offset, offset + size);
+  const nextOffset = offset + slice.length;
+  return {
+    conversations: slice,
+    nextCursor: nextOffset < all.length ? MessageCursor.make(`offset:${nextOffset}`) : null,
+  };
+});
 
 const decodeOffset = Effect.fn("MailStoreFake.decodeOffset")(function* (
   cursor: MessageCursor | undefined,
@@ -196,6 +294,30 @@ const make = Effect.gen(function* () {
       );
       return yield* page(matching, input.cursor, input.limit);
     }),
+    listConversations: Effect.fn("MailStoreFake.listConversations")(function* (input) {
+      const state = yield* data.read;
+      yield* checkScope(state, input.scope);
+      const matching = [...state.messages.values()].filter((message) =>
+        inScope(state, input.scope, message),
+      );
+      return yield* conversationPage(matching, input.cursor, input.limit);
+    }),
+    searchConversations: Effect.fn("MailStoreFake.searchConversations")(function* (input) {
+      const state = yield* data.read;
+      const scope = input.scope;
+      if (scope !== undefined) yield* checkScope(state, scope);
+      const accountFilter = input.filters?.accountId;
+      if (accountFilter !== undefined) yield* checkAccount(state, accountFilter);
+      const fields = input.fields ?? ALL_SEARCH_FIELDS;
+      const matching = [...state.messages.values()].filter(
+        (message) =>
+          !isImported(state, message) &&
+          (scope === undefined || inScope(state, scope, message)) &&
+          matchesQuery(message, input.query, fields) &&
+          matchesFilters(message, input.filters),
+      );
+      return yield* conversationPage(matching, input.cursor, input.limit);
+    }),
     getConversation: Effect.fn("MailStoreFake.getConversation")(function* (input) {
       const state = yield* data.read;
       const messages: Array<MessageSummary> = [];
@@ -217,7 +339,7 @@ const make = Effect.gen(function* () {
     countInboxUnread: Effect.map(data.read, (state) => {
       const conversations = new Set<string>();
       for (const message of state.messages.values()) {
-        if (!message.summary.isRead && isInAnInbox(state, message)) {
+        if (!message.summary.isRead && isInPlace(state, message, "inbox", undefined)) {
           conversations.add(message.summary.conversationId);
         }
       }
@@ -228,13 +350,10 @@ const make = Effect.gen(function* () {
       indexed: state.messages.size,
       total: state.messages.size,
     })),
-    getMessageDetail: Effect.fn("MailStoreFake.getMessageDetail")(function* (ref, options) {
+    getMessageDetail: Effect.fn("MailStoreFake.getMessageDetail")(function* (ref) {
       const message = yield* findOrFail(ref);
-      const sanitized = message.bodyDownloaded
-        ? sanitizeMessageHtml(message.html, {
-            inlineImages: new Map(),
-            allowRemoteImages: options?.allowRemoteImages === true,
-          })
+      const html = message.bodyDownloaded
+        ? sanitizeMessageHtml(message.html, { inlineImages: new Map() })
         : null;
       return {
         summary: message.summary,
@@ -245,9 +364,8 @@ const make = Effect.gen(function* () {
         replyTo: message.replyTo,
         replyHeaders: message.replyHeaders,
         body: {
-          html: sanitized === null ? null : sanitized.html,
+          html,
           text: message.bodyDownloaded ? message.text : null,
-          remoteImages: sanitized === null ? ("none" as const) : sanitized.remoteImages,
           isDownloaded: message.bodyDownloaded,
         },
         attachments: message.attachments.map((attachment) => attachment.meta),

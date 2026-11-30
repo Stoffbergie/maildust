@@ -8,6 +8,8 @@ import {
   type Account,
   type AccountId,
   type Address,
+  type ConversationId,
+  type ConversationSummary,
   type Draft,
   type MessageDetail,
   type ReplyKind,
@@ -31,15 +33,16 @@ import {
 import { escapeHtml, htmlToText, quoteText, textToHtml } from "../lib/html";
 import { parseMailtoLink } from "../lib/links";
 import { showToast } from "../lib/toasts";
+import { readStored, writeStored } from "../lib/storage";
 import { formatLongDate, randomId } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
-import { controllerProblemAtom } from "./actions";
+import { clearUndo, controllerProblemAtom, setUndo } from "./actions";
 import { failureOf } from "./loadable";
 import { accounts } from "./mailData";
 import { fetchAttachment } from "./reader";
-import { refOf } from "./scopes";
+import { currentScopeAtom, locationOf, refOf } from "./scopes";
 
 export interface ComposeAttachment {
   readonly id: string;
@@ -50,18 +53,22 @@ export interface ComposeAttachment {
 }
 
 export interface QuotedOriginal {
+  /** The first name of who wrote the message being answered, for the folded line. */
+  readonly author?: string | undefined;
   readonly header: string;
   readonly html: string;
   readonly text: string;
 }
 
 /**
- * Where a draft is. `sent` means Mail accepted it and only the confirmation from its Sent mailbox
+ * Where a draft is. `scheduled` means it waits in Mailbridge's own outbox for its undo window to
+ * pass: nothing has reached Mail, so undo puts it back exactly as it was. `sent` means Mail accepted it and only the confirmation from its Sent mailbox
  * is outstanding. `failed` means it definitely did not go out, so a retry is safe. `uncertain`
  * means it may have gone out, so it is never sent again from here.
  */
 export type DraftStatus =
   | { readonly _tag: "editing" }
+  | { readonly _tag: "scheduled"; readonly sendId: SendId; readonly sendAt: number }
   | { readonly _tag: "submitting"; readonly sendId: SendId }
   | { readonly _tag: "sending"; readonly sendId: SendId; readonly state: SendState }
   | { readonly _tag: "sent"; readonly sendId: SendId }
@@ -71,6 +78,10 @@ export type DraftStatus =
 export interface ComposeDraft {
   readonly id: string;
   readonly kind: "new" | ReplyKind;
+  /** The conversation a reply or forward answers. */
+  readonly conversationId: ConversationId | null;
+  /** That conversation's list row when the reply began. */
+  readonly conversationRow: ConversationSummary | null;
   readonly accountId: AccountId | null;
   readonly fromAddress: string | null;
   readonly to: ReadonlyArray<Address>;
@@ -98,6 +109,9 @@ const isControllerUnavailable = Schema.is(MailControllerUnavailableError);
 const isSendNotFound = Schema.is(SendNotFoundError);
 
 const FOLLOW_ATTEMPTS = 5;
+/** How long a sent message waits in the outbox, where undo is exact, before it goes to Mail. */
+export const UNDO_SEND_MILLIS = 5_000;
+const LAST_SENDER_KEY = "mailbridge:last-sender";
 const FOLLOW_RETRY_MILLIS = 1_000;
 
 const SEND_FAILURE_MESSAGES: Record<SendFailureReason, string> = {
@@ -135,17 +149,68 @@ function removeDraft(id: string) {
   if (appAtomRegistry.get(openDraftIdAtom) === id) appAtomRegistry.set(openDraftIdAtom, null);
 }
 
-function defaultAccount(): Account | null {
-  return appAtomRegistry.get(accounts.atom).value?.[0] ?? null;
+interface SenderChoice {
+  readonly accountId: AccountId;
+  readonly fromAddress: string;
+}
+
+function isSenderChoice(value: unknown): value is SenderChoice {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as SenderChoice).accountId === "string" &&
+    typeof (value as SenderChoice).fromAddress === "string"
+  );
+}
+
+function allAccounts(): ReadonlyArray<Account> {
+  return appAtomRegistry.get(accounts.atom).value ?? [];
+}
+
+function firstIdentityOf(account: Account | undefined): SenderChoice | null {
+  const identity = account?.identities[0];
+  if (account === undefined || identity === undefined) return null;
+  return { accountId: account.id, fromAddress: identity.address };
+}
+
+/**
+ * Who a new message is from: the account of the split the list shows, else the sender used last,
+ * else the first account that can send.
+ */
+function defaultSender(): SenderChoice | null {
+  const everyAccount = allAccounts();
+  const location = locationOf(appAtomRegistry.get(currentScopeAtom));
+  if (location._tag === "place" && location.accountId !== null) {
+    const fromSplit = firstIdentityOf(
+      everyAccount.find((account) => account.id === location.accountId),
+    );
+    if (fromSplit !== null) return fromSplit;
+  }
+  const last = readStored<SenderChoice | null>(LAST_SENDER_KEY, null, isSenderChoice);
+  const lastStillThere =
+    last !== null &&
+    everyAccount.some(
+      (account) =>
+        account.id === last.accountId &&
+        account.identities.some((identity) => identity.address === last.fromAddress),
+    );
+  if (lastStillThere) return last;
+  return firstIdentityOf(everyAccount.find((account) => account.identities.length > 0));
+}
+
+export function chooseSender(draftId: string, accountId: AccountId, fromAddress: string) {
+  updateDraft(draftId, { accountId, fromAddress });
 }
 
 function blankDraft(): ComposeDraft {
-  const account = defaultAccount();
+  const sender = defaultSender();
   return {
     id: randomId(),
     kind: "new",
-    accountId: account?.id ?? null,
-    fromAddress: account?.addresses[0] ?? null,
+    conversationId: null,
+    conversationRow: null,
+    accountId: sender?.accountId ?? null,
+    fromAddress: sender?.fromAddress ?? null,
     to: [],
     cc: [],
     bcc: [],
@@ -165,7 +230,35 @@ function blankDraft(): ComposeDraft {
 
 function openDraft(draft: ComposeDraft) {
   appAtomRegistry.update(draftsAtom, (current) => [...current, draft]);
-  appAtomRegistry.set(openDraftIdAtom, draft.id);
+  showInComposer(draft.id);
+}
+
+/**
+ * Asks the composer to put the cursor where typing should go, and to take any text typed before
+ * it opened. Each request has a new serial so the same draft can ask again.
+ */
+export const composerFocusAtom = Atom.make<{ readonly draftId: string; readonly serial: number }>({
+  draftId: "",
+  serial: 0,
+}).pipe(Atom.keepAlive);
+
+function showInComposer(draftId: string) {
+  appAtomRegistry.set(openDraftIdAtom, draftId);
+  appAtomRegistry.update(composerFocusAtom, (current) => ({ draftId, serial: current.serial + 1 }));
+}
+
+/** The reply or forward being written to a conversation, if there is one. */
+export function replyDraftFor(
+  drafts: ReadonlyArray<ComposeDraft>,
+  conversationId: ConversationId,
+): ComposeDraft | undefined {
+  return drafts.find(
+    (draft) =>
+      draft.conversationId === conversationId &&
+      (draft.status._tag === "editing" ||
+        draft.status._tag === "failed" ||
+        draft.status._tag === "uncertain"),
+  );
 }
 
 /** Starts a message from a `mailto:` link, such as one clicked in an email. */
@@ -197,11 +290,11 @@ export function startNewMessage() {
 }
 
 export function reopenDraft(id: string) {
-  const draft = readDraft(id);
-  if (draft === undefined) return;
-  appAtomRegistry.set(openDraftIdAtom, id);
+  if (readDraft(id) === undefined) return;
+  showInComposer(id);
 }
 
+/** Closes the composer and keeps the draft, unless nothing was written in it. */
 export function closeCompose() {
   const id = appAtomRegistry.get(openDraftIdAtom);
   appAtomRegistry.set(openDraftIdAtom, null);
@@ -210,13 +303,32 @@ export function closeCompose() {
   if (draft !== undefined && draft.status._tag === "editing" && isEmpty(draft)) removeDraft(id);
 }
 
+/** Throws a draft away. Undo brings it back as it was. */
 export function discardDraft(id: string) {
+  const draft = readDraft(id);
+  if (draft === undefined) return;
   removeDraft(id);
+  if (isEmpty(draft)) return;
+  const restore = () => {
+    clearUndo(restore);
+    dismissToast(`discard-${id}`);
+    if (readDraft(id) !== undefined) return;
+    appAtomRegistry.update(draftsAtom, (current) => [...current, draft]);
+    showInComposer(id);
+  };
+  setUndo({ label: "Discard", run: restore });
+  showToast({
+    id: `discard-${id}`,
+    title: "Draft discarded",
+    action: { label: "Undo", run: restore },
+  });
 }
 
 function isEmpty(draft: ComposeDraft): boolean {
+  if (draft.kind !== "new") {
+    return draft.text.trim() === "" && draft.attachments.length === 0 && draft.kind !== "forward";
+  }
   return (
-    draft.kind === "new" &&
     draft.to.length === 0 &&
     draft.cc.length === 0 &&
     draft.bcc.length === 0 &&
@@ -233,7 +345,7 @@ function prefixedSubject(subject: string, prefix: "Re:" | "Fwd:"): string {
 }
 
 function ownAddresses(): ReadonlyArray<string> {
-  return (appAtomRegistry.get(accounts.atom).value ?? []).flatMap((account) => account.addresses);
+  return allAccounts().flatMap((account) => account.identities.map((identity) => identity.address));
 }
 
 function withoutAddresses(
@@ -257,6 +369,12 @@ function originalBody(detail: MessageDetail): { readonly html: string; readonly 
   return { html, text };
 }
 
+function firstName(address: Address): string {
+  const name = displayName(address);
+  if (name.includes("@")) return name.slice(0, name.indexOf("@"));
+  return name.split(" ")[0] ?? name;
+}
+
 function quoteFor(kind: ReplyKind, detail: MessageDetail): QuotedOriginal {
   const { summary } = detail;
   const body = originalBody(detail);
@@ -271,6 +389,7 @@ function quoteFor(kind: ReplyKind, detail: MessageDetail): QuotedOriginal {
       ...(detail.cc.length > 0 ? [`Cc: ${formatAddressList(detail.cc)}`] : []),
     ];
     return {
+      author: firstName(summary.from),
       header: "Forwarded message",
       html: `<div>${lines.map(escapeHtml).join("<br>")}</div><br>${body.html}`,
       text: `${lines.join("\n")}\n\n${body.text}`,
@@ -278,28 +397,43 @@ function quoteFor(kind: ReplyKind, detail: MessageDetail): QuotedOriginal {
   }
   const header = `On ${sentAt}, ${formatAddress(summary.from)} wrote:`;
   return {
+    author: firstName(summary.from),
     header,
     html: `<div>${escapeHtml(header)}</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">${body.html}</blockquote>`,
     text: `${header}\n${quoteText(body.text)}`,
   };
 }
 
-function sendingAccountFor(
-  detail: MessageDetail,
-): { accountId: AccountId; fromAddress: string } | null {
-  const all = appAtomRegistry.get(accounts.atom).value ?? [];
-  const account = all.find((candidate) => candidate.id === detail.summary.accountId) ?? all[0];
+/**
+ * The sender of a reply or forward: the account that received the message, from the address it
+ * was sent to when that is one of the account's own, else the account's default.
+ */
+function sendingAccountFor(detail: MessageDetail): SenderChoice | null {
+  const everyAccount = allAccounts();
+  const account =
+    everyAccount.find((candidate) => candidate.id === detail.summary.accountId) ??
+    everyAccount.find((candidate) => candidate.identities.length > 0);
   if (account === undefined) return null;
   const recipients = [...detail.to, ...detail.cc, ...detail.bcc];
-  const addressedTo = account.addresses.find((own) =>
-    recipients.some((recipient) => sameAddress(recipient.address, own)),
+  const addressedTo = account.identities.find((identity) =>
+    recipients.some((recipient) => sameAddress(recipient.address, identity.address)),
   );
-  return { accountId: account.id, fromAddress: addressedTo ?? account.addresses[0] ?? "" };
+  const fromAddress = addressedTo?.address ?? account.identities[0]?.address;
+  if (fromAddress === undefined) return null;
+  return { accountId: account.id, fromAddress };
 }
 
-/** Starts a reply, reply all or forward of a message, threaded with its headers. */
-export function startReply(kind: ReplyKind, detail: MessageDetail) {
+/**
+ * Opens the composer on a reply, reply all or forward, threaded with the message's headers. A
+ * reply already being written to that conversation is picked up instead.
+ */
+export function startReply(kind: ReplyKind, detail: MessageDetail, row: ConversationSummary) {
   const { summary } = detail;
+  const existing = replyDraftFor(appAtomRegistry.get(draftsAtom), summary.conversationId);
+  if (existing !== undefined) {
+    showInComposer(existing.id);
+    return;
+  }
   const sender = sendingAccountFor(detail);
   const own = ownAddresses();
   const replyTargets = (detail.replyTo.length > 0 ? detail.replyTo : [summary.from]).filter(
@@ -322,6 +456,8 @@ export function startReply(kind: ReplyKind, detail: MessageDetail) {
   const draft: ComposeDraft = {
     ...blankDraft(),
     kind,
+    conversationId: summary.conversationId,
+    conversationRow: row,
     accountId: sender?.accountId ?? null,
     fromAddress: sender?.fromAddress ?? null,
     to,
@@ -529,7 +665,7 @@ function isSettled(draftId: string): boolean {
   const draft = readDraft(draftId);
   if (draft === undefined) return true;
   const tag = draft.status._tag;
-  return tag === "editing" || tag === "failed" || tag === "uncertain";
+  return tag === "editing" || tag === "failed" || tag === "uncertain" || tag === "scheduled";
 }
 
 function waitMillis(millis: number): Promise<void> {
@@ -573,23 +709,92 @@ async function followSend(draftId: string, sendId: SendId) {
   finishUncertain(draftId, SEND_FAILURE_MESSAGES.lostTrack);
 }
 
+const scheduledTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function rememberSender(draft: ComposeDraft) {
+  if (draft.accountId === null || draft.fromAddress === null) return;
+  writeStored(LAST_SENDER_KEY, { accountId: draft.accountId, fromAddress: draft.fromAddress });
+}
+
+function closeIfOpen(draftId: string) {
+  if (appAtomRegistry.get(openDraftIdAtom) === draftId) appAtomRegistry.set(openDraftIdAtom, null);
+}
+
 /**
- * Hands the draft to the server and closes the compose window at once; progress follows in the
- * outbox. A draft that fails comes back with the reason, nothing lost. A draft that may have gone
- * out is never sent again from here.
+ * Puts a finished draft in Mailbridge's outbox for the undo window. Nothing reaches Mail until
+ * the window passes, so undo is exact. The outbox entry is saved first and keeps its send id, so
+ * a quit or reload neither loses it nor lets it go out twice.
  */
 export async function sendDraft(draftId: string) {
   const draft = readDraft(draftId);
   if (draft === undefined || draftProblem(draft) !== null) return;
   if (draft.status._tag !== "editing" && draft.status._tag !== "failed") return;
+  const sendId = SendId.make(randomId());
+  rememberSender(draft);
+  updateDraft(draftId, {
+    status: { _tag: "scheduled", sendId, sendAt: Date.now() + UNDO_SEND_MILLIS },
+  });
+  closeIfOpen(draftId);
+  if ((await persistDrafts()) === "failed") {
+    failDraft(draftId, "Couldn't save the message before sending, so it was not sent. Try again.");
+    reopenDraft(draftId);
+    return;
+  }
+  holdForUndo(draftId, sendId, UNDO_SEND_MILLIS);
+}
+
+function holdForUndo(draftId: string, sendId: SendId, millis: number) {
+  const undo = () => undoSend(draftId);
+  clearTimeout(scheduledTimers.get(draftId));
+  scheduledTimers.set(
+    draftId,
+    setTimeout(() => {
+      scheduledTimers.delete(draftId);
+      clearUndo(undo);
+      void handToMail(draftId, sendId);
+    }, millis),
+  );
+  setUndo({ label: "Sending", run: undo });
+  showToast({
+    id: `send-${draftId}`,
+    title: "Sending…",
+    timeout: millis,
+    action: { label: "Undo", run: undo },
+  });
+}
+
+/** Takes a message back out of the outbox while its undo window is open and reopens it. */
+export function undoSend(draftId: string) {
+  const draft = readDraft(draftId);
+  if (draft === undefined || draft.status._tag !== "scheduled") return;
+  clearTimeout(scheduledTimers.get(draftId));
+  scheduledTimers.delete(draftId);
+  dismissToast(`send-${draftId}`);
+  updateDraft(draftId, { status: { _tag: "editing" } });
+  reopenDraft(draftId);
+}
+
+let dismissToast: (id: string) => void = () => undefined;
+
+export function setToastDismisser(dismiss: (id: string) => void) {
+  dismissToast = dismiss;
+}
+
+/**
+ * Hands a message to the server once its undo window passed. The send id was fixed when it was
+ * scheduled and is saved before the hand-over, so a retry or a restart never sends it twice.
+ */
+async function handToMail(draftId: string, sendId: SendId) {
+  const draft = readDraft(draftId);
+  if (draft === undefined || draft.status._tag !== "scheduled" || draft.status.sendId !== sendId) {
+    return;
+  }
   const built = buildDraft(draft);
   if (built === null) return;
-  const sendId = SendId.make(randomId());
   updateDraft(draftId, { status: { _tag: "submitting", sendId } });
-  if (appAtomRegistry.get(openDraftIdAtom) === draftId) appAtomRegistry.set(openDraftIdAtom, null);
   if ((await persistDrafts()) === "failed") {
-    failDraft(draftId, "Couldn't save the draft before sending, so it was not sent. Try again.");
-    appAtomRegistry.set(openDraftIdAtom, draftId);
+    failDraft(draftId, "Couldn't save the message before sending, so it was not sent. Try again.");
+    reopenDraft(draftId);
     return;
   }
   const exit = await runMail(
@@ -601,8 +806,7 @@ export async function sendDraft(draftId: string) {
     const error = failureOf(exit);
     if (isDraftInvalid(error) || isControllerUnavailable(error)) {
       if (isControllerUnavailable(error)) appAtomRegistry.set(controllerProblemAtom, error.reason);
-      failDraft(draftId, error.message);
-      appAtomRegistry.set(openDraftIdAtom, draftId);
+      finishFailed(draftId, error.message);
       return;
     }
     void followSend(draftId, sendId);
@@ -639,10 +843,18 @@ export function setDraftPersister(persist: () => Promise<PersistResult>) {
   persistDrafts = persist;
 }
 
-/** Picks up sends that were on their way when the window last closed, from the stored drafts. */
+/**
+ * Picks up sends that were on their way when the window last closed, from the stored drafts. A
+ * message still in its undo window never reached Mail, so it gets a fresh window and goes out
+ * once, with the send id it was saved with.
+ */
 export function resumeSends(stored: ReadonlyArray<ComposeDraft>) {
   for (const draft of stored) {
     const status = draft.status;
+    if (status._tag === "scheduled") {
+      holdForUndo(draft.id, status.sendId, UNDO_SEND_MILLIS);
+      continue;
+    }
     if (status._tag === "submitting" || status._tag === "sending" || status._tag === "sent") {
       void followSend(draft.id, status.sendId);
     }

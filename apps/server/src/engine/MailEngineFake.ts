@@ -1,5 +1,6 @@
 import { MailControllerUnavailableError, type EngineStatus } from "@mailbridge/contracts";
 import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -10,16 +11,34 @@ import { isoAt } from "../fake/fakeSeed.ts";
 import * as MailStore from "../store/MailStore.ts";
 import * as MailEngine from "./MailEngine.ts";
 
+/** An engine problem to pretend, so each state of the interface can be seen with fake data. */
+const FAKE_ENGINE_STATES = [
+  "healthy",
+  "mailNotRunning",
+  "automationDenied",
+  "fullDiskAccess",
+] as const;
+
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const store = yield* MailStore.MailStore;
+  const pretend = yield* Config.Literals(FAKE_ENGINE_STATES, "MAILBRIDGE_FAKE_ENGINE").pipe(
+    Config.withDefault("healthy"),
+  );
 
   const readStatus = Effect.gen(function* () {
+    const access = yield* store.access;
     const status: EngineStatus = {
       mode: config.scripting === "readonly" ? "readOnly" : "live",
-      store: yield* store.access,
-      mail: { running: true, syncing: Duration.toMillis(config.fakeArrivalInterval) > 0 },
-      automation: "allowed",
+      store:
+        pretend === "fullDiskAccess"
+          ? { _tag: "unavailable", reason: "fullDiskAccessRequired" }
+          : access,
+      mail: {
+        running: pretend !== "mailNotRunning",
+        syncing: Duration.toMillis(config.fakeArrivalInterval) > 0,
+      },
+      automation: pretend === "automationDenied" ? "denied" : "allowed",
       searchIndex: yield* store.searchIndexStatus,
       checkedAt: isoAt(yield* Clock.currentTimeMillis),
     };

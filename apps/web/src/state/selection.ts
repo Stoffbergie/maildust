@@ -1,107 +1,98 @@
-import type { MessageAction, MessageId, MessageSummary } from "@mailbridge/contracts";
+import type {
+  ConversationId,
+  ConversationSummary,
+  MessageAction,
+  MessageSummary,
+} from "@mailbridge/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { actOnMessages } from "./actions";
-import { isMoveAction } from "./pending";
-import { prefetchMessage } from "./reader";
-import { type ListKey, type ScopeKey, currentScopeAtom, listKeyFor } from "./scopes";
-import { endSearch, searchAtom } from "./search";
+import { visibleListFamily, hasMore, loadMore } from "./lists";
 import { engineStatusAtom } from "./mail";
-import { visibleListFamily } from "./lists";
+import { isMoveAction } from "./pending";
+import { prefetchConversation } from "./reader";
+import { type ListKey, type ScopeKey, currentScopeAtom, listKeyFor, memberSummary } from "./scopes";
+import { endSearch, isSearching, searchAtom, searchFiltersOf } from "./search";
 
 export { currentScopeAtom };
+
+const LOAD_AHEAD_ROWS = 60;
 
 export const currentListKeyAtom = Atom.make((get): ListKey => {
   const search = get(searchAtom);
   const scopeKey = get(currentScopeAtom);
-  if (search.active && search.query !== "") {
+  if (isSearching(search)) {
     return listKeyFor({
       _tag: "search",
       query: search.query,
       scopeKey: search.everywhere ? null : scopeKey,
+      filters: searchFiltersOf(search),
     });
   }
   return listKeyFor({ _tag: "scope", scopeKey });
 });
 
 interface Selection {
-  readonly listKey: ListKey | null;
-  readonly ids: ReadonlySet<MessageId>;
-  readonly anchorId: MessageId | null;
-  /** The message the reader shows, as it looked when it was opened. */
-  readonly focus: MessageSummary | null;
+  /** The conversation the keyboard is on, per list, so a list comes back where it was left. */
+  readonly focusByList: ReadonlyMap<ListKey, ConversationId>;
+  /** Conversations picked for one action together, in the list they were picked in. */
+  readonly pickedList: ListKey | null;
+  readonly picked: ReadonlySet<ConversationId>;
+  readonly anchorId: ConversationId | null;
 }
 
-const EMPTY_IDS: ReadonlySet<MessageId> = new Set();
+const NO_IDS: ReadonlySet<ConversationId> = new Set();
 
 export const selectionAtom = Atom.make<Selection>({
-  listKey: null,
-  ids: EMPTY_IDS,
+  focusByList: new Map(),
+  pickedList: null,
+  picked: NO_IDS,
   anchorId: null,
-  focus: null,
 }).pipe(Atom.keepAlive);
 
-export interface ResolvedSelection {
+/** The conversation open in the message pane, as it looked when opened, and the list it came from. */
+export interface OpenConversation {
+  readonly row: ConversationSummary;
   readonly listKey: ListKey;
-  readonly messages: ReadonlyArray<MessageSummary>;
-  readonly selectedIds: ReadonlySet<MessageId>;
-  readonly focusIndex: number;
-  readonly focus: MessageSummary | null;
-}
-
-function accountAndKey(message: MessageSummary): string {
-  return JSON.stringify([message.accountId, message.key]);
 }
 
 /**
- * The selection matched against the list as it is now. A message that moved keeps its key but
- * gets a new id, so a selected row that vanished is found again by its key in the same account.
+ * The open conversation. A message is always open: choosing a place or finishing a search opens
+ * the list's first conversation, and moving one away opens the next. It is null only while the
+ * list it would come from is empty.
  */
+export const openConversationAtom = Atom.make<OpenConversation | null>(null).pipe(Atom.keepAlive);
+
+export interface ResolvedSelection {
+  readonly listKey: ListKey;
+  readonly rows: ReadonlyArray<ConversationSummary>;
+  readonly picked: ReadonlySet<ConversationId>;
+  readonly focusIndex: number;
+  readonly focus: ConversationSummary | null;
+}
+
+/** The selection matched against the list as it is now. */
 export const resolvedSelectionAtom = Atom.make((get): ResolvedSelection => {
   const listKey = get(currentListKeyAtom);
-  const list = get(visibleListFamily(listKey));
+  const rows = get(visibleListFamily(listKey)).rows;
   const selection = get(selectionAtom);
-  const messages = list.messages;
-  if (selection.listKey !== listKey || selection.ids.size === 0) {
-    return { listKey, messages, selectedIds: EMPTY_IDS, focusIndex: -1, focus: selection.focus };
-  }
-  const indexById = new Map<MessageId, number>();
-  const indexByKey = new Map<string, number>();
-  messages.forEach((message, index) => {
-    indexById.set(message.id, index);
-    const messageAccountAndKey = accountAndKey(message);
-    if (!indexByKey.has(messageAccountAndKey)) indexByKey.set(messageAccountAndKey, index);
-  });
-  const selectedIds = new Set<MessageId>();
-  for (const id of selection.ids) {
-    if (indexById.has(id)) {
-      selectedIds.add(id);
-      continue;
-    }
-    if (selection.focus?.id === id) {
-      const movedIndex = indexByKey.get(accountAndKey(selection.focus));
-      const moved = movedIndex === undefined ? undefined : messages[movedIndex];
-      if (moved !== undefined) selectedIds.add(moved.id);
-    }
-  }
-  const focus = selection.focus;
+  const focusId = selection.focusByList.get(listKey) ?? null;
   let focusIndex = -1;
-  if (focus !== null) {
-    focusIndex = indexById.get(focus.id) ?? indexByKey.get(accountAndKey(focus)) ?? -1;
-  }
-  return { listKey, messages, selectedIds, focusIndex, focus };
+  if (focusId !== null) focusIndex = rows.findIndex((row) => row.conversationId === focusId);
+  if (focusIndex === -1 && rows.length > 0) focusIndex = 0;
+  const picked = selection.pickedList === listKey ? selection.picked : NO_IDS;
+  return {
+    listKey,
+    rows,
+    picked,
+    focusIndex,
+    focus: focusIndex === -1 ? null : (rows[focusIndex] ?? null),
+  };
 });
 
 function readResolved() {
   return appAtomRegistry.get(resolvedSelectionAtom);
-}
-
-function prefetchNeighbours(messages: ReadonlyArray<MessageSummary>, index: number) {
-  const next = messages[index + 1];
-  const previous = messages[index - 1];
-  if (next !== undefined) prefetchMessage(next);
-  if (previous !== undefined) prefetchMessage(previous);
 }
 
 function isReadOnly(): boolean {
@@ -109,161 +100,305 @@ function isReadOnly(): boolean {
   return status._tag === "Success" && status.value.mode === "readOnly";
 }
 
-/** Shows a message in the reader, marking it read the way Mail does unless nothing may change. */
-function open(message: MessageSummary, ids: ReadonlySet<MessageId>, anchorId: MessageId | null) {
-  const { listKey, messages } = readResolved();
-  appAtomRegistry.set(selectionAtom, { listKey, ids, anchorId, focus: message });
-  prefetchMessage(message);
-  const index = messages.findIndex((candidate) => candidate.id === message.id);
-  if (index !== -1) prefetchNeighbours(messages, index);
-  if (!message.isRead && ids.size <= 1 && !isReadOnly()) {
-    void actOnMessages({ _tag: "markRead" }, [message]);
+function setFocus(listKey: ListKey, conversationId: ConversationId | null) {
+  appAtomRegistry.update(selectionAtom, (current) => {
+    const focusByList = new Map(current.focusByList);
+    if (conversationId === null) focusByList.delete(listKey);
+    else focusByList.set(listKey, conversationId);
+    return { ...current, focusByList };
+  });
+}
+
+function prefetchAround(rows: ReadonlyArray<ConversationSummary>, index: number) {
+  for (const offset of [0, 1, -1, 2]) {
+    const row = rows[index + offset];
+    if (row !== undefined) prefetchConversation(row);
   }
 }
 
-export function selectOnly(message: MessageSummary) {
-  open(message, new Set([message.id]), message.id);
+function loadAheadOf(listKey: ListKey, rows: ReadonlyArray<ConversationSummary>, index: number) {
+  if (rows.length - index < LOAD_AHEAD_ROWS && hasMore(listKey)) void loadMore(listKey);
 }
 
-export function toggleInSelection(message: MessageSummary) {
-  const { selectedIds, focus, listKey } = readResolved();
-  const ids = new Set(selectedIds);
-  if (ids.has(message.id)) {
-    ids.delete(message.id);
-    const remaining = [...ids];
-    const nextFocusId = remaining.at(-1);
-    const nextFocus =
-      nextFocusId === undefined
-        ? null
-        : (readResolved().messages.find((candidate) => candidate.id === nextFocusId) ?? focus);
-    appAtomRegistry.set(selectionAtom, {
-      listKey,
-      ids,
-      anchorId: nextFocus?.id ?? null,
-      focus: nextFocus,
-    });
-    return;
+/** Puts the keyboard on a row without opening it. */
+export function focusRow(row: ConversationSummary) {
+  const { listKey, rows } = readResolved();
+  setFocus(listKey, row.conversationId);
+  const index = rows.findIndex((candidate) => candidate.conversationId === row.conversationId);
+  if (index !== -1) {
+    prefetchAround(rows, index);
+    loadAheadOf(listKey, rows, index);
   }
-  ids.add(message.id);
-  open(message, ids, message.id);
 }
 
-export function extendSelectionTo(message: MessageSummary) {
-  const { messages, listKey } = readResolved();
-  const anchorId = appAtomRegistry.get(selectionAtom).anchorId;
-  const anchorIndex = messages.findIndex((candidate) => candidate.id === anchorId);
-  const targetIndex = messages.findIndex((candidate) => candidate.id === message.id);
+function markOpened(row: ConversationSummary) {
+  if (isReadOnly()) return;
+  const unread = row.members.filter((member) => !member.isRead);
+  if (unread.length === 0) return;
+  void actOnMessages(
+    { _tag: "markRead" },
+    unread.map((member) => memberSummary(row, member)),
+  );
+}
+
+/** Opens a conversation in the message pane and marks it read, the way Mail does. */
+export function openConversation(row: ConversationSummary) {
+  focusRow(row);
+  const { listKey } = readResolved();
+  appAtomRegistry.set(openConversationAtom, { row, listKey });
+  markOpened(row);
+}
+
+/** Opens the row the keyboard is on, when it is not already the open one. */
+export function openFocused() {
+  const { focus, rows } = readResolved();
+  const target = focus ?? rows[0];
+  if (target !== undefined) openConversation(target);
+}
+
+export function openRowId(): ConversationId | null {
+  return appAtomRegistry.get(openConversationAtom)?.row.conversationId ?? null;
+}
+
+function closeConversation() {
+  appAtomRegistry.set(openConversationAtom, null);
+}
+
+function pick(
+  listKey: ListKey,
+  picked: ReadonlySet<ConversationId>,
+  anchorId: ConversationId | null,
+) {
+  appAtomRegistry.update(selectionAtom, (current) => ({
+    ...current,
+    pickedList: picked.size === 0 ? null : listKey,
+    picked,
+    anchorId,
+  }));
+}
+
+/** Adds the focused row to the selection, or takes it out. */
+export function togglePicked(row: ConversationSummary) {
+  const { listKey, picked } = readResolved();
+  const next = new Set(picked);
+  if (next.has(row.conversationId)) next.delete(row.conversationId);
+  else next.add(row.conversationId);
+  focusRow(row);
+  pick(listKey, next, row.conversationId);
+}
+
+export function extendPickedTo(row: ConversationSummary) {
+  const { listKey, rows, focus } = readResolved();
+  const anchorId = appAtomRegistry.get(selectionAtom).anchorId ?? focus?.conversationId ?? null;
+  const anchorIndex = rows.findIndex((candidate) => candidate.conversationId === anchorId);
+  const targetIndex = rows.findIndex(
+    (candidate) => candidate.conversationId === row.conversationId,
+  );
   if (anchorIndex === -1 || targetIndex === -1) {
-    selectOnly(message);
+    togglePicked(row);
     return;
   }
   const start = Math.min(anchorIndex, targetIndex);
   const end = Math.max(anchorIndex, targetIndex);
-  const ids = new Set(messages.slice(start, end + 1).map((candidate) => candidate.id));
-  appAtomRegistry.set(selectionAtom, { listKey, ids, anchorId, focus: message });
-  prefetchMessage(message);
+  const picked = new Set(rows.slice(start, end + 1).map((candidate) => candidate.conversationId));
+  focusRow(row);
+  pick(listKey, picked, anchorId);
 }
 
-export function moveFocus(delta: number, extend: boolean) {
-  const { messages, focusIndex } = readResolved();
-  if (messages.length === 0) return;
-  const startIndex = focusIndex === -1 ? (delta > 0 ? -1 : messages.length) : focusIndex;
-  const nextIndex = Math.min(messages.length - 1, Math.max(0, startIndex + delta));
-  const next = messages[nextIndex];
+/**
+ * Opens the next or previous conversation. With `extend`, the keyboard moves without opening and
+ * the rows passed over join the selection.
+ */
+export function moveFocus(delta: number, extend = false) {
+  const { rows, focusIndex } = readResolved();
+  if (rows.length === 0) return;
+  let startIndex = focusIndex;
+  if (focusIndex === -1) startIndex = delta > 0 ? -1 : rows.length;
+  const nextIndex = Math.min(rows.length - 1, Math.max(0, startIndex + delta));
+  const next = rows[nextIndex];
   if (next === undefined || nextIndex === focusIndex) return;
-  if (extend) extendSelectionTo(next);
-  else selectOnly(next);
+  if (extend) {
+    extendPickedTo(next);
+    return;
+  }
+  openConversation(next);
 }
 
 export function moveFocusToEdge(edge: "first" | "last") {
-  const { messages } = readResolved();
-  const target = edge === "first" ? messages[0] : messages.at(-1);
-  if (target !== undefined) selectOnly(target);
+  const { rows } = readResolved();
+  const target = edge === "first" ? rows[0] : rows.at(-1);
+  if (target === undefined) return;
+  openConversation(target);
 }
 
 export function selectAll() {
-  const { messages, listKey, focus } = readResolved();
-  if (messages.length === 0) return;
-  appAtomRegistry.set(selectionAtom, {
-    listKey,
-    ids: new Set(messages.map((message) => message.id)),
-    anchorId: messages[0]?.id ?? null,
-    focus: focus ?? messages[0] ?? null,
-  });
+  const { rows, listKey } = readResolved();
+  if (rows.length === 0) return;
+  pick(listKey, new Set(rows.map((row) => row.conversationId)), rows[0]?.conversationId ?? null);
 }
 
-export function clearSelection() {
-  appAtomRegistry.set(selectionAtom, {
-    listKey: null,
-    ids: EMPTY_IDS,
-    anchorId: null,
-    focus: null,
-  });
+export function clearPicked() {
+  pick(readResolved().listKey, NO_IDS, null);
 }
 
+export function hasPicked(): boolean {
+  return readResolved().picked.size > 0;
+}
+
+/**
+ * Changes place or account. The new list opens on the row it was left on, or its first, as soon
+ * as it has rows.
+ */
 export function selectScope(scopeKey: ScopeKey) {
   endSearch();
-  clearSelection();
+  clearPicked();
   appAtomRegistry.set(currentScopeAtom, scopeKey);
 }
 
-/** The messages an action applies to: the selected rows, or the open message. */
-export function selectedMessages(): ReadonlyArray<MessageSummary> {
-  const { messages, selectedIds, focus } = readResolved();
-  if (selectedIds.size > 0) return messages.filter((message) => selectedIds.has(message.id));
+/**
+ * Ends a search. A result that is open stays open when the list being returned to has it too;
+ * otherwise that list's own conversation opens again.
+ */
+export function leaveSearch() {
+  const open = appAtomRegistry.get(openConversationAtom);
+  endSearch();
+  if (open === null) return;
+  const { rows, listKey } = readResolved();
+  const stillThere = rows.find((row) => row.conversationId === open.row.conversationId);
+  if (stillThere === undefined) return;
+  setFocus(listKey, stillThere.conversationId);
+  appAtomRegistry.set(openConversationAtom, { row: open.row, listKey });
+}
+
+/** Finishes a search by opening its first result. */
+export function finishSearch() {
+  const { rows } = readResolved();
+  const first = rows[0];
+  if (first !== undefined) openConversation(first);
+}
+
+/**
+ * Keeps a conversation open: whenever the list on screen is not a search and the open
+ * conversation came from another list, the list's own conversation opens as soon as it has one,
+ * and an empty list leaves the message pane empty.
+ */
+export function startKeepingConversationOpen(): () => void {
+  const run = () => {
+    if (isSearching(appAtomRegistry.get(searchAtom))) return;
+    const resolved = readResolved();
+    const open = appAtomRegistry.get(openConversationAtom);
+    if (open !== null && open.listKey === resolved.listKey) return;
+    if (resolved.focus !== null) {
+      openConversation(resolved.focus);
+      return;
+    }
+    const list = appAtomRegistry.get(visibleListFamily(resolved.listKey));
+    if (list.status === "ready" && list.rows.length === 0 && open !== null) closeConversation();
+  };
+  const check = () => queueMicrotask(run);
+  const unsubscribe = appAtomRegistry.subscribe(resolvedSelectionAtom, check);
+  run();
+  return unsubscribe;
+}
+
+/** The rows an action applies to: the picked ones, or the one the keyboard is on. */
+export function targetRows(): ReadonlyArray<ConversationSummary> {
+  const { rows, picked, focus } = readResolved();
+  if (picked.size > 0) return rows.filter((row) => picked.has(row.conversationId));
+  const open = appAtomRegistry.get(openConversationAtom);
+  if (open !== null) {
+    const current = rows.find((row) => row.conversationId === open.row.conversationId);
+    return [current ?? open.row];
+  }
   return focus === null ? [] : [focus];
 }
 
 function nextAfterRemoval(
-  messages: ReadonlyArray<MessageSummary>,
-  removedIds: ReadonlySet<MessageId>,
-): MessageSummary | null {
+  rows: ReadonlyArray<ConversationSummary>,
+  removedIds: ReadonlySet<ConversationId>,
+): ConversationSummary | null {
   let lastRemovedIndex = -1;
-  messages.forEach((message, index) => {
-    if (removedIds.has(message.id)) lastRemovedIndex = index;
+  rows.forEach((row, index) => {
+    if (removedIds.has(row.conversationId)) lastRemovedIndex = index;
   });
   if (lastRemovedIndex === -1) return null;
-  for (let index = lastRemovedIndex + 1; index < messages.length; index += 1) {
-    const candidate = messages[index];
-    if (candidate !== undefined && !removedIds.has(candidate.id)) return candidate;
+  for (let index = lastRemovedIndex + 1; index < rows.length; index += 1) {
+    const candidate = rows[index];
+    if (candidate !== undefined && !removedIds.has(candidate.conversationId)) return candidate;
   }
   for (let index = lastRemovedIndex - 1; index >= 0; index -= 1) {
-    const candidate = messages[index];
-    if (candidate !== undefined && !removedIds.has(candidate.id)) return candidate;
+    const candidate = rows[index];
+    if (candidate !== undefined && !removedIds.has(candidate.conversationId)) return candidate;
   }
   return null;
 }
 
-/**
- * Acts on the selection. Moving messages away selects the next one first, so the keyboard
- * stays in the list.
- */
-export function actOnSelection(
+/** The messages of each row an action works on. */
+function messagesFor(
   action: MessageAction,
-  explicitTargets?: ReadonlyArray<MessageSummary>,
+  rows: ReadonlyArray<ConversationSummary>,
+): ReadonlyArray<MessageSummary> {
+  return rows.flatMap((row) => {
+    const all = row.members.map((member) => memberSummary(row, member));
+    switch (action._tag) {
+      case "markRead":
+        return all.filter((message) => !message.isRead);
+      case "markUnread":
+        return all.slice(0, 1);
+      case "flag":
+        return all.slice(0, 1);
+      case "unflag":
+        return all.filter((message) => message.isFlagged);
+      default:
+        return all;
+    }
+  });
+}
+
+function doneLabel(action: MessageAction, count: number): string | undefined {
+  const conversations = count === 1 ? "" : `${count.toLocaleString()} conversations `;
+  if (action._tag === "archive") return count === 1 ? "Done" : `${conversations}done`;
+  if (action._tag === "trash") return `${conversations}moved to Trash`.replace(/^m/, "M");
+  return undefined;
+}
+
+/**
+ * Acts on the picked rows or the focused one. Moving conversations away moves the keyboard on
+ * to the next one first, and keeps the reader open on it, so the next step is already there.
+ */
+export function actOnRows(
+  action: MessageAction,
+  explicitRows?: ReadonlyArray<ConversationSummary>,
 ) {
-  const targets = explicitTargets ?? selectedMessages();
+  const rows = explicitRows ?? targetRows();
+  const targets = messagesFor(action, rows);
   if (targets.length === 0) return;
   if (isMoveAction(action)) {
-    const { messages } = readResolved();
-    const removedIds = new Set(targets.map((target) => target.id));
-    const next = nextAfterRemoval(messages, removedIds);
-    if (next === null) clearSelection();
-    else selectOnly(next);
+    const { rows: listRows, listKey } = readResolved();
+    const removedIds = new Set(rows.map((row) => row.conversationId));
+    const next = nextAfterRemoval(listRows, removedIds);
+    clearPicked();
+    if (next === null) {
+      setFocus(listKey, null);
+      closeConversation();
+    } else {
+      openConversation(next);
+    }
   }
-  void actOnMessages(action, targets);
+  const label = doneLabel(action, rows.length);
+  void actOnMessages(action, targets, label === undefined ? {} : { label });
 }
 
-export function toggleReadOnSelection() {
-  const targets = selectedMessages();
-  if (targets.length === 0) return;
-  const anyUnread = targets.some((target) => !target.isRead);
-  actOnSelection(anyUnread ? { _tag: "markRead" } : { _tag: "markUnread" }, targets);
+export function toggleReadOnRows() {
+  const rows = targetRows();
+  if (rows.length === 0) return;
+  const anyUnread = rows.some((row) => row.unreadCount > 0);
+  actOnRows(anyUnread ? { _tag: "markRead" } : { _tag: "markUnread" }, rows);
 }
 
-export function toggleFlagOnSelection() {
-  const targets = selectedMessages();
-  if (targets.length === 0) return;
-  const anyUnflagged = targets.some((target) => !target.isFlagged);
-  actOnSelection(anyUnflagged ? { _tag: "flag" } : { _tag: "unflag" }, targets);
+export function toggleFlagOnRows() {
+  const rows = targetRows();
+  if (rows.length === 0) return;
+  const anyUnflagged = rows.some((row) => !row.isFlagged);
+  actOnRows(anyUnflagged ? { _tag: "flag" } : { _tag: "unflag" }, rows);
 }

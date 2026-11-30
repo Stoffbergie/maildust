@@ -1,122 +1,126 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  CornerDownLeftIcon,
-  FolderIcon,
-  InboxIcon,
-  SearchIcon,
-  TerminalSquareIcon,
-} from "lucide-react";
+import { SearchIcon } from "lucide-react";
 import { useState } from "react";
 
-import { APP_COMMANDS, hasMessageTarget } from "~/commands";
+import { APP_COMMANDS, hasConversationTarget } from "~/commands";
+import { shortAccountNames } from "~/lib/accountNames";
 import { mailboxName, orderedMailboxes } from "~/lib/mailboxOrder";
 import { cn } from "~/lib/utils";
+import { draftTitle, draftsAtom, reopenDraft } from "~/state/compose";
 import { visibleMailboxesAtom } from "~/state/mail";
 import { accounts } from "~/state/mailData";
-import { FLAGGED_KEY, UNIFIED_INBOX_KEY, UNREAD_KEY, mailboxScopeKey } from "~/state/scopes";
-import { actOnSelection, selectScope, selectedMessages } from "~/state/selection";
+import { splitsAtom } from "~/state/places";
+import { mailboxScopeKey } from "~/state/scopes";
+import { actOnRows, selectScope, targetRows } from "~/state/selection";
 import { closePalette, paletteAtom } from "~/state/ui";
 
-import { Dialog, DialogPopup } from "./ui/dialog";
-import { Kbd, KbdGroup } from "./ui/kbd";
+import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
+import { ICON } from "./ui/icons";
 
 interface PaletteItem {
   readonly id: string;
   readonly title: string;
   readonly detail?: string;
   readonly section: string;
-  readonly keys?: ReadonlyArray<string>;
-  readonly icon: "command" | "mailbox" | "inbox";
+  /** Shown only once something is typed, so the first screen stays short. */
+  readonly onlyWhenSearching?: boolean;
   readonly run: () => void;
 }
 
-const PALETTE_ICONS = {
-  command: TerminalSquareIcon,
-  inbox: InboxIcon,
-  mailbox: FolderIcon,
-} as const;
-
 function matches(item: PaletteItem, query: string): boolean {
   const needle = query.trim().toLowerCase();
-  if (needle === "") return true;
+  if (needle === "") return item.onlyWhenSearching !== true;
   const haystack = `${item.title} ${item.detail ?? ""} ${item.section}`.toLowerCase();
   return needle.split(/\s+/).every((word) => haystack.includes(word));
 }
 
-function usePaletteItems(mode: "commands" | "move"): ReadonlyArray<PaletteItem> {
+function useMoveItems(): ReadonlyArray<PaletteItem> {
   const allMailboxes = useAtomValue(visibleMailboxesAtom).value ?? [];
-  const allAccounts = useAtomValue(accounts.atom).value ?? [];
-  if (mode === "move") {
-    const targets = selectedMessages();
-    const accountIds = new Set(targets.map((target) => target.accountId));
-    return allAccounts
-      .filter((account) => accountIds.has(account.id))
-      .flatMap((account) =>
-        orderedMailboxes(allMailboxes, account.id).map((mailbox) => ({
-          id: `move:${mailbox.id}`,
-          title: mailboxName(mailbox),
-          detail: account.name,
-          section: "Move to",
-          icon: "mailbox" as const,
-          run: () => actOnSelection({ _tag: "move", mailboxId: mailbox.id }),
-        })),
-      );
-  }
-  const messageTarget = hasMessageTarget();
-  const commandItems: Array<PaletteItem> = APP_COMMANDS.filter(
+  const everyAccount = useAtomValue(accounts.atom).value ?? [];
+  const names = shortAccountNames(everyAccount);
+  const accountIds = new Set(targetRows().map((row) => row.latest.accountId));
+  return everyAccount
+    .filter((account) => accountIds.has(account.id))
+    .flatMap((account) =>
+      orderedMailboxes(allMailboxes, account.id).map((mailbox) => ({
+        id: `move:${mailbox.id}`,
+        title: mailboxName(mailbox),
+        detail: names.get(account.id) ?? account.name,
+        section: "Move to",
+        run: () => actOnRows({ _tag: "move", mailboxId: mailbox.id }),
+      })),
+    );
+}
+
+function useCommandItems(): ReadonlyArray<PaletteItem> {
+  const allMailboxes = useAtomValue(visibleMailboxesAtom).value ?? [];
+  const everyAccount = useAtomValue(accounts.atom).value ?? [];
+  const splits = useAtomValue(splitsAtom);
+  const drafts = useAtomValue(draftsAtom);
+  const names = shortAccountNames(everyAccount);
+  const hasTarget = hasConversationTarget();
+  const goCommands = APP_COMMANDS.filter((command) => command.group === "Go to");
+  const otherCommands = APP_COMMANDS.filter(
     (command) =>
-      command.id !== "send" && command.id !== "palette" && (!command.needsMessage || messageTarget),
-  ).map((command) => ({
+      command.group !== "Go to" &&
+      command.keyboardOnly !== true &&
+      (command.needsConversation !== true || hasTarget),
+  );
+  const items: Array<PaletteItem> = goCommands.map((command) => ({
     id: command.id,
     title: command.title,
-    section: command.group,
-    ...(command.shortcuts[0] === undefined ? {} : { keys: command.shortcuts[0] }),
-    icon: "command" as const,
+    section: "Go to",
     run: command.run,
   }));
-  const goItems: Array<PaletteItem> = [
-    {
-      id: "go:inbox",
-      title: "All Inboxes",
+  for (const split of splits.slice(1)) {
+    items.push({
+      id: `split:${split.scopeKey}`,
+      title: split.label,
+      detail: "account",
       section: "Go to",
-      icon: "inbox",
-      run: () => selectScope(UNIFIED_INBOX_KEY),
-    },
-    {
-      id: "go:flagged",
-      title: "Flagged",
-      section: "Go to",
-      icon: "inbox",
-      run: () => selectScope(FLAGGED_KEY),
-    },
-    {
-      id: "go:unread",
-      title: "Unread",
-      section: "Go to",
-      icon: "inbox",
-      run: () => selectScope(UNREAD_KEY),
-    },
-  ];
-  for (const account of allAccounts) {
+      onlyWhenSearching: true,
+      run: () => selectScope(split.scopeKey),
+    });
+  }
+  for (const command of otherCommands) {
+    items.push({
+      id: command.id,
+      title: command.title,
+      section: command.group,
+      run: command.run,
+    });
+  }
+  for (const draft of drafts) {
+    items.push({
+      id: `draft:${draft.id}`,
+      title: draftTitle(draft),
+      detail: "draft",
+      section: "Unsent drafts",
+      run: () => reopenDraft(draft.id),
+    });
+  }
+  for (const account of everyAccount) {
     for (const mailbox of orderedMailboxes(allMailboxes, account.id)) {
-      goItems.push({
-        id: `go:${mailbox.id}`,
+      items.push({
+        id: `mailbox:${mailbox.id}`,
         title: mailboxName(mailbox),
-        detail: account.name,
-        section: "Go to",
-        icon: "mailbox",
+        detail: names.get(account.id) ?? account.name,
+        section: "Mailboxes",
+        onlyWhenSearching: true,
         run: () => selectScope(mailboxScopeKey(mailbox.id)),
       });
     }
   }
-  return [...commandItems, ...goItems];
+  return items;
 }
 
 function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
-  const items = usePaletteItems(mode).filter((item) => matches(item, query));
-  const active = Math.min(highlight, Math.max(0, items.length - 1));
+  const commandItems = useCommandItems();
+  const moveItems = useMoveItems();
+  const shown = (mode === "move" ? moveItems : commandItems).filter((item) => matches(item, query));
+  const active = Math.min(highlight, Math.max(0, shown.length - 1));
 
   function choose(item: PaletteItem | undefined) {
     if (item === undefined) return;
@@ -126,13 +130,13 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
 
   return (
     <div className="flex min-h-0 flex-col" data-palette={mode}>
-      <div className="flex h-12 shrink-0 items-center gap-2.5 border-border border-b px-4">
-        <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
+      <div className="flex h-field shrink-0 items-center gap-3 border-b border-composer-divider px-5">
+        <SearchIcon {...ICON} className="shrink-0 text-icon" aria-hidden="true" />
         <input
           autoFocus
           value={query}
-          aria-label={mode === "move" ? "Move to mailbox" : "Search commands"}
-          placeholder={mode === "move" ? "Move to mailbox…" : "Type a command or mailbox…"}
+          aria-label={mode === "move" ? "Move to mailbox" : "Find a command or mailbox"}
+          placeholder={mode === "move" ? "Move to…" : "Find a command, place or mailbox"}
           onChange={(event) => {
             setQuery(event.target.value);
             setHighlight(0);
@@ -140,32 +144,31 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
           onKeyDown={(event) => {
             if (event.key === "ArrowDown") {
               event.preventDefault();
-              setHighlight(Math.min(items.length - 1, active + 1));
+              setHighlight(Math.min(shown.length - 1, active + 1));
             } else if (event.key === "ArrowUp") {
               event.preventDefault();
               setHighlight(Math.max(0, active - 1));
             } else if (event.key === "Enter") {
               event.preventDefault();
-              choose(items[active]);
+              choose(shown[active]);
             }
           }}
-          className="h-full min-w-0 flex-1 select-text bg-transparent text-[14px] outline-none placeholder:text-faint-foreground"
+          className="h-full min-w-0 flex-1 select-text bg-transparent text-fg outline-none placeholder:text-secondary"
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox">
-        {items.length === 0 ? (
-          <p className="px-3 py-6 text-center text-[13px] text-muted-foreground">
-            Nothing matches.
+      <div className="min-h-0 flex-1 overflow-y-auto p-1" role="listbox">
+        {shown.length === 0 ? (
+          <p className="flex h-option items-center px-4 text-secondary">
+            Nothing matches “{query}”.
           </p>
         ) : null}
-        {items.map((item, index) => {
-          const previous = items[index - 1];
+        {shown.map((item, index) => {
+          const previous = shown[index - 1];
           const showSection = previous === undefined || previous.section !== item.section;
-          const Icon = PALETTE_ICONS[item.icon];
           return (
             <div key={item.id}>
               {showSection ? (
-                <div className="px-2.5 pt-2 pb-1 font-medium text-2xs text-muted-foreground">
+                <div className="px-4 pt-3 pb-1 text-label text-secondary first:pt-2">
                   {item.section}
                 </div>
               ) : null}
@@ -178,66 +181,24 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
                 }}
                 onClick={() => choose(item)}
                 className={cn(
-                  "flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px]",
-                  index === active && "bg-primary text-primary-foreground",
+                  "flex h-option items-center gap-2 rounded-button px-4",
+                  index === active && "bg-popover-chosen",
                 )}
               >
-                <Icon
-                  className={cn(
-                    "size-4 shrink-0",
-                    index === active ? "text-primary-foreground/85" : "text-muted-foreground",
-                  )}
-                />
-                <span className="min-w-0 truncate">{item.title}</span>
+                <span className="min-w-0 truncate text-fg">{item.title}</span>
                 {item.detail === undefined ? null : (
-                  <span
-                    className={cn(
-                      "truncate text-xs",
-                      index === active ? "text-primary-foreground/75" : "text-muted-foreground",
-                    )}
-                  >
-                    {item.detail}
-                  </span>
-                )}
-                <span className="flex-1" />
-                {item.keys === undefined ? null : (
-                  <KbdGroup>
-                    {item.keys.map((key) => (
-                      <Kbd
-                        key={key}
-                        className={
-                          index === active ? "bg-white/20 text-primary-foreground" : undefined
-                        }
-                      >
-                        {key}
-                      </Kbd>
-                    ))}
-                  </KbdGroup>
+                  <span className="min-w-0 truncate text-icon">{item.detail}</span>
                 )}
               </div>
             </div>
           );
         })}
       </div>
-      <footer className="flex h-8 shrink-0 items-center gap-3 border-border border-t px-4 text-2xs text-muted-foreground">
-        <span className="flex items-center gap-1">
-          <Kbd>↑</Kbd>
-          <Kbd>↓</Kbd> to move
-        </span>
-        <span className="flex items-center gap-1">
-          <Kbd>
-            <CornerDownLeftIcon className="size-2.5" />
-          </Kbd>
-          to choose
-        </span>
-        <span className="flex items-center gap-1">
-          <Kbd>Esc</Kbd> to close
-        </span>
-      </footer>
     </div>
   );
 }
 
+/** Everything the app can do, and every place and mailbox, found by typing. */
 export function CommandPalette() {
   const palette = useAtomValue(paletteAtom);
   return (
@@ -247,7 +208,13 @@ export function CommandPalette() {
         if (!open) closePalette();
       }}
     >
-      <DialogPopup className="top-[18vh] max-h-[min(26rem,70vh)] max-w-xl translate-y-0">
+      <DialogPopup
+        className="max-h-[min(30rem,72vh)] w-[min(560px,calc(100vw-32px))]"
+        data-palette-dialog=""
+      >
+        <DialogTitle className="sr-only">
+          {palette.mode === "move" ? "Move to" : "Command palette"}
+        </DialogTitle>
         {palette.open ? <PaletteBody key={palette.mode} mode={palette.mode} /> : null}
       </DialogPopup>
     </Dialog>

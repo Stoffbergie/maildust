@@ -2,11 +2,12 @@ import type * as React from "react";
 
 import { cn } from "~/lib/utils";
 
+/** One key, drawn as a small quiet keycap. */
 function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
   return (
     <kbd
       className={cn(
-        "pointer-events-none inline-flex h-[18px] min-w-[18px] select-none items-center justify-center rounded-[4px] bg-foreground/[0.07] px-1 font-medium font-sans text-[11px] text-muted-foreground",
+        "pointer-events-none inline-flex h-[19px] min-w-[19px] select-none items-center justify-center rounded-[5px] border border-hairline bg-soft px-1 font-medium text-label text-secondary leading-none",
         className,
       )}
       data-slot="kbd"
@@ -25,4 +26,21 @@ function KbdGroup({ className, ...props }: React.ComponentProps<"span">) {
   );
 }
 
-export { Kbd, KbdGroup };
+/** A shortcut: its keys pressed together, as keycaps. */
+function Keys({
+  keys,
+  className,
+}: {
+  readonly keys: ReadonlyArray<string>;
+  readonly className?: string;
+}) {
+  return (
+    <KbdGroup className={className}>
+      {keys.map((key) => (
+        <Kbd key={key}>{key}</Kbd>
+      ))}
+    </KbdGroup>
+  );
+}
+
+export { Kbd, KbdGroup, Keys };

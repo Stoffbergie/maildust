@@ -46,9 +46,7 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.messagesConversation]: (input) => store.getConversation(input),
       [MAIL_METHODS.messagesDetail]: (input) =>
         store
-          .getMessageDetail(input.message, {
-            allowRemoteImages: input.allowRemoteImages === true,
-          })
+          .getMessageDetail(input.message)
           .pipe(
             Effect.flatMap(unsubscriber.annotate),
             Effect.map(withQuickActions),
@@ -68,6 +66,8 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.peopleGreeting]: (input) => identities.greeting(input),
       [MAIL_METHODS.signaturesList]: () => signatures.list,
       [MAIL_METHODS.sweepFindSender]: (input) => sweep.find(input),
+      [MAIL_METHODS.conversationsList]: (input) => store.listConversations(input),
+      [MAIL_METHODS.conversationsSearch]: (input) => store.searchConversations(input),
     });
   }),
 );

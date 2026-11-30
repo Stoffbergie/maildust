@@ -210,10 +210,7 @@ async function readSignatureBody(path: string): Promise<{ html: string; text: st
       .replace(/\n/g, "<br>");
     return { html: `<div>${escaped}</div>`, text: rawText };
   }
-  const html = sanitizeMessageHtml(rawHtml, {
-    inlineImages: images,
-    allowRemoteImages: true,
-  }).html.trim();
+  const html = sanitizeMessageHtml(rawHtml, { inlineImages: images }).trim();
   const text = rawText !== "" ? rawText : htmlToPlainText(html);
   return { html, text };
 }

@@ -69,15 +69,21 @@ function lower(address: string): string {
 
 function planFor(detail: MessageDetail, accounts: ReadonlyArray<Account>, listKey: string): Plan {
   const account = accounts.find((candidate) => candidate.id === detail.summary.accountId);
-  const accountAddresses = new Set((account?.addresses ?? []).map(lower));
-  const ownAddresses = new Set(accounts.flatMap((candidate) => candidate.addresses).map(lower));
+  const accountAddresses = new Set(
+    (account?.identities ?? []).map((identity) => lower(identity.address)),
+  );
+  const ownAddresses = new Set(
+    accounts
+      .flatMap((candidate) => candidate.identities)
+      .map((identity) => lower(identity.address)),
+  );
   const recipients = [...detail.to, ...detail.cc, ...detail.bcc];
   const sentToAccount = recipients.find((recipient) =>
     accountAddresses.has(lower(recipient.address)),
   );
   const sentToUser =
     sentToAccount ?? recipients.find((recipient) => ownAddresses.has(lower(recipient.address)));
-  const primary = account?.addresses[0] ?? null;
+  const primary = account?.identities[0]?.address ?? null;
   return {
     listKey,
     messageKey: detail.summary.key,

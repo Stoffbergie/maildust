@@ -107,8 +107,11 @@ function senderRejected(error: MailScriptError): boolean {
   return error.reason === "scriptFailed" && error.errorNumber === SENDER_REJECTED_ERROR;
 }
 
-function fullNameFor(accounts: ReadonlyArray<Account>, accountId: AccountId): string | null {
-  return accounts.find((account) => account.id === accountId)?.fullName ?? null;
+function senderNameFor(accounts: ReadonlyArray<Account>, draft: Draft): string | null {
+  const account = accounts.find((candidate) => candidate.id === draft.accountId);
+  const sender = draft.fromAddress.toLowerCase();
+  const identity = account?.identities.find((entry) => entry.address.toLowerCase() === sender);
+  return identity?.name ?? null;
 }
 
 function packageName(sendId: SendId, uuid: string): string {
@@ -169,7 +172,7 @@ const make = Effect.gen(function* () {
     const account = accounts.find((candidate) => candidate.id === draft.accountId);
     if (account === undefined) return yield* new DraftInvalidError({ reason: "unknownAccount" });
     const sender = draft.fromAddress.toLowerCase();
-    if (!account.addresses.some((address) => address.toLowerCase() === sender)) {
+    if (!account.identities.some((identity) => identity.address.toLowerCase() === sender)) {
       return yield* new DraftInvalidError({ reason: "senderNotOnAccount" });
     }
     const recipients = [...draft.to, ...draft.cc, ...draft.bcc];
@@ -405,7 +408,7 @@ const make = Effect.gen(function* () {
       return [created, new Map(current).set(input.sendId, created)] as const;
     });
     if (winner !== created) return yield* SubscriptionRef.get(winner);
-    const fromName = fullNameFor(accounts, input.draft.accountId);
+    const fromName = senderNameFor(accounts, input.draft);
     yield* runSend(input, fromName, created).pipe(Effect.forkIn(layerScope));
     return initial;
   });

@@ -2,9 +2,13 @@ import * as Schema from "effect/Schema";
 
 import {
   AccountId,
+  Address,
   ConversationId,
+  EmailAddress,
   MailboxId,
   MessageCursor,
+  MessageId,
+  MessageKey,
   NonNegativeInt,
 } from "./baseSchemas.ts";
 import { MessageSummary } from "./mail.ts";
@@ -14,9 +18,17 @@ export const DEFAULT_PAGE_SIZE = 50;
 
 export const PageSize = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_PAGE_SIZE }));
 
-/** What a message list shows. Account filters are optional; omitted means every account. */
+/** The mailbox roles every account has, which a list can show across accounts. */
+export const PlaceRole = Schema.Literals(["inbox", "sent", "drafts", "archive", "trash", "junk"]);
+export type PlaceRole = typeof PlaceRole.Type;
+
+/**
+ * What a message list shows. Account filters are optional; omitted means every account. A place
+ * is every mailbox with one role, such as every Sent mailbox; `unifiedInbox` is the Inbox place.
+ */
 export const ListScope = Schema.TaggedUnion({
   unifiedInbox: {},
+  place: { role: PlaceRole, accountId: Schema.optionalKey(AccountId) },
   mailbox: { mailboxId: MailboxId },
   flagged: { accountId: Schema.optionalKey(AccountId) },
   unread: { accountId: Schema.optionalKey(AccountId) },
@@ -75,3 +87,70 @@ export const InboxUnreadCount = Schema.Struct({
   conversations: NonNegativeInt,
 });
 export type InboxUnreadCount = typeof InboxUnreadCount.Type;
+/** The most messages of one conversation a list row carries. */
+export const MAX_CONVERSATION_MEMBERS = 200;
+
+/** One message of a conversation inside a list's scope: what an action on the row needs. */
+export const ConversationMember = Schema.Struct({
+  id: MessageId,
+  key: MessageKey,
+  mailboxId: MailboxId,
+  labels: Schema.Array(MailboxId),
+  isRead: Schema.Boolean,
+  isFlagged: Schema.Boolean,
+});
+export type ConversationMember = typeof ConversationMember.Type;
+
+/**
+ * A list row: one conversation by Mail's own conversation id, counted only over its messages
+ * inside the list's scope. `latest` is the newest of those and places the row in the list.
+ */
+export const ConversationSummary = Schema.Struct({
+  conversationId: ConversationId,
+  latest: MessageSummary,
+  messageCount: NonNegativeInt,
+  unreadCount: NonNegativeInt,
+  isFlagged: Schema.Boolean,
+  hasAttachments: Schema.Boolean,
+  /** Distinct senders, newest first, at most four. */
+  participants: Schema.Array(Address),
+  /** The messages in scope, newest first, at most `MAX_CONVERSATION_MEMBERS`. */
+  members: Schema.Array(ConversationMember),
+});
+export type ConversationSummary = typeof ConversationSummary.Type;
+
+/** Newest conversation first. Pass `nextCursor` back to read the following page. */
+export const ConversationPage = Schema.Struct({
+  conversations: Schema.Array(ConversationSummary),
+  nextCursor: Schema.NullOr(MessageCursor),
+});
+export type ConversationPage = typeof ConversationPage.Type;
+
+export const ListConversationsInput = Schema.Struct({
+  scope: ListScope,
+  cursor: Schema.optionalKey(MessageCursor),
+  limit: Schema.optionalKey(PageSize),
+});
+export type ListConversationsInput = typeof ListConversationsInput.Type;
+
+/** Narrows a search in the store. Every filter given must hold; senders match any one of them. */
+export const SearchFilters = Schema.Struct({
+  senders: Schema.optionalKey(Schema.Array(EmailAddress)),
+  accountId: Schema.optionalKey(AccountId),
+  hasAttachment: Schema.optionalKey(Schema.Boolean),
+  unread: Schema.optionalKey(Schema.Boolean),
+});
+export type SearchFilters = typeof SearchFilters.Type;
+
+/** Conversations with a matching message, each grouped over its matching messages only. */
+export const SearchConversationsInput = Schema.Struct({
+  query: Schema.String.check(Schema.isNonEmpty()),
+  /** Omitted means subject, sender and body. */
+  fields: Schema.optionalKey(Schema.Array(SearchField)),
+  /** Omitted means every mailbox. */
+  scope: Schema.optionalKey(ListScope),
+  filters: Schema.optionalKey(SearchFilters),
+  cursor: Schema.optionalKey(MessageCursor),
+  limit: Schema.optionalKey(PageSize),
+});
+export type SearchConversationsInput = typeof SearchConversationsInput.Type;

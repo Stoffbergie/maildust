@@ -59,6 +59,28 @@ interface MailboxSeed {
 interface AccountSeed {
   readonly account: Account;
   readonly mailboxes: ReadonlyArray<MailboxSeed>;
+  /** How much of the usual volume of mail the account gets. */
+  readonly share?: number;
+}
+
+function smallAccount(id: string, name: string, address: string): AccountSeed {
+  return {
+    account: {
+      id: AccountId.make(id),
+      name,
+      kind: "imap",
+      identities: [{ name: "Alex Rivera", address }],
+    },
+    mailboxes: [
+      { path: ["INBOX"], role: "inbox" },
+      { path: ["Archive"], role: "archive" },
+      { path: ["Sent"], role: "sent" },
+      { path: ["Drafts"], role: "drafts" },
+      { path: ["Trash"], role: "trash" },
+      { path: ["Junk"], role: "junk" },
+    ],
+    share: 0.05,
+  };
 }
 
 const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
@@ -67,8 +89,10 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
       id: AccountId.make("acct-personal"),
       name: "Personal",
       kind: "gmail",
-      addresses: ["alex.rivera@example.com"],
-      fullName: "Alex Rivera",
+      identities: [
+        { name: "Alex Rivera", address: "alex.rivera@example.com" },
+        { name: "Alex Rivera", address: "alex@rivera.example" },
+      ],
     },
     mailboxes: [
       { path: ["INBOX"], role: "inbox" },
@@ -86,8 +110,7 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
       id: AccountId.make("acct-work"),
       name: "Work",
       kind: "exchange",
-      addresses: ["a.rivera@example.net"],
-      fullName: "Alex Rivera",
+      identities: [{ name: "Alex Rivera", address: "a.rivera@example.net" }],
     },
     mailboxes: [
       { path: ["Inbox"], role: "inbox" },
@@ -105,8 +128,7 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
       id: AccountId.make("acct-icloud"),
       name: "iCloud",
       kind: "icloud",
-      addresses: ["alex@example.org"],
-      fullName: null,
+      identities: [{ name: null, address: "alex@example.org" }],
     },
     mailboxes: [
       { path: ["INBOX"], role: "inbox" },
@@ -117,6 +139,10 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
       { path: ["Junk"], role: "junk" },
     ],
   },
+  smallAccount("acct-studio", "Studio", "alex@studio.example"),
+  smallAccount("acct-family", "Family", "alex@family.example"),
+  smallAccount("acct-club", "Climbing club", "alex@club.example"),
+  smallAccount("acct-side", "Side project", "alex@side.example"),
 ];
 
 const SENDERS: ReadonlyArray<Address> = [
@@ -280,6 +306,15 @@ interface MessageDraft {
   readonly attachmentsDownloaded: boolean;
   readonly bodyDownloaded?: boolean;
   readonly extraHtml?: string | undefined;
+  /** The whole body, paragraph by paragraph, in place of the made-up greeting and sign-off. */
+  readonly paragraphs?: ReadonlyArray<string>;
+  /** Exactly these files, in place of made-up ones. */
+  readonly files?: ReadonlyArray<{
+    readonly fileName: string;
+    readonly mimeType: string;
+    readonly size: number;
+  }>;
+  readonly cc?: ReadonlyArray<Address>;
 }
 
 /** Each fake newsletter offers a different mix, so every unsubscribe method has a message. */
@@ -337,6 +372,20 @@ const NEWSLETTER_OFFERS: Readonly<Record<string, UnsubscribeOffer>> = {
 function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
   const key = MessageKey.make(`<fake-${draft.rowId}@mailbridge.example>`);
   const attachments: Array<FakeAttachment> = [];
+  for (const [index, file] of (draft.files ?? []).entries()) {
+    attachments.push({
+      meta: {
+        id: AttachmentId.make(`${draft.rowId}.${index + 1}`),
+        fileName: file.fileName,
+        mimeType: file.mimeType,
+        size: file.size,
+        isInline: false,
+        contentId: null,
+        isDownloaded: draft.attachmentsDownloaded,
+      },
+      data: makeAttachmentBytes(file.fileName, file.size),
+    });
+  }
   for (let index = 0; index < draft.attachmentCount; index += 1) {
     const kind = random.pick(ATTACHMENT_KINDS);
     const fileName = `${draft.subject.split(" ")[0]?.toLowerCase() ?? "file"}-${index + 1}.${kind.extension}`;
@@ -356,8 +405,15 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
   }
   const greeting = draft.to[0]?.name?.split(" ")[0] ?? "there";
   const signature = draft.from.name ?? draft.from.address;
-  const text = `Hi ${greeting},\n\n${draft.body}\n\nThanks,\n${signature}`;
-  const html = `<p>Hi ${escapeHtml(greeting)},</p><p>${escapeHtml(draft.body)}</p><p>Thanks,<br>${escapeHtml(signature)}</p>${draft.extraHtml ?? ""}`;
+  const paragraphs = draft.paragraphs ?? null;
+  const text =
+    paragraphs === null
+      ? `Hi ${greeting},\n\n${draft.body}\n\nThanks,\n${signature}`
+      : paragraphs.join("\n\n");
+  const html =
+    paragraphs === null
+      ? `<p>Hi ${escapeHtml(greeting)},</p><p>${escapeHtml(draft.body)}</p><p>Thanks,<br>${escapeHtml(signature)}</p>${draft.extraHtml ?? ""}`
+      : paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("");
   return {
     bodyDownloaded: draft.bodyDownloaded ?? true,
     summary: {
@@ -377,7 +433,7 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
     },
     sentAt: isoAt(draft.receivedAtMillis - 30_000),
     to: draft.to,
-    cc: [],
+    cc: draft.cc ?? [],
     replyTo: [],
     replyHeaders: {
       messageId: key,
@@ -404,7 +460,7 @@ function extraHtmlFor(isInbox: boolean, index: number): string | undefined {
 }
 
 function ownAddress(account: Account): Address {
-  return { name: "Alex Rivera", address: account.addresses[0] ?? "alex@example.com" };
+  return { name: "Alex Rivera", address: account.identities[0]?.address ?? "alex@example.com" };
 }
 
 /** Roles Gmail keeps as real folders; every other Gmail mailbox is a label over All Mail. */
@@ -439,6 +495,257 @@ function largeHtml(): string {
   return `<table width="100%">${row.repeat(16_000)}</table>`;
 }
 
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** Made-up mail starts this long ago, so the featured conversations lead every inbox. */
+const GENERATED_AFTER_MILLIS = 4 * DAY + 6 * HOUR;
+
+const OWNER_NAME = "Alex Rivera";
+
+interface FeaturedMessage {
+  readonly from: Address | "owner";
+  readonly ago: number;
+  readonly paragraphs: ReadonlyArray<string>;
+  readonly isRead: boolean;
+  readonly isFlagged?: boolean;
+  readonly files?: MessageDraft["files"];
+  readonly cc?: ReadonlyArray<Address>;
+}
+
+interface FeaturedConversation {
+  readonly subject: string;
+  readonly messages: ReadonlyArray<FeaturedMessage>;
+}
+
+const LENA: Address = { name: "Lena Fischer", address: "lena.fischer@fastpost.example" };
+const TOMAS: Address = { name: "Tomás Ferreira", address: "tomas@example.org" };
+const HANNAH: Address = { name: "Hannah Okafor", address: "hannah.okafor@example.com" };
+
+/**
+ * The conversations the approved design shows, newest first, so the made-up inbox opens looking
+ * like it. Each one sits in the Personal inbox; a message from the owner sits in Sent.
+ */
+const FEATURED: ReadonlyArray<FeaturedConversation> = [
+  {
+    subject: "Lease renewal for March",
+    messages: [
+      {
+        from: "owner",
+        ago: 3 * DAY + 2 * HOUR,
+        isRead: true,
+        paragraphs: [
+          "Could you ask the landlord whether the rent stays the same next year?",
+          "Alex",
+        ],
+      },
+      {
+        from: LENA,
+        ago: 7 * MINUTE,
+        isRead: false,
+        files: [{ fileName: "Lease draft 2027.pdf", mimeType: "application/pdf", size: 188_416 }],
+        paragraphs: [
+          "Hi Alex,",
+          "Good news. The landlord agreed to the same rent for another year, starting on the first of March. Nothing else in the contract changes, apart from the notice period, which goes from two months to three.",
+          "I attached the draft so you can read it before Friday. If it looks right to you, sign the last page and send it back and I will take it from there.",
+          "Lena",
+        ],
+      },
+    ],
+  },
+  {
+    subject: "Dinner on Saturday?",
+    messages: [
+      {
+        from: TOMAS,
+        ago: 6 * HOUR,
+        isRead: true,
+        cc: [HANNAH],
+        paragraphs: ["Are you two free on Saturday? We could finally try somewhere new.", "Tomás"],
+      },
+      {
+        from: HANNAH,
+        ago: 4 * HOUR,
+        isRead: true,
+        cc: [TOMAS],
+        paragraphs: ["Saturday works for us. Anywhere but the pizza place.", "Hannah"],
+      },
+      {
+        from: TOMAS,
+        ago: 1 * HOUR + 50 * MINUTE,
+        isRead: false,
+        cc: [HANNAH],
+        paragraphs: [
+          "We are thinking of the new place on Harbour Street, around seven. They take bookings for four.",
+          "Tomás",
+        ],
+      },
+    ],
+  },
+  {
+    subject: "Design review moved to 3pm",
+    messages: [
+      {
+        from: { name: "Priya Natarajan", address: "priya@example.net" },
+        ago: 5 * HOUR,
+        isRead: true,
+        paragraphs: ["Heads up, the review is now at three in the usual room.", "Priya"],
+      },
+    ],
+  },
+  {
+    subject: "Membership renewal",
+    messages: [
+      {
+        from: { name: "Riverside Climbing", address: "hello@riverside.example" },
+        ago: 5 * HOUR + 47 * MINUTE,
+        isRead: true,
+        paragraphs: [
+          "Your membership renews at the end of the month.",
+          "Reply to this message if you would like to pause it over the holidays.",
+        ],
+      },
+    ],
+  },
+  {
+    subject: "Order 48213 has shipped",
+    messages: [
+      {
+        from: { name: "Juniper Books", address: "orders@juniper.example" },
+        ago: 8 * HOUR + 35 * MINUTE,
+        isRead: true,
+        paragraphs: ["Three books are on their way and should arrive by Thursday."],
+      },
+    ],
+  },
+  {
+    subject: "Atlas launch checklist",
+    messages: [
+      {
+        from: { name: "Grace Liu", address: "grace.liu@example.com" },
+        ago: 1 * DAY + 2 * HOUR,
+        isRead: true,
+        files: [{ fileName: "Atlas checklist.pdf", mimeType: "application/pdf", size: 96_256 }],
+        paragraphs: ["Here is the latest list for the launch. Two items are still open.", "Grace"],
+      },
+    ],
+  },
+  {
+    subject: "Invoice 2027-014",
+    messages: [
+      {
+        from: { name: "Marco Bianchi", address: "marco@bianchi.example" },
+        ago: 1 * DAY + 5 * HOUR,
+        isRead: true,
+        isFlagged: true,
+        files: [{ fileName: "Invoice 2027-014.pdf", mimeType: "application/pdf", size: 61_440 }],
+        paragraphs: [
+          "Attached is the invoice for February, with the usual thirty days to pay.",
+          "Marco",
+        ],
+      },
+    ],
+  },
+  {
+    subject: "Your booking is confirmed",
+    messages: [
+      {
+        from: { name: "Northwind Air", address: "itinerary@northwind.example" },
+        ago: 3 * DAY,
+        isRead: true,
+        paragraphs: [
+          "Lisbon to Amsterdam on 14 March, leaving at 9:40 in the morning. Your seat is 14C.",
+        ],
+      },
+    ],
+  },
+  {
+    subject: "Photos from the weekend",
+    messages: [
+      {
+        from: { name: "Anika Sørensen", address: "anika@example.org" },
+        ago: 3 * DAY + 4 * HOUR,
+        isRead: true,
+        files: [{ fileName: "Weekend.zip", mimeType: "application/zip", size: 2_411_724 }],
+        paragraphs: ["I finally went through them. Here are the ones worth keeping.", "Anika"],
+      },
+    ],
+  },
+  {
+    subject: "Coffee next week?",
+    messages: [
+      {
+        from: { name: "Elif Kaya", address: "elif.kaya@example.com" },
+        ago: 4 * DAY,
+        isRead: true,
+        paragraphs: ["I am in town from Tuesday. Coffee one morning?", "Elif"],
+      },
+    ],
+  },
+];
+
+function addFeatured(
+  state: Pick<FakeMailState, "accounts" | "mailboxes">,
+  messages: Map<MessageId, FakeMessage>,
+  random: Random,
+  firstRowId: number,
+  nowMillis: number,
+): number {
+  let rowId = firstRowId;
+  const account = state.accounts.find(
+    (candidate) => candidate.id === AccountId.make("acct-personal"),
+  );
+  const inbox = state.mailboxes.find(
+    (mailbox) => mailbox.accountId === account?.id && mailbox.role === "inbox",
+  );
+  const sent = state.mailboxes.find(
+    (mailbox) => mailbox.accountId === account?.id && mailbox.role === "sent",
+  );
+  if (account === undefined || inbox === undefined || sent === undefined) return rowId;
+  const owner: Address = { name: OWNER_NAME, address: account.identities[0]?.address ?? "" };
+  for (const conversation of FEATURED) {
+    rowId += 1;
+    const conversationKey = `conv-featured-${rowId}`;
+    let lastKey: string | null = null;
+    for (const [index, featured] of conversation.messages.entries()) {
+      if (index > 0) rowId += 1;
+      const fromOwner = featured.from === "owner";
+      const from = featured.from === "owner" ? owner : featured.from;
+      const firstOther = conversation.messages.find((message) => message.from !== "owner")?.from;
+      const to =
+        fromOwner && firstOther !== undefined && firstOther !== "owner" ? [firstOther] : [owner];
+      const mailbox = fromOwner ? sent : inbox;
+      const placement = placementIn(state, mailbox);
+      const storage =
+        state.mailboxes.find((candidate) => candidate.id === placement.mailboxId) ?? mailbox;
+      const message = buildMessage(random, {
+        rowId,
+        account,
+        mailbox: storage,
+        labels: placement.labels,
+        from,
+        to,
+        cc: featured.cc ?? [],
+        subject: conversation.subject,
+        body: featured.paragraphs.find((paragraph) => !paragraph.startsWith("Hi ")) ?? "",
+        paragraphs: featured.paragraphs,
+        files: featured.files ?? [],
+        receivedAtMillis: nowMillis - featured.ago,
+        conversationKey,
+        inReplyTo: lastKey,
+        isRead: featured.isRead,
+        isFlagged: featured.isFlagged ?? false,
+        attachmentCount: 0,
+        attachmentsDownloaded: true,
+      });
+      messages.set(message.summary.id, message);
+      lastKey = message.summary.key;
+    }
+  }
+  return rowId;
+}
+
 /** Builds the made-up mailbox: three accounts, their mailboxes and a few hundred messages. */
 export function makeFakeSeed(nowMillis: number): FakeMailState {
   const random = new Random(0x5eed);
@@ -461,7 +768,8 @@ export function makeFakeSeed(nowMillis: number): FakeMailState {
   for (const account of accounts) {
     const accountMailboxes = mailboxes.filter((mailbox) => mailbox.accountId === account.id);
     const otherMailboxes = accountMailboxes.filter((mailbox) => mailbox.role === "other");
-    const accountShare = account.kind === "icloud" ? 0.4 : 1;
+    const seed = ACCOUNT_SEEDS.find((candidate) => candidate.account.id === account.id);
+    const accountShare = seed?.share ?? (account.kind === "icloud" ? 0.4 : 1);
     for (const mailbox of accountMailboxes) {
       const count = Math.round((MESSAGES_PER_ROLE[mailbox.role] ?? 0) * accountShare);
       let minutesAgo = 4;
@@ -498,7 +806,7 @@ export function makeFakeSeed(nowMillis: number): FakeMailState {
           to,
           subject,
           body: topic.body,
-          receivedAtMillis: nowMillis - minutesAgo * 60_000,
+          receivedAtMillis: nowMillis - GENERATED_AFTER_MILLIS - minutesAgo * 60_000,
           conversationKey,
           inReplyTo,
           isRead: isSent || index > 6 ? random.chance(0.9) : random.chance(0.3),
@@ -518,6 +826,7 @@ export function makeFakeSeed(nowMillis: number): FakeMailState {
     }
   }
 
+  rowId = addFeatured({ accounts, mailboxes }, messages, random, rowId, nowMillis);
   return { accounts, mailboxes, messages, nextRowId: rowId + 1, randomState: random.state };
 }
 

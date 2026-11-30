@@ -33,7 +33,7 @@ const RECIPIENT_CC = 1;
 function ownAddressesOf(state: FakeMailState): Map<string, AccountId> {
   const own = new Map<string, AccountId>();
   for (const account of state.accounts) {
-    for (const address of account.addresses) own.set(address.toLowerCase(), account.id);
+    for (const identity of account.identities) own.set(identity.address.toLowerCase(), account.id);
   }
   return own;
 }
@@ -98,7 +98,7 @@ function later(current: string | null, next: string): string {
 function historyIn(state: FakeMailState, person: string): CorrespondentHistory {
   const own = new Map<string, AccountId>();
   for (const account of state.accounts) {
-    for (const address of account.addresses) own.set(address.toLowerCase(), account.id);
+    for (const identity of account.identities) own.set(identity.address.toLowerCase(), account.id);
   }
   const usages = new Map<string, Usage>();
   const names = new Map<string, number>();

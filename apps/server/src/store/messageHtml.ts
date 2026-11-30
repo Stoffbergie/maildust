@@ -1,4 +1,3 @@
-import type { RemoteImages } from "@mailbridge/contracts";
 import sanitizeHtml from "sanitize-html";
 
 const ALLOWED_TAGS = [
@@ -37,6 +36,7 @@ const ALLOWED_TAGS = [
   "ins",
   "kbd",
   "li",
+  "link",
   "mark",
   "ol",
   "p",
@@ -113,13 +113,6 @@ export type InlineImages = ReadonlyMap<string, string>;
 
 export interface SanitizeOptions {
   readonly inlineImages: InlineImages;
-  /** Keeps `http` and `https` image sources instead of removing them. */
-  readonly allowRemoteImages: boolean;
-}
-
-export interface SanitizedHtml {
-  readonly html: string;
-  readonly remoteImages: RemoteImages;
 }
 
 const REMOTE_SOURCE = /^https?:\/\//i;
@@ -130,44 +123,30 @@ function contentIdOf(url: string): string | null {
   return (match[1] ?? "").replace(/^<|>$/g, "");
 }
 
-interface ImageSources {
-  readonly resolve: (source: string) => string | null;
-  readonly outcome: () => RemoteImages;
-}
-
-/** Decides each image source and remembers whether a remote one was seen. */
-function makeImageSources(options: SanitizeOptions): ImageSources {
-  let sawRemote = false;
-  return {
-    resolve: (source) => {
-      const trimmed = source.trim();
-      const contentId = contentIdOf(trimmed);
-      if (contentId !== null) return options.inlineImages.get(contentId) ?? null;
-      if (/^data:image\//i.test(trimmed)) return trimmed;
-      if (!REMOTE_SOURCE.test(trimmed)) return null;
-      sawRemote = true;
-      return options.allowRemoteImages ? trimmed : null;
-    },
-    outcome: () => {
-      if (!sawRemote) return "none";
-      return options.allowRemoteImages ? "allowed" : "blocked";
-    },
-  };
+/** A source an image, font or stylesheet may load from: the web, the message itself or data. */
+function resolveSource(source: string, inlineImages: InlineImages): string | null {
+  const trimmed = source.trim();
+  const contentId = contentIdOf(trimmed);
+  if (contentId !== null) return inlineImages.get(contentId) ?? null;
+  if (/^data:/i.test(trimmed)) return trimmed;
+  if (REMOTE_SOURCE.test(trimmed)) return trimmed;
+  return null;
 }
 
 /**
- * Removes everything in CSS that could load from the network or run code: `@import`, remote
- * `url()` unless remote images are allowed, `image-set()`, legacy `expression()` and bindings.
- * Escapes are dropped first so a disguised `url(` cannot slip past.
+ * Removes everything in CSS that could run code: legacy `expression()` and bindings, and any
+ * `url()` or `@import` that is not the web, the message itself or data. Escapes are dropped first
+ * so a disguised `url(` cannot slip past. Remote images, fonts and stylesheets stay.
  */
-function cleanCss(css: string, sources: ImageSources): string {
+function cleanCss(css: string, inlineImages: InlineImages): string {
   return css
     .replace(/\\[0-9a-f]{1,6}\s?|\\./gi, "")
-    .replace(/@import[^;]*;?/gi, "")
-    .replace(/@font-face\s*\{[^}]*\}/gi, "")
-    .replace(/(?:-webkit-)?image-set\([^)]*\)/gi, "none")
+    .replace(/@import[^;]*;?/gi, (statement) => {
+      const url = /https?:\/\/[^'")\s;]+/i.exec(statement)?.[0];
+      return url === undefined ? "" : `@import url("${url}");`;
+    })
     .replace(/url\(\s*(['"]?)(.*?)\1\s*\)/gi, (_match, _quote, url: string) => {
-      const source = sources.resolve(url);
+      const source = resolveSource(url, inlineImages);
       return source === null ? "none" : `url("${source.replace(/["\\\n]/g, "")}")`;
     })
     .replace(/expression\s*\(/gi, "(")
@@ -175,27 +154,28 @@ function cleanCss(css: string, sources: ImageSources): string {
 }
 
 /**
- * Sanitises a message's HTML for display: no scripts, no event handlers, and no remote loads
- * except images when `allowRemoteImages` is set. Images referenced by content id are inlined
- * from the message itself.
+ * Sanitises a message's HTML for display: no scripts and no event handlers. Remote images, fonts
+ * and stylesheets stay, so a message looks the way its sender made it. Images referenced by
+ * content id are inlined from the message itself.
  */
-export function sanitizeMessageHtml(html: string, options: SanitizeOptions): SanitizedHtml {
-  const sources = makeImageSources(options);
+export function sanitizeMessageHtml(html: string, options: SanitizeOptions): string {
+  const { inlineImages } = options;
   const cleanStyle = (attributes: sanitizeHtml.Attributes) => {
     const { style, background, ...rest } = attributes;
     const cleaned: sanitizeHtml.Attributes = { ...rest };
-    if (style !== undefined) cleaned.style = cleanCss(style, sources);
-    const backgroundSource = background === undefined ? null : sources.resolve(background);
+    if (style !== undefined) cleaned.style = cleanCss(style, inlineImages);
+    const backgroundSource =
+      background === undefined ? null : resolveSource(background, inlineImages);
     if (backgroundSource !== null) cleaned.background = backgroundSource;
     return cleaned;
   };
-  const imageSchemes = options.allowRemoteImages ? ["data", "http", "https"] : ["data"];
   const sanitized = sanitizeHtml(html, {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: {
       "*": SHARED_ATTRIBUTES,
       a: ["href", "name", "target", "rel"],
       img: ["src", "alt"],
+      link: ["rel", "href", "type", "media"],
       font: ["face", "size"],
       ol: ["start", "type"],
       li: ["value"],
@@ -204,9 +184,11 @@ export function sanitizeMessageHtml(html: string, options: SanitizeOptions): San
       th: ["background"],
     },
     allowedSchemes: ["http", "https", "mailto", "tel"],
-    allowedSchemesByTag: { img: imageSchemes },
+    allowedSchemesByTag: { img: ["data", "http", "https"], link: ["http", "https"] },
     allowProtocolRelative: false,
     allowVulnerableTags: true,
+    exclusiveFilter: (frame) =>
+      frame.tag === "link" && (frame.attribs.rel ?? "").toLowerCase() !== "stylesheet",
     transformTags: {
       "*": (tagName, attributes) => ({ tagName, attribs: cleanStyle(attributes) }),
       a: (tagName, attributes) => ({
@@ -215,17 +197,16 @@ export function sanitizeMessageHtml(html: string, options: SanitizeOptions): San
       }),
       img: (tagName, attributes) => {
         const { src, ...rest } = cleanStyle(attributes);
-        const source = src === undefined ? null : sources.resolve(src);
+        const source = src === undefined ? null : resolveSource(src, inlineImages);
         return { tagName, attribs: source === null ? rest : { ...rest, src: source } };
       },
     },
   });
-  const withCleanStyles = sanitized.replace(
+  return sanitized.replace(
     /(<style[^>]*>)([\s\S]*?)(<\/style>)/gi,
     (_match, open: string, css: string, close: string) =>
-      `${open}${cleanCss(css, sources)}${close}`,
+      `${open}${cleanCss(css, inlineImages)}${close}`,
   );
-  return { html: withCleanStyles, remoteImages: sources.outcome() };
 }
 
 function characterFor(codePoint: number): string {

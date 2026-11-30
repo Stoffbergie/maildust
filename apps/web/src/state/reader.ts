@@ -3,6 +3,7 @@ import {
   type AttachmentId,
   type AttachmentContent,
   type ConversationId,
+  type ConversationSummary,
   type MailChange,
   type MessageRef,
   type MessageSummary,
@@ -18,41 +19,12 @@ import { rememberAddresses } from "./contacts";
 import { type MessageRefKey, messageRefFromKey, messageRefKey, refOf } from "./scopes";
 
 const WARM_TTL = "5 minutes";
-const REMOTE_IMAGES_SUFFIX = "|remote";
 
-/** A message's ref as a string, with whether its remote images are loaded. */
-type DetailKey = string;
+/** A message's ref as a string. */
+type DetailKey = MessageRefKey;
 
 const liveDetails = new Set<DetailKey>();
 const liveConversations = new Set<ConversationId>();
-
-function detailKey(refKey: MessageRefKey, allowRemoteImages: boolean): DetailKey {
-  return allowRemoteImages ? `${refKey}${REMOTE_IMAGES_SUFFIX}` : refKey;
-}
-
-function parseDetailKey(key: DetailKey) {
-  const allowRemoteImages = key.endsWith(REMOTE_IMAGES_SUFFIX);
-  const refKey = allowRemoteImages ? key.slice(0, -REMOTE_IMAGES_SUFFIX.length) : key;
-  return { ref: messageRefFromKey(refKey), allowRemoteImages };
-}
-
-/**
- * Messages whose remote images the user chose to load, for this session, by the stored message
- * rather than its Message-ID, which another message can share. Nothing else loads remote content.
- */
-export const remoteImagesAllowedAtom = Atom.make<ReadonlySet<MessageRefKey>>(
-  new Set<MessageRefKey>(),
-).pipe(Atom.keepAlive);
-
-export function remoteImagesKey(message: MessageSummary): MessageRefKey {
-  return messageRefKey(refOf(message));
-}
-
-export function allowRemoteImages(message: MessageSummary) {
-  appAtomRegistry.update(remoteImagesAllowedAtom, (current) =>
-    new Set(current).add(remoteImagesKey(message)),
-  );
-}
 
 /** A message's full detail. Kept warm for a few minutes after it leaves the screen. */
 export const messageDetailFamily = Atom.family((key: DetailKey) =>
@@ -60,9 +32,10 @@ export const messageDetailFamily = Atom.family((key: DetailKey) =>
     .atom((get) => {
       liveDetails.add(key);
       get.addFinalizer(() => liveDetails.delete(key));
-      const { ref, allowRemoteImages: remote } = parseDetailKey(key);
-      const input = remote ? { message: ref, allowRemoteImages: true } : { message: ref };
-      return MailClient.MailClient.use((client) => client[MAIL_METHODS.messagesDetail](input)).pipe(
+      const message = messageRefFromKey(key);
+      return MailClient.MailClient.use((client) =>
+        client[MAIL_METHODS.messagesDetail]({ message }),
+      ).pipe(
         Effect.tap((detail) =>
           Effect.sync(() => rememberAddresses([...detail.to, ...detail.cc, ...detail.replyTo])),
         ),
@@ -83,18 +56,18 @@ export const conversationFamily = Atom.family((conversationId: ConversationId) =
     .pipe(Atom.setIdleTTL(WARM_TTL)),
 );
 
-export function detailAtomFor(message: MessageSummary, allowRemote = false) {
-  return messageDetailFamily(detailKey(messageRefKey(refOf(message)), allowRemote));
+export function detailAtomFor(message: Pick<MessageSummary, "id" | "key" | "mailboxId">) {
+  return messageDetailFamily(messageRefKey(refOf(message)));
 }
 
-/** Starts loading a message and its conversation, for a row under the pointer. */
-export function prefetchMessage(message: MessageSummary) {
-  appAtomRegistry.get(detailAtomFor(message));
-  appAtomRegistry.get(conversationFamily(message.conversationId));
+/** Starts loading a conversation and its newest message, for a row the keyboard is near. */
+export function prefetchConversation(row: ConversationSummary) {
+  appAtomRegistry.get(detailAtomFor(row.latest));
+  appAtomRegistry.get(conversationFamily(row.conversationId));
 }
 
 function detailIsAffected(key: DetailKey, change: Extract<MailChange, { _tag: "changed" }>) {
-  const { ref } = parseDetailKey(key);
+  const ref = messageRefFromKey(key);
   return (
     change.messageKeys.includes(ref.key) ||
     change.messageIds.includes(ref.id) ||
@@ -128,5 +101,27 @@ export function fetchAttachment(
     MailClient.MailClient.use((client) =>
       client[MAIL_METHODS.messagesAttachment]({ message, attachmentId }),
     ),
+  );
+}
+
+const alwaysReadyAtom = Atom.make(true);
+
+const readinessFamily = Atom.family((key: string) => {
+  const { conversationId, ref } = JSON.parse(key) as {
+    readonly conversationId: ConversationId;
+    readonly ref: MessageRefKey;
+  };
+  return Atom.make((get) => {
+    const conversation = get(conversationFamily(conversationId));
+    const detail = get(messageDetailFamily(ref));
+    return conversation._tag !== "Initial" && detail._tag !== "Initial";
+  });
+});
+
+/** Whether a conversation and its newest message have arrived, so it can be drawn whole. */
+export function conversationReadyAtom(row: ConversationSummary | null) {
+  if (row === null) return alwaysReadyAtom;
+  return readinessFamily(
+    JSON.stringify({ conversationId: row.conversationId, ref: messageRefKey(refOf(row.latest)) }),
   );
 }

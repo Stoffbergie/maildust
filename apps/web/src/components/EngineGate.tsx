@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { MailStoreUnavailableReason } from "@mailbridge/contracts";
 import * as Cause from "effect/Cause";
-import { LockKeyholeIcon, MailQuestionIcon, ServerOffIcon } from "lucide-react";
 import type * as React from "react";
 
 import { isDesktop, openSystemSettings, relaunchApp } from "~/lib/desktop";
@@ -10,21 +9,16 @@ import { engineStatusAtom } from "~/state/mail";
 import { Button } from "./ui/button";
 
 function GateScreen({
-  icon,
   title,
   children,
 }: {
-  readonly icon: React.ReactNode;
   readonly title: string;
   readonly children: React.ReactNode;
 }) {
   return (
-    <div className="app-drag flex h-full items-center justify-center bg-background px-6">
-      <div className="app-no-drag flex max-w-md flex-col items-start gap-4" data-gate="">
-        <div className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground [&_svg]:size-5.5">
-          {icon}
-        </div>
-        <h1 className="font-semibold text-[19px] tracking-tight">{title}</h1>
+    <div className="app-drag flex h-full items-center justify-center bg-ground px-6">
+      <div className="app-no-drag flex max-w-[34rem] flex-col items-start gap-4" data-gate="">
+        <h1 className="text-subject text-fg">{title}</h1>
         {children}
       </div>
     </div>
@@ -36,38 +30,36 @@ function FullDiskAccessSteps() {
   const steps = [
     "Open System Settings, then Privacy & Security, then Full Disk Access.",
     desktop
-      ? "Turn on Mailbridge. If it isn't in the list, add it with the + button: it is in your Applications folder."
+      ? "Turn on Mailbridge. If it isn't in the list, add it with the + button below the list and choose Mailbridge."
       : "Turn on the app this page runs in, such as your browser or terminal.",
     "Come back here. Mailbridge checks every few seconds and opens your mail on its own.",
   ];
   return (
-    <GateScreen icon={<LockKeyholeIcon />} title="Mailbridge needs Full Disk Access">
-      <p className="text-[13px] text-muted-foreground leading-relaxed">
+    <GateScreen title="Mailbridge needs Full Disk Access">
+      <p className="text-body text-secondary">
         Mailbridge reads the mail Apple Mail already keeps on this Mac. macOS protects that folder,
         so it needs your permission once. Nothing is uploaded and you never sign in.
       </p>
-      <ol className="flex flex-col gap-2.5 text-[13px] leading-snug">
+      <ol className="flex flex-col gap-2 py-1">
         {steps.map((step, index) => (
-          <li key={step} className="flex gap-3">
-            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/12 font-semibold text-2xs text-primary tabular-nums">
-              {index + 1}
-            </span>
+          <li key={step} className="flex gap-3 text-fg-read">
+            <span className="tabular w-4 shrink-0 text-secondary">{index + 1}</span>
             <span>{step}</span>
           </li>
         ))}
       </ol>
       <div className="flex flex-wrap gap-2">
-        <Button variant="default" onClick={() => openSystemSettings("fullDiskAccess")}>
+        <Button onClick={() => openSystemSettings("fullDiskAccess")}>
           Open Full Disk Access settings
         </Button>
         {desktop ? (
-          <Button onClick={relaunchApp} data-relaunch="">
+          <Button tone="plain" onClick={relaunchApp} data-relaunch="">
             Quit and reopen Mailbridge
           </Button>
         ) : null}
       </div>
       {desktop ? (
-        <p className="text-muted-foreground text-xs leading-relaxed">
+        <p className="text-label text-secondary">
           If macOS says Mailbridge must quit before the change applies, or nothing happens a few
           seconds after you turn it on, quit and reopen it with the button above.
         </p>
@@ -100,8 +92,8 @@ export function EngineGate({ children }: { readonly children: React.ReactNode })
   if (status._tag === "Failure") {
     const error = Cause.squash(status.cause);
     return (
-      <GateScreen icon={<ServerOffIcon />} title="Mailbridge can't start">
-        <p className="text-[13px] text-muted-foreground leading-relaxed">
+      <GateScreen title="Mailbridge can't start">
+        <p className="text-body text-secondary">
           {error instanceof Error ? error.message : "The local mail engine did not answer."}
         </p>
       </GateScreen>
@@ -112,8 +104,8 @@ export function EngineGate({ children }: { readonly children: React.ReactNode })
     if (reason === "fullDiskAccessRequired") return <FullDiskAccessSteps />;
     const problem = STORE_PROBLEMS[reason];
     return (
-      <GateScreen icon={<MailQuestionIcon />} title={problem.title}>
-        <p className="text-[13px] text-muted-foreground leading-relaxed">{problem.body}</p>
+      <GateScreen title={problem.title}>
+        <p className="text-body text-secondary">{problem.body}</p>
       </GateScreen>
     );
   }

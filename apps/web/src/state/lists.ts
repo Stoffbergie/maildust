@@ -1,10 +1,12 @@
 import {
   InvalidCursorError,
   MAIL_METHODS,
+  type ConversationMember,
+  type ConversationPage,
+  type ConversationSummary,
   type MailChange,
   type MailboxRole,
   type MessageCursor,
-  type MessagePage,
   type MessageSummary,
 } from "@mailbridge/contracts";
 import * as Effect from "effect/Effect";
@@ -15,18 +17,16 @@ import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
-import { applyPendingToList, pendingActionsAtom } from "./pending";
 import { rememberAddresses } from "./contacts";
 import { failureOf } from "./loadable";
 import { mailboxes } from "./mailData";
+import { applyPendingToRows, pendingActionsAtom } from "./pending";
 import {
-  FLAGGED_KEY,
   type ListKey,
   type ListSource,
   type ScopeKey,
-  UNREAD_KEY,
   listSourceFromKey,
-  mailboxIdFromScopeKey,
+  locationOf,
   refOf,
   scopeFromKey,
 } from "./scopes";
@@ -39,7 +39,7 @@ const HIDDEN_FROM_FLAGGED_AND_UNREAD = new Set<MailboxRole>(["trash", "junk", "s
 
 export interface ListState {
   readonly status: "loading" | "ready" | "failed";
-  readonly messages: ReadonlyArray<MessageSummary>;
+  readonly rows: ReadonlyArray<ConversationSummary>;
   readonly nextCursor: MessageCursor | null;
   readonly loadingMore: boolean;
   readonly error: unknown;
@@ -49,7 +49,7 @@ export interface ListState {
 
 const INITIAL_STATE: ListState = {
   status: "loading",
-  messages: [],
+  rows: [],
   nextCursor: null,
   loadingMore: false,
   error: null,
@@ -71,19 +71,24 @@ function fetchPage(source: ListSource, cursor: MessageCursor | undefined, limit:
     const cursorInput = cursor === undefined ? {} : { cursor };
     if (source._tag === "search") {
       const scopeInput = source.scopeKey === null ? {} : { scope: scopeFromKey(source.scopeKey) };
-      return client[MAIL_METHODS.messagesSearch]({
+      return client[MAIL_METHODS.conversationsSearch]({
         query: source.query,
+        filters: source.filters,
         limit,
         ...scopeInput,
         ...cursorInput,
       });
     }
-    return client[MAIL_METHODS.messagesList]({
+    return client[MAIL_METHODS.conversationsList]({
       scope: scopeFromKey(source.scopeKey),
       limit,
       ...cursorInput,
     });
   });
+}
+
+function rememberParticipants(page: ConversationPage) {
+  rememberAddresses(page.conversations.flatMap((row) => row.participants));
 }
 
 export const listStateFamily = Atom.family((listKey: ListKey) => {
@@ -104,14 +109,14 @@ export const visibleListFamily = Atom.family((listKey: ListKey) =>
   Atom.make((get) => {
     const state = get(listStateFamily(listKey));
     const pending = get(pendingActionsAtom);
-    const messages = applyPendingToList(
-      state.messages,
+    const rows = applyPendingToRows(
+      state.rows,
       pending,
       listSourceFromKey(listKey),
       state.requestedAt,
     );
-    if (messages === state.messages) return state;
-    return { ...state, messages };
+    if (rows === state.rows) return state;
+    return { ...state, rows };
   }),
 );
 
@@ -131,22 +136,23 @@ function isNewer(left: MessageSummary, right: MessageSummary): boolean {
 
 /**
  * Lays a fresh first page over what is already loaded. Rows older than the fresh page stay, so a
- * list scrolled deep keeps its rows and position when something new arrives at the top.
+ * list scrolled deep keeps its rows and position when something new arrives at the top. A
+ * conversation that moved to the top is dropped from below.
  */
 function mergeHead(
   previous: ListState,
-  page: MessagePage,
-): Pick<ListState, "messages" | "nextCursor"> {
-  const loadedBeyondHead = previous.messages.length > page.messages.length;
-  const oldest = page.messages.at(-1);
+  page: ConversationPage,
+): Pick<ListState, "rows" | "nextCursor"> {
+  const loadedBeyondHead = previous.rows.length > page.conversations.length;
+  const oldest = page.conversations.at(-1);
   if (page.nextCursor === null || !loadedBeyondHead || oldest === undefined) {
-    return { messages: page.messages, nextCursor: page.nextCursor };
+    return { rows: page.conversations, nextCursor: page.nextCursor };
   }
-  const headIds = new Set(page.messages.map((message) => message.id));
-  const tail = previous.messages.filter(
-    (message) => !headIds.has(message.id) && isNewer(oldest, message),
+  const headIds = new Set(page.conversations.map((row) => row.conversationId));
+  const tail = previous.rows.filter(
+    (row) => !headIds.has(row.conversationId) && isNewer(oldest.latest, row.latest),
   );
-  return { messages: [...page.messages, ...tail], nextCursor: previous.nextCursor };
+  return { rows: [...page.conversations, ...tail], nextCursor: previous.nextCursor };
 }
 
 export async function refreshList(listKey: ListKey): Promise<void> {
@@ -164,7 +170,7 @@ export async function refreshList(listKey: ListKey): Promise<void> {
   if (!controllers.has(listKey) || controller.generation !== generation) return;
   const previous = readState(listKey);
   if (Exit.isSuccess(exit)) {
-    rememberAddresses(exit.value.messages.map((message) => message.from));
+    rememberParticipants(exit.value);
     const merged = mergeHead(previous, exit.value);
     writeState(listKey, {
       ...previous,
@@ -198,12 +204,12 @@ export async function loadMore(listKey: ListKey): Promise<void> {
   if (!controllers.has(listKey) || controller.generation !== generation) return;
   const current = readState(listKey);
   if (Exit.isSuccess(exit)) {
-    rememberAddresses(exit.value.messages.map((message) => message.from));
-    const loadedIds = new Set(current.messages.map((message) => message.id));
-    const added = exit.value.messages.filter((message) => !loadedIds.has(message.id));
+    rememberParticipants(exit.value);
+    const loadedIds = new Set(current.rows.map((row) => row.conversationId));
+    const added = exit.value.conversations.filter((row) => !loadedIds.has(row.conversationId));
     writeState(listKey, {
       ...current,
-      messages: [...current.messages, ...added],
+      rows: [...current.rows, ...added],
       nextCursor: exit.value.nextCursor,
       loadingMore: false,
     });
@@ -212,27 +218,33 @@ export async function loadMore(listKey: ListKey): Promise<void> {
   const error = failureOf(exit);
   if (isInvalidCursor(error)) {
     controller.generation += 1;
-    writeState(listKey, { ...current, messages: [], nextCursor: null, loadingMore: false });
+    writeState(listKey, { ...current, rows: [], nextCursor: null, loadingMore: false });
     void refreshList(listKey);
     return;
   }
   writeState(listKey, { ...current, loadingMore: false, error });
 }
 
-function listIsAffected(source: ListSource, change: Extract<MailChange, { _tag: "changed" }>) {
-  if (source._tag === "search" || source.scopeKey === null) return true;
-  const mailboxId = mailboxIdFromScopeKey(source.scopeKey);
-  if (mailboxId === null) return true;
-  return change.mailboxIds.includes(mailboxId);
+/** Whether a list has more rows on the server than it has loaded. */
+export function hasMore(listKey: ListKey): boolean {
+  return readState(listKey).nextCursor !== null;
 }
 
-/** Whether a re-read row still belongs in the scope its list shows, as the server decides it. */
+function listIsAffected(source: ListSource, change: Extract<MailChange, { _tag: "changed" }>) {
+  if (source._tag === "search" || source.scopeKey === null) return true;
+  const location = locationOf(source.scopeKey);
+  if (location._tag !== "mailbox") return true;
+  return change.mailboxIds.includes(location.mailboxId);
+}
+
+/** Whether a re-read message still belongs in the scope its list shows, as the server decides it. */
 function belongsToScope(message: MessageSummary, scopeKey: ScopeKey | null): boolean {
   if (scopeKey === null) return true;
-  const mailboxId = mailboxIdFromScopeKey(scopeKey);
-  if (mailboxId !== null) {
-    return message.mailboxId === mailboxId || message.labels.includes(mailboxId);
+  const location = locationOf(scopeKey);
+  if (location._tag === "mailbox") {
+    return message.mailboxId === location.mailboxId || message.labels.includes(location.mailboxId);
   }
+  if (location.accountId !== null && message.accountId !== location.accountId) return false;
   const allMailboxes = appAtomRegistry.get(mailboxes.atom).value ?? null;
   if (allMailboxes === null) return true;
   const roleOf = (id: MessageSummary["mailboxId"]) =>
@@ -240,28 +252,47 @@ function belongsToScope(message: MessageSummary, scopeKey: ScopeKey | null): boo
   const storageRole = roleOf(message.mailboxId);
   const hiddenFromFlaggedAndUnread =
     storageRole !== undefined && HIDDEN_FROM_FLAGGED_AND_UNREAD.has(storageRole);
-  if (scopeKey === FLAGGED_KEY) return message.isFlagged && !hiddenFromFlaggedAndUnread;
-  if (scopeKey === UNREAD_KEY) return !message.isRead && !hiddenFromFlaggedAndUnread;
-  return [message.mailboxId, ...message.labels].some((id) => roleOf(id) === "inbox");
+  if (location.place === "flagged") return message.isFlagged && !hiddenFromFlaggedAndUnread;
+  if (location.place === "unread") return !message.isRead && !hiddenFromFlaggedAndUnread;
+  const place = location.place;
+  return [message.mailboxId, ...message.labels].some((id) => roleOf(id) === place);
+}
+
+function rebuildRow(
+  row: ConversationSummary,
+  members: ReadonlyArray<ConversationMember>,
+  latest: MessageSummary,
+): ConversationSummary | null {
+  if (members.length === 0) return null;
+  const removed = row.members.length - members.length;
+  return {
+    ...row,
+    latest,
+    messageCount: Math.max(members.length, row.messageCount - removed),
+    unreadCount: members.filter((member) => !member.isRead).length,
+    isFlagged: members.some((member) => member.isFlagged),
+    members,
+  };
 }
 
 /**
- * Rows below the fresh first page that the change touched, re-read one by one. A row that no
- * longer belongs in the list's scope is dropped.
+ * Rows below the fresh first page whose messages the change touched, re-read message by message.
+ * A message that no longer belongs in the list's scope leaves its row, and a row left with no
+ * messages is dropped.
  */
 async function refreshTailRows(listKey: ListKey, change: Extract<MailChange, { _tag: "changed" }>) {
   const state = readState(listKey);
   const changedIds = new Set(change.messageIds);
-  const stale = state.messages
+  const stale = state.rows
     .slice(HEAD_PAGE_SIZE)
-    .filter((message) => changedIds.has(message.id));
+    .flatMap((row) => row.members.filter((member) => changedIds.has(member.id)));
   if (stale.length === 0) return;
   const exit = await runMail(
     Effect.forEach(
       stale,
-      (message) =>
+      (member) =>
         MailClient.MailClient.use((client) =>
-          client[MAIL_METHODS.messagesDetail]({ message: refOf(message) }),
+          client[MAIL_METHODS.messagesDetail]({ message: refOf(member) }),
         ).pipe(
           Effect.map((detail) => detail.summary),
           Effect.option,
@@ -282,22 +313,46 @@ async function refreshTailRows(listKey: ListKey, change: Extract<MailChange, { _
     }
   }
   const current = readState(listKey);
-  writeState(listKey, {
-    ...current,
-    messages: current.messages
-      .filter((message) => !leftScope.has(message.id))
-      .map((message) => replacements.get(message.id) ?? message),
-  });
+  const rows: Array<ConversationSummary> = [];
+  for (const row of current.rows) {
+    const touched = row.members.some(
+      (member) => replacements.has(member.id) || leftScope.has(member.id),
+    );
+    if (!touched) {
+      rows.push(row);
+      continue;
+    }
+    const members = row.members
+      .filter((member) => !leftScope.has(member.id))
+      .map((member) => {
+        const fresh = replacements.get(member.id);
+        if (fresh === undefined) return member;
+        return { ...member, isRead: fresh.isRead, isFlagged: fresh.isFlagged };
+      });
+    const latest = replacements.get(row.latest.id) ?? row.latest;
+    const rebuilt = rebuildRow(row, members, latest);
+    if (rebuilt !== null) rows.push(rebuilt);
+  }
+  writeState(listKey, { ...current, rows });
 }
 
 function dropRemoved(listKey: ListKey, removedIds: ReadonlySet<string>) {
   if (removedIds.size === 0) return;
   const state = readState(listKey);
-  const kept = state.messages.filter(
-    (message, index) => index < HEAD_PAGE_SIZE || !removedIds.has(message.id),
-  );
-  if (kept.length === state.messages.length) return;
-  writeState(listKey, { ...state, messages: kept });
+  let changed = false;
+  const rows: Array<ConversationSummary> = [];
+  state.rows.forEach((row, index) => {
+    const touched = row.members.some((member) => removedIds.has(member.id));
+    if (index < HEAD_PAGE_SIZE || !touched) {
+      rows.push(row);
+      return;
+    }
+    changed = true;
+    const members = row.members.filter((member) => !removedIds.has(member.id));
+    const rebuilt = rebuildRow(row, members, row.latest);
+    if (rebuilt !== null) rows.push(rebuilt);
+  });
+  if (changed) writeState(listKey, { ...state, rows });
 }
 
 /** Refreshes every live list a change touched; `null` means anything may have changed. */

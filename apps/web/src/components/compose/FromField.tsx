@@ -1,0 +1,197 @@
+import { useAtomValue } from "@effect/atom-react";
+import { Popover } from "@base-ui/react/popover";
+import type { Account, AccountId } from "@mailbridge/contracts";
+import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { useRef, useState } from "react";
+
+import { cn } from "~/lib/utils";
+import { type ComposeDraft, chooseSender } from "~/state/compose";
+import { accounts } from "~/state/mailData";
+import { accountNamesAtom } from "~/state/places";
+import { fromPickerAtom, setFromPicker } from "~/state/ui";
+
+import { FieldRow } from "./FieldRow";
+
+interface IdentityOption {
+  readonly id: string;
+  readonly accountId: AccountId;
+  readonly address: string;
+  readonly label: string;
+}
+
+function identityOptions(
+  everyAccount: ReadonlyArray<Account>,
+  names: ReadonlyMap<AccountId, string>,
+): ReadonlyArray<IdentityOption> {
+  return everyAccount.flatMap((account) =>
+    account.identities.map((identity) => ({
+      id: `${account.id}:${identity.address}`,
+      accountId: account.id,
+      address: identity.address,
+      label: names.get(account.id) ?? account.name,
+    })),
+  );
+}
+
+function matches(option: IdentityOption, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return true;
+  const haystack = `${option.label} ${option.address}`.toLowerCase();
+  return needle.split(/\s+/).every((word) => haystack.includes(word));
+}
+
+/** What the From line shows: what is typed to find an address, else the address in use. */
+function FromValue({
+  query,
+  current,
+}: {
+  readonly query: string;
+  readonly current: IdentityOption | undefined;
+}) {
+  if (query !== "") {
+    return (
+      <span className="truncate text-fg" data-from-query="">
+        {query}
+      </span>
+    );
+  }
+  if (current === undefined) return <span className="text-secondary">Choose who it is from</span>;
+  return (
+    <>
+      <span className="shrink-0 text-fg">{current.label}</span>
+      <span className="min-w-0 truncate text-secondary">{current.address}</span>
+    </>
+  );
+}
+
+/**
+ * Who the message is from, as a line of the composer. Opening it lists every address Mail sends
+ * from, the current one checked; typing filters the list and the keyboard chooses.
+ */
+export function FromField({ draft }: { readonly draft: ComposeDraft }) {
+  const everyAccount = useAtomValue(accounts.atom).value ?? [];
+  const names = useAtomValue(accountNamesAtom);
+  const open = useAtomValue(fromPickerAtom) === draft.id;
+  const [query, setQuery] = useState("");
+  const [highlight, setHighlight] = useState(0);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const options = identityOptions(everyAccount, names);
+  const currentId =
+    draft.accountId === null || draft.fromAddress === null
+      ? null
+      : `${draft.accountId}:${draft.fromAddress}`;
+  const current = options.find((option) => option.id === currentId);
+  const shown = options.filter((option) => matches(option, query));
+  const active = Math.min(highlight, Math.max(0, shown.length - 1));
+
+  function setOpen(next: boolean) {
+    setQuery("");
+    setHighlight(
+      Math.max(
+        0,
+        options.findIndex((option) => option.id === currentId),
+      ),
+    );
+    setFromPicker(next ? draft.id : null);
+  }
+
+  function choose(option: IdentityOption | undefined) {
+    if (option === undefined) return;
+    chooseSender(draft.id, option.accountId, option.address);
+    setOpen(false);
+  }
+
+  return (
+    <FieldRow label="From" data-from-field="">
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger
+          className="flex h-8 min-w-0 items-center gap-3 rounded-button text-left outline-none"
+          data-from-picker=""
+        >
+          <span ref={anchor} className="flex min-w-0 items-center gap-3">
+            <FromValue query={open ? query : ""} current={current} />
+          </span>
+          <ChevronDownIcon size={14} strokeWidth={2.2} className="shrink-0 text-secondary" />
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner
+            anchor={anchor}
+            side="bottom"
+            align="start"
+            sideOffset={9}
+            alignOffset={-13}
+            className="z-[130]"
+          >
+            <Popover.Popup
+              className="app-no-drag w-[372px] rounded-popover border border-popover-border bg-popover p-1 text-fg shadow-popover outline-none transition-[opacity,translate] duration-100 data-ending-style:-translate-y-1 data-ending-style:opacity-0 data-starting-style:-translate-y-1 data-starting-style:opacity-0"
+              finalFocus={false}
+              data-from-list=""
+            >
+              <input
+                autoFocus
+                value={query}
+                aria-label="Find who it is from"
+                className="sr-only"
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setHighlight(0);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    setHighlight(Math.min(shown.length - 1, active + 1));
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    setHighlight(Math.max(0, active - 1));
+                  } else if (event.key === "Enter") {
+                    event.preventDefault();
+                    choose(shown[active]);
+                  }
+                }}
+              />
+              <div
+                role="listbox"
+                aria-label="Send from"
+                className="flex max-h-80 flex-col gap-0.5 overflow-y-auto"
+              >
+                {shown.length === 0 ? (
+                  <p className="flex h-option items-center px-3 text-secondary">
+                    No address matches.
+                  </p>
+                ) : null}
+                {shown.map((option, index) => (
+                  <div
+                    key={option.id}
+                    role="option"
+                    aria-selected={index === active}
+                    aria-current={option.id === currentId || undefined}
+                    data-from-option={option.address}
+                    onPointerMove={() => {
+                      if (index !== active) setHighlight(index);
+                    }}
+                    onClick={() => choose(option)}
+                    className={cn(
+                      "flex h-option shrink-0 items-center gap-2 rounded-button pr-2.5 pl-3",
+                      index === active && "bg-popover-chosen",
+                    )}
+                  >
+                    <span className="shrink-0 font-medium text-fg">{option.label}</span>
+                    <span className="min-w-0 flex-1 truncate text-icon">{option.address}</span>
+                    {option.id === currentId ? (
+                      <CheckIcon
+                        size={15}
+                        strokeWidth={2.2}
+                        aria-label="Sending from this"
+                        className="shrink-0 text-fg"
+                      />
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    </FieldRow>
+  );
+}

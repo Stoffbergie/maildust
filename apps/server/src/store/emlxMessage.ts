@@ -270,27 +270,16 @@ export function plainTextOf(mail: ParsedMail): string {
   return "";
 }
 
-export const messageContent = Effect.fn("emlx.messageContent")(function* (
-  parsed: ParsedMessage,
-  options: { readonly allowRemoteImages: boolean },
-) {
+export const messageContent = Effect.fn("emlx.messageContent")(function* (parsed: ParsedMessage) {
   const { mail } = parsed;
   const html = typeof mail.html === "string" ? mail.html : null;
   const inlineImages =
     html === null ? new Map<string, string>() : yield* inlineImagesOf(parsed.attachments);
   const text = plainTextOf(mail);
   const references = mail.references === undefined ? [] : [mail.references].flat();
-  const sanitized =
-    html === null
-      ? null
-      : sanitizeMessageHtml(html, {
-          inlineImages,
-          allowRemoteImages: options.allowRemoteImages,
-        });
   const body: MessageBody = {
-    html: sanitized === null ? null : sanitized.html,
+    html: html === null ? null : sanitizeMessageHtml(html, { inlineImages }),
     text: text === "" ? null : text,
-    remoteImages: sanitized === null ? "none" : sanitized.remoteImages,
     isDownloaded: true,
   };
   const replyHeaders: ReplyHeaders = {

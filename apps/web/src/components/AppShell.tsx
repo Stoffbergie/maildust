@@ -2,85 +2,78 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { useEffect } from "react";
 
 import { handleGlobalKeyDown } from "~/keyboard";
+import { toastManager } from "~/lib/toasts";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { setToastDismisser } from "~/state/compose";
 import { startDraftPersistence } from "~/state/draftPersistence";
+import { listStateFamily } from "~/state/lists";
 import { engineStatusAtom, mailChangesAtom } from "~/state/mail";
-import { paneWidthsAtom, setColorScheme } from "~/state/ui";
+import { splitsAtom } from "~/state/places";
+import { listKeyFor } from "~/state/scopes";
+import { startKeepingConversationOpen } from "~/state/selection";
+import { followSystemScheme, sidebarCollapsedAtom } from "~/state/ui";
 
 import { CommandPalette } from "./CommandPalette";
-import { ComposeWindow } from "./compose/ComposeWindow";
+import { Composer } from "./compose/Composer";
 import { EngineGate } from "./EngineGate";
-import { MessageList } from "./MessageList";
-import { Reader } from "./reader/Reader";
-import { ResizeHandle } from "./ResizeHandle";
+import { ListPane } from "./list/ListPane";
+import { ReaderPane } from "./reader/ReaderPane";
 import { ShortcutsDialog } from "./ShortcutsDialog";
-import { Sidebar } from "./Sidebar";
+import { Sidebar } from "./sidebar/Sidebar";
 import { Toaster } from "./ui/toast";
 import { TooltipProvider } from "./ui/tooltip";
 
-const DARK_QUERY = "(prefers-color-scheme: dark)";
-
-function useSystemTheme() {
+function useAppServices() {
+  useEffect(() => followSystemScheme(), []);
+  useEffect(() => startKeepingConversationOpen(), []);
   useEffect(() => {
-    const query = window.matchMedia(DARK_QUERY);
-    const apply = () => setColorScheme(query.matches ? "dark" : "light");
-    apply();
-    query.addEventListener("change", apply);
-    return () => query.removeEventListener("change", apply);
-  }, []);
-}
-
-function useDraftPersistence() {
-  useEffect(() => {
+    setToastDismisser((id) => toastManager.close(id));
     void startDraftPersistence();
   }, []);
-}
-
-function useGlobalKeyboard() {
   useEffect(() => {
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
   }, []);
 }
 
+/** Keeps every account's list of the place on screen loaded, so Tab lands on a finished list. */
+function useWarmSplits() {
+  const splits = useAtomValue(splitsAtom);
+  const keys = splits
+    .map((split) => listKeyFor({ _tag: "scope", scopeKey: split.scopeKey }))
+    .join("\n");
+  useEffect(() => {
+    if (keys === "") return;
+    const unmounts = keys.split("\n").map((key) => appAtomRegistry.mount(listStateFamily(key)));
+    return () => {
+      for (const unmount of unmounts) unmount();
+    };
+  }, [keys]);
+}
+
+/** Sidebar, list and message on one ground, always all on screen; the sidebar folds away. */
 function Panes() {
-  const widths = useAtomValue(paneWidthsAtom);
+  const collapsed = useAtomValue(sidebarCollapsedAtom);
   return (
-    <div className="flex h-full min-h-0">
-      <aside
-        className="relative flex h-full min-h-0 shrink-0 flex-col bg-sidebar"
-        style={{ width: widths.sidebar }}
-        data-pane="sidebar"
-      >
-        <Sidebar />
-      </aside>
-      <ResizeHandle pane="sidebar" />
-      <section
-        className="relative flex h-full min-h-0 shrink-0 flex-col bg-background"
-        style={{ width: widths.list }}
-        data-pane="list"
-      >
-        <MessageList />
-      </section>
-      <ResizeHandle pane="list" />
-      <main className="relative flex h-full min-w-0 flex-1 flex-col bg-reader" data-pane="reader">
-        <Reader />
-      </main>
+    <div className="flex h-full min-h-0" data-panes="">
+      {collapsed ? null : <Sidebar />}
+      <ListPane />
+      <ReaderPane />
     </div>
   );
 }
 
 export function AppShell() {
-  useSystemTheme();
-  useGlobalKeyboard();
-  useDraftPersistence();
+  useAppServices();
+  useWarmSplits();
   useAtomMount(mailChangesAtom);
   useAtomMount(engineStatusAtom);
   return (
-    <TooltipProvider delay={500}>
+    <TooltipProvider delay={600}>
       <Toaster>
         <EngineGate>
           <Panes />
-          <ComposeWindow />
+          <Composer />
           <CommandPalette />
           <ShortcutsDialog />
         </EngineGate>

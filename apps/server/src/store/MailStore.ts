@@ -8,7 +8,9 @@ import type {
   Conversation,
   ConversationInput,
   InboxUnreadCount,
+  ConversationPage,
   InvalidCursorError,
+  ListConversationsInput,
   ListMessagesInput,
   Mailbox,
   MailboxNotFoundError,
@@ -20,6 +22,7 @@ import type {
   MessageRef,
   MessageSummary,
   ScopeCounts,
+  SearchConversationsInput,
   SearchIndexStatus,
   SearchMessagesInput,
   StoreAccess,
@@ -46,6 +49,14 @@ export class MailStore extends Context.Service<
     readonly listMailboxes: Effect.Effect<ReadonlyArray<Mailbox>, MailStoreUnavailableError>;
     readonly listMessages: (input: ListMessagesInput) => Effect.Effect<MessagePage, ListError>;
     readonly searchMessages: (input: SearchMessagesInput) => Effect.Effect<MessagePage, ListError>;
+    /** One row per conversation in the scope, by Mail's own conversation id. */
+    readonly listConversations: (
+      input: ListConversationsInput,
+    ) => Effect.Effect<ConversationPage, ListError>;
+    /** Search grouped into conversations, narrowed in the store by its filters. */
+    readonly searchConversations: (
+      input: SearchConversationsInput,
+    ) => Effect.Effect<ConversationPage, ListError>;
     readonly getConversation: (
       input: ConversationInput,
     ) => Effect.Effect<Conversation, MailStoreUnavailableError>;
@@ -54,7 +65,6 @@ export class MailStore extends Context.Service<
     readonly searchIndexStatus: Effect.Effect<SearchIndexStatus>;
     readonly getMessageDetail: (
       message: MessageRef,
-      options?: { readonly allowRemoteImages?: boolean },
     ) => Effect.Effect<MessageDetail, MailStoreUnavailableError | MessageNotFoundError>;
     readonly getAttachment: (
       message: MessageRef,

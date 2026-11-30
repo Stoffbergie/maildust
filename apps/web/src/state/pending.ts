@@ -1,4 +1,6 @@
 import type {
+  ConversationMember,
+  ConversationSummary,
   Mailbox,
   MailboxId,
   MailboxRole,
@@ -8,7 +10,7 @@ import type {
 } from "@mailbridge/contracts";
 import { Atom } from "effect/reactivity";
 
-import { FLAGGED_KEY, type ListSource, UNREAD_KEY } from "./scopes";
+import { type ListSource, locationOf } from "./scopes";
 
 /**
  * An action sent to Mail and not yet seen in a fresh read. It is applied over every read that
@@ -34,7 +36,10 @@ function isActiveFor(pending: PendingAction, readStartedAt: number): boolean {
   return pending.confirmedAt === null || pending.confirmedAt > readStartedAt;
 }
 
-export function patchSummary(summary: MessageSummary, action: MessageAction): MessageSummary {
+export function patchSummary<A extends Pick<MessageSummary, "isRead" | "isFlagged">>(
+  summary: A,
+  action: MessageAction,
+): A {
   switch (action._tag) {
     case "markRead":
       return summary.isRead ? summary : { ...summary, isRead: true };
@@ -55,37 +60,71 @@ function removesFromList(pending: PendingAction, source: ListSource): boolean {
   const leavesForTrash =
     pending.destination?.role === "trash" || pending.destination?.role === "junk";
   if (source._tag === "search") return isTrash;
-  if (source.scopeKey === FLAGGED_KEY || source.scopeKey === UNREAD_KEY) {
-    return isTrash || leavesForTrash;
-  }
+  const location = locationOf(source.scopeKey);
+  const keepsMovedMail =
+    location._tag === "place" && (location.place === "flagged" || location.place === "unread");
+  if (keepsMovedMail) return isTrash || leavesForTrash;
   return true;
 }
 
-export function applyPendingToList(
-  messages: ReadonlyArray<MessageSummary>,
-  pending: ReadonlyArray<PendingAction>,
+function patchMembers(
+  row: ConversationSummary,
+  active: ReadonlyArray<PendingAction>,
   source: ListSource,
-  readStartedAt: number,
-): ReadonlyArray<MessageSummary> {
-  const active = pending.filter((entry) => isActiveFor(entry, readStartedAt));
-  if (active.length === 0) return messages;
+): ConversationSummary | null {
   let changed = false;
-  const visible: Array<MessageSummary> = [];
-  for (const message of messages) {
-    let current = message;
+  let latest = row.latest;
+  const members: Array<ConversationMember> = [];
+  for (const member of row.members) {
+    let current = member;
     let removed = false;
     for (const entry of active) {
-      if (!entry.targetIds.has(message.id)) continue;
+      if (!entry.targetIds.has(member.id)) continue;
       if (removesFromList(entry, source)) {
         removed = true;
         break;
       }
       current = patchSummary(current, entry.action);
+      if (member.id === row.latest.id) latest = patchSummary(latest, entry.action);
     }
-    if (removed || current !== message) changed = true;
-    if (!removed) visible.push(current);
+    if (removed || current !== member) changed = true;
+    if (!removed) members.push(current);
   }
-  return changed ? visible : messages;
+  if (!changed) return row;
+  const removedCount = row.members.length - members.length;
+  const remaining = row.messageCount - removedCount;
+  if (members.length === 0 && remaining <= 0) return null;
+  if (members.length === 0) return row;
+  return {
+    ...row,
+    latest,
+    messageCount: remaining,
+    unreadCount: members.filter((member) => !member.isRead).length,
+    isFlagged: members.some((member) => member.isFlagged),
+    members,
+  };
+}
+
+/**
+ * The rows as they should look now: a conversation whose every message in the list was moved
+ * away is gone, and read and flag changes show on its messages and counts.
+ */
+export function applyPendingToRows(
+  rows: ReadonlyArray<ConversationSummary>,
+  pending: ReadonlyArray<PendingAction>,
+  source: ListSource,
+  readStartedAt: number,
+): ReadonlyArray<ConversationSummary> {
+  const active = pending.filter((entry) => isActiveFor(entry, readStartedAt));
+  if (active.length === 0) return rows;
+  let changed = false;
+  const visible: Array<ConversationSummary> = [];
+  for (const row of rows) {
+    const next = patchMembers(row, active, source);
+    if (next !== row) changed = true;
+    if (next !== null) visible.push(next);
+  }
+  return changed ? visible : rows;
 }
 
 export function applyPendingToSummary(

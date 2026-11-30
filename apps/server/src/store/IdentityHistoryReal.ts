@@ -51,7 +51,7 @@ const make = Effect.gen(function* () {
         new Map<AccountId, ReadonlyArray<string>>(
           accounts
             .filter((account) => account.kind !== "local")
-            .map((account) => [account.id, account.addresses]),
+            .map((account) => [account.id, account.identities.map((identity) => identity.address)]),
         ),
     ),
   );

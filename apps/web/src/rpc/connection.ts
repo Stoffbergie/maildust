@@ -40,3 +40,20 @@ export function resolveSocketUrl(): string | null {
   storeToken(token);
   return makeSocketUrl(window.location.origin, token);
 }
+
+/**
+ * An HTTP address on this window's server, such as an image route, carrying the launch token the
+ * way the socket does. Null without a connection.
+ */
+export function resolveServerUrl(
+  path: string,
+  params: Readonly<Record<string, string>>,
+): string | null {
+  const socketUrl = resolveSocketUrl();
+  if (socketUrl === null) return null;
+  const url = new URL(socketUrl);
+  url.protocol = url.protocol === "wss:" ? "https:" : "http:";
+  url.pathname = path;
+  for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
+  return url.toString();
+}

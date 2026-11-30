@@ -18,6 +18,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/ws": { target: `http://127.0.0.1:${serverPort}`, ws: true, changeOrigin: false },
+      "/sender-icon": { target: `http://127.0.0.1:${serverPort}`, changeOrigin: false },
     },
   },
   css: {
