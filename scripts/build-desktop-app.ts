@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- A plain Node build script that reports to its terminal.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 const PRODUCT_NAME = "Mailbridge";
@@ -80,7 +81,6 @@ function signWithLocalIdentity(appPath: string): void {
     );
     return;
   }
-  run("clear Finder attributes", "xattr", ["-cr", appPath]);
   run(`sign with "${LOCAL_SIGNING_IDENTITY}"`, "codesign", [
     "--force",
     "--deep",
@@ -95,6 +95,10 @@ function signWithLocalIdentity(appPath: string): void {
  * with the local signing certificate when there is one: builds every app, stages the
  * Electron main and preload with the bundled server and web build as resources, and packages them
  * with electron-builder against the Electron runtime already in `node_modules`.
+ *
+ * The app is assembled and signed in a temporary folder and moved into `release/` afterwards. A
+ * synced folder such as Documents keeps tagging new bundles with Finder attributes, and code
+ * signing refuses a bundle that carries them.
  */
 function main(): void {
   run("build server, web and desktop", "pnpm", ["run", "build"]);
@@ -121,6 +125,7 @@ function main(): void {
   });
   const icon = NodePath.join(stageResources, "icon.icns");
   buildIcns(NodePath.join(desktopDirectory, "resources/icon.png"), icon);
+  const packDirectory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "mailbridge-pack-"));
   const afterPackPath = NodePath.join(stageDirectory, "after-pack.cjs");
   NodeFS.writeFileSync(afterPackPath, AFTER_PACK_SOURCE);
   const configPath = NodePath.join(stageDirectory, "electron-builder.json");
@@ -129,7 +134,7 @@ function main(): void {
     productName: PRODUCT_NAME,
     electronVersion,
     electronDist: NodePath.join(electronDirectory, "dist"),
-    directories: { output: releaseDirectory, buildResources: stageResources },
+    directories: { output: packDirectory, buildResources: stageResources },
     files: ["dist-electron/**/*", "!dist-electron/**/*.map", "package.json"],
     extraResources: [
       { from: NodePath.join(repoRoot, "apps/server/dist"), to: "server", filter: ["bin.mjs"] },
@@ -170,13 +175,19 @@ function main(): void {
     ["exec", "electron-builder", "--mac", "--projectDir", stageDirectory, "--config", configPath],
     desktopDirectory,
   );
-  const appPath = NodeFS.readdirSync(releaseDirectory)
+  const packedIn = NodeFS.readdirSync(packDirectory)
     .filter((entry) => entry.startsWith("mac"))
-    .map((entry) => NodePath.join(releaseDirectory, entry, `${PRODUCT_NAME}.app`))
-    .find((candidate) => NodeFS.existsSync(candidate));
+    .find((entry) => NodeFS.existsSync(NodePath.join(packDirectory, entry, `${PRODUCT_NAME}.app`)));
   NodeFS.rmSync(stageDirectory, { recursive: true, force: true });
-  if (appPath === undefined) throw new Error("electron-builder did not produce Mailbridge.app.");
-  signWithLocalIdentity(appPath);
+  if (packedIn === undefined) throw new Error("electron-builder did not produce Mailbridge.app.");
+  signWithLocalIdentity(NodePath.join(packDirectory, packedIn, `${PRODUCT_NAME}.app`));
+  const appPath = NodePath.join(releaseDirectory, packedIn, `${PRODUCT_NAME}.app`);
+  NodeFS.mkdirSync(NodePath.dirname(appPath), { recursive: true });
+  run("move the app into release", "ditto", [
+    NodePath.join(packDirectory, packedIn, `${PRODUCT_NAME}.app`),
+    appPath,
+  ]);
+  NodeFS.rmSync(packDirectory, { recursive: true, force: true });
   console.log(`[build:desktop] Built ${appPath}`);
 }
 
