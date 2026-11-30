@@ -1,19 +1,62 @@
 import type {
+  AttachmentId,
   DesktopAttachmentFile,
   DesktopAttachmentMode,
   DesktopBridge,
+  DesktopComposeLink,
+  DesktopLaunchAtLogin,
+  DesktopLocalFileResult,
+  DesktopMailLinkHandler,
+  DesktopMessageLinkTarget,
+  DesktopOpenedFile,
   DesktopServerConnection,
   DesktopSettingsPane,
+  DesktopUnsubscribe,
+  MessageRef,
 } from "@mailbridge/contracts";
 import { contextBridge, ipcRenderer } from "electron";
 
+import { linkForTarget } from "./electron/messageLinkFormat.ts";
 import {
+  COMPOSE_LINK_CHANNEL,
+  COPY_MESSAGE_LINK_CHANNEL,
+  GET_LATEST_DOWNLOAD_CHANNEL,
+  GET_LATEST_SCREENSHOT_CHANNEL,
+  GET_LAUNCH_AT_LOGIN_CHANNEL,
+  GET_MAIL_LINK_HANDLER_CHANNEL,
   GET_SERVER_CONNECTION_CHANNEL,
+  INBOUND_LISTENING_CHANNEL,
+  MAKE_DEFAULT_MAIL_LINK_HANDLER_CHANNEL,
+  MESSAGE_LINK_CHANNEL,
   OPEN_ATTACHMENT_CHANNEL,
   OPEN_EXTERNAL_CHANNEL,
+  OPEN_FILES_CHANNEL,
   OPEN_SYSTEM_SETTINGS_CHANNEL,
+  READ_UI_STATE_CHANNEL,
   RELAUNCH_CHANNEL,
+  SET_LAUNCH_AT_LOGIN_CHANNEL,
+  START_ATTACHMENT_DRAG_CHANNEL,
+  WRITE_UI_STATE_CHANNEL,
 } from "./ipc/channels.ts";
+
+/**
+ * Listens for something the main process hands the UI. The main process holds items until the
+ * first listener on a channel arrives and is told when the last one leaves.
+ */
+function listenInbound<Payload>(
+  channel: string,
+  listener: (payload: Payload) => void,
+): DesktopUnsubscribe {
+  const handle = (_event: Electron.IpcRendererEvent, payload: Payload) => listener(payload);
+  ipcRenderer.on(channel, handle);
+  ipcRenderer.send(INBOUND_LISTENING_CHANNEL, channel, true);
+  return () => {
+    ipcRenderer.removeListener(channel, handle);
+    if (ipcRenderer.listenerCount(channel) === 0) {
+      ipcRenderer.send(INBOUND_LISTENING_CHANNEL, channel, false);
+    }
+  };
+}
 
 const bridge: DesktopBridge = {
   getServerConnection: () =>
@@ -24,6 +67,38 @@ const bridge: DesktopBridge = {
   openSystemSettings: (pane: DesktopSettingsPane) =>
     ipcRenderer.invoke(OPEN_SYSTEM_SETTINGS_CHANNEL, pane),
   relaunch: () => ipcRenderer.send(RELAUNCH_CHANNEL),
+
+  onComposeLink: (listener) => listenInbound<DesktopComposeLink>(COMPOSE_LINK_CHANNEL, listener),
+  getMailLinkHandler: () =>
+    ipcRenderer.invoke(GET_MAIL_LINK_HANDLER_CHANNEL) as Promise<DesktopMailLinkHandler>,
+  makeDefaultMailLinkHandler: () =>
+    ipcRenderer.invoke(MAKE_DEFAULT_MAIL_LINK_HANDLER_CHANNEL) as Promise<DesktopMailLinkHandler>,
+
+  readUiState: (key: string) => ipcRenderer.sendSync(READ_UI_STATE_CHANNEL, key) as unknown,
+  writeUiState: (key: string, value: unknown) =>
+    ipcRenderer.send(WRITE_UI_STATE_CHANNEL, key, value),
+
+  getLaunchAtLogin: () =>
+    ipcRenderer.invoke(GET_LAUNCH_AT_LOGIN_CHANNEL) as Promise<DesktopLaunchAtLogin>,
+  setLaunchAtLogin: (enabled: boolean) =>
+    ipcRenderer.invoke(SET_LAUNCH_AT_LOGIN_CHANNEL, enabled) as Promise<DesktopLaunchAtLogin>,
+
+  createMessageLink: (target: DesktopMessageLinkTarget) => linkForTarget(target),
+  copyMessageLink: (target: DesktopMessageLinkTarget, title: string) =>
+    ipcRenderer.invoke(COPY_MESSAGE_LINK_CHANNEL, target, title) as Promise<string | null>,
+  onMessageLink: (listener) =>
+    listenInbound<DesktopMessageLinkTarget>(MESSAGE_LINK_CHANNEL, listener),
+
+  getLatestScreenshot: () =>
+    ipcRenderer.invoke(GET_LATEST_SCREENSHOT_CHANNEL) as Promise<DesktopLocalFileResult>,
+  getLatestDownload: () =>
+    ipcRenderer.invoke(GET_LATEST_DOWNLOAD_CHANNEL) as Promise<DesktopLocalFileResult>,
+
+  startAttachmentDrag: (message: MessageRef, attachmentId: AttachmentId) =>
+    ipcRenderer.invoke(START_ATTACHMENT_DRAG_CHANNEL, message, attachmentId) as Promise<boolean>,
+
+  onOpenFiles: (listener) =>
+    listenInbound<ReadonlyArray<DesktopOpenedFile>>(OPEN_FILES_CHANNEL, listener),
 };
 
 contextBridge.exposeInMainWorld("mailbridgeDesktop", bridge);

@@ -14,9 +14,27 @@ import { FetchHttpClient } from "effect/http";
 import * as Electron from "electron";
 
 import * as DesktopBackend from "./backend/DesktopBackend.ts";
+import * as DesktopMailClient from "./backend/DesktopMailClient.ts";
+import { keepInboxBadge } from "./backend/inboxBadge.ts";
+import { startMailIfStopped } from "./backend/startMail.ts";
 import { APP_URL, handleAppProtocol, registerAppSchemePrivileges } from "./electron/appProtocol.ts";
+import { clearDragFolder, handleAttachmentDrag } from "./electron/attachmentDrag.ts";
 import { clearAttachmentFolder, openAttachment } from "./electron/attachments.ts";
-import { openExternalUrl, parseExternalUrl } from "./electron/externalLinks.ts";
+import { openExternalUrl } from "./electron/externalLinks.ts";
+import { applyHiddenVerification } from "./electron/hiddenVerification.ts";
+import { handleInboundListening } from "./electron/inbound.ts";
+import { handleLaunchAtLogin, wasOpenedAtLogin } from "./electron/launchAtLogin.ts";
+import { handleMailLinkHandler, routeComposeLink } from "./electron/mailLinks.ts";
+import {
+  getMainWindow,
+  isFromAppMainFrame,
+  openMainWindow,
+  presentMainWindow,
+} from "./electron/mainWindow.ts";
+import { handleCopyMessageLink, routeMessageLink } from "./electron/messageLinks.ts";
+import { handleOpenFiles } from "./electron/openFiles.ts";
+import { handleRecentFiles } from "./electron/recentFiles.ts";
+import { handleUiState } from "./electron/uiState.ts";
 import {
   GET_SERVER_CONNECTION_CHANNEL,
   OPEN_ATTACHMENT_CHANNEL,
@@ -25,20 +43,15 @@ import {
   RELAUNCH_CHANNEL,
 } from "./ipc/channels.ts";
 
+applyHiddenVerification();
+
 const devServerUrl = process.env.VITE_DEV_SERVER_URL?.trim() || undefined;
 const appUrl = new URL(devServerUrl ?? APP_URL);
-
-/** Matches `--toolbar-height` in the web app, so the traffic lights sit in its toolbar row. */
-const TOOLBAR_HEIGHT = 52;
-const TRAFFIC_LIGHT_RADIUS = 7;
 
 const SETTINGS_URLS: Record<DesktopSettingsPane, string> = {
   fullDiskAccess: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
   automation: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
 };
-
-/** Permissions the app itself uses. Everything else a page could ask for is refused. */
-const ALLOWED_PERMISSIONS = new Set(["clipboard-sanitized-write"]);
 
 function resourcePath(...segments: ReadonlyArray<string>): string {
   if (Electron.app.isPackaged) return NodePath.join(process.resourcesPath, ...segments);
@@ -49,26 +62,6 @@ const serverEntryPath = Electron.app.isPackaged
   ? resourcePath("server", "bin.mjs")
   : resourcePath("server", "dist", "bin.mjs");
 const webDirectory = Electron.app.isPackaged ? resourcePath("web") : resourcePath("web", "dist");
-
-registerAppSchemePrivileges();
-
-/**
- * Whether a URL belongs to the app. Protocol and host are compared directly: Node gives a
- * `mailbridge:` URL the opaque origin `"null"`, which every other opaque URL shares.
- */
-function isAppUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === appUrl.protocol && parsed.host === appUrl.host;
-  } catch {
-    return false;
-  }
-}
-
-/** A message frame is a `srcdoc` document; it may never navigate anywhere else. */
-function isMessageFrameUrl(url: string): boolean {
-  return url === "about:srcdoc" || url === "about:blank";
-}
 
 function isPane(value: unknown): value is DesktopSettingsPane {
   return value === "fullDiskAccess" || value === "automation";
@@ -88,120 +81,72 @@ function isAttachmentFile(value: unknown): value is { fileName: string; data: Ui
   );
 }
 
-/**
- * Keeps every page inside the app: links from mail open in the default browser, nothing may open
- * a window, navigate the app away, attach a webview or ask for a permission it does not need.
- */
-function lockDown(window: Electron.BrowserWindow) {
-  const contents = window.webContents;
-  contents.setWindowOpenHandler(({ url }) => {
-    if (parseExternalUrl(url) !== null) void openExternalUrl(url);
-    return { action: "deny" };
-  });
-  contents.on("will-navigate", (event, url) => {
-    if (isAppUrl(url)) return;
-    event.preventDefault();
-    if (parseExternalUrl(url) !== null) void openExternalUrl(url);
-  });
-  contents.on("will-frame-navigate", (event) => {
-    if (event.isMainFrame) return;
-    if (isMessageFrameUrl(event.url)) return;
-    event.preventDefault();
-  });
-  contents.on("will-redirect", (event, url) => {
-    if (!isAppUrl(url)) event.preventDefault();
-  });
-  contents.on("will-attach-webview", (event) => event.preventDefault());
-  contents.session.setPermissionRequestHandler((_contents, permission, callback) =>
-    callback(ALLOWED_PERMISSIONS.has(permission)),
-  );
-  contents.session.setPermissionCheckHandler((_contents, permission) =>
-    ALLOWED_PERMISSIONS.has(permission),
-  );
+/** Mail links and message links, whether macOS opened them or they were clicked inside the app. */
+function routeAppLink(url: string): boolean {
+  return routeComposeLink(url) || routeMessageLink(url);
 }
 
-/** Privileged calls come only from the app's own page in its main frame, never a message frame. */
-function fromAppWindow(
-  window: Electron.BrowserWindow,
-  event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent,
-) {
-  const frame = event.senderFrame;
-  return (
-    event.sender === window.webContents &&
-    frame !== null &&
-    frame === window.webContents.mainFrame &&
-    isAppUrl(frame.url)
-  );
-}
-
-function handleBridge(window: Electron.BrowserWindow, connection: DesktopServerConnection) {
+function handleBridge(connection: DesktopServerConnection) {
   Electron.ipcMain.on(GET_SERVER_CONNECTION_CHANNEL, (event) => {
-    event.returnValue = fromAppWindow(window, event) ? connection : null;
+    event.returnValue = isFromAppMainFrame(event) ? connection : null;
   });
   Electron.ipcMain.handle(OPEN_EXTERNAL_CHANNEL, (event, url: unknown) => {
-    if (!fromAppWindow(window, event) || typeof url !== "string") return false;
+    if (!isFromAppMainFrame(event) || typeof url !== "string") return false;
+    if (routeAppLink(url)) return true;
     return openExternalUrl(url);
   });
   Electron.ipcMain.handle(OPEN_ATTACHMENT_CHANNEL, (event, file: unknown, mode: unknown) => {
-    if (!fromAppWindow(window, event) || !isAttachmentFile(file) || !isAttachmentMode(mode)) {
-      return false;
-    }
+    const window = getMainWindow();
+    if (window === null || !isFromAppMainFrame(event)) return false;
+    if (!isAttachmentFile(file) || !isAttachmentMode(mode)) return false;
     return openAttachment(window, file, mode);
   });
   Electron.ipcMain.handle(OPEN_SYSTEM_SETTINGS_CHANNEL, async (event, pane: unknown) => {
-    if (!fromAppWindow(window, event) || !isPane(pane)) return false;
+    if (!isFromAppMainFrame(event) || !isPane(pane)) return false;
     await Electron.shell.openExternal(SETTINGS_URLS[pane]);
     return true;
   });
   Electron.ipcMain.on(RELAUNCH_CHANNEL, (event) => {
-    if (!fromAppWindow(window, event)) return;
+    if (!isFromAppMainFrame(event)) return;
     Electron.app.relaunch();
     Electron.app.quit();
   });
 }
 
-const createWindow = Effect.fn("desktop.createWindow")(function* (
-  connection: DesktopServerConnection,
-) {
-  const dark = Electron.nativeTheme.shouldUseDarkColors;
-  const window = new Electron.BrowserWindow({
-    width: 1280,
-    height: 820,
-    minWidth: 880,
-    minHeight: 520,
-    show: false,
-    title: "Mailbridge",
-    backgroundColor: dark ? "#1b1b1d" : "#ffffff",
-    titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 18, y: TOOLBAR_HEIGHT / 2 - TRAFFIC_LIGHT_RADIUS },
-    webPreferences: {
-      preload: NodePath.join(__dirname, "preload.cjs"),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      nodeIntegrationInSubFrames: false,
-      webviewTag: false,
-      navigateOnDragDrop: false,
-      spellcheck: true,
-    },
-  });
-  lockDown(window);
-  handleBridge(window, connection);
-  window.once("ready-to-show", () => window.show());
-  yield* Effect.promise(() => window.loadURL(appUrl.toString()));
+registerAppSchemePrivileges();
+handleInboundListening();
+handleOpenFiles();
+handleUiState(isFromAppMainFrame);
+handleMailLinkHandler(isFromAppMainFrame);
+handleLaunchAtLogin(isFromAppMainFrame);
+handleCopyMessageLink(isFromAppMainFrame);
+handleRecentFiles(isFromAppMainFrame);
+Electron.app.on("open-url", (event, url) => {
+  event.preventDefault();
+  routeAppLink(url);
 });
+Electron.app.on("window-all-closed", () => undefined);
+Electron.app.on("activate", () => presentMainWindow());
 
-const untilAllWindowsClosed = Effect.callback<void>((resume) => {
-  Electron.app.once("window-all-closed", () => resume(Effect.void));
+const untilQuit = Effect.callback<void>((resume) => {
+  Electron.app.once("before-quit", () => resume(Effect.void));
 });
 
 const program = Effect.gen(function* () {
   yield* Effect.promise(() => Electron.app.whenReady());
   yield* Effect.promise(clearAttachmentFolder);
+  clearDragFolder();
   const backend = yield* DesktopBackend.DesktopBackend;
   if (devServerUrl === undefined) handleAppProtocol(webDirectory);
-  yield* createWindow(backend.connection);
-  yield* untilAllWindowsClosed;
+  handleBridge(backend.connection);
+  yield* handleAttachmentDrag(isFromAppMainFrame);
+  openMainWindow(
+    { appUrl, preloadPath: NodePath.join(__dirname, "preload.cjs"), routeAppLink },
+    !wasOpenedAtLogin(),
+  );
+  yield* Effect.forkScoped(keepInboxBadge);
+  yield* Effect.forkScoped(startMailIfStopped);
+  yield* untilQuit;
 });
 
 const layerBackend = DesktopBackend.layer({
@@ -209,8 +154,11 @@ const layerBackend = DesktopBackend.layer({
   serverEntryPath,
 }).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)));
 
+const layerDesktop = DesktopMailClient.layer.pipe(Layer.provideMerge(layerBackend));
+
 program.pipe(
-  Effect.provide(layerBackend),
+  Effect.scoped,
+  Effect.provide(layerDesktop),
   Effect.ensuring(Effect.sync(() => Electron.app.quit())),
   NodeRuntime.runMain,
 );

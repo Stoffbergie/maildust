@@ -7,6 +7,7 @@ import type {
   AttachmentNotFoundError,
   Conversation,
   ConversationInput,
+  InboxUnreadCount,
   InvalidCursorError,
   ListMessagesInput,
   Mailbox,
@@ -49,6 +50,7 @@ export class MailStore extends Context.Service<
       input: ConversationInput,
     ) => Effect.Effect<Conversation, MailStoreUnavailableError>;
     readonly countScopes: Effect.Effect<ScopeCounts, MailStoreUnavailableError>;
+    readonly countInboxUnread: Effect.Effect<InboxUnreadCount, MailStoreUnavailableError>;
     readonly searchIndexStatus: Effect.Effect<SearchIndexStatus>;
     readonly getMessageDetail: (
       message: MessageRef,

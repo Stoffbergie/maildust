@@ -1,6 +1,8 @@
 import * as Schema from "effect/Schema";
 
+import type { AccountId, AttachmentId } from "./baseSchemas.ts";
 import { NonEmptyString } from "./baseSchemas.ts";
+import type { MessageRef } from "./mail.ts";
 
 /** What the desktop shell hands its server on file descriptor 3 at launch. */
 export const ServerBootstrap = Schema.Struct({
@@ -24,6 +26,69 @@ export interface DesktopAttachmentFile {
   readonly data: Uint8Array;
 }
 
+/** A `mailto:` link opened anywhere on the Mac, read into the fields of a new message. */
+export interface DesktopComposeLink {
+  /** Each entry is one address as written in the link, such as `Ann <ann@example.com>`. */
+  readonly to: ReadonlyArray<string>;
+  readonly cc: ReadonlyArray<string>;
+  readonly bcc: ReadonlyArray<string>;
+  readonly subject: string;
+  /** Plain text with `\n` line breaks, for the composer to place as it sees fit. */
+  readonly body: string;
+}
+
+/** Whether mail links on this Mac open Mailbridge. */
+export interface DesktopMailLinkHandler {
+  readonly isDefault: boolean;
+  /** The app that opens mail links now, such as "Mail", when macOS reports one. */
+  readonly currentAppName: string | null;
+  /** False in development builds, where becoming the default would claim links for Electron. */
+  readonly canChange: boolean;
+}
+
+/**
+ * What a message link points at. The account and the message's key (its RFC Message-ID) identify
+ * it; the ref's id and mailbox say where it was when the link was made. Pass the ref to the server
+ * as it is: a stale id falls back to the key within the same account.
+ */
+export interface DesktopMessageLinkTarget {
+  readonly accountId: AccountId;
+  readonly message: MessageRef;
+}
+
+/** A file from the Mac, read and ready to attach. */
+export interface DesktopLocalFile {
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly size: number;
+  readonly data: Uint8Array;
+}
+
+/** A file asked for by the user: read, too large to attach, or not there. */
+export type DesktopLocalFileResult =
+  | { readonly _tag: "file"; readonly file: DesktopLocalFile }
+  | {
+      readonly _tag: "tooLarge";
+      readonly fileName: string;
+      readonly size: number;
+      readonly limit: number;
+    }
+  | { readonly _tag: "notFound" };
+
+/** Files dropped on the Dock icon or opened with Mailbridge, to start a new message with. */
+export type DesktopOpenedFile = Exclude<DesktopLocalFileResult, { readonly _tag: "notFound" }>;
+
+export interface DesktopLaunchAtLogin {
+  readonly enabled: boolean;
+  /** macOS asks the user to approve the login item in System Settings first. */
+  readonly needsApproval: boolean;
+  /** False in development builds, where the login item would start Electron itself. */
+  readonly canChange: boolean;
+}
+
+/** Stops a listener added with one of the bridge's `on...` calls. */
+export type DesktopUnsubscribe = () => void;
+
 /** Exposed to the renderer as `window.mailbridgeDesktop` by the desktop preload. */
 export interface DesktopBridge {
   /** Null for anything but the app's own page. */
@@ -38,4 +103,55 @@ export interface DesktopBridge {
   readonly openSystemSettings: (pane: DesktopSettingsPane) => Promise<boolean>;
   /** Quits and reopens the app, for permissions macOS only applies to a fresh process. */
   readonly relaunch: () => void;
+
+  /**
+   * Mail links opened anywhere on the Mac while Mailbridge is the default mail app, including the
+   * one that launched it. Links that arrive before the first listener are held for it.
+   */
+  readonly onComposeLink: (listener: (link: DesktopComposeLink) => void) => DesktopUnsubscribe;
+  readonly getMailLinkHandler: () => Promise<DesktopMailLinkHandler>;
+  /** Makes Mailbridge open mail links. Only on the user's say-so; never call it unprompted. */
+  readonly makeDefaultMailLinkHandler: () => Promise<DesktopMailLinkHandler>;
+
+  /** Reads what the app saved under a key on an earlier run, or null. Synchronous for first paint. */
+  readonly readUiState: (key: string) => unknown;
+  /** Saves a JSON value under a key for the next run; null removes it. Keys: 1–64 of `A-Za-z0-9._:-`. */
+  readonly writeUiState: (key: string, value: unknown) => void;
+
+  readonly getLaunchAtLogin: () => Promise<DesktopLaunchAtLogin>;
+  readonly setLaunchAtLogin: (enabled: boolean) => Promise<DesktopLaunchAtLogin>;
+
+  /** Builds a `mailbridge-link://message?...` link that reopens the message in Mailbridge. Null when the target cannot make one. */
+  readonly createMessageLink: (target: DesktopMessageLinkTarget) => string | null;
+  /**
+   * Puts the message link on the clipboard, titled with `title` where the paste target shows one.
+   * Returns the link, or null when the target does not make a valid one.
+   */
+  readonly copyMessageLink: (
+    target: DesktopMessageLinkTarget,
+    title: string,
+  ) => Promise<string | null>;
+  /** Message links clicked anywhere on the Mac. Links that arrive before the first listener are held. */
+  readonly onMessageLink: (
+    listener: (target: DesktopMessageLinkTarget) => void,
+  ) => DesktopUnsubscribe;
+
+  /** The newest screenshot, from wherever macOS saves them. */
+  readonly getLatestScreenshot: () => Promise<DesktopLocalFileResult>;
+  /** The newest finished download in Downloads. */
+  readonly getLatestDownload: () => Promise<DesktopLocalFileResult>;
+
+  /**
+   * Starts a native file drag of an attachment, for Finder or another app. Call it from
+   * `dragstart` after `preventDefault()`. False when the attachment could not be fetched.
+   */
+  readonly startAttachmentDrag: (
+    message: MessageRef,
+    attachmentId: AttachmentId,
+  ) => Promise<boolean>;
+
+  /** Files dropped on the Dock icon or opened with Mailbridge from Finder, one event per drop. */
+  readonly onOpenFiles: (
+    listener: (files: ReadonlyArray<DesktopOpenedFile>) => void,
+  ) => DesktopUnsubscribe;
 }

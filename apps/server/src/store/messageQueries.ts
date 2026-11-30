@@ -2,6 +2,7 @@
 import type { SQLInputValue } from "node:sqlite";
 
 import type {
+  InboxUnreadCount,
   ListScope,
   MailboxRole,
   MessagePage,
@@ -263,6 +264,33 @@ export function scopeCounts(store: OpenMailStore, catalog: MailboxCatalog): Scop
     flagged: flagged === undefined ? 0 : numberColumn(flagged, "n"),
     unread: unread === undefined ? 0 : numberColumn(unread, "n"),
   };
+}
+
+/** Conversations in the unified inbox with an unread message there, counted once each. */
+export function inboxUnreadCount(store: OpenMailStore, catalog: MailboxCatalog): InboxUnreadCount {
+  const inboxes = catalog.mailboxes.filter(
+    (mailbox) => mailbox.visible && mailbox.role === "inbox",
+  );
+  const storage = idList(inboxes.filter((mailbox) => mailbox.sourceRowId === null));
+  const labels = idList(inboxes.filter((mailbox) => mailbox.sourceRowId !== null));
+  const sources: Array<string> = [];
+  if (storage !== "") {
+    sources.push(
+      `SELECT conversation_id AS conversation FROM messages INDEXED BY messages_read_deleted_global_message_id_mailbox_read0_deleted0_index
+       WHERE read = 0 AND deleted = 0 AND mailbox IN (${storage})`,
+    );
+  }
+  if (labels !== "") {
+    sources.push(
+      `SELECT m.conversation_id AS conversation FROM labels l JOIN messages m ON m.ROWID = l.message_id
+       WHERE l.mailbox_id IN (${labels}) AND m.read = 0 AND m.deleted = 0`,
+    );
+  }
+  if (sources.length === 0) return { conversations: 0 };
+  const row = store
+    .statement(`SELECT count(DISTINCT conversation) AS n FROM (${sources.join(" UNION ALL ")})`)
+    .get();
+  return { conversations: row === undefined ? 0 : numberColumn(row, "n") };
 }
 
 export function listPage(

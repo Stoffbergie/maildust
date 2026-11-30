@@ -69,3 +69,9 @@ export const ScopeCounts = Schema.Struct({
   unread: NonNegativeInt,
 });
 export type ScopeCounts = typeof ScopeCounts.Type;
+
+/** How many conversations in the unified inbox hold an unread message, across every account. */
+export const InboxUnreadCount = Schema.Struct({
+  conversations: NonNegativeInt,
+});
+export type InboxUnreadCount = typeof InboxUnreadCount.Type;

@@ -21,6 +21,7 @@ import {
 import {
   Conversation,
   ConversationInput,
+  InboxUnreadCount,
   ListMessagesInput,
   MessagePage,
   ScopeCounts,
@@ -44,6 +45,7 @@ export const MAIL_METHODS = {
   mailboxesList: "mailboxes.list",
   messagesList: "messages.list",
   messagesCounts: "messages.counts",
+  messagesInboxUnread: "messages.inboxUnread",
   messagesSearch: "messages.search",
   messagesConversation: "messages.conversation",
   messagesDetail: "messages.detail",
@@ -99,6 +101,13 @@ export const MessagesListRpc = Rpc.make(MAIL_METHODS.messagesList, {
 export const MessagesCountsRpc = Rpc.make(MAIL_METHODS.messagesCounts, {
   payload: Schema.Struct({}),
   success: ScopeCounts,
+  error: MailStoreUnavailableError,
+});
+
+/** For the Dock badge: unread conversations in the unified inbox, not every unread message. */
+export const MessagesInboxUnreadRpc = Rpc.make(MAIL_METHODS.messagesInboxUnread, {
+  payload: Schema.Struct({}),
+  success: InboxUnreadCount,
   error: MailStoreUnavailableError,
 });
 
@@ -175,6 +184,7 @@ export const MailRpcGroup = RpcGroup.make(
   MailboxesListRpc,
   MessagesListRpc,
   MessagesCountsRpc,
+  MessagesInboxUnreadRpc,
   MessagesSearchRpc,
   MessagesConversationRpc,
   MessagesDetailRpc,

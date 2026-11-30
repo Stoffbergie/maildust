@@ -214,6 +214,15 @@ const make = Effect.gen(function* () {
       }
       return { flagged, unread };
     }),
+    countInboxUnread: Effect.map(data.read, (state) => {
+      const conversations = new Set<string>();
+      for (const message of state.messages.values()) {
+        if (!message.summary.isRead && isInAnInbox(state, message)) {
+          conversations.add(message.summary.conversationId);
+        }
+      }
+      return { conversations: conversations.size };
+    }),
     searchIndexStatus: Effect.map(data.read, (state) => ({
       state: "ready" as const,
       indexed: state.messages.size,

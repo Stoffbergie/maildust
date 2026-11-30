@@ -31,6 +31,7 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.mailboxesList]: () => store.listMailboxes,
       [MAIL_METHODS.messagesList]: (input) => store.listMessages(input),
       [MAIL_METHODS.messagesCounts]: () => store.countScopes,
+      [MAIL_METHODS.messagesInboxUnread]: () => store.countInboxUnread,
       [MAIL_METHODS.messagesSearch]: (input) => store.searchMessages(input),
       [MAIL_METHODS.messagesConversation]: (input) => store.getConversation(input),
       [MAIL_METHODS.messagesDetail]: (input) =>
