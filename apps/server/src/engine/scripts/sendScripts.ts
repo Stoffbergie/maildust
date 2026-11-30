@@ -80,7 +80,8 @@ export function redirectAndSendScript(options: {
         ...recipientLines("bcc", options.bcc),
         `set sender of r to ${sender}`,
         "set senderUsed to sender of r",
-        `if senderUsed does not contain ${sender} then`,
+        "set senderAddressUsed to extract address from senderUsed",
+        `if senderAddressUsed is not ${sender} then`,
         ...indent(1, [
           "close r saving no",
           `error "Mail did not take the sender." number ${SENDER_REJECTED_ERROR}`,
