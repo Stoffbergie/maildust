@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { MessageBody as MessageBodyContent } from "@mailbridge/contracts";
 import { CloudDownloadIcon, ImageOffIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { isWebLink, openWebLink } from "~/lib/links";
@@ -70,6 +70,9 @@ p:first-child{margin-top:0}
  * Renders a message's HTML in a frame that cannot run scripts or load anything from the network,
  * except images when `remoteImages` is set, grown to its content so the reader scrolls as one
  * page. Links never navigate the frame or the app.
+ *
+ * The document is written into the frame and measured before the browser paints, so the message
+ * appears at its full size in one frame. A frame loaded from `srcdoc` would paint empty first.
  */
 export function HtmlFrame({
   html,
@@ -81,15 +84,21 @@ export function HtmlFrame({
   const scheme = useAtomValue(colorSchemeAtom);
   const designed = DESIGNED_MARKERS.test(html);
   const [height, setHeight] = useState(MIN_FRAME_HEIGHT);
-  const cleanup = useRef<(() => void) | null>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const content = frameDocument(html, scheme, designed, remoteImages);
 
-  function attach(frame: HTMLIFrameElement) {
-    cleanup.current?.();
-    const document = frame.contentDocument;
-    if (document === null) return;
+  useLayoutEffect(() => {
+    const frameDocumentNode = frameRef.current?.contentDocument;
+    if (frameDocumentNode === null || frameDocumentNode === undefined) return;
+    frameDocumentNode.open();
+    frameDocumentNode.write(content);
+    frameDocumentNode.close();
     let frameRequest = 0;
     const measure = () => {
-      const next = Math.max(MIN_FRAME_HEIGHT, Math.ceil(document.documentElement.scrollHeight));
+      const next = Math.max(
+        MIN_FRAME_HEIGHT,
+        Math.ceil(frameDocumentNode.documentElement.scrollHeight),
+      );
       setHeight((current) => (current === next ? current : next));
     };
     const measureNextFrame = () => {
@@ -97,8 +106,8 @@ export function HtmlFrame({
       frameRequest = requestAnimationFrame(measure);
     };
     const observer = new ResizeObserver(measureNextFrame);
-    observer.observe(document.documentElement);
-    if (document.body !== null) observer.observe(document.body);
+    observer.observe(frameDocumentNode.documentElement);
+    if (frameDocumentNode.body !== null) observer.observe(frameDocumentNode.body);
     const openLink = (event: MouseEvent) => {
       const target = linkAt(event.target);
       if (target === null) return;
@@ -106,16 +115,16 @@ export function HtmlFrame({
       if (event.type === "auxclick" && event.button !== 1) return;
       followMessageLink(target.getAttribute("href") ?? "");
     };
-    document.addEventListener("click", openLink);
-    document.addEventListener("auxclick", openLink);
+    frameDocumentNode.addEventListener("click", openLink);
+    frameDocumentNode.addEventListener("auxclick", openLink);
     measure();
-    cleanup.current = () => {
+    return () => {
       cancelAnimationFrame(frameRequest);
       observer.disconnect();
-      document.removeEventListener("click", openLink);
-      document.removeEventListener("auxclick", openLink);
+      frameDocumentNode.removeEventListener("click", openLink);
+      frameDocumentNode.removeEventListener("auxclick", openLink);
     };
-  }
+  }, [content, frameRef]);
 
   return (
     <div
@@ -124,11 +133,10 @@ export function HtmlFrame({
       data-designed={designed || undefined}
     >
       <iframe
+        ref={frameRef}
         title="Message"
         sandbox="allow-same-origin"
         referrerPolicy="no-referrer"
-        srcDoc={frameDocument(html, scheme, designed, remoteImages)}
-        onLoad={(event) => attach(event.currentTarget)}
         className="block w-full border-0"
         style={{ height }}
       />
