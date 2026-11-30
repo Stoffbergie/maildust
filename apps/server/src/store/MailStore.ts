@@ -13,10 +13,13 @@ import type {
   MailboxNotFoundError,
   MailStoreUnavailableError,
   MessageDetail,
+  MessageKey,
   MessageNotFoundError,
   MessagePage,
   MessageRef,
   MessageSummary,
+  ScopeCounts,
+  SearchIndexStatus,
   SearchMessagesInput,
   StoreAccess,
 } from "@mailbridge/contracts";
@@ -45,8 +48,11 @@ export class MailStore extends Context.Service<
     readonly getConversation: (
       input: ConversationInput,
     ) => Effect.Effect<Conversation, MailStoreUnavailableError>;
+    readonly countScopes: Effect.Effect<ScopeCounts, MailStoreUnavailableError>;
+    readonly searchIndexStatus: Effect.Effect<SearchIndexStatus>;
     readonly getMessageDetail: (
       message: MessageRef,
+      options?: { readonly allowRemoteImages?: boolean },
     ) => Effect.Effect<MessageDetail, MailStoreUnavailableError | MessageNotFoundError>;
     readonly getAttachment: (
       message: MessageRef,
@@ -65,6 +71,10 @@ export class MailStore extends Context.Service<
     readonly findImportedMailboxPath: (
       mailboxName: string,
     ) => Effect.Effect<Option.Option<ReadonlyArray<string>>, MailStoreUnavailableError>;
+    /** Every copy of a message in a visible mailbox, found by its key alone. */
+    readonly findMessagesByKey: (
+      key: MessageKey,
+    ) => Effect.Effect<ReadonlyArray<MessageSummary>, MailStoreUnavailableError>;
     /** Finds each message by id, falling back to its key when the id went stale after a move. */
     readonly resolveMessages: (
       messages: ReadonlyArray<MessageRef>,

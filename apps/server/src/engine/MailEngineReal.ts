@@ -23,7 +23,11 @@ function sameStatus(left: EngineStatus, right: EngineStatus): boolean {
   return (
     storeState(left) === storeState(right) &&
     left.mail.running === right.mail.running &&
-    left.mail.syncing === right.mail.syncing
+    left.mail.syncing === right.mail.syncing &&
+    left.automation === right.automation &&
+    left.searchIndex.state === right.searchIndex.state &&
+    left.searchIndex.indexed === right.searchIndex.indexed &&
+    left.searchIndex.total === right.searchIndex.total
   );
 }
 
@@ -35,8 +39,11 @@ const make = Effect.gen(function* () {
     const access = yield* store.access;
     const mailProcess = yield* scripting.processState;
     const status: EngineStatus = {
+      mode: scripting.readOnly ? "readOnly" : "live",
       store: access,
       mail: { running: mailProcess.running, syncing: mailProcess.running },
+      automation: yield* scripting.automationAccess,
+      searchIndex: yield* store.searchIndexStatus,
       checkedAt: DateTime.formatIso(yield* DateTime.now),
     };
     return status;

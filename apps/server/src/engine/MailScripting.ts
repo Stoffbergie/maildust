@@ -1,6 +1,7 @@
 import {
   MailControllerUnavailableError,
   type AccountId,
+  type AutomationAccess,
   type MailControllerUnavailableReason,
   type MessageAction,
 } from "@mailbridge/contracts";
@@ -51,6 +52,7 @@ export const MailScriptFailureReason = Schema.Literals([
   "timedOut",
   "scriptFailed",
   "workerFailed",
+  "readOnly",
 ]);
 export type MailScriptFailureReason = typeof MailScriptFailureReason.Type;
 
@@ -87,6 +89,10 @@ export class MailScripting extends Context.Service<
     readonly processState: Effect.Effect<MailProcessState>;
     /** Starts Mail with `open -g -j -a Mail`: in the background, hidden, never activated. */
     readonly launchHidden: Effect.Effect<void, MailScriptError>;
+    /** Whether macOS lets Mailbridge send Mail Apple events, from what scripts saw or a check. */
+    readonly automationAccess: Effect.Effect<AutomationAccess>;
+    /** True for the read-only backend, which refuses every script and every launch. */
+    readonly readOnly: boolean;
   }
 >()("@mailbridge/server/engine/MailScripting") {}
 
@@ -94,6 +100,7 @@ export const AppleScriptErrorNumbers = {
   noSuchObject: -1728,
   invalidIndex: -1719,
   eventNotPermitted: -1743,
+  eventWouldRequireUserConsent: -1744,
   eventTimedOut: -1712,
   applicationNotRunning: -600,
   connectionInvalid: -609,
@@ -126,7 +133,14 @@ function controllerReasonFor(reason: MailScriptFailureReason): MailControllerUna
     case "scriptFailed":
     case "workerFailed":
       return "failed";
+    case "readOnly":
+      return "readOnly";
   }
+}
+
+/** What the read-only backend answers for every script and launch. */
+export function readOnlyRefusal(script: string): MailScriptError {
+  return new MailScriptError({ script, reason: "readOnly", errorNumber: null });
 }
 
 /** The wire error a client sees when a script could not run at all. */

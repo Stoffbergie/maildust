@@ -8,6 +8,8 @@ export interface AppleAccount {
   readonly name: string | null;
   readonly kind: AccountKind | null;
   readonly addresses: ReadonlyArray<string>;
+  /** The sender name: Mail's own Full Name for the account, else the account's owner. */
+  readonly fullName: string | null;
 }
 
 /** Properties that hold the account's own addresses, each a keyed-archiver plist. */
@@ -20,6 +22,11 @@ const ADDRESS_PROPERTY_KEYS = [
   "appleIDAliases",
   "appleId",
 ];
+
+/** Mail's Full Name setting first, then the name macOS keeps for the account's owner. */
+const FULL_NAME_PROPERTY_KEYS = ["FullUserName", "ACPropertyFullName"];
+
+const KEYED_ARCHIVER_NULL = "$null";
 
 const EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
@@ -45,7 +52,8 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === "number" ? value : null;
 }
 
-function addressesInPlist(value: unknown): ReadonlyArray<string> {
+/** The strings a property's plist holds, unwrapping a keyed archive. */
+function stringsInPlist(value: unknown): ReadonlyArray<string> {
   if (!(value instanceof Uint8Array)) return [];
   let root: unknown;
   try {
@@ -62,8 +70,20 @@ function addressesInPlist(value: unknown): ReadonlyArray<string> {
   }
   return candidates.filter(
     (candidate): candidate is string =>
-      typeof candidate === "string" && EMAIL_PATTERN.test(candidate),
+      typeof candidate === "string" && candidate !== KEYED_ARCHIVER_NULL,
   );
+}
+
+function addressesInPlist(value: unknown): ReadonlyArray<string> {
+  return stringsInPlist(value).filter((candidate) => EMAIL_PATTERN.test(candidate));
+}
+
+function nameInPlist(value: unknown): string | null {
+  for (const candidate of stringsInPlist(value)) {
+    const name = textOrNull(candidate);
+    if (name !== null && !EMAIL_PATTERN.test(name)) return name;
+  }
+  return null;
 }
 
 function kindFor(row: AccountRow): AccountKind | null {
@@ -122,6 +142,9 @@ export function readAppleAccounts(
     const propertyQuery = database.prepare(
       `SELECT ZVALUE AS value FROM ZACCOUNTPROPERTY WHERE ZOWNER = ? AND ZKEY IN (${keyPlaceholders})`,
     );
+    const namedPropertyQuery = database.prepare(
+      "SELECT ZVALUE AS value FROM ZACCOUNTPROPERTY WHERE ZOWNER = ? AND ZKEY = ?",
+    );
     for (const identifier of identifiers) {
       const raw = accountQuery.get(identifier);
       if (raw === undefined) continue;
@@ -146,10 +169,17 @@ export function readAppleAccounts(
       }
       const username = row.username ?? row.parentUsername;
       if (username !== null && EMAIL_PATTERN.test(username)) addresses.push(username);
+      let fullName: string | null = null;
+      for (const key of FULL_NAME_PROPERTY_KEYS) {
+        for (const owner of owners) {
+          fullName ??= nameInPlist(namedPropertyQuery.get(owner, key)?.value);
+        }
+      }
       accounts.set(identifier, {
         name: row.description ?? row.parentDescription ?? username,
         kind,
         addresses: uniqueAddresses(addresses, kind),
+        fullName,
       });
     }
   } finally {

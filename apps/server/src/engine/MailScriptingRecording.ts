@@ -23,6 +23,7 @@ import {
   type FakeMessage,
   isoAt,
   makeRowId,
+  placementIn,
 } from "../fake/fakeSeed.ts";
 import {
   AppleScriptErrorNumbers,
@@ -33,7 +34,7 @@ import {
   type ScriptMailbox,
 } from "./MailScripting.ts";
 import { MESSAGE_APPLIED } from "./scripts/messageActionScripts.ts";
-import { SENDER_REJECTED_ERROR } from "./scripts/sendScripts.ts";
+import { FAILED_BEFORE_SEND_ERROR, SENDER_REJECTED_ERROR } from "./scripts/sendScripts.ts";
 
 /**
  * Situations the recording backend can play out, chosen with `MAILBRIDGE_RECORDING_SCENARIO` as a
@@ -161,21 +162,23 @@ function nextImportFolder(state: FakeMailState): string {
 }
 
 function copyOf(
+  state: FakeMailState,
   message: FakeMessage,
   rowId: number,
   mailbox: FakeMailbox,
   nowMillis: number,
 ): FakeMessage {
+  const placement = placementIn(state, mailbox);
   return {
     ...message,
     summary: {
       ...message.summary,
       id: makeRowId(rowId),
       accountId: mailbox.accountId,
-      mailboxId: mailbox.id,
+      mailboxId: placement.mailboxId,
       receivedAt: isoAt(nowMillis),
       isRead: true,
-      labels: [],
+      labels: placement.labels,
     },
   };
 }
@@ -311,6 +314,7 @@ const make = Effect.gen(function* () {
         name: "On My Mac",
         kind: "local",
         addresses: [],
+        fullName: null,
       };
       const accounts = state.accounts.some((account) => account.id === LOCAL_ACCOUNT_ID)
         ? state.accounts
@@ -326,6 +330,7 @@ const make = Effect.gen(function* () {
       const rowId = state.nextRowId;
       const key = MessageKey.make(headers.get("message-id") ?? `<imported-${rowId}>`);
       const message: FakeMessage = {
+        bodyDownloaded: true,
         summary: {
           id: makeRowId(rowId),
           key,
@@ -387,13 +392,17 @@ const make = Effect.gen(function* () {
     yield* data.modify((state) => {
       const sent = mailboxByRole(state, accountId, "sent");
       if (sent === undefined) return [undefined, state, undefined] as const;
-      const copy = copyOf(imported, state.nextRowId, sent, nowMillis);
+      const copy = copyOf(state, imported, state.nextRowId, sent, nowMillis);
       const messages = new Map(state.messages);
       messages.set(copy.summary.id, copy);
       return [
         undefined,
         { ...state, messages, nextRowId: state.nextRowId + 1 },
-        { mailboxIds: [sent.id], messageIds: [copy.summary.id], messageKeys: [copy.summary.key] },
+        {
+          mailboxIds: [sent.id, copy.summary.mailboxId],
+          messageIds: [copy.summary.id],
+          messageKeys: [copy.summary.key],
+        },
       ] as const;
     });
   });
@@ -406,7 +415,7 @@ const make = Effect.gen(function* () {
     const mailbox = findLocalMailbox(state, intent.importedPath);
     const imported = mailbox === undefined ? undefined : messagesIn(state, mailbox.id)[0];
     if (imported === undefined) {
-      return yield* scriptFailure(script, "scriptFailed", AppleScriptErrorNumbers.noSuchObject);
+      return yield* scriptFailure(script, "scriptFailed", FAILED_BEFORE_SEND_ERROR);
     }
     if (has("sendTimesOut")) {
       yield* Effect.sleep("200 millis");
@@ -489,7 +498,18 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return MailScripting.of({ run, processState, launchHidden });
+  const automationAccess = Effect.map(Ref.get(mailApp), (app) => {
+    if (!app.running) return "unknown";
+    return has("automationDenied") ? "denied" : "allowed";
+  });
+
+  return MailScripting.of({
+    run,
+    processState,
+    launchHidden,
+    automationAccess,
+    readOnly: false,
+  });
 });
 
 /**

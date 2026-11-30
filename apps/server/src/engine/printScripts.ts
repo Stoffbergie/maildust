@@ -91,6 +91,6 @@ print(
     cc: ["copy@example.com"],
     bcc: ["hidden@example.com"],
   }),
-  "3. proven route; the sender read-back guard is new",
+  "3. proven route; the sender read-back guard and the pre-send error wrapper are new",
 );
 print(deleteImportedScript(SAMPLE_IMPORTED_PATH), "4. described in AGENTS.md, not in the spike");

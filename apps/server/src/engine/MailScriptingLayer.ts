@@ -1,9 +1,9 @@
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import * as MailScriptingReadOnly from "./MailScriptingReadOnly.ts";
 import * as MailScriptingReal from "./MailScriptingReal.ts";
 import * as MailScriptingRecording from "./MailScriptingRecording.ts";
 
@@ -17,17 +17,15 @@ export class RealScriptingNeedsRealStoreError extends Schema.TaggedError<RealScr
 }
 
 /**
- * The scripting backend shared by the controller, the send pipeline and the engine:
- * `MAILBRIDGE_SCRIPTING=real` (the default) drives Apple Mail, `recording` captures each script
- * and answers from the fake mailbox.
+ * The scripting backend shared by the controller, the send pipeline and the engine, chosen by
+ * `ServerConfig.scripting`: `real` drives Apple Mail, `recording` captures each script and answers
+ * from the fake mailbox, and `readonly` refuses every script so nothing can reach Mail.
  */
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
-    const backend = yield* Config.Literals(["real", "recording"], "MAILBRIDGE_SCRIPTING").pipe(
-      Config.withDefault("real"),
-    );
-    if (backend === "recording") return MailScriptingRecording.layer;
+    if (config.scripting === "readonly") return MailScriptingReadOnly.layer;
+    if (config.scripting === "recording") return MailScriptingRecording.layer;
     if (config.adapters.store === "fake") {
       return yield* new RealScriptingNeedsRealStoreError();
     }

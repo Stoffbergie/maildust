@@ -3,11 +3,13 @@ import {
   DraftInvalidError,
   MAX_DRAFT_ATTACHMENT_BYTES,
   MailControllerUnavailableError,
+  MessageKey,
   SendFailureReason,
   SendNotFoundError,
+  isFinishedSendState,
+  type Account,
   type AccountId,
   type Draft,
-  type MessageSummary,
   type SendId,
   type SendMessageInput,
   type SendState,
@@ -31,6 +33,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as MailEngine from "../engine/MailEngine.ts";
 import * as MailEngineReal from "../engine/MailEngineReal.ts";
 import { MailScripting, type MailScriptError } from "../engine/MailScripting.ts";
+import { FAILED_BEFORE_SEND_ERROR, SENDER_REJECTED_ERROR } from "../engine/scripts/sendScripts.ts";
 import * as MailScriptingLayer from "../engine/MailScriptingLayer.ts";
 import {
   deleteImportedScript,
@@ -46,20 +49,19 @@ import * as SendPipeline from "./SendPipeline.ts";
 const ADDRESS_PATTERN = /^[^\s@<>",;]+@[^\s@<>",;]+$/;
 const IMPORT_POLL_INTERVAL = "100 millis";
 const DELIVERY_POLL_INTERVAL = "500 millis";
-const SENT_LOOKBACK = 50;
 const SEND_SCRIPT_TIMEOUT_MILLIS = 60_000;
 
-/** A step that ended the send, with the reason the client sees. */
+/**
+ * A step that ended the send, with the reason the client sees and whether the message may have
+ * gone out anyway, which decides whether a retry is safe.
+ */
 class SendStopped extends Schema.TaggedError<SendStopped>()("SendStopped", {
   reason: SendFailureReason,
+  mayHaveSent: Schema.Boolean,
 }) {}
 
-function isFinished(state: SendState): boolean {
-  return state._tag === "delivered" || state._tag === "failed";
-}
-
-function normaliseKey(key: string): string {
-  return key.trim().replace(/^</, "").replace(/>$/, "").toLowerCase();
+function notSent(reason: SendFailureReason): SendStopped {
+  return new SendStopped({ reason, mayHaveSent: false });
 }
 
 function sendFailureFor(error: MailScriptError): SendFailureReason {
@@ -73,12 +75,49 @@ function sendFailureFor(error: MailScriptError): SendFailureReason {
       return "timedOut";
     case "scriptFailed":
       return "rejectedByMail";
+    case "readOnly":
+      return "readOnly";
   }
+}
+
+/**
+ * Whether a failed send script may still have sent. It did not when it never started, when Mail
+ * refused permission, or when the script reports it stopped before `send`. Anything else, a cut
+ * off script or an error from `send` itself, may have sent.
+ */
+function sendScriptMayHaveSent(error: MailScriptError): boolean {
+  switch (error.reason) {
+    case "automationDenied":
+    case "readOnly":
+      return false;
+    case "mailNotRunning":
+      return error.errorNumber !== null;
+    case "scriptFailed":
+      return (
+        error.errorNumber !== SENDER_REJECTED_ERROR &&
+        error.errorNumber !== FAILED_BEFORE_SEND_ERROR
+      );
+    case "timedOut":
+    case "workerFailed":
+      return true;
+  }
+}
+
+function senderRejected(error: MailScriptError): boolean {
+  return error.reason === "scriptFailed" && error.errorNumber === SENDER_REJECTED_ERROR;
+}
+
+function fullNameFor(accounts: ReadonlyArray<Account>, accountId: AccountId): string | null {
+  return accounts.find((account) => account.id === accountId)?.fullName ?? null;
 }
 
 function packageName(sendId: SendId, uuid: string): string {
   const fromSendId = sendId.replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
   return `Mailbridge${fromSendId}${uuid.replaceAll("-", "").slice(0, 8)}`;
+}
+
+function messageIdKey(messageId: string): MessageKey {
+  return MessageKey.make(messageId);
 }
 
 function senderDomain(address: string): string {
@@ -146,25 +185,21 @@ const make = Effect.gen(function* () {
     if (attachmentBytes > MAX_DRAFT_ATTACHMENT_BYTES) {
       return yield* new DraftInvalidError({ reason: "attachmentTooLarge" });
     }
+    return accounts;
   });
 
-  const findInSent = Effect.fn("SendPipelineReal.findInSent")(function* (
-    accountId: AccountId,
-    messageKey: string,
-  ) {
-    const mailboxes = yield* store.listMailboxes;
-    const sent = mailboxes.find(
-      (mailbox) => mailbox.accountId === accountId && mailbox.role === "sent",
-    );
-    if (sent === undefined) return Option.none<MessageSummary>();
-    const page = yield* store.listMessages({
-      scope: { _tag: "mailbox", mailboxId: sent.id },
-      limit: SENT_LOOKBACK,
-    });
-    return Option.fromUndefinedOr(
-      page.messages.find((candidate) => normaliseKey(candidate.key) === messageKey),
-    );
-  });
+  /**
+   * The account's own copy of the sent message, found by the Message-ID we built. The imported
+   * copy and Mail's Outbox are hidden folders, so only the synced copy can match.
+   */
+  const findSentCopy = (accountId: AccountId, messageKey: MessageKey) =>
+    store
+      .findMessagesByKey(messageKey)
+      .pipe(
+        Effect.map((copies) =>
+          Option.fromUndefinedOr(copies.find((copy) => copy.accountId === accountId)),
+        ),
+      );
 
   /** Polls until `lookup` finds something or the time is up. Store errors count as not yet. */
   const pollFor = Effect.fn("SendPipelineReal.pollFor")(function* <A, E>(
@@ -184,7 +219,7 @@ const make = Effect.gen(function* () {
   const runScript = (script: Parameters<typeof scripting.run>[0]) =>
     scripting
       .run(script, { timeoutMillis: SEND_SCRIPT_TIMEOUT_MILLIS })
-      .pipe(Effect.mapError((error) => new SendStopped({ reason: sendFailureFor(error) })));
+      .pipe(Effect.mapError((error) => notSent(sendFailureFor(error))));
 
   const keepMailInvisible = Effect.gen(function* () {
     const mailProcess = yield* scripting.processState;
@@ -201,10 +236,10 @@ const make = Effect.gen(function* () {
     const writeAndImport = Effect.gen(function* () {
       yield* fileSystem
         .makeDirectory(packagePath, { recursive: true })
-        .pipe(Effect.mapError(() => new SendStopped({ reason: "importFailed" })));
+        .pipe(Effect.mapError(() => notSent("importFailed")));
       yield* fileSystem
         .writeFile(path.join(packagePath, "mbox"), mbox)
-        .pipe(Effect.mapError(() => new SendStopped({ reason: "importFailed" })));
+        .pipe(Effect.mapError(() => notSent("importFailed")));
       yield* runScript(importMailboxScript(packagePath));
       return yield* pollFor(
         store.findImportedMailboxPath(name),
@@ -215,33 +250,36 @@ const make = Effect.gen(function* () {
     const imported = yield* writeAndImport.pipe(
       Effect.ensuring(fileSystem.remove(packagePath, { recursive: true }).pipe(Effect.ignore)),
     );
-    if (Option.isNone(imported)) return yield* new SendStopped({ reason: "importFailed" });
+    if (Option.isNone(imported)) return yield* notSent("importFailed");
     return imported.value;
   });
 
-  const deliver = Effect.fn("SendPipelineReal.deliver")(function* (
+  /**
+   * Builds the message and hands it to Mail, one send at a time. Ends once Mail accepted it, with
+   * the Message-ID its Sent copy will carry.
+   */
+  const handOver = Effect.fn("SendPipelineReal.handOver")(function* (
     input: SendMessageInput,
+    fromName: string | null,
     setState: (state: SendState) => Effect.Effect<void>,
   ) {
     const { draft } = input;
     yield* setState({ _tag: "building" });
     const uuid = yield* random.uuidV4();
     const messageId = `<${uuid}@${senderDomain(draft.fromAddress)}>`;
-    const messageKey = normaliseKey(messageId);
     const now = DateTime.toDateUtc(yield* DateTime.now);
-    const message = yield* buildMessage({ draft, messageId, date: now }).pipe(
-      Effect.mapError(() => new SendStopped({ reason: "importFailed" })),
+    const message = yield* buildMessage({ draft, fromName, messageId, date: now }).pipe(
+      Effect.mapError(() => notSent("importFailed")),
     );
     const mbox = toMbox(message, now);
 
     yield* setState({ _tag: "handingToMail" });
     yield* engine.ensureMailRunning.pipe(
-      Effect.mapError(
-        (error) =>
-          new SendStopped({
-            reason: error.reason === "automationDenied" ? "automationDenied" : "mailNotRunning",
-          }),
-      ),
+      Effect.mapError((error) => {
+        if (error.reason === "automationDenied") return notSent("automationDenied");
+        if (error.reason === "readOnly") return notSent("readOnly");
+        return notSent("mailNotRunning");
+      }),
     );
     const name = packageName(input.sendId, uuid);
     const importedPath = yield* handToMail(name, mbox);
@@ -257,52 +295,96 @@ const make = Effect.gen(function* () {
       cc: recipientAddresses(recipients.cc),
       bcc: recipientAddresses(recipients.bcc),
     });
-    const reply = yield* runScript(sendScript).pipe(
-      Effect.tapError((stopped) => Effect.logWarning(`Mail did not send: ${stopped.reason}.`)),
-    );
-    if (!reply.startsWith("true")) return yield* new SendStopped({ reason: "rejectedByMail" });
+    const reply = yield* scripting
+      .run(sendScript, { timeoutMillis: SEND_SCRIPT_TIMEOUT_MILLIS })
+      .pipe(
+        Effect.mapError((error) => {
+          const reason = senderRejected(error) ? "rejectedByMail" : sendFailureFor(error);
+          return new SendStopped({ reason, mayHaveSent: sendScriptMayHaveSent(error) });
+        }),
+        Effect.tapError((stopped) =>
+          Effect.logWarning(
+            `Mail did not send: ${stopped.reason}${stopped.mayHaveSent ? ", and it may have gone out" : ""}.`,
+          ),
+        ),
+      );
+    if (!reply.startsWith("true")) return yield* notSent("rejectedByMail");
+    yield* setState({ _tag: "accepted", acceptedAt: DateTime.formatIso(yield* DateTime.now) });
 
     yield* runScript(deleteImportedScript(importedPath)).pipe(
       Effect.catch((stopped) =>
         Effect.logWarning(`Could not delete the imported copy: ${stopped.reason}.`),
       ),
     );
+    return messageIdKey(messageId);
+  });
 
+  /** Waits, outside the send lock, for the accepted message's copy in the account's Sent mail. */
+  const confirmDelivery = Effect.fn("SendPipelineReal.confirmDelivery")(function* (
+    input: SendMessageInput,
+    messageKey: MessageKey,
+    acceptedAt: string,
+    setState: (state: SendState) => Effect.Effect<void>,
+  ) {
     const startedWaiting = yield* Clock.currentTimeMillis;
     const sentCopy = yield* pollFor(
-      findInSent(draft.accountId, messageKey),
+      findSentCopy(input.draft.accountId, messageKey),
       deliveryTimeoutMillis,
       DELIVERY_POLL_INTERVAL,
     );
-    if (Option.isNone(sentCopy)) return yield* new SendStopped({ reason: "timedOut" });
     const waited = (yield* Clock.currentTimeMillis) - startedWaiting;
-    yield* Effect.logInfo(`The sent copy appeared after ${waited} ms.`);
+    if (Option.isNone(sentCopy)) {
+      yield* Effect.logWarning(
+        `Mail accepted a message but its Sent copy did not appear in ${waited} ms.`,
+      );
+      yield* setState({ _tag: "unconfirmed", acceptedAt });
+      return;
+    }
+    yield* Effect.logInfo(`The sent copy appeared ${waited} ms after Mail accepted the message.`);
     yield* setState({ _tag: "delivered", deliveredAt: DateTime.formatIso(yield* DateTime.now) });
   });
 
   const runSend = (
     input: SendMessageInput,
+    fromName: string | null,
     status: SubscriptionRef.SubscriptionRef<SendStatus>,
   ) => {
     const setState = (state: SendState) =>
       statusAt(input.sendId, state).pipe(
         Effect.flatMap((next) => SubscriptionRef.set(status, next)),
       );
-    return deliver(input, setState).pipe(
-      Effect.catch((stopped) => setState({ _tag: "failed", reason: stopped.reason })),
+    const failWith = (stopped: SendStopped) =>
+      setState(
+        stopped.mayHaveSent
+          ? { _tag: "uncertain", reason: stopped.reason }
+          : { _tag: "failed", reason: stopped.reason },
+      );
+    const handedOver = handOver(input, fromName, setState).pipe(
       Effect.catchDefect((defect) =>
-        Effect.logError("The send pipeline failed unexpectedly.", defect).pipe(
-          Effect.andThen(setState({ _tag: "failed", reason: "rejectedByMail" })),
-        ),
+        Effect.gen(function* () {
+          yield* Effect.logError("The send pipeline failed unexpectedly.", defect);
+          const reached = (yield* SubscriptionRef.get(status)).state._tag;
+          const mayHaveSent = reached === "sending" || reached === "accepted";
+          return yield* new SendStopped({ reason: "rejectedByMail", mayHaveSent });
+        }),
       ),
       oneAtATime.withPermits(1),
     );
+    return Effect.gen(function* () {
+      const messageKey = yield* handedOver;
+      const current = yield* SubscriptionRef.get(status);
+      const acceptedAt =
+        current.state._tag === "accepted" ? current.state.acceptedAt : current.updatedAt;
+      yield* confirmDelivery(input, messageKey, acceptedAt, setState);
+    }).pipe(Effect.catch(failWith));
   };
 
   const submit = Effect.fn("SendPipelineReal.submit")(function* (input: SendMessageInput) {
     const existing = (yield* Ref.get(sends)).get(input.sendId);
     if (existing !== undefined) return yield* SubscriptionRef.get(existing);
-    yield* validateDraft(input.draft);
+    if (scripting.readOnly)
+      return yield* new MailControllerUnavailableError({ reason: "readOnly" });
+    const accounts = yield* validateDraft(input.draft);
     const initial = yield* statusAt(input.sendId, { _tag: "queued" });
     const created = yield* SubscriptionRef.make(initial);
     const winner = yield* Ref.modify(sends, (current) => {
@@ -311,7 +393,8 @@ const make = Effect.gen(function* () {
       return [created, new Map(current).set(input.sendId, created)] as const;
     });
     if (winner !== created) return yield* SubscriptionRef.get(winner);
-    yield* runSend(input, created).pipe(Effect.forkIn(layerScope));
+    const fromName = fullNameFor(accounts, input.draft.accountId);
+    yield* runSend(input, fromName, created).pipe(Effect.forkIn(layerScope));
     return initial;
   });
 
@@ -321,7 +404,7 @@ const make = Effect.gen(function* () {
         const status = (yield* Ref.get(sends)).get(sendId);
         if (status === undefined) return yield* new SendNotFoundError({ sendId });
         return SubscriptionRef.changes(status).pipe(
-          Stream.takeUntil((current) => isFinished(current.state)),
+          Stream.takeUntil((current) => isFinishedSendState(current.state)),
         );
       }),
     );

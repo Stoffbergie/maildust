@@ -6,6 +6,9 @@ import { indent, lines, mailboxPathText, quoteText } from "./appleScriptText.ts"
 /** The custom error number the send script raises when Mail would not use the draft's sender. */
 export const SENDER_REJECTED_ERROR = 1001;
 
+/** The custom error number the send script raises for any failure before it asked Mail to send. */
+export const FAILED_BEFORE_SEND_ERROR = 1002;
+
 /** Proven on macOS 27.2.1: Mail imports the package into `Import/<Name>` or `Import-<N>/<Name>`. */
 export function importMailboxScript(packagePath: string): MailScript {
   return {
@@ -50,8 +53,11 @@ function recipientLines(kind: "to" | "cc" | "bcc", addresses: ReadonlyArray<stri
 }
 
 /**
- * Proven on macOS 27.2.1, with one addition: the sender is read back and the send is abandoned,
- * unsent, if Mail did not take the draft's address. Returns `true sender=<address>` on success.
+ * Proven on macOS 27.2.1, with two additions: the sender is read back and the send is abandoned,
+ * unsent, if Mail did not take the draft's address; and every failure before `send` is re-raised
+ * as `FAILED_BEFORE_SEND_ERROR` (the sender check and a missing Automation permission keep their
+ * own numbers), so an error with any other number may have come from `send` itself.
+ * Returns `true sender=<address>` on success.
  */
 export function redirectAndSendScript(options: {
   readonly importedPath: ReadonlyArray<string>;
@@ -65,19 +71,28 @@ export function redirectAndSendScript(options: {
   const source = lines(
     'tell application "Mail"',
     indent(1, [
-      `set src to first message of mailbox ${quoteText(mailboxPathText(options.importedPath))}`,
-      "set r to redirect src without opening window",
-      ...recipientLines("to", options.to),
-      ...recipientLines("cc", options.cc),
-      ...recipientLines("bcc", options.bcc),
-      `set sender of r to ${sender}`,
-      "set senderUsed to sender of r",
-      `if senderUsed does not contain ${sender} then`,
+      "try",
       ...indent(1, [
-        "close r saving no",
-        `error "Mail did not take the sender." number ${SENDER_REJECTED_ERROR}`,
+        `set src to first message of mailbox ${quoteText(mailboxPathText(options.importedPath))}`,
+        "set r to redirect src without opening window",
+        ...recipientLines("to", options.to),
+        ...recipientLines("cc", options.cc),
+        ...recipientLines("bcc", options.bcc),
+        `set sender of r to ${sender}`,
+        "set senderUsed to sender of r",
+        `if senderUsed does not contain ${sender} then`,
+        ...indent(1, [
+          "close r saving no",
+          `error "Mail did not take the sender." number ${SENDER_REJECTED_ERROR}`,
+        ]),
+        "end if",
       ]),
-      "end if",
+      "on error errorText number errorNumber",
+      ...indent(1, [
+        `if errorNumber is ${SENDER_REJECTED_ERROR} or errorNumber is -1743 then error errorText number errorNumber`,
+        `error errorText number ${FAILED_BEFORE_SEND_ERROR}`,
+      ]),
+      "end try",
       "set sent to send r",
       'return (sent as text) & " sender=" & senderUsed',
     ]),

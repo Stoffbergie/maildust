@@ -2,8 +2,10 @@ import {
   ConversationId,
   DraftInvalidError,
   MAX_DRAFT_ATTACHMENT_BYTES,
+  MailControllerUnavailableError,
   MessageKey,
   SendNotFoundError,
+  isFinishedSendState,
   type Draft,
   type SendId,
   type SendMessageInput,
@@ -17,6 +19,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as ServerConfig from "../config.ts";
 import * as FakeMailData from "../fake/FakeMailData.ts";
 import {
   type FakeMailState,
@@ -24,15 +27,14 @@ import {
   findMessage,
   isoAt,
   makeRowId,
+  placementIn,
 } from "../fake/fakeSeed.ts";
 import * as SendPipeline from "./SendPipeline.ts";
 
 const STEP_DELAY = "150 millis";
+/** How long the fake Sent copy takes to appear after Mail accepted the message. */
+const SENT_COPY_DELAY = "1200 millis";
 const ADDRESS_PATTERN = /^[^\s@]+@[^\s@]+$/;
-
-function isFinished(state: SendState): boolean {
-  return state._tag === "delivered" || state._tag === "failed";
-}
 
 const validateDraft = Effect.fn("SendPipelineFake.validateDraft")(function* (
   state: FakeMailState,
@@ -69,24 +71,27 @@ function fileSentCopy(
   if (sentMailbox === undefined) return [undefined, state];
   const original =
     draft.replyContext === null ? undefined : findMessage(state, draft.replyContext.original);
+  const account = state.accounts.find((candidate) => candidate.id === draft.accountId);
+  const placement = placementIn(state, sentMailbox);
   const rowId = state.nextRowId;
   const key = MessageKey.make(`<sent-${input.sendId}@mailbridge.example>`);
   const message: FakeMessage = {
+    bodyDownloaded: true,
     summary: {
       id: makeRowId(rowId),
       key,
       conversationId:
         original?.summary.conversationId ?? ConversationId.make(`conv-${draft.accountId}-${rowId}`),
       accountId: draft.accountId,
-      mailboxId: sentMailbox.id,
+      mailboxId: placement.mailboxId,
       subject: draft.subject,
-      from: { name: "Alex Rivera", address: draft.fromAddress },
+      from: { name: account?.fullName ?? null, address: draft.fromAddress },
       receivedAt: isoAt(nowMillis),
       snippet: draft.text.slice(0, 140),
       isRead: true,
       isFlagged: false,
       hasAttachments: draft.attachments.length > 0,
-      labels: [],
+      labels: placement.labels,
     },
     sentAt: isoAt(nowMillis),
     to: draft.to,
@@ -108,6 +113,7 @@ function fileSentCopy(
 
 const make = Effect.gen(function* () {
   const data = yield* FakeMailData.FakeMailData;
+  const config = yield* ServerConfig.ServerConfig;
   const sends = yield* Ref.make(new Map<SendId, SubscriptionRef.SubscriptionRef<SendStatus>>());
   const scope = yield* Effect.scope;
 
@@ -127,6 +133,12 @@ const make = Effect.gen(function* () {
       yield* SubscriptionRef.set(status, yield* statusAt(input.sendId, { _tag: step }));
     }
     yield* Effect.sleep(STEP_DELAY);
+    const acceptedAt = isoAt(yield* Clock.currentTimeMillis);
+    yield* SubscriptionRef.set(
+      status,
+      yield* statusAt(input.sendId, { _tag: "accepted", acceptedAt }),
+    );
+    yield* Effect.sleep(SENT_COPY_DELAY);
     const now = yield* Clock.currentTimeMillis;
     yield* data.modify((state) => {
       const [message, next] = fileSentCopy(state, input, now);
@@ -150,6 +162,9 @@ const make = Effect.gen(function* () {
   const submit = Effect.fn("SendPipelineFake.submit")(function* (input: SendMessageInput) {
     const existing = (yield* Ref.get(sends)).get(input.sendId);
     if (existing !== undefined) return yield* SubscriptionRef.get(existing);
+    if (config.scripting === "readonly") {
+      return yield* new MailControllerUnavailableError({ reason: "readOnly" });
+    }
     yield* validateDraft(yield* data.read, input.draft);
     const initial = yield* statusAt(input.sendId, { _tag: "queued" });
     const status = yield* SubscriptionRef.make(initial);
@@ -164,7 +179,7 @@ const make = Effect.gen(function* () {
         const status = (yield* Ref.get(sends)).get(sendId);
         if (status === undefined) return yield* new SendNotFoundError({ sendId });
         return SubscriptionRef.changes(status).pipe(
-          Stream.takeUntil((current) => isFinished(current.state)),
+          Stream.takeUntil((current) => isFinishedSendState(current.state)),
         );
       }),
     );

@@ -22,6 +22,7 @@ import * as Option from "effect/Option";
 import * as FakeMailData from "../fake/FakeMailData.ts";
 import { type FakeMailState, type FakeMessage, findMessage } from "../fake/fakeSeed.ts";
 import * as MailStore from "./MailStore.ts";
+import { sanitizeMessageHtml } from "./messageHtml.ts";
 
 const ALL_SEARCH_FIELDS: ReadonlyArray<SearchField> = ["subject", "sender", "body"];
 const HIDDEN_FROM_FLAGGED_AND_UNREAD = new Set(["trash", "junk", "sent", "drafts"]);
@@ -60,10 +61,16 @@ const checkScope = Effect.fn("MailStoreFake.checkScope")(function* (
   }
 });
 
+function isInAnInbox(state: FakeMailState, message: FakeMessage): boolean {
+  return state.mailboxes.some(
+    (mailbox) => mailbox.role === "inbox" && isInMailbox(message, mailbox.id),
+  );
+}
+
 function inScope(state: FakeMailState, scope: ListScope, message: FakeMessage): boolean {
   switch (scope._tag) {
     case "unifiedInbox":
-      return mailboxRole(state, message) === "inbox";
+      return isInAnInbox(state, message);
     case "mailbox":
       return isInMailbox(message, scope.mailboxId);
     case "flagged": {
@@ -140,6 +147,13 @@ function withCounts(state: FakeMailState): ReadonlyArray<Mailbox> {
   });
 }
 
+const IMPORT_FOLDER = /^Import(-\d+)?$/;
+
+function isImported(state: FakeMailState, message: FakeMessage): boolean {
+  const mailbox = state.mailboxes.find((candidate) => candidate.id === message.summary.mailboxId);
+  return mailbox !== undefined && IMPORT_FOLDER.test(mailbox.path[0] ?? "");
+}
+
 const make = Effect.gen(function* () {
   const data = yield* FakeMailData.FakeMailData;
 
@@ -151,8 +165,17 @@ const make = Effect.gen(function* () {
 
   return MailStore.MailStore.of({
     access: Effect.succeed({ _tag: "readable" }),
-    listAccounts: Effect.map(data.read, (state) => state.accounts),
-    listMailboxes: Effect.map(data.read, withCounts),
+    listAccounts: Effect.map(data.read, (state) =>
+      state.accounts.filter((account) =>
+        state.mailboxes.some(
+          (mailbox) =>
+            mailbox.accountId === account.id && !IMPORT_FOLDER.test(mailbox.path[0] ?? ""),
+        ),
+      ),
+    ),
+    listMailboxes: Effect.map(data.read, (state) =>
+      withCounts(state).filter((mailbox) => !IMPORT_FOLDER.test(mailbox.path[0] ?? "")),
+    ),
     listMessages: Effect.fn("MailStoreFake.listMessages")(function* (input) {
       const state = yield* data.read;
       yield* checkScope(state, input.scope);
@@ -182,8 +205,28 @@ const make = Effect.gen(function* () {
       messages.sort((left, right) => (left.receivedAt < right.receivedAt ? -1 : 1));
       return { conversationId: input.conversationId, messages };
     }),
-    getMessageDetail: Effect.fn("MailStoreFake.getMessageDetail")(function* (ref) {
+    countScopes: Effect.map(data.read, (state) => {
+      let flagged = 0;
+      let unread = 0;
+      for (const message of state.messages.values()) {
+        if (inScope(state, { _tag: "flagged" }, message)) flagged += 1;
+        if (inScope(state, { _tag: "unread" }, message)) unread += 1;
+      }
+      return { flagged, unread };
+    }),
+    searchIndexStatus: Effect.map(data.read, (state) => ({
+      state: "ready" as const,
+      indexed: state.messages.size,
+      total: state.messages.size,
+    })),
+    getMessageDetail: Effect.fn("MailStoreFake.getMessageDetail")(function* (ref, options) {
       const message = yield* findOrFail(ref);
+      const sanitized = message.bodyDownloaded
+        ? sanitizeMessageHtml(message.html, {
+            inlineImages: new Map(),
+            allowRemoteImages: options?.allowRemoteImages === true,
+          })
+        : null;
       return {
         summary: message.summary,
         sentAt: message.sentAt,
@@ -192,9 +235,20 @@ const make = Effect.gen(function* () {
         bcc: [],
         replyTo: message.replyTo,
         replyHeaders: message.replyHeaders,
-        body: { html: message.html, text: message.text },
+        body: {
+          html: sanitized === null ? null : sanitized.html,
+          text: message.bodyDownloaded ? message.text : null,
+          remoteImages: sanitized === null ? ("none" as const) : sanitized.remoteImages,
+          isDownloaded: message.bodyDownloaded,
+        },
         attachments: message.attachments.map((attachment) => attachment.meta),
       };
+    }),
+    findMessagesByKey: Effect.fn("MailStoreFake.findMessagesByKey")(function* (key) {
+      const state = yield* data.read;
+      return [...state.messages.values()]
+        .filter((message) => message.summary.key === key && !isImported(state, message))
+        .map((message) => message.summary);
     }),
     getAttachment: Effect.fn("MailStoreFake.getAttachment")(function* (ref, attachmentId) {
       const message = yield* findOrFail(ref);
@@ -221,7 +275,7 @@ const make = Effect.gen(function* () {
           (mailbox) =>
             mailbox.path.length === 2 &&
             mailbox.path[1] === mailboxName &&
-            /^Import(-\d+)?$/.test(mailbox.path[0] ?? "") &&
+            IMPORT_FOLDER.test(mailbox.path[0] ?? "") &&
             [...state.messages.values()].some(
               (message) => message.summary.mailboxId === mailbox.id,
             ),

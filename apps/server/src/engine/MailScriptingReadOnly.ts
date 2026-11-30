@@ -1,0 +1,36 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import { MailScripting, readOnlyRefusal, type MailScript } from "./MailScripting.ts";
+import { readMailProcessState } from "./MailScriptingReal.ts";
+
+const make = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  yield* Effect.logInfo("Read-only mode: no script or launch will reach Mail.");
+
+  const run = (script: MailScript) =>
+    Effect.logInfo(`Refused Mail script ${script.name}: read-only mode.`).pipe(
+      Effect.andThen(Effect.fail(readOnlyRefusal(script.name))),
+    );
+
+  const launchHidden = Effect.logInfo("Refused to start Mail: read-only mode.").pipe(
+    Effect.andThen(Effect.fail(readOnlyRefusal("launchHidden"))),
+  );
+
+  return MailScripting.of({
+    run,
+    processState: readMailProcessState(spawner),
+    launchHidden,
+    automationAccess: Effect.succeed("unknown"),
+    readOnly: true,
+  });
+});
+
+/**
+ * Refuses every script and every launch with a typed read-only error, so the real store can be
+ * read with no way for anything to reach Mail. Mail's process state still comes from Launch
+ * Services, which never talks to Mail.
+ */
+export const layer = Layer.effect(MailScripting, make).pipe(Layer.provide(NodeServices.layer));

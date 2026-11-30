@@ -25,12 +25,18 @@ const layerHandlers = MailRpcGroup.toLayer(
     return MailRpcGroup.of({
       [MAIL_METHODS.engineGetStatus]: () => engine.status,
       [MAIL_METHODS.engineSubscribeStatus]: () => engine.statusChanges,
+      [MAIL_METHODS.engineStartMail]: () =>
+        engine.ensureMailRunning.pipe(Effect.andThen(engine.status)),
       [MAIL_METHODS.accountsList]: () => store.listAccounts,
       [MAIL_METHODS.mailboxesList]: () => store.listMailboxes,
       [MAIL_METHODS.messagesList]: (input) => store.listMessages(input),
+      [MAIL_METHODS.messagesCounts]: () => store.countScopes,
       [MAIL_METHODS.messagesSearch]: (input) => store.searchMessages(input),
       [MAIL_METHODS.messagesConversation]: (input) => store.getConversation(input),
-      [MAIL_METHODS.messagesDetail]: (input) => store.getMessageDetail(input.message),
+      [MAIL_METHODS.messagesDetail]: (input) =>
+        store.getMessageDetail(input.message, {
+          allowRemoteImages: input.allowRemoteImages === true,
+        }),
       [MAIL_METHODS.messagesAttachment]: (input) =>
         store.getAttachment(input.message, input.attachmentId),
       [MAIL_METHODS.messagesAct]: (input) => controller.apply(input),

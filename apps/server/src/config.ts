@@ -10,6 +10,15 @@ import type { ServerBootstrap } from "@mailbridge/contracts";
 /** Which implementation backs a service: made-up data, or Apple Mail itself. */
 export type AdapterKind = "fake" | "real";
 
+/** How scripts reach Mail: really, recorded against the fake mailbox, or not at all. */
+export type ScriptingBackend = "real" | "recording" | "readonly";
+
+/**
+ * The one switch most runs need: `live` reads and drives the real Mail, `readonly` reads the real
+ * store and refuses every action and send, `fake` uses made-up data throughout.
+ */
+export type ServerMode = "live" | "readonly" | "fake";
+
 export const LOOPBACK_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 4773;
 
@@ -25,6 +34,7 @@ export class ServerConfig extends Context.Service<
       readonly send: AdapterKind;
       readonly engine: AdapterKind;
     };
+    readonly scripting: ScriptingBackend;
     /** How often the fake store receives a new message. Zero turns arrivals off. */
     readonly fakeArrivalInterval: Duration.Duration;
   }
@@ -36,7 +46,18 @@ const adapterKind = (name: string, fallback: AdapterKind) =>
 const readConfig = Effect.fn("ServerConfig.read")(function* (
   bootstrap: ServerBootstrap | undefined,
 ) {
-  const defaultAdapter = yield* adapterKind("MAILBRIDGE_ADAPTER", "fake");
+  const mode = yield* Config.Literals(["live", "readonly", "fake"], "MAILBRIDGE_MODE").pipe(
+    Config.withDefault<ServerMode>("live"),
+  );
+  const defaultAdapter = yield* adapterKind(
+    "MAILBRIDGE_ADAPTER",
+    mode === "fake" ? "fake" : "real",
+  );
+  const configuredScripting = yield* Config.Literals(
+    ["real", "recording", "readonly"],
+    "MAILBRIDGE_SCRIPTING",
+  ).pipe(Config.withDefault<ScriptingBackend>("real"));
+  const scripting: ScriptingBackend = mode === "readonly" ? "readonly" : configuredScripting;
   const port =
     bootstrap?.port ??
     (yield* Config.Port("MAILBRIDGE_PORT").pipe(Config.withDefault(DEFAULT_PORT)));
@@ -57,6 +78,7 @@ const readConfig = Effect.fn("ServerConfig.read")(function* (
       send: yield* adapterKind("MAILBRIDGE_SEND_ADAPTER", defaultAdapter),
       engine: yield* adapterKind("MAILBRIDGE_ENGINE_ADAPTER", defaultAdapter),
     },
+    scripting,
     fakeArrivalInterval: Duration.seconds(Math.max(0, arrivalSeconds)),
   });
 });

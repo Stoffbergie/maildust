@@ -1,5 +1,6 @@
 import {
   MailboxNotFoundError,
+  MailControllerUnavailableError,
   type MailboxId,
   type MailboxRole,
   type MessageAction,
@@ -10,6 +11,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as ServerConfig from "../config.ts";
 import * as FakeMailData from "../fake/FakeMailData.ts";
 import { type FakeMailState, type FakeMessage, findMessage, makeRowId } from "../fake/fakeSeed.ts";
 import * as MailController from "./MailController.ts";
@@ -93,7 +95,7 @@ function applyAction(
     if (target === "otherAccount" || target === "none") {
       return { _tag: "failed", ref, reason: "rejected" };
     }
-    if (target === current.summary.mailboxId) {
+    if (target === current.summary.mailboxId && current.summary.labels.length === 0) {
       return { _tag: "applied", ref, message: current.summary };
     }
     const moved: FakeMessage = {
@@ -113,11 +115,15 @@ function applyAction(
 
 const make = Effect.gen(function* () {
   const data = yield* FakeMailData.FakeMailData;
+  const config = yield* ServerConfig.ServerConfig;
 
   const apply = Effect.fn("MailControllerFake.apply")(function* (
     input: Parameters<MailController.MailController["Service"]["apply"]>[0],
   ) {
     const action = input.action;
+    if (config.scripting === "readonly") {
+      return yield* new MailControllerUnavailableError({ reason: "readOnly" });
+    }
     if (action._tag === "move") {
       const state = yield* data.read;
       if (!state.mailboxes.some((mailbox) => mailbox.id === action.mailboxId)) {

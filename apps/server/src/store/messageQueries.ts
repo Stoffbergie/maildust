@@ -1,7 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Statement parameters are node:sqlite values.
 import type { SQLInputValue } from "node:sqlite";
 
-import type { ListScope, MailboxRole, MessagePage, SearchField } from "@mailbridge/contracts";
+import type {
+  ListScope,
+  MailboxRole,
+  MessagePage,
+  ScopeCounts,
+  SearchField,
+} from "@mailbridge/contracts";
 
 import type { CatalogMailbox, MailboxCatalog } from "./mailboxCatalog.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
@@ -234,6 +240,28 @@ function toPage(
     nextCursor: hasMore
       ? encodeCursor(numberColumn(last, "receivedAt"), numberColumn(last, "rowId"))
       : null,
+  };
+}
+
+/** The Flagged and Unread lists' sizes, counted with the same filters those lists use. */
+export function scopeCounts(store: OpenMailStore, catalog: MailboxCatalog): ScopeCounts {
+  const eligible = idList(eligibleForFlaggedAndUnread(catalog, undefined));
+  if (eligible === "") return { flagged: 0, unread: 0 };
+  const flagged = store
+    .statement(
+      `SELECT count(*) AS n FROM messages INDEXED BY messages_flagged_index
+       WHERE flagged = 1 AND deleted = 0 AND mailbox IN (${eligible})`,
+    )
+    .get();
+  const unread = store
+    .statement(
+      `SELECT count(*) AS n FROM messages INDEXED BY messages_read_deleted_global_message_id_mailbox_read0_deleted0_index
+       WHERE read = 0 AND deleted = 0 AND mailbox IN (${eligible})`,
+    )
+    .get();
+  return {
+    flagged: flagged === undefined ? 0 : numberColumn(flagged, "n"),
+    unread: unread === undefined ? 0 : numberColumn(unread, "n"),
   };
 }
 

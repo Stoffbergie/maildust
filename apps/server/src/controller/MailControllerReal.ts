@@ -1,5 +1,6 @@
 import {
   MailboxNotFoundError,
+  MailControllerUnavailableError,
   type Account,
   type Mailbox,
   type MailboxId,
@@ -34,6 +35,8 @@ const SCRIPT_BASE_TIMEOUT_MILLIS = 10_000;
 const SCRIPT_TIMEOUT_PER_MESSAGE_MILLIS = 1_000;
 const CONFIRM_TIMEOUT_MILLIS = 2_000;
 const CONFIRM_POLL_INTERVAL = "25 millis";
+/** How long the first leg of a Gmail archive may take to show the message in Trash. */
+const GMAIL_TRASH_TIMEOUT_MILLIS = 5_000;
 
 type Action = MessageActionInput["action"];
 
@@ -44,13 +47,22 @@ interface PlannedMessage {
   readonly summary: MessageSummary;
   readonly source: Mailbox;
   readonly destination: Mailbox | null;
+  /** True for a Gmail archive, which passes through Trash. */
+  readonly twoMoves: boolean;
 }
 
 interface ScriptGroup {
   readonly source: Mailbox;
   readonly destination: Mailbox | null;
   readonly messages: Array<PlannedMessage>;
+  /** Set for a Gmail archive: the account's Trash, which the message passes through. */
+  readonly via: Mailbox | null;
 }
+
+type GroupResult = ReadonlyArray<{
+  readonly planned: PlannedMessage;
+  readonly result: MessageActionFailureReason | "sent";
+}>;
 
 function isInMailbox(summary: MessageSummary, mailboxId: MailboxId): boolean {
   return summary.mailboxId === mailboxId || summary.labels.includes(mailboxId);
@@ -61,18 +73,22 @@ function isMove(action: Action): boolean {
 }
 
 /**
- * The mailbox a message's script goes through. When the message is still in the mailbox the
- * client acted in, use that one: it is where the user saw it, and for Gmail, whose store keeps
- * every message in `[Gmail]/All Mail` with Inbox and the rest as labels, the label mailbox both
- * answers far faster than All Mail and decides which label a move takes away. Otherwise use the
- * mailbox the store files the message in.
+ * The mailbox a message's script goes through. Gmail's store keeps every message in
+ * `[Gmail]/All Mail` with Inbox and the rest as labels, and a label mailbox both answers far faster
+ * than All Mail and decides which label a move takes away. So: the label the client acted in when
+ * the message carries it, else the message's Inbox label when it has one, else the mailbox the
+ * store files it in.
  */
 function sourceMailboxFor(
   ref: MessageRef,
   summary: MessageSummary,
   mailboxes: ReadonlyMap<MailboxId, Mailbox>,
 ): Mailbox | undefined {
-  if (isInMailbox(summary, ref.mailboxId)) return mailboxes.get(ref.mailboxId);
+  if (summary.labels.includes(ref.mailboxId)) return mailboxes.get(ref.mailboxId);
+  for (const labelId of summary.labels) {
+    const label = mailboxes.get(labelId);
+    if (label?.role === "inbox") return label;
+  }
   return mailboxes.get(summary.mailboxId);
 }
 
@@ -119,12 +135,22 @@ function destinationFor(
   }
 }
 
+function isGmailAccount(
+  accountId: Mailbox["accountId"],
+  accounts: ReadonlyArray<Account>,
+): boolean {
+  return accounts.some((account) => account.id === accountId && account.kind === "gmail");
+}
+
 function toScriptMailbox(mailbox: Mailbox, accounts: ReadonlyArray<Account>): ScriptMailbox {
   const account = accounts.find((candidate) => candidate.id === mailbox.accountId);
   return { accountId: mailbox.accountId, path: mailbox.path, isLocal: account?.kind === "local" };
 }
 
-/** Whether the store now shows what the action asked for. */
+/**
+ * Whether the store now shows what the action asked for. A move into a Gmail label from the
+ * mailbox the message is stored in adds the label and leaves it stored there, so it counts.
+ */
 function isSettled(action: Action, planned: PlannedMessage, now: MessageSummary): boolean {
   switch (action._tag) {
     case "markRead":
@@ -139,7 +165,9 @@ function isSettled(action: Action, planned: PlannedMessage, now: MessageSummary)
     case "archive":
     case "move": {
       if (planned.destination === null) return false;
-      return isInMailbox(now, planned.destination.id) && !isInMailbox(now, planned.source.id);
+      if (!isInMailbox(now, planned.destination.id)) return false;
+      if (!isInMailbox(now, planned.source.id)) return true;
+      return now.mailboxId === planned.source.id && now.mailboxId !== planned.destination.id;
     }
   }
 }
@@ -170,22 +198,25 @@ const make = Effect.gen(function* () {
   const scripting = yield* MailScripting;
   const engine = yield* MailEngine.MailEngine;
 
-  const runGroup = Effect.fn("MailControllerReal.runGroup")(function* (
-    action: Action,
-    group: ScriptGroup,
-    accounts: ReadonlyArray<Account>,
-  ) {
+  /** Runs one action script over messages in one mailbox and reads back one result per message. */
+  const runScript = Effect.fn("MailControllerReal.runScript")(function* (options: {
+    readonly action: Action["_tag"];
+    readonly source: Mailbox;
+    readonly destination: Mailbox | null;
+    readonly messageIds: ReadonlyArray<string>;
+    readonly accounts: ReadonlyArray<Account>;
+  }) {
     const script = messageActionScript({
-      action: action._tag,
-      source: toScriptMailbox(group.source, accounts),
-      messageIds: group.messages.map((planned) => planned.summary.id),
+      action: options.action,
+      source: toScriptMailbox(options.source, options.accounts),
+      messageIds: options.messageIds,
       destination:
-        group.destination === null || action._tag === "trash"
+        options.destination === null || options.action === "trash"
           ? null
-          : toScriptMailbox(group.destination, accounts),
+          : toScriptMailbox(options.destination, options.accounts),
     });
     const timeoutMillis =
-      SCRIPT_BASE_TIMEOUT_MILLIS + SCRIPT_TIMEOUT_PER_MESSAGE_MILLIS * group.messages.length;
+      SCRIPT_BASE_TIMEOUT_MILLIS + SCRIPT_TIMEOUT_PER_MESSAGE_MILLIS * options.messageIds.length;
     const reply = yield* scripting.run(script, { timeoutMillis });
     const lines = reply.split("\n");
     const fatal = fatalLineError(lines);
@@ -196,10 +227,107 @@ const make = Effect.gen(function* () {
         errorNumber: fatal,
       });
     }
-    return group.messages.map((planned, position) => ({
+    return options.messageIds.map((_messageId, position) => outcomeForLine(lines[position]));
+  });
+
+  const runGroup = Effect.fn("MailControllerReal.runGroup")(function* (
+    action: Action,
+    group: ScriptGroup,
+    accounts: ReadonlyArray<Account>,
+  ) {
+    const results = yield* runScript({
+      action: action._tag,
+      source: group.source,
+      destination: group.destination,
+      messageIds: group.messages.map((planned) => planned.summary.id),
+      accounts,
+    });
+    const groupResult: GroupResult = group.messages.map((planned, position) => ({
       planned,
-      result: outcomeForLine(lines[position]),
+      result: results[position] ?? "rejected",
     }));
+    return groupResult;
+  });
+
+  /** Waits until the store shows each message in `mailbox`, and returns it as it is there. */
+  const awaitIn = Effect.fn("MailControllerReal.awaitIn")(function* (
+    planned: ReadonlyArray<PlannedMessage>,
+    mailbox: Mailbox,
+    timeoutMillis: number,
+  ) {
+    const found = new Map<number, MessageSummary>();
+    const deadline = (yield* Clock.currentTimeMillis) + timeoutMillis;
+    for (;;) {
+      const pending = planned.filter((entry) => !found.has(entry.index));
+      if (pending.length === 0) break;
+      const lookups = pending.map((entry) => ({ ...entry.ref, mailboxId: mailbox.id }));
+      const resolved = yield* store.resolveMessages(lookups);
+      pending.forEach((entry, position) => {
+        const now = resolved[position] ?? Option.none();
+        if (Option.isSome(now) && now.value.mailboxId === mailbox.id) {
+          found.set(entry.index, now.value);
+        }
+      });
+      if ((yield* Clock.currentTimeMillis) >= deadline) break;
+      yield* Effect.sleep(CONFIRM_POLL_INTERVAL);
+    }
+    return found;
+  });
+
+  /**
+   * Archives Gmail messages the one way Mail can: a move to `[Gmail]/All Mail` keeps the Inbox
+   * label, so each message moves to the account's Trash first and from there to All Mail. Its id
+   * changes at both steps; the Trash copy is found again by key. It loses its other labels too.
+   */
+  const archiveGmailGroup = Effect.fn("MailControllerReal.archiveGmailGroup")(function* (
+    group: ScriptGroup,
+    trash: Mailbox,
+    accounts: ReadonlyArray<Account>,
+  ) {
+    const outcomes = new Map<number, MessageActionFailureReason | "sent">();
+    const toTrash = yield* runScript({
+      action: "move",
+      source: group.source,
+      destination: trash,
+      messageIds: group.messages.map((planned) => planned.summary.id),
+      accounts,
+    });
+    const inTrash: Array<PlannedMessage> = [];
+    group.messages.forEach((planned, position) => {
+      const result = toTrash[position] ?? "rejected";
+      if (result === "sent") inTrash.push(planned);
+      else outcomes.set(planned.index, result);
+    });
+    const trashCopies = yield* awaitIn(inTrash, trash, GMAIL_TRASH_TIMEOUT_MILLIS);
+    const movable = inTrash.filter((planned) => trashCopies.has(planned.index));
+    for (const planned of inTrash) {
+      if (trashCopies.has(planned.index)) continue;
+      yield* Effect.logWarning("A Gmail message moved to Trash for archiving was not found there.");
+      outcomes.set(planned.index, "timedOut");
+    }
+    if (movable.length > 0 && group.destination !== null) {
+      const toAllMail = yield* runScript({
+        action: "move",
+        source: trash,
+        destination: group.destination,
+        messageIds: movable.map(
+          (planned) => trashCopies.get(planned.index)?.id ?? planned.summary.id,
+        ),
+        accounts,
+      });
+      for (const [position, planned] of movable.entries()) {
+        const result = toAllMail[position] ?? "rejected";
+        if (result !== "sent") {
+          yield* Effect.logWarning("A Gmail message being archived was left in Trash.");
+        }
+        outcomes.set(planned.index, result);
+      }
+    }
+    const groupResult: GroupResult = group.messages.map((planned) => ({
+      planned,
+      result: outcomes.get(planned.index) ?? "rejected",
+    }));
+    return groupResult;
   });
 
   const confirm = Effect.fn("MailControllerReal.confirm")(function* (
@@ -233,7 +361,9 @@ const make = Effect.gen(function* () {
       if (confirmed.has(planned.index)) continue;
       const now = lastSeen.get(planned.index) ?? Option.none();
       const leftSource =
-        isMove(action) && (Option.isNone(now) || !isInMailbox(now.value, planned.source.id));
+        isMove(action) &&
+        !planned.twoMoves &&
+        (Option.isNone(now) || !isInMailbox(now.value, planned.source.id));
       if (leftSource) {
         confirmed.set(planned.index, { _tag: "applied", ref: planned.ref, message: null });
         continue;
@@ -245,6 +375,8 @@ const make = Effect.gen(function* () {
 
   const apply = Effect.fn("MailControllerReal.apply")(function* (input: MessageActionInput) {
     const action = input.action;
+    if (scripting.readOnly)
+      return yield* new MailControllerUnavailableError({ reason: "readOnly" });
     const mailboxList = yield* store.listMailboxes;
     const mailboxes = new Map(mailboxList.map((mailbox) => [mailbox.id, mailbox]));
     if (action._tag === "move" && !mailboxes.has(action.mailboxId)) {
@@ -277,9 +409,27 @@ const make = Effect.gen(function* () {
         outcomes.set(index, { _tag: "applied", ref, message: summary });
         return;
       }
+      const needsTwoMoves =
+        action._tag === "archive" &&
+        summary.labels.length > 0 &&
+        isGmailAccount(summary.accountId, accounts);
+      const via = needsTwoMoves
+        ? (mailboxWithRole(mailboxes, summary.accountId, "trash") ?? null)
+        : null;
+      if (needsTwoMoves && via === null) {
+        outcomes.set(index, { _tag: "failed", ref, reason: "rejected" });
+        return;
+      }
       const groupKey = `${source.id}\u0000${target?.id ?? ""}`;
-      const group = groups.get(groupKey) ?? { source, destination: target, messages: [] };
-      group.messages.push({ index, ref, summary, source, destination: target });
+      const group = groups.get(groupKey) ?? { source, destination: target, messages: [], via };
+      group.messages.push({
+        index,
+        ref,
+        summary,
+        source,
+        destination: target,
+        twoMoves: via !== null,
+      });
       groups.set(groupKey, group);
     });
 
@@ -287,7 +437,11 @@ const make = Effect.gen(function* () {
 
     const sent: Array<PlannedMessage> = [];
     for (const group of groups.values()) {
-      const results = yield* runGroup(action, group, accounts).pipe(
+      const run =
+        group.via === null
+          ? runGroup(action, group, accounts)
+          : archiveGmailGroup(group, group.via, accounts);
+      const results = yield* run.pipe(
         Effect.catchTag("MailScriptError", (error) => {
           if (error.reason === "timedOut" || error.reason === "scriptFailed") {
             const reason: MessageActionFailureReason =

@@ -85,6 +85,8 @@ function references(draft: Draft): ReadonlyArray<string> {
  */
 export const buildMessage = Effect.fn("buildMessage")(function* (options: {
   readonly draft: Draft;
+  /** The account's sender name; the From header is `Name <address>` when there is one. */
+  readonly fromName: string | null;
   readonly messageId: string;
   readonly date: Date;
 }) {
@@ -92,7 +94,7 @@ export const buildMessage = Effect.fn("buildMessage")(function* (options: {
   const recipients = draftRecipients(draft);
   const threading = references(draft);
   const composer = new MailComposer({
-    from: draft.fromAddress,
+    from: headerAddress({ name: options.fromName, address: draft.fromAddress }),
     to: recipients.to.map(headerAddress),
     cc: recipients.cc.length === 0 ? undefined : recipients.cc.map(headerAddress),
     subject: draft.subject,

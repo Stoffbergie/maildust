@@ -23,6 +23,8 @@ export interface FakeAttachment {
 
 export interface FakeMessage {
   readonly summary: MessageSummary;
+  /** False for a message Mail has indexed but whose body it has not downloaded yet. */
+  readonly bodyDownloaded: boolean;
   readonly sentAt: string;
   readonly to: ReadonlyArray<Address>;
   readonly cc: ReadonlyArray<Address>;
@@ -34,6 +36,9 @@ export interface FakeMessage {
 }
 
 export type FakeMailbox = Omit<Mailbox, "unreadCount" | "totalCount">;
+
+/** What the real store reports for a sender with no address, so the fake has the same shape. */
+export const UNKNOWN_SENDER_ADDRESS = "unknown";
 
 export interface FakeMailState {
   readonly accounts: ReadonlyArray<Account>;
@@ -60,6 +65,7 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
       name: "Personal",
       kind: "gmail",
       addresses: ["alex.rivera@example.com"],
+      fullName: "Alex Rivera",
     },
     mailboxes: [
       { path: ["INBOX"], role: "inbox" },
@@ -78,6 +84,7 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
       name: "Work",
       kind: "exchange",
       addresses: ["a.rivera@example.net"],
+      fullName: "Alex Rivera",
     },
     mailboxes: [
       { path: ["Inbox"], role: "inbox" },
@@ -96,6 +103,7 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
       name: "iCloud",
       kind: "icloud",
       addresses: ["alex@example.org"],
+      fullName: null,
     },
     mailboxes: [
       { path: ["INBOX"], role: "inbox" },
@@ -121,6 +129,7 @@ const SENDERS: ReadonlyArray<Address> = [
   { name: "Riverside Climbing", address: "hello@riverside.example" },
   { name: "Sam Whitaker", address: "sam.w@example.org" },
   { name: null, address: "noreply@utilities.example" },
+  { name: "Mail Delivery System", address: UNKNOWN_SENDER_ADDRESS },
 ];
 
 const TOPICS: ReadonlyArray<{ readonly subject: string; readonly body: string }> = [
@@ -266,6 +275,8 @@ interface MessageDraft {
   readonly isFlagged: boolean;
   readonly attachmentCount: number;
   readonly attachmentsDownloaded: boolean;
+  readonly bodyDownloaded?: boolean;
+  readonly extraHtml?: string | undefined;
 }
 
 function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
@@ -291,8 +302,9 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
   const greeting = draft.to[0]?.name?.split(" ")[0] ?? "there";
   const signature = draft.from.name ?? draft.from.address;
   const text = `Hi ${greeting},\n\n${draft.body}\n\nThanks,\n${signature}`;
-  const html = `<p>Hi ${escapeHtml(greeting)},</p><p>${escapeHtml(draft.body)}</p><p>Thanks,<br>${escapeHtml(signature)}</p>`;
+  const html = `<p>Hi ${escapeHtml(greeting)},</p><p>${escapeHtml(draft.body)}</p><p>Thanks,<br>${escapeHtml(signature)}</p>${draft.extraHtml ?? ""}`;
   return {
+    bodyDownloaded: draft.bodyDownloaded ?? true,
     summary: {
       id: MessageId.make(String(draft.rowId)),
       key,
@@ -323,8 +335,47 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
   };
 }
 
+function extraHtmlFor(isInbox: boolean, index: number): string | undefined {
+  if (!isInbox) return undefined;
+  if (index === 1) return REMOTE_IMAGE_HTML;
+  if (index === 9) return largeHtml();
+  return undefined;
+}
+
 function ownAddress(account: Account): Address {
   return { name: "Alex Rivera", address: account.addresses[0] ?? "alex@example.com" };
+}
+
+/** Roles Gmail keeps as real folders; every other Gmail mailbox is a label over All Mail. */
+const GMAIL_STORAGE_ROLES = new Set<MailboxRole>(["archive", "trash", "junk", "drafts"]);
+
+/**
+ * Where a message filed under `mailbox` is stored, the way Mail's store keeps it: a Gmail message
+ * lives in All Mail and carries Inbox, Sent and user labels as labels.
+ */
+export function placementIn(
+  state: Pick<FakeMailState, "accounts" | "mailboxes">,
+  mailbox: FakeMailbox,
+): { readonly mailboxId: MailboxId; readonly labels: ReadonlyArray<MailboxId> } {
+  const account = state.accounts.find((candidate) => candidate.id === mailbox.accountId);
+  if (account?.kind !== "gmail" || GMAIL_STORAGE_ROLES.has(mailbox.role)) {
+    return { mailboxId: mailbox.id, labels: [] };
+  }
+  const allMail = state.mailboxes.find(
+    (candidate) => candidate.accountId === mailbox.accountId && candidate.role === "archive",
+  );
+  if (allMail === undefined) return { mailboxId: mailbox.id, labels: [] };
+  return { mailboxId: allMail.id, labels: [mailbox.id] };
+}
+
+const REMOTE_IMAGE_HTML =
+  '<p><img src="https://images.example/newsletter/banner.png" alt="Banner" width="600" height="200"></p><table><tr><td style="background-image:url(https://images.example/newsletter/tile.png)">Weekly picks</td></tr></table>';
+
+/** A newsletter-sized body, about 2 MB of HTML, to keep large messages honest. */
+function largeHtml(): string {
+  const row =
+    '<tr><td style="padding:8px;border-bottom:1px solid #eee">Item</td><td style="padding:8px;text-align:right">12.00</td></tr>';
+  return `<table width="100%">${row.repeat(16_000)}</table>`;
 }
 
 /** Builds the made-up mailbox: three accounts, their mailboxes and a few hundred messages. */
@@ -369,15 +420,19 @@ export function makeFakeSeed(nowMillis: number): FakeMailState {
         const conversationKey: string =
           previous === null ? `conv-${account.id}-${rowId}` : previous.key;
         const inReplyTo = previous === null ? null : previous.lastKey;
-        const labels =
+        const placement = placementIn({ accounts, mailboxes }, mailbox);
+        const extraLabel =
           account.kind === "gmail" && mailbox.role === "inbox" && random.chance(0.1)
             ? [random.pick(otherMailboxes).id]
             : [];
+        const storage =
+          mailboxes.find((candidate) => candidate.id === placement.mailboxId) ?? mailbox;
+        const isInbox = mailbox.role === "inbox";
         const message = buildMessage(random, {
           rowId,
           account,
-          mailbox,
-          labels,
+          mailbox: storage,
+          labels: [...placement.labels, ...extraLabel],
           from,
           to,
           subject,
@@ -389,6 +444,8 @@ export function makeFakeSeed(nowMillis: number): FakeMailState {
           isFlagged: random.chance(0.06),
           attachmentCount: random.chance(0.15) ? 1 + Math.floor(random.next() * 2) : 0,
           attachmentsDownloaded: random.chance(0.85),
+          bodyDownloaded: !(isInbox && index === 3),
+          extraHtml: extraHtmlFor(isInbox, index),
         });
         messages.set(message.summary.id, message);
         thread = {
@@ -415,11 +472,14 @@ export function makeArrival(
     state.accounts.find((candidate) => candidate.id === mailbox.accountId) ?? state.accounts[0];
   const topic = random.pick(TOPICS);
   const rowId = state.nextRowId;
+  const placement = placementIn(state, mailbox);
+  const storage =
+    state.mailboxes.find((candidate) => candidate.id === placement.mailboxId) ?? mailbox;
   const message = buildMessage(random, {
     rowId,
     account: account as Account,
-    mailbox,
-    labels: [],
+    mailbox: storage,
+    labels: placement.labels,
     from: random.pick(SENDERS),
     to: [ownAddress(account as Account)],
     subject: topic.subject,

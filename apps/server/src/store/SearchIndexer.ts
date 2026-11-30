@@ -1,9 +1,11 @@
+import type { SearchIndexStatus } from "@mailbridge/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 
 import {
@@ -20,7 +22,9 @@ import { idsParameter, makeSnippet, numberColumn, type SqlRow } from "./messageR
 const BATCH_SIZE = 25;
 const MAX_INDEXED_CHARACTERS = 100_000;
 const MAX_IMMEDIATE_MESSAGES = 50;
-const PAUSE_BETWEEN_BATCHES = Duration.millis(2);
+const MIN_PAUSE_BETWEEN_BATCHES_MILLIS = 2;
+const UNAVAILABLE_STATUS: SearchIndexStatus = { state: "unavailable", indexed: 0, total: 0 };
+const BATCHES_PER_PROGRESS_COUNT = 20;
 const SWEEP_INTERVAL = Duration.minutes(10);
 const UNAVAILABLE_RETRY = Duration.seconds(10);
 
@@ -58,6 +62,8 @@ export class SearchIndexer extends Context.Service<
      * Returns the ones whose message file Mail has not written yet.
      */
     readonly indexNow: (rowIds: ReadonlyArray<number>) => Effect.Effect<ReadonlyArray<number>>;
+    /** How far the background build is. */
+    readonly status: Effect.Effect<SearchIndexStatus>;
   }
 >()("@mailbridge/server/store/SearchIndexer") {}
 
@@ -102,6 +108,31 @@ const make = Effect.gen(function* () {
   const database = yield* MailStoreDatabase.MailStoreDatabase;
   const fileSystem = yield* FileSystem.FileSystem;
   const writes = yield* Semaphore.make(1);
+  const progress = yield* Ref.make<SearchIndexStatus>({ state: "building", indexed: 0, total: 0 });
+
+  const countProgress = (state: SearchIndexStatus["state"]) =>
+    database
+      .use((store) => {
+        const total = store
+          .statement(
+            "SELECT count(*) AS n FROM messages INDEXED BY messages_deleted_date_received_index WHERE deleted = 0",
+          )
+          .get();
+        const indexed = store
+          .statement(
+            `SELECT count(*) AS n FROM search.documents WHERE state != ${DocumentState.fileMissing}`,
+          )
+          .get();
+        const totalCount = total === undefined ? 0 : numberColumn(total, "n");
+        const indexedCount = indexed === undefined ? 0 : numberColumn(indexed, "n");
+        const status: SearchIndexStatus = {
+          state,
+          indexed: Math.min(indexedCount, totalCount),
+          total: totalCount,
+        };
+        return status;
+      })
+      .pipe(Effect.flatMap((status) => Ref.set(progress, status)));
 
   const readDocument = Effect.fn("SearchIndexer.readDocument")(function* (message: PendingMessage) {
     const located = yield* database.use((store) => {
@@ -222,20 +253,34 @@ const make = Effect.gen(function* () {
     return orphans.length;
   });
 
+  /**
+   * One sweep, newest first. After each batch it rests as long as the batch took, so a first build
+   * of a large mailbox uses at most about half of one core.
+   */
   const runPass = Effect.gen(function* () {
     const startedAt = yield* Clock.currentTimeMillis;
+    const previous = yield* Ref.get(progress);
+    yield* countProgress(previous.state === "ready" ? "ready" : "building");
     let after: PendingMessage | null = null;
     let indexed = 0;
+    let batches = 0;
     while (true) {
+      const batchStartedAt = yield* Clock.currentTimeMillis;
       const batch: ReadonlyArray<PendingMessage> = yield* nextBatch(after);
       const last = batch.at(-1);
       if (last === undefined) break;
-      yield* indexMessages(batch);
-      indexed += batch.length;
+      const withoutFile = yield* indexMessages(batch);
+      indexed += batch.length - withoutFile.length;
+      batches += 1;
       after = last;
-      yield* Effect.sleep(PAUSE_BETWEEN_BATCHES);
+      if (batches % BATCHES_PER_PROGRESS_COUNT === 0 && indexed > 0) {
+        yield* countProgress("building");
+      }
+      const batchMillis = (yield* Clock.currentTimeMillis) - batchStartedAt;
+      yield* Effect.sleep(Duration.millis(Math.max(MIN_PAUSE_BETWEEN_BATCHES_MILLIS, batchMillis)));
     }
     const removed = yield* writes.withPermits(1)(removeOrphans);
+    yield* countProgress("ready");
     const finishedAt = yield* Clock.currentTimeMillis;
     if (indexed > 0 || removed > 0) {
       yield* Effect.logInfo("Search index pass finished", {
@@ -248,7 +293,10 @@ const make = Effect.gen(function* () {
 
   yield* runPass.pipe(
     Effect.andThen(Effect.sleep(SWEEP_INTERVAL)),
-    Effect.catchTags({ MailStoreUnavailableError: () => Effect.sleep(UNAVAILABLE_RETRY) }),
+    Effect.catchTags({
+      MailStoreUnavailableError: () =>
+        Ref.set(progress, UNAVAILABLE_STATUS).pipe(Effect.andThen(Effect.sleep(UNAVAILABLE_RETRY))),
+    }),
     Effect.forever,
     Effect.forkScoped,
   );
@@ -268,6 +316,7 @@ const make = Effect.gen(function* () {
   });
 
   return SearchIndexer.of({
+    status: Ref.get(progress),
     indexNow: Effect.fn("SearchIndexer.indexNowIfReadable")((rowIds: ReadonlyArray<number>) =>
       indexNow(rowIds).pipe(
         Effect.catchTags({ MailStoreUnavailableError: () => Effect.succeed([]) }),

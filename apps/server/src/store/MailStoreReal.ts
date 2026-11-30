@@ -49,6 +49,7 @@ import {
   rowById,
   rowsByGlobalId,
   rowsByMessageIdHash,
+  scopeCounts,
   searchPage,
   type PageRequest,
 } from "./messageQueries.ts";
@@ -63,6 +64,8 @@ import {
   toSummary,
   type SqlRow,
 } from "./messageRows.ts";
+import * as SearchIndexer from "./SearchIndexer.ts";
+import { readSentIdentities, type SentIdentity } from "./sentIdentities.ts";
 
 const ALL_SEARCH_FIELDS: ReadonlyArray<SearchField> = ["subject", "sender", "body"];
 const ACCOUNTS_CACHE_MILLIS = 5 * 60 * 1000;
@@ -77,6 +80,21 @@ interface LocatedMessage {
   readonly sentAtSeconds: number | null;
 }
 
+/** Every row of a message in a visible mailbox, found by its key. */
+function visibleRowsByKey(store: OpenMailStore, key: MessageRef["key"]): ReadonlyArray<SqlRow> {
+  const lookup = keyLookupFor(key);
+  const candidates =
+    lookup._tag === "messageId"
+      ? rowsByMessageIdHash(store, lookup.hash).filter((row) =>
+          headerMatches(textColumn(row, "messageIdHeader"), lookup),
+        )
+      : rowsByGlobalId(store, lookup.globalId);
+  const catalog = readCatalog(store);
+  return candidates.filter(
+    (row) => catalog.byRowId.get(numberColumn(row, "mailboxRowId"))?.visible === true,
+  );
+}
+
 /** Finds a message by id, or by its key when the id went stale because the message moved. */
 function findRow(store: OpenMailStore, ref: MessageRef): SqlRow | null {
   const byId = rowById(store, Number(ref.id));
@@ -87,17 +105,7 @@ function findRow(store: OpenMailStore, ref: MessageRef): SqlRow | null {
   ) {
     return byId;
   }
-  const lookup = keyLookupFor(ref.key);
-  const candidates =
-    lookup._tag === "messageId"
-      ? rowsByMessageIdHash(store, lookup.hash).filter((row) =>
-          headerMatches(textColumn(row, "messageIdHeader"), lookup),
-        )
-      : rowsByGlobalId(store, lookup.globalId);
-  const catalog = readCatalog(store);
-  const visible = candidates.filter(
-    (row) => catalog.byRowId.get(numberColumn(row, "mailboxRowId"))?.visible === true,
-  );
+  const visible = visibleRowsByKey(store, ref.key);
   const sameMailbox = visible.find(
     (row) => String(numberColumn(row, "mailboxRowId")) === ref.mailboxId,
   );
@@ -176,7 +184,7 @@ function detailFromIndex(store: OpenMailStore, located: LocatedMessage): Message
     bcc: [],
     replyTo: [],
     replyHeaders: { messageId: located.messageIdHeader, inReplyTo: null, references: [] },
-    body: { html: null, text: null },
+    body: { html: null, text: null, remoteImages: "none", isDownloaded: false },
     attachments,
   };
 }
@@ -222,30 +230,36 @@ const checkScope = Effect.fn("MailStoreReal.checkScope")(function* (
   }
 });
 
+interface AccountDetails {
+  readonly appleAccounts: ReadonlyMap<string, AppleAccount>;
+  readonly sentIdentities: ReadonlyMap<MessageSummary["accountId"], SentIdentity>;
+}
+
 const make = Effect.gen(function* () {
   const database = yield* MailStoreDatabase.MailStoreDatabase;
+  const indexer = yield* SearchIndexer.SearchIndexer;
   const fileSystem = yield* FileSystem.FileSystem;
   const home = yield* Config.String("HOME");
   const accountsDatabasePath = `${home}/Library/Accounts/Accounts4.sqlite`;
-  const appleAccountsCache = yield* Ref.make<{
+  const accountDetailsCache = yield* Ref.make<{
     readonly key: string;
     readonly readAtMillis: number;
-    readonly accounts: ReadonlyMap<string, AppleAccount>;
+    readonly details: AccountDetails;
   } | null>(null);
 
-  const appleAccountsFor = Effect.fn("MailStoreReal.appleAccountsFor")(function* (
+  const accountDetailsFor = Effect.fn("MailStoreReal.accountDetailsFor")(function* (
     catalog: MailboxCatalog,
   ) {
     const identifiers = catalog.accounts.map((account) => account.id);
     const key = identifiers.join(",");
     const now = yield* Clock.currentTimeMillis;
-    const cached = yield* Ref.get(appleAccountsCache);
+    const cached = yield* Ref.get(accountDetailsCache);
     if (
       cached !== null &&
       cached.key === key &&
       now - cached.readAtMillis < ACCOUNTS_CACHE_MILLIS
     ) {
-      return cached.accounts;
+      return cached.details;
     }
     const accounts = yield* Effect.try({
       try: () => readAppleAccounts(accountsDatabasePath, identifiers),
@@ -257,14 +271,25 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    yield* Ref.set(appleAccountsCache, { key, readAtMillis: now, accounts });
-    return accounts;
+    const knownAddresses = new Map(
+      catalog.accounts.map((account) => [account.id, accounts.get(account.id)?.addresses ?? []]),
+    );
+    const sentIdentities = yield* database.use((store) =>
+      readSentIdentities(store, catalog, knownAddresses),
+    );
+    const details: AccountDetails = { appleAccounts: accounts, sentIdentities };
+    yield* Ref.set(accountDetailsCache, { key, readAtMillis: now, details });
+    return details;
   });
 
   const listAccounts = Effect.gen(function* () {
     const catalog = yield* database.use(readCatalog);
-    const appleAccounts = yield* appleAccountsFor(catalog);
-    const accounts: ReadonlyArray<Account> = toAccounts(catalog, appleAccounts);
+    const details = yield* accountDetailsFor(catalog);
+    const accounts: ReadonlyArray<Account> = toAccounts(
+      catalog,
+      details.appleAccounts,
+      details.sentIdentities,
+    );
     return accounts;
   }).pipe(Effect.withSpan("MailStoreReal.listAccounts"));
 
@@ -294,11 +319,16 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const getMessageDetail = Effect.fn("MailStoreReal.getMessageDetail")(function* (ref: MessageRef) {
+  const getMessageDetail = Effect.fn("MailStoreReal.getMessageDetail")(function* (
+    ref: MessageRef,
+    options?: { readonly allowRemoteImages?: boolean },
+  ) {
     const located = yield* locateOrFail(ref);
     const parsed = yield* readParsed(located);
     if (parsed === null) return yield* database.use((store) => detailFromIndex(store, located));
-    const content = yield* messageContent(parsed);
+    const content = yield* messageContent(parsed, {
+      allowRemoteImages: options?.allowRemoteImages === true,
+    });
     const detail: MessageDetail = {
       summary: located.summary,
       sentAt: sentAtOf(located),
@@ -369,8 +399,18 @@ const make = Effect.gen(function* () {
         : [];
       return { conversationId: input.conversationId, messages };
     }),
+    countScopes: database
+      .use((store) => scopeCounts(store, readCatalog(store)))
+      .pipe(Effect.withSpan("MailStoreReal.countScopes")),
+    searchIndexStatus: indexer.status,
     getMessageDetail,
     getAttachment,
+    findMessagesByKey: Effect.fn("MailStoreReal.findMessagesByKey")(function* (key) {
+      return yield* database.use((store) => {
+        const catalog = readCatalog(store);
+        return visibleRowsByKey(store, key).map((row) => toSummary(row, catalog));
+      });
+    }),
     findImportedMailboxPath: Effect.fn("MailStoreReal.findImportedMailboxPath")(
       function* (mailboxName) {
         return yield* database.use((store) => {

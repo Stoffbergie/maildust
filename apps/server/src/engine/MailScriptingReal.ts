@@ -13,7 +13,10 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import type { AutomationAccess } from "@mailbridge/contracts";
+
 import {
+  AppleScriptErrorNumbers,
   MailScriptError,
   MailScripting,
   reasonForErrorNumber,
@@ -23,6 +26,42 @@ import {
 
 const DEFAULT_TIMEOUT_MILLIS = 30_000;
 const MAIL_BUNDLE_ID = "com.apple.mail";
+const AUTOMATION_RECHECK_MILLIS = 15_000;
+const AUTOMATION_CHECK_TIMEOUT = "5 seconds";
+const NO_ERROR = 0;
+
+/**
+ * Asks macOS whether this process may send Mail Apple events, without asking the user and without
+ * sending Mail an event: `AEDeterminePermissionToAutomateTarget` with `askUserIfNeeded` off.
+ * Prints the OSStatus it returns.
+ */
+const AUTOMATION_CHECK_SOURCE = String.raw`
+ObjC.import("Foundation");
+ObjC.bindFunction("AEDeterminePermissionToAutomateTarget", ["int", ["void *", "unsigned int", "unsigned int", "bool"]]);
+function run() {
+  const target = $.NSAppleEventDescriptor.descriptorWithBundleIdentifier("${MAIL_BUNDLE_ID}");
+  const anyEvent = 0x2a2a2a2a;
+  return String($.AEDeterminePermissionToAutomateTarget(target.aeDesc, anyEvent, anyEvent, false));
+}
+`;
+
+function automationAccessFor(status: number): AutomationAccess {
+  switch (status) {
+    case NO_ERROR:
+      return "allowed";
+    case AppleScriptErrorNumbers.eventNotPermitted:
+      return "denied";
+    case AppleScriptErrorNumbers.eventWouldRequireUserConsent:
+      return "notDetermined";
+    default:
+      return "unknown";
+  }
+}
+
+/** Whether a script's reply lines say Mail refused an Apple event for lack of permission. */
+function repliedNotPermitted(text: string): boolean {
+  return text.split("\n").includes(String(AppleScriptErrorNumbers.eventNotPermitted));
+}
 
 /**
  * A JavaScript for Automation program that stays running and executes one AppleScript per line
@@ -103,6 +142,17 @@ export function parseLaunchServicesInfo(output: string): MailProcessState {
   return { running, hidden: running && hidden };
 }
 
+/** Whether Mail runs and is hidden, asked of Launch Services with `lsappinfo`. Never an Apple event. */
+export const readMailProcessState = (spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
+  spawner.string(ChildProcess.make("lsappinfo", ["info", "-long", MAIL_BUNDLE_ID])).pipe(
+    Effect.map(parseLaunchServicesInfo),
+    Effect.catch((error) =>
+      Effect.logWarning("Could not read Mail's process state.", error).pipe(
+        Effect.as<MailProcessState>({ running: false, hidden: false }),
+      ),
+    ),
+  );
+
 const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const layerScope = yield* Effect.scope;
@@ -170,16 +220,12 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const processState = spawner
-    .string(ChildProcess.make("lsappinfo", ["info", "-long", MAIL_BUNDLE_ID]))
-    .pipe(
-      Effect.map(parseLaunchServicesInfo),
-      Effect.catch((error) =>
-        Effect.logWarning("Could not read Mail's process state.", error).pipe(
-          Effect.as<MailProcessState>({ running: false, hidden: false }),
-        ),
-      ),
-    );
+  const processState = readMailProcessState(spawner);
+  const observedAutomation = yield* Ref.make<AutomationAccess>("unknown");
+  const lastAutomationCheck = yield* Ref.make<{
+    readonly atMillis: number;
+    readonly access: AutomationAccess;
+  } | null>(null);
 
   const failure = (
     script: MailScript,
@@ -212,7 +258,13 @@ const make = Effect.gen(function* () {
     }
     const reply = outcome.value.value;
     yield* Effect.logDebug(`Mail script ${script.name} returned in ${elapsed} ms.`);
-    if (reply.ok) return reply.text;
+    if (reply.ok) {
+      yield* Ref.set(observedAutomation, repliedNotPermitted(reply.text) ? "denied" : "allowed");
+      return reply.text;
+    }
+    if (reply.number === AppleScriptErrorNumbers.eventNotPermitted) {
+      yield* Ref.set(observedAutomation, "denied");
+    }
     return yield* failure(script, reasonForErrorNumber(reply.number), reply.number);
   });
 
@@ -241,7 +293,46 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  return MailScripting.of({ run, processState, launchHidden });
+  const checkAutomation = spawner
+    .string(ChildProcess.make("osascript", ["-l", "JavaScript", "-e", AUTOMATION_CHECK_SOURCE]))
+    .pipe(
+      Effect.timeout(AUTOMATION_CHECK_TIMEOUT),
+      Effect.map((output) => {
+        const status = Number(output.trim());
+        if (output.trim() === "" || !Number.isInteger(status)) return "unknown";
+        return automationAccessFor(status);
+      }),
+      Effect.catch((error) =>
+        Effect.logWarning("Could not check Mail automation permission.", error).pipe(
+          Effect.as<AutomationAccess>("unknown"),
+        ),
+      ),
+    );
+
+  const automationAccess = Effect.gen(function* () {
+    const observed = yield* Ref.get(observedAutomation);
+    if (observed === "allowed") return observed;
+    const mailProcess = yield* processState;
+    if (!mailProcess.running) return observed;
+    const now = yield* Clock.currentTimeMillis;
+    const last = yield* Ref.get(lastAutomationCheck);
+    if (last !== null && now - last.atMillis < AUTOMATION_RECHECK_MILLIS) {
+      return last.access === "unknown" ? observed : last.access;
+    }
+    const checked = yield* checkAutomation;
+    yield* Ref.set(lastAutomationCheck, { atMillis: now, access: checked });
+    if (checked === "unknown") return observed;
+    if (checked === "allowed" || checked === "denied") yield* Ref.set(observedAutomation, checked);
+    return checked;
+  }).pipe(Effect.withSpan("MailScriptingReal.automationAccess"));
+
+  return MailScripting.of({
+    run,
+    processState,
+    launchHidden,
+    automationAccess,
+    readOnly: false,
+  });
 });
 
 /** Runs scripts against the real Apple Mail through one long-lived `osascript` worker. */

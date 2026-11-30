@@ -8,6 +8,7 @@ import {
 } from "@mailbridge/contracts";
 
 import type { AppleAccount } from "./appleAccounts.ts";
+import type { SentIdentity } from "./sentIdentities.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import { numberColumn, textColumn } from "./messageRows.ts";
 
@@ -91,7 +92,11 @@ export function parseMailboxUrl(url: string) {
   };
 }
 
-function roleFor(path: ReadonlyArray<string>): MailboxRole {
+/**
+ * A mailbox's role from its path. In a Gmail account only `INBOX` and the folders under the
+ * `[Gmail]` root have roles; a label the user named "Archive" or "Sent" is just a label.
+ */
+function roleFor(path: ReadonlyArray<string>, isGmail: boolean): MailboxRole {
   const lowered = path.map((segment) => segment.toLowerCase());
   const [first, second] = lowered;
   if (
@@ -102,8 +107,9 @@ function roleFor(path: ReadonlyArray<string>): MailboxRole {
   ) {
     return ROLE_BY_GMAIL_NAME[second] ?? "other";
   }
-  if (lowered.length === 1 && first !== undefined) return ROLE_BY_TOP_LEVEL_NAME[first] ?? "other";
-  return "other";
+  if (lowered.length !== 1 || first === undefined) return "other";
+  if (isGmail) return first === "inbox" ? "inbox" : "other";
+  return ROLE_BY_TOP_LEVEL_NAME[first] ?? "other";
 }
 
 const IMPORT_FOLDER = /^import(-\d+)?$/i;
@@ -127,8 +133,14 @@ export function buildCatalog(rows: ReadonlyArray<MailboxRow>): MailboxCatalog {
   const mailboxes: Array<CatalogMailbox> = [];
   const accounts: Array<{ id: AccountId; scheme: string }> = [];
   const seenAccounts = new Set<string>();
-  for (const row of rows) {
-    const parsed = parseMailboxUrl(row.url);
+  const parsedRows = rows.map((row) => ({ row, parsed: parseMailboxUrl(row.url) }));
+  const gmailAccounts = new Set<string>();
+  for (const { parsed } of parsedRows) {
+    if (parsed !== null && GMAIL_ROOTS.has((parsed.path[0] ?? "").toLowerCase())) {
+      gmailAccounts.add(parsed.accountId);
+    }
+  }
+  for (const { row, parsed } of parsedRows) {
     if (parsed === null || parsed.accountId === "") continue;
     const visible = isVisible(parsed.scheme, parsed.path);
     const accountId = AccountId.make(parsed.accountId);
@@ -142,7 +154,7 @@ export function buildCatalog(rows: ReadonlyArray<MailboxRow>): MailboxCatalog {
       accountId,
       scheme: parsed.scheme,
       path: parsed.path,
-      role: roleFor(parsed.path),
+      role: roleFor(parsed.path, gmailAccounts.has(parsed.accountId)),
       visible,
       sourceRowId: row.sourceRowId,
       totalCount: Math.max(0, row.totalCount - row.deletedCount),
@@ -168,16 +180,33 @@ export function toMailbox(mailbox: CatalogMailbox): Mailbox {
   };
 }
 
-function fallbackKind(catalog: MailboxCatalog, accountId: AccountId, scheme: string): AccountKind {
-  if (scheme === "local") return "local";
-  if (scheme === "ews") return "exchange";
-  const hasGmailRoot = catalog.mailboxes.some(
+function hasGmailRoot(catalog: MailboxCatalog, accountId: AccountId): boolean {
+  return catalog.mailboxes.some(
     (mailbox) =>
       mailbox.accountId === accountId && GMAIL_ROOTS.has((mailbox.path[0] ?? "").toLowerCase()),
   );
-  if (hasGmailRoot) return "gmail";
+}
+
+function fallbackKind(catalog: MailboxCatalog, accountId: AccountId, scheme: string): AccountKind {
+  if (scheme === "local") return "local";
+  if (scheme === "ews") return "exchange";
+  if (hasGmailRoot(catalog, accountId)) return "gmail";
   if (scheme === "imap") return "imap";
   return "other";
+}
+
+/**
+ * An account that keeps a `[Gmail]` folder behaves like Gmail, whatever macOS calls it: an IMAP
+ * account set up by hand for a Gmail address still archives the Gmail way.
+ */
+function kindOf(
+  catalog: MailboxCatalog,
+  entry: { readonly id: AccountId; readonly scheme: string },
+  known: AppleAccount | undefined,
+): AccountKind {
+  if (entry.scheme === "local") return "local";
+  if (hasGmailRoot(catalog, entry.id)) return "gmail";
+  return known?.kind ?? fallbackKind(catalog, entry.id, entry.scheme);
 }
 
 const FALLBACK_NAMES: Readonly<Record<AccountKind, string>> = {
@@ -192,18 +221,21 @@ const FALLBACK_NAMES: Readonly<Record<AccountKind, string>> = {
 export function toAccounts(
   catalog: MailboxCatalog,
   appleAccounts: ReadonlyMap<string, AppleAccount>,
+  sentIdentities: ReadonlyMap<AccountId, SentIdentity>,
 ): ReadonlyArray<Account> {
   return catalog.accounts.map((entry) => {
     const known = appleAccounts.get(entry.id);
-    const kind =
-      entry.scheme === "local"
-        ? "local"
-        : (known?.kind ?? fallbackKind(catalog, entry.id, entry.scheme));
+    const sent = sentIdentities.get(entry.id);
+    const kind = kindOf(catalog, entry, known);
+    const knownAddresses = known?.addresses ?? [];
+    const addresses =
+      knownAddresses.length > 0 || kind === "local" ? knownAddresses : (sent?.addresses ?? []);
     return {
       id: entry.id,
       name: known?.name ?? FALLBACK_NAMES[kind],
       kind,
-      addresses: known?.addresses ?? [],
+      addresses,
+      fullName: known?.fullName ?? sent?.fullName ?? null,
     };
   });
 }
