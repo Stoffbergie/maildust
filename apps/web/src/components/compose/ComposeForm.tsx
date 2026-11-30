@@ -59,7 +59,7 @@ function ConcernsStrip({ concerns }: { readonly concerns: ReadonlyArray<string> 
   return (
     <div
       role="alert"
-      className="flex shrink-0 flex-col gap-1 border-t border-composer-divider px-5 py-3"
+      className="flex shrink-0 flex-col gap-1 border-t border-composer-divider px-5 pt-3 pb-3"
       data-compose-concerns=""
     >
       {concerns.map((concern) => (

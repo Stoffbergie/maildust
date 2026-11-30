@@ -1,6 +1,7 @@
+import { Popover } from "@base-ui/react/popover";
 import type { Address } from "@mailbridge/contracts";
 import { XIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type * as React from "react";
 
 import { displayName, formatAddress, isValidAddress, parseAddressList } from "~/lib/addresses";
@@ -79,6 +80,7 @@ export function AddressField({
   const [highlight, setHighlight] = useState(0);
   const [focused, setFocused] = useState(false);
   const suggestions = usePeopleSuggestions(text, addresses, focused);
+  const anchor = useRef<HTMLDivElement>(null);
   const highlighted = suggestions[Math.min(highlight, suggestions.length - 1)];
 
   function add(next: ReadonlyArray<Address>) {
@@ -127,7 +129,7 @@ export function AddressField({
 
   return (
     <FieldRow label={label} wraps data-address-field={label}>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+      <div ref={anchor} className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
         {addresses.map((address, index) => (
           <RecipientChip
             key={address.address}
@@ -167,32 +169,45 @@ export function AddressField({
         {extra}
       </div>
       {trailing}
-      {suggestions.length > 0 ? (
-        <div
-          role="listbox"
-          className="absolute top-full left-[calc(var(--spacing-field-label)+32px)] z-20 mt-1 flex w-80 flex-col gap-0.5 rounded-popover border border-popover-border bg-popover p-1 shadow-popover"
-        >
-          {suggestions.map((suggestion) => (
-            <button
-              key={suggestion.address}
-              type="button"
-              role="option"
-              aria-selected={suggestion === highlighted}
-              onPointerDown={(event) => {
-                event.preventDefault();
-                add([suggestion]);
-              }}
-              className={cn(
-                "flex h-option w-full items-center gap-2 rounded-button pr-2.5 pl-3 text-left",
-                suggestion === highlighted && "bg-popover-chosen",
-              )}
+      <Popover.Root open={suggestions.length > 0} modal={false}>
+        <Popover.Portal>
+          <Popover.Positioner
+            anchor={anchor}
+            side="bottom"
+            align="start"
+            sideOffset={13}
+            className="z-[130]"
+          >
+            <Popover.Popup
+              initialFocus={false}
+              finalFocus={false}
+              role="listbox"
+              className="app-no-drag flex w-80 flex-col gap-0.5 rounded-popover border border-popover-border bg-popover p-1 shadow-popover outline-none"
+              data-address-suggestions={label}
             >
-              <span className="shrink-0 font-medium text-fg">{displayName(suggestion)}</span>
-              <span className="min-w-0 truncate text-icon">{suggestion.address}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion.address}
+                  type="button"
+                  role="option"
+                  aria-selected={suggestion === highlighted}
+                  onPointerDown={(event) => {
+                    event.preventDefault();
+                    add([suggestion]);
+                  }}
+                  className={cn(
+                    "flex h-option w-full items-center gap-2 rounded-button pr-2.5 pl-3 text-left",
+                    suggestion === highlighted && "bg-popover-chosen",
+                  )}
+                >
+                  <span className="shrink-0 font-medium text-fg">{displayName(suggestion)}</span>
+                  <span className="min-w-0 truncate text-icon">{suggestion.address}</span>
+                </button>
+              ))}
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
     </FieldRow>
   );
 }
