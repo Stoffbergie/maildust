@@ -615,6 +615,7 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
     `${signatures.value.signatures.length} signatures, ${signatures.value.accounts.filter((entry) => entry.selectedId !== null).length} accounts with one, ${signatures.ms.toFixed(1)} ms`,
   );
   yield* exerciseUnsubscribeOffers(client, unified.value.messages);
+  yield* exerciseInvites(client, mode);
 
   return { accounts: accounts.value, inbox, ref, changes, changeFiber };
 });
@@ -737,6 +738,62 @@ const exercisePeople = Effect.fn("probe.exercisePeople")(function* (
 });
 
 /** Which unified-inbox messages offer an unsubscribe, read from their detail. Nothing is acted on. */
+/** Rows flagged as invites carry a readable invite whose part opens as a calendar file. */
+const exerciseInvites = Effect.fn("probe.exerciseInvites")(function* (
+  client: MailClient,
+  mode: ProbeMode,
+) {
+  const page = yield* client[MAIL_METHODS.messagesList]({
+    scope: { _tag: "unifiedInbox" },
+    limit: 200,
+  });
+  const flagged = page.messages.filter((message) => message.hasInvite === true);
+  if (flagged.length === 0) {
+    if (mode === "fake") check("messages.list flags invites", false, "no row has an invite");
+    else skip("messages.detail reads calendar invites", "no invite among the newest 200 rows");
+    return;
+  }
+  const methods = new Set<string>();
+  let read = 0;
+  let wellFormed = true;
+  let opensAsCalendar = true;
+  let ownerMarked = false;
+  for (const message of flagged) {
+    const messageRef = { id: message.id, key: message.key, mailboxId: message.mailboxId };
+    const detail = yield* client[MAIL_METHODS.messagesDetail]({ message: messageRef });
+    const invite = detail.invite;
+    if (invite === undefined) continue;
+    read += 1;
+    methods.add(invite.method);
+    ownerMarked ||= invite.attendees.some((attendee) => attendee.isOwner);
+    const startIsTime = invite.allDay
+      ? /^\d{4}-\d{2}-\d{2}$/.test(invite.start)
+      : !Number.isNaN(Date.parse(invite.start));
+    wellFormed &&= startIsTime && invite.attachmentIds.includes(invite.attachmentId);
+    const part = yield* client[MAIL_METHODS.messagesAttachment]({
+      message: messageRef,
+      attachmentId: invite.attachmentId,
+    });
+    opensAsCalendar &&=
+      part.fileName.endsWith(".ics") &&
+      new TextDecoder().decode(part.data).includes("BEGIN:VCALENDAR");
+  }
+  const detailText = `${read} of ${flagged.length} flagged rows, ${[...methods].join(", ")}`;
+  if (mode === "fake") {
+    check(
+      "messages.detail reads a request, a cancellation and a reply",
+      read === flagged.length &&
+        ["request", "cancel", "reply"].every((method) => methods.has(method)),
+      detailText,
+    );
+    check("messages.detail marks the owner among invitees", ownerMarked);
+  } else {
+    check("messages.detail reads calendar invites", read > 0, detailText);
+  }
+  check("an invite's times and parts are well formed", wellFormed);
+  check("an invite's part opens as a calendar file", opensAsCalendar);
+});
+
 const exerciseUnsubscribeOffers = Effect.fn("probe.exerciseUnsubscribeOffers")(function* (
   client: MailClient,
   messages: ReadonlyArray<MessageSummary>,
