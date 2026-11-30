@@ -166,10 +166,7 @@ function offerUndo(
     movedBack.push({ home, now: outcome.message });
   });
   const appliedCount = outcomes.filter((outcome) => outcome._tag === "applied").length;
-  if (appliedCount === 0) {
-    appAtomRegistry.set(lastUndoAtom, null);
-    return;
-  }
+  if (appliedCount === 0) return;
   const label = undoLabel(action, appliedCount);
   if (movedBack.length === 0) {
     appAtomRegistry.set(lastUndoAtom, null);
