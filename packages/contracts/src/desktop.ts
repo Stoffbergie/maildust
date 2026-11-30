@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import type { AccountId, AttachmentId, MailboxId, MessageId, MessageKey } from "./baseSchemas.ts";
+import type { AccountId, AttachmentId } from "./baseSchemas.ts";
 import { NonEmptyString } from "./baseSchemas.ts";
 import type { MessageRef } from "./mail.ts";
 
@@ -33,6 +33,7 @@ export interface DesktopComposeLink {
   readonly cc: ReadonlyArray<string>;
   readonly bcc: ReadonlyArray<string>;
   readonly subject: string;
+  /** Plain text with `\n` line breaks, for the composer to place as it sees fit. */
   readonly body: string;
 }
 
@@ -45,13 +46,14 @@ export interface DesktopMailLinkHandler {
   readonly canChange: boolean;
 }
 
-/** What a message link points at: the message's key and account, with hints to find it fast. */
+/**
+ * What a message link points at. The account and the message's key (its RFC Message-ID) identify
+ * it; the ref's id and mailbox say where it was when the link was made. Pass the ref to the server
+ * as it is: a stale id falls back to the key within the same account.
+ */
 export interface DesktopMessageLinkTarget {
   readonly accountId: AccountId;
-  readonly key: MessageKey;
-  /** Where the message was when the link was made. It may have moved since; the key still finds it. */
-  readonly mailboxId: MailboxId | null;
-  readonly messageId: MessageId | null;
+  readonly message: MessageRef;
 }
 
 /** A file from the Mac, read and ready to attach. */
@@ -119,8 +121,8 @@ export interface DesktopBridge {
   readonly getLaunchAtLogin: () => Promise<DesktopLaunchAtLogin>;
   readonly setLaunchAtLogin: (enabled: boolean) => Promise<DesktopLaunchAtLogin>;
 
-  /** Builds a `mailbridge-link://message?...` link that reopens the message in Mailbridge. */
-  readonly createMessageLink: (target: DesktopMessageLinkTarget) => string;
+  /** Builds a `mailbridge-link://message?...` link that reopens the message in Mailbridge. Null when the target cannot make one. */
+  readonly createMessageLink: (target: DesktopMessageLinkTarget) => string | null;
   /**
    * Puts the message link on the clipboard, titled with `title` where the paste target shows one.
    * Returns the link, or null when the target does not make a valid one.
@@ -143,7 +145,10 @@ export interface DesktopBridge {
    * Starts a native file drag of an attachment, for Finder or another app. Call it from
    * `dragstart` after `preventDefault()`. False when the attachment could not be fetched.
    */
-  readonly startAttachmentDrag: (message: MessageRef, attachmentId: AttachmentId) => Promise<boolean>;
+  readonly startAttachmentDrag: (
+    message: MessageRef,
+    attachmentId: AttachmentId,
+  ) => Promise<boolean>;
 
   /** Files dropped on the Dock icon or opened with Mailbridge from Finder, one event per drop. */
   readonly onOpenFiles: (
