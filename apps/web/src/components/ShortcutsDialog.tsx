@@ -30,7 +30,7 @@ function ShortcutRow({
       <dd className="flex shrink-0 items-center gap-1.5">
         {alternatives.map((keys, index) => (
           <span key={keys.join("+")} className="flex items-center gap-1.5">
-            {index > 0 ? <span className="text-label text-muted">or</span> : null}
+            {index > 0 ? <span className="text-label text-secondary">or</span> : null}
             <Keys keys={keys} />
           </span>
         ))}
@@ -48,7 +48,7 @@ function Group({
 }) {
   return (
     <section>
-      <h3 className="pb-1 text-label text-muted">{title}</h3>
+      <h3 className="pb-1 text-label text-secondary">{title}</h3>
       <dl className="flex flex-col">{children}</dl>
     </section>
   );

@@ -48,7 +48,7 @@ function AttachmentChip({
         <div className={CHIP_CLASS} data-attachment="not-downloaded">
           <CloudDownloadIcon {...ICON} className="shrink-0 text-muted" aria-hidden="true" />
           <span className="min-w-0 truncate text-secondary">{attachment.fileName}</span>
-          <span className="tabular shrink-0 text-meta text-muted">{size}</span>
+          <span className="tabular shrink-0 text-meta text-secondary">{size}</span>
         </div>
       </Tooltip>
     );

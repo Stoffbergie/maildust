@@ -192,7 +192,7 @@
   }
 
   ::placeholder {
-    color: var(--muted);
+    color: var(--secondary);
   }
 
   ::-webkit-scrollbar {
@@ -362,7 +362,7 @@
 }
 
 .tiptap p.is-editor-empty:first-child::before {
-  color: var(--muted);
+  color: var(--secondary);
   content: attr(data-placeholder);
   float: left;
   height: 0;

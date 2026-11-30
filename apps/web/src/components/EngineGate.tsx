@@ -43,7 +43,7 @@ function FullDiskAccessSteps() {
       <ol className="flex flex-col gap-2 py-1">
         {steps.map((step, index) => (
           <li key={step} className="flex gap-3 text-fg-read">
-            <span className="tabular w-4 shrink-0 text-muted">{index + 1}</span>
+            <span className="tabular w-4 shrink-0 text-secondary">{index + 1}</span>
             <span>{step}</span>
           </li>
         ))}

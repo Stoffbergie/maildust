@@ -74,7 +74,7 @@ function SearchField() {
           finishSearch();
         }
       }}
-      className="app-no-drag h-7 min-w-0 flex-1 select-text bg-transparent text-title text-fg outline-none placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
+      className="app-no-drag h-7 min-w-0 flex-1 select-text bg-transparent text-title text-fg outline-none placeholder:text-secondary [&::-webkit-search-cancel-button]:hidden"
       data-search-field=""
     />
   );

@@ -153,7 +153,7 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
               choose(shown[active]);
             }
           }}
-          className="h-full min-w-0 flex-1 select-text bg-transparent text-fg outline-none placeholder:text-muted"
+          className="h-full min-w-0 flex-1 select-text bg-transparent text-fg outline-none placeholder:text-secondary"
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-1" role="listbox">
@@ -168,7 +168,7 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
           return (
             <div key={item.id}>
               {showSection ? (
-                <div className="px-4 pt-3 pb-1 text-label text-muted first:pt-2">
+                <div className="px-4 pt-3 pb-1 text-label text-secondary first:pt-2">
                   {item.section}
                 </div>
               ) : null}

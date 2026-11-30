@@ -26,7 +26,7 @@ function Banner({
       role="status"
       data-banner=""
       className={cn(
-        "mx-2.5 mb-2 flex shrink-0 flex-col gap-1 rounded-row bg-soft px-3.5 py-3 transition-opacity duration-200 starting:opacity-0",
+        "mx-2.5 mb-2 flex shrink-0 flex-col gap-1 border-b border-hairline px-3.5 pt-2 pb-4 transition-opacity duration-200 starting:opacity-0",
         delayed && "delay-500",
       )}
     >
