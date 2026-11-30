@@ -38,7 +38,12 @@ const sizedBodiesAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(A
  * it, is a different body and is sized again.
  */
 function bodyMark(key: DetailKey, html: string | null): string {
-  return `${key}|${html === null ? "none" : html.length}`;
+  if (html === null) return `${key}|none`;
+  let hash = 0;
+  for (let index = 0; index < html.length; index += 1) {
+    hash = (Math.imul(hash, 31) + html.charCodeAt(index)) | 0;
+  }
+  return `${key}|${html.length}|${hash}`;
 }
 
 function markSized(mark: string) {
