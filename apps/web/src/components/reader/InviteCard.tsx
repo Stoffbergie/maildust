@@ -11,6 +11,7 @@ import { ICON } from "../ui/icons";
 import {
   cancelledInWords,
   invitedInWords,
+  inviteFileName,
   isCancelled,
   meetingLabel,
   replyInWords,
@@ -34,17 +35,20 @@ function InviteIcon({ invite }: { readonly invite: CalendarInvite }) {
   return <CalendarCheckIcon {...props} />;
 }
 
+/**
+ * The invite's part under a name and type the app chooses, so it always opens in Calendar
+ * whatever the sender called the part.
+ */
 function invitePart(detail: MessageDetail, invite: CalendarInvite): AttachmentMeta {
   const known = detail.attachments.find((attachment) => attachment.id === invite.attachmentId);
-  if (known !== undefined) return known;
   return {
     id: invite.attachmentId,
-    fileName: "invite.ics",
+    fileName: inviteFileName(invite),
     mimeType: "text/calendar",
-    size: 0,
+    size: known?.size ?? 0,
     isInline: false,
     contentId: null,
-    isDownloaded: true,
+    isDownloaded: known?.isDownloaded ?? true,
   };
 }
 

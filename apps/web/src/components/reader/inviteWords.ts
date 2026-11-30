@@ -160,3 +160,19 @@ export function meetingLabel(invite: CalendarInvite, url: string): string {
     return "Join the meeting";
   }
 }
+
+const MAX_FILE_NAME_LENGTH = 60;
+
+/**
+ * A safe name for the invite's calendar file, from its title in letters, digits, spaces and dashes:
+ * "Design sync.ics", or "invite.ics" when nothing is left.
+ */
+export function inviteFileName(invite: CalendarInvite): string {
+  const base = invite.title
+    .replace(/[^\p{L}\p{N} -]+/gu, " ")
+    .replace(/ +/g, " ")
+    .trim()
+    .slice(0, MAX_FILE_NAME_LENGTH)
+    .trim();
+  return `${base === "" ? "invite" : base}.ics`;
+}

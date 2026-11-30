@@ -737,8 +737,7 @@ const exercisePeople = Effect.fn("probe.exercisePeople")(function* (
   );
 });
 
-/** Which unified-inbox messages offer an unsubscribe, read from their detail. Nothing is acted on. */
-/** Rows flagged as invites carry a readable invite whose part opens as a calendar file. */
+/** Rows flagged as invites carry a readable invite whose part holds a calendar. */
 const exerciseInvites = Effect.fn("probe.exerciseInvites")(function* (
   client: MailClient,
   mode: ProbeMode,
@@ -756,7 +755,7 @@ const exerciseInvites = Effect.fn("probe.exerciseInvites")(function* (
   const methods = new Set<string>();
   let read = 0;
   let wellFormed = true;
-  let opensAsCalendar = true;
+  let holdsCalendar = true;
   let ownerMarked = false;
   for (const message of flagged) {
     const messageRef = { id: message.id, key: message.key, mailboxId: message.mailboxId };
@@ -778,9 +777,7 @@ const exerciseInvites = Effect.fn("probe.exerciseInvites")(function* (
       message: messageRef,
       attachmentId: invite.attachmentId,
     });
-    opensAsCalendar &&=
-      part.fileName.endsWith(".ics") &&
-      new TextDecoder().decode(part.data).includes("BEGIN:VCALENDAR");
+    holdsCalendar &&= new TextDecoder().decode(part.data).includes("BEGIN:VCALENDAR");
   }
   const detailText = `${read} of ${flagged.length} flagged rows, ${[...methods].join(", ")}`;
   if (mode === "fake") {
@@ -795,9 +792,10 @@ const exerciseInvites = Effect.fn("probe.exerciseInvites")(function* (
     check("messages.detail reads calendar invites", read > 0, detailText);
   }
   check("an invite's times and parts are well formed", wellFormed);
-  check("an invite's part opens as a calendar file", opensAsCalendar);
+  check("an invite's part holds a calendar", holdsCalendar);
 });
 
+/** Which unified-inbox messages offer an unsubscribe, read from their detail. Nothing is acted on. */
 const exerciseUnsubscribeOffers = Effect.fn("probe.exerciseUnsubscribeOffers")(function* (
   client: MailClient,
   messages: ReadonlyArray<MessageSummary>,
