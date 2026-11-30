@@ -1,0 +1,380 @@
+import {
+  AccountNotFoundError,
+  AttachmentId,
+  AttachmentNotDownloadedError,
+  AttachmentNotFoundError,
+  DEFAULT_PAGE_SIZE,
+  InvalidCursorError,
+  MailboxNotFoundError,
+  MessageNotFoundError,
+  type Account,
+  type Address,
+  type AttachmentMeta,
+  type ListScope,
+  type MessageCursor,
+  type MessageDetail,
+  type MessageRef,
+  type MessageSummary,
+  type SearchField,
+} from "@mailbridge/contracts";
+import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+
+import { readAppleAccounts, type AppleAccount } from "./appleAccounts.ts";
+import {
+  attachmentBytes,
+  messageContent,
+  messageDataDirectory,
+  parseMessageFile,
+  readMessageFile,
+} from "./emlxMessage.ts";
+import { readCatalog, toAccounts, toMailbox, type MailboxCatalog } from "./mailboxCatalog.ts";
+import * as MailStore from "./MailStore.ts";
+import * as MailStoreDatabase from "./MailStoreDatabase.ts";
+import type { OpenMailStore } from "./MailStoreDatabase.ts";
+import {
+  conversationRows,
+  listPage,
+  rowById,
+  rowsByGlobalId,
+  rowsByMessageIdHash,
+  searchPage,
+  type PageRequest,
+} from "./messageQueries.ts";
+import {
+  decodeCursor,
+  headerMatches,
+  isoFromUnixSeconds,
+  keyLookupFor,
+  messageKeyFor,
+  numberColumn,
+  textColumn,
+  toSummary,
+  type SqlRow,
+} from "./messageRows.ts";
+
+const ALL_SEARCH_FIELDS: ReadonlyArray<SearchField> = ["subject", "sender", "body"];
+const ACCOUNTS_CACHE_MILLIS = 5 * 60 * 1000;
+const RECIPIENT_TO = 0;
+const RECIPIENT_CC = 1;
+
+interface LocatedMessage {
+  readonly summary: MessageSummary;
+  readonly rowId: number;
+  readonly dataDirectory: string | null;
+  readonly messageIdHeader: string | null;
+  readonly sentAtSeconds: number | null;
+}
+
+/** Finds a message by id, or by its key when the id went stale because the message moved. */
+function findRow(store: OpenMailStore, ref: MessageRef): SqlRow | null {
+  const byId = rowById(store, Number(ref.id));
+  if (
+    byId !== undefined &&
+    numberColumn(byId, "deleted") === 0 &&
+    messageKeyFor(textColumn(byId, "messageIdHeader"), numberColumn(byId, "globalId")) === ref.key
+  ) {
+    return byId;
+  }
+  const lookup = keyLookupFor(ref.key);
+  const candidates =
+    lookup._tag === "messageId"
+      ? rowsByMessageIdHash(store, lookup.hash).filter((row) =>
+          headerMatches(textColumn(row, "messageIdHeader"), lookup),
+        )
+      : rowsByGlobalId(store, lookup.globalId);
+  const catalog = readCatalog(store);
+  const visible = candidates.filter(
+    (row) => catalog.byRowId.get(numberColumn(row, "mailboxRowId"))?.visible === true,
+  );
+  const sameMailbox = visible.find(
+    (row) => String(numberColumn(row, "mailboxRowId")) === ref.mailboxId,
+  );
+  return sameMailbox ?? visible[0] ?? null;
+}
+
+function locate(store: OpenMailStore, ref: MessageRef): LocatedMessage | null {
+  const row = findRow(store, ref);
+  if (row === null) return null;
+  const catalog = readCatalog(store);
+  const rowId = numberColumn(row, "rowId");
+  const mailbox = catalog.byRowId.get(numberColumn(row, "mailboxRowId"));
+  const sentAt = store
+    .statement("SELECT date_sent AS sentAt FROM messages WHERE ROWID = ?")
+    .get(rowId);
+  return {
+    summary: toSummary(row, catalog),
+    rowId,
+    dataDirectory:
+      mailbox === undefined ? null : messageDataDirectory(store.location, mailbox, rowId),
+    messageIdHeader: textColumn(row, "messageIdHeader"),
+    sentAtSeconds:
+      sentAt === undefined || sentAt.sentAt === null ? null : numberColumn(sentAt, "sentAt"),
+  };
+}
+
+/** Mail's parsed send date; the message file's own header can be malformed. */
+function sentAtOf(located: LocatedMessage): string | null {
+  if (located.sentAtSeconds === null) return null;
+  return isoFromUnixSeconds(located.sentAtSeconds);
+}
+
+/** What the index alone knows about a message whose file Mail has not downloaded. */
+function detailFromIndex(store: OpenMailStore, located: LocatedMessage): MessageDetail {
+  const to: Array<Address> = [];
+  const cc: Array<Address> = [];
+  const recipients = store
+    .statement(
+      `SELECT r.type AS type, a.address AS address, a.comment AS name
+       FROM recipients r JOIN addresses a ON a.ROWID = r.address
+       WHERE r.message = ? ORDER BY r.type, r.position`,
+    )
+    .all(located.rowId);
+  for (const recipient of recipients) {
+    const address = textColumn(recipient, "address") ?? "";
+    if (address === "") continue;
+    const name = textColumn(recipient, "name");
+    const entry: Address = { name: name === null || name.trim() === "" ? null : name, address };
+    const type = numberColumn(recipient, "type");
+    if (type === RECIPIENT_TO) to.push(entry);
+    if (type === RECIPIENT_CC) cc.push(entry);
+  }
+  const attachments: Array<AttachmentMeta> = store
+    .statement("SELECT attachment_id AS id, name FROM attachments WHERE message = ? ORDER BY ROWID")
+    .all(located.rowId)
+    .flatMap((row) => {
+      const id = textColumn(row, "id");
+      if (id === null || id === "") return [];
+      return [
+        {
+          id: AttachmentId.make(id),
+          fileName: textColumn(row, "name") ?? `part-${id}`,
+          mimeType: "application/octet-stream",
+          size: 0,
+          isInline: false,
+          contentId: null,
+          isDownloaded: false,
+        },
+      ];
+    });
+  return {
+    summary: located.summary,
+    sentAt: sentAtOf(located),
+    to,
+    cc,
+    bcc: [],
+    replyTo: [],
+    replyHeaders: { messageId: located.messageIdHeader, inReplyTo: null, references: [] },
+    body: { html: null, text: null },
+    attachments,
+  };
+}
+
+function hasIndexedAttachment(store: OpenMailStore, rowId: number, attachmentId: string): boolean {
+  return (
+    store
+      .statement("SELECT 1 AS found FROM attachments WHERE message = ? AND attachment_id = ?")
+      .get(rowId, attachmentId) !== undefined
+  );
+}
+
+const decodePage = Effect.fn("MailStoreReal.decodePage")(function* (
+  cursor: MessageCursor | undefined,
+  limit: number | undefined,
+) {
+  const size = limit ?? DEFAULT_PAGE_SIZE;
+  if (cursor === undefined) {
+    const firstPage: PageRequest = { after: null, limit: size };
+    return firstPage;
+  }
+  const after = decodeCursor(cursor);
+  if (after === null) return yield* new InvalidCursorError();
+  const nextPage: PageRequest = { after, limit: size };
+  return nextPage;
+});
+
+const checkScope = Effect.fn("MailStoreReal.checkScope")(function* (
+  catalog: MailboxCatalog,
+  scope: ListScope,
+) {
+  if (scope._tag === "mailbox") {
+    const mailbox = catalog.byRowId.get(Number(scope.mailboxId));
+    if (mailbox === undefined || !mailbox.visible) {
+      return yield* new MailboxNotFoundError({ mailboxId: scope.mailboxId });
+    }
+  }
+  if ((scope._tag === "flagged" || scope._tag === "unread") && scope.accountId !== undefined) {
+    const accountId = scope.accountId;
+    if (!catalog.accounts.some((account) => account.id === accountId)) {
+      return yield* new AccountNotFoundError({ accountId });
+    }
+  }
+});
+
+const make = Effect.gen(function* () {
+  const database = yield* MailStoreDatabase.MailStoreDatabase;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const home = yield* Config.String("HOME");
+  const accountsDatabasePath = `${home}/Library/Accounts/Accounts4.sqlite`;
+  const appleAccountsCache = yield* Ref.make<{
+    readonly key: string;
+    readonly readAtMillis: number;
+    readonly accounts: ReadonlyMap<string, AppleAccount>;
+  } | null>(null);
+
+  const appleAccountsFor = Effect.fn("MailStoreReal.appleAccountsFor")(function* (
+    catalog: MailboxCatalog,
+  ) {
+    const identifiers = catalog.accounts.map((account) => account.id);
+    const key = identifiers.join(",");
+    const now = yield* Clock.currentTimeMillis;
+    const cached = yield* Ref.get(appleAccountsCache);
+    if (
+      cached !== null &&
+      cached.key === key &&
+      now - cached.readAtMillis < ACCOUNTS_CACHE_MILLIS
+    ) {
+      return cached.accounts;
+    }
+    const accounts = yield* Effect.try({
+      try: () => readAppleAccounts(accountsDatabasePath, identifiers),
+      catch: () => "unreadable" as const,
+    }).pipe(
+      Effect.catch(() =>
+        Effect.logWarning("The macOS accounts database could not be read").pipe(
+          Effect.as(new Map<string, AppleAccount>()),
+        ),
+      ),
+    );
+    yield* Ref.set(appleAccountsCache, { key, readAtMillis: now, accounts });
+    return accounts;
+  });
+
+  const listAccounts = Effect.gen(function* () {
+    const catalog = yield* database.use(readCatalog);
+    const appleAccounts = yield* appleAccountsFor(catalog);
+    const accounts: ReadonlyArray<Account> = toAccounts(catalog, appleAccounts);
+    return accounts;
+  }).pipe(Effect.withSpan("MailStoreReal.listAccounts"));
+
+  const listMailboxes = database
+    .use((store) =>
+      readCatalog(store)
+        .mailboxes.filter((mailbox) => mailbox.visible)
+        .map(toMailbox),
+    )
+    .pipe(Effect.withSpan("MailStoreReal.listMailboxes"));
+
+  const withFileSystem = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
+    Effect.provideService(effect, FileSystem.FileSystem, fileSystem);
+
+  const locateOrFail = Effect.fn("MailStoreReal.locate")(function* (ref: MessageRef) {
+    const located = yield* database.use((store) => locate(store, ref));
+    if (located === null) return yield* new MessageNotFoundError({ messageKey: ref.key });
+    return located;
+  });
+
+  const readParsed = Effect.fn("MailStoreReal.readParsed")(function* (located: LocatedMessage) {
+    if (located.dataDirectory === null) return null;
+    const file = yield* readMessageFile(located.dataDirectory, located.rowId);
+    if (file === null) return null;
+    return yield* parseMessageFile(file, located.dataDirectory, located.rowId).pipe(
+      Effect.catchTags({ MessageParseError: () => Effect.succeed(null) }),
+    );
+  });
+
+  const getMessageDetail = Effect.fn("MailStoreReal.getMessageDetail")(function* (ref: MessageRef) {
+    const located = yield* locateOrFail(ref);
+    const parsed = yield* readParsed(located);
+    if (parsed === null) return yield* database.use((store) => detailFromIndex(store, located));
+    const content = yield* messageContent(parsed);
+    const detail: MessageDetail = {
+      summary: located.summary,
+      sentAt: sentAtOf(located),
+      ...content,
+    };
+    return detail;
+  }, withFileSystem);
+
+  const getAttachment = Effect.fn("MailStoreReal.getAttachment")(function* (
+    ref: MessageRef,
+    attachmentId: AttachmentId,
+  ) {
+    const located = yield* locateOrFail(ref);
+    const parsed = yield* readParsed(located);
+    if (parsed === null) {
+      const known = yield* database.use((store) =>
+        hasIndexedAttachment(store, located.rowId, attachmentId),
+      );
+      if (known)
+        return yield* new AttachmentNotDownloadedError({ messageKey: ref.key, attachmentId });
+      return yield* new AttachmentNotFoundError({ messageKey: ref.key, attachmentId });
+    }
+    const attachment = parsed.attachments.find((candidate) => candidate.meta.id === attachmentId);
+    if (attachment === undefined) {
+      return yield* new AttachmentNotFoundError({ messageKey: ref.key, attachmentId });
+    }
+    const data = yield* attachmentBytes(attachment);
+    if (data === null) {
+      return yield* new AttachmentNotDownloadedError({ messageKey: ref.key, attachmentId });
+    }
+    return {
+      id: attachment.meta.id,
+      fileName: attachment.meta.fileName,
+      mimeType: attachment.meta.mimeType,
+      data,
+    };
+  }, withFileSystem);
+
+  return MailStore.MailStore.of({
+    access: database.access,
+    listAccounts,
+    listMailboxes,
+    listMessages: Effect.fn("MailStoreReal.listMessages")(function* (input) {
+      const page = yield* decodePage(input.cursor, input.limit);
+      yield* checkScope(yield* database.use(readCatalog), input.scope);
+      return yield* database.use((store) => listPage(store, readCatalog(store), input.scope, page));
+    }),
+    searchMessages: Effect.fn("MailStoreReal.searchMessages")(function* (input) {
+      const page = yield* decodePage(input.cursor, input.limit);
+      if (input.scope !== undefined)
+        yield* checkScope(yield* database.use(readCatalog), input.scope);
+      const search = {
+        query: input.query,
+        fields: input.fields ?? ALL_SEARCH_FIELDS,
+        scope: input.scope,
+      };
+      return yield* database.use((store) => searchPage(store, readCatalog(store), search, page));
+    }),
+    getConversation: Effect.fn("MailStoreReal.getConversation")(function* (input) {
+      const conversationId = Number(input.conversationId);
+      const messages = Number.isInteger(conversationId)
+        ? yield* database.use((store) => {
+            const catalog = readCatalog(store);
+            return conversationRows(store, catalog, conversationId).map((row) =>
+              toSummary(row, catalog),
+            );
+          })
+        : [];
+      return { conversationId: input.conversationId, messages };
+    }),
+    getMessageDetail,
+    getAttachment,
+    resolveMessages: Effect.fn("MailStoreReal.resolveMessages")(function* (refs) {
+      return yield* database.use((store) => {
+        const catalog = readCatalog(store);
+        return refs.map((ref) => {
+          const row = findRow(store, ref);
+          return row === null ? Option.none() : Option.some(toSummary(row, catalog));
+        });
+      });
+    }),
+  });
+});
+
+export const layer = Layer.effect(MailStore.MailStore, make);
