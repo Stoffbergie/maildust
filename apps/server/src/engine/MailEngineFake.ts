@@ -40,6 +40,7 @@ const make = Effect.gen(function* () {
       },
       automation: pretend === "automationDenied" ? "denied" : "allowed",
       searchIndex: yield* store.searchIndexStatus,
+      conversationOrder: "newestFirst",
       checkedAt: isoAt(yield* Clock.currentTimeMillis),
     };
     return status;

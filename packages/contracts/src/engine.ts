@@ -35,12 +35,20 @@ export type SearchIndexStatus = typeof SearchIndexStatus.Type;
 export const EngineMode = Schema.Literals(["live", "readOnly"]);
 export type EngineMode = typeof EngineMode.Type;
 
+/**
+ * How Mail orders the messages of a conversation, from its own setting: the newest at the top, or
+ * the oldest. Mailbridge shows a conversation the same way.
+ */
+export const ConversationOrder = Schema.Literals(["newestFirst", "oldestFirst"]);
+export type ConversationOrder = typeof ConversationOrder.Type;
+
 export const EngineStatus = Schema.Struct({
   mode: EngineMode,
   store: StoreAccess,
   mail: MailAppState,
   automation: AutomationAccess,
   searchIndex: SearchIndexStatus,
+  conversationOrder: ConversationOrder,
   checkedAt: IsoDateTime,
 });
 export type EngineStatus = typeof EngineStatus.Type;
