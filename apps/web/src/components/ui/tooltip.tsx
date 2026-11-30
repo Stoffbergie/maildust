@@ -16,7 +16,7 @@ function TooltipPopup({
       <TooltipPrimitive.Positioner side={side} sideOffset={6} className="z-[140]">
         <TooltipPrimitive.Popup
           className={cn(
-            "flex items-center gap-2 rounded-md border border-border bg-popover px-2 py-1 text-foreground text-xs shadow-md transition-opacity duration-100 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:shadow-black/40",
+            "flex items-center gap-2 rounded-md border border-hairline bg-surface px-2 py-1 text-foreground text-[13px] shadow-md transition-opacity duration-100 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:shadow-black/40",
             className,
           )}
           {...props}

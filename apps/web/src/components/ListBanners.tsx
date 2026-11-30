@@ -31,9 +31,9 @@ function Banner({
       role="status"
       data-banner={tone}
       className={cn(
-        "mx-2.5 mb-2 flex shrink-0 gap-2.5 rounded-lg border px-3 py-2 text-xs transition-opacity duration-200 starting:opacity-0",
+        "mx-2.5 mb-2 flex shrink-0 gap-2.5 rounded-lg border px-3 py-2 text-[13px] transition-opacity duration-200 starting:opacity-0",
         delayed && "delay-500",
-        tone === "warning" ? "border-warning/30 bg-warning-surface" : "border-border bg-muted",
+        tone === "warning" ? "border-warning/30 bg-warning-surface" : "border-hairline bg-key",
       )}
     >
       <span

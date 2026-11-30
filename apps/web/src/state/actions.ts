@@ -39,7 +39,17 @@ interface UndoEntry {
   readonly run: () => void;
 }
 
+/** The last thing Z takes back: a move, or a send still inside its undo window. */
 export const lastUndoAtom = Atom.make<UndoEntry | null>(null).pipe(Atom.keepAlive);
+
+export function setUndo(entry: UndoEntry | null) {
+  appAtomRegistry.set(lastUndoAtom, entry);
+}
+
+/** Forgets an undo that no longer applies, if it is still the last one. */
+export function clearUndo(run: () => void) {
+  if (appAtomRegistry.get(lastUndoAtom)?.run === run) appAtomRegistry.set(lastUndoAtom, null);
+}
 
 let nextPendingId = 1;
 
@@ -155,6 +165,7 @@ function offerUndo(
   targets: ReadonlyArray<MessageSummary>,
   outcomes: ReadonlyArray<MessageActionOutcome>,
   scopeKey: ScopeKey,
+  labelOverride: string | undefined,
 ) {
   if (!isMoveAction(action)) return;
   const movedBack: Array<{ readonly home: MailboxId; readonly now: MessageSummary }> = [];
@@ -167,7 +178,7 @@ function offerUndo(
   });
   const appliedCount = outcomes.filter((outcome) => outcome._tag === "applied").length;
   if (appliedCount === 0) return;
-  const label = undoLabel(action, appliedCount);
+  const label = labelOverride ?? undoLabel(action, appliedCount);
   if (movedBack.length === 0) {
     appAtomRegistry.set(lastUndoAtom, null);
     showToast({ title: label });
@@ -239,7 +250,7 @@ function putBack(leftBehind: ReadonlyArray<LeftBehind>) {
 export async function actOnMessages(
   action: MessageAction,
   targets: ReadonlyArray<MessageSummary>,
-  options: { readonly quiet?: boolean } = {},
+  options: { readonly quiet?: boolean; readonly label?: string } = {},
 ): Promise<void> {
   if (targets.length === 0) return;
   const id = nextPendingId++;
@@ -308,7 +319,7 @@ export async function actOnMessages(
       tone: "error",
     });
   }
-  if (!options.quiet) offerUndo(action, targets, outcomes, scopeKey);
+  if (!options.quiet) offerUndo(action, targets, outcomes, scopeKey, options.label);
 }
 
 export function undoLastAction() {

@@ -8,16 +8,17 @@ export const APP_SCHEME = "mailbridge";
 export const APP_URL = `${APP_SCHEME}://app/`;
 
 /**
- * Message frames are `srcdoc` documents and inherit this policy on top of their own, so images
- * from the web are allowed here and each frame narrows it: a frame only lets them load when the
- * user asked for that message's images.
+ * Message frames are documents written into a blank frame and inherit this policy on top of their
+ * own, so the images, fonts and stylesheets a message loads from the web are allowed here. Scripts
+ * only ever come from the app itself.
  */
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https: http:",
   "img-src 'self' data: https: http:",
-  "font-src 'self' data:",
+  "font-src 'self' data: https: http:",
+  "media-src 'self' data: https: http:",
   "connect-src 'self' ws://127.0.0.1:*",
   "frame-src 'self' about:",
   "object-src 'none'",

@@ -21,7 +21,7 @@ function MenuPopup({
       <MenuPrimitive.Positioner align={align} side={side} sideOffset={4} className="z-[130]">
         <MenuPrimitive.Popup
           className={cn(
-            "app-no-drag max-h-(--available-height) min-w-44 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-foreground shadow-[0_12px_32px_-12px_rgb(0_0_0/35%)] outline-none transition-opacity duration-100 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/80%)]",
+            "app-no-drag max-h-(--available-height) min-w-44 overflow-y-auto rounded-lg border border-hairline bg-surface p-1 text-foreground shadow-[0_12px_32px_-12px_rgb(0_0_0/35%)] outline-none transition-opacity duration-100 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/80%)]",
             className,
           )}
           {...props}
@@ -37,7 +37,7 @@ function MenuItem({ className, ...props }: MenuPrimitive.Item.Props) {
   return (
     <MenuPrimitive.Item
       className={cn(
-        "flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-[13px] outline-none data-disabled:opacity-45 data-highlighted:bg-primary data-highlighted:text-primary-foreground [&_svg]:size-4 [&_svg]:shrink-0",
+        "flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-[13px] outline-none data-disabled:opacity-45 data-highlighted:bg-accent-tint [&_svg]:size-4 [&_svg]:shrink-0",
         className,
       )}
       {...props}
@@ -54,7 +54,7 @@ function MenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props) {
 function MenuGroupLabel({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      className={cn("px-2 pt-1.5 pb-1 font-medium text-2xs text-muted-foreground", className)}
+      className={cn("px-2 pt-1.5 pb-1 font-medium text-[12.5px] text-muted-foreground", className)}
       {...props}
     />
   );

@@ -21,7 +21,7 @@ function GateScreen({
   return (
     <div className="app-drag flex h-full items-center justify-center bg-background px-6">
       <div className="app-no-drag flex max-w-md flex-col items-start gap-4" data-gate="">
-        <div className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground [&_svg]:size-5.5">
+        <div className="flex size-11 items-center justify-center rounded-xl bg-key text-muted-foreground [&_svg]:size-5.5">
           {icon}
         </div>
         <h1 className="font-semibold text-[19px] tracking-tight">{title}</h1>
@@ -36,7 +36,7 @@ function FullDiskAccessSteps() {
   const steps = [
     "Open System Settings, then Privacy & Security, then Full Disk Access.",
     desktop
-      ? "Turn on Mailbridge. If it isn't in the list, add it with the + button: it is in your Applications folder."
+      ? "Turn on Mailbridge. If it isn't in the list, add it with the + button below the list and choose Mailbridge."
       : "Turn on the app this page runs in, such as your browser or terminal.",
     "Come back here. Mailbridge checks every few seconds and opens your mail on its own.",
   ];
@@ -49,7 +49,7 @@ function FullDiskAccessSteps() {
       <ol className="flex flex-col gap-2.5 text-[13px] leading-snug">
         {steps.map((step, index) => (
           <li key={step} className="flex gap-3">
-            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/12 font-semibold text-2xs text-primary tabular-nums">
+            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent/12 font-semibold text-[12.5px] text-accent tabular-nums">
               {index + 1}
             </span>
             <span>{step}</span>
@@ -67,7 +67,7 @@ function FullDiskAccessSteps() {
         ) : null}
       </div>
       {desktop ? (
-        <p className="text-muted-foreground text-xs leading-relaxed">
+        <p className="text-muted-foreground text-[13px] leading-relaxed">
           If macOS says Mailbridge must quit before the change applies, or nothing happens a few
           seconds after you turn it on, quit and reopen it with the button above.
         </p>

@@ -94,7 +94,12 @@ function hydrate(
     const attachment = attachments.get(meta.id);
     return attachment === undefined ? [] : [attachment];
   });
-  return { ...stored, attachments: restored };
+  return {
+    ...stored,
+    conversationId: stored.conversationId ?? null,
+    conversationRow: stored.conversationRow ?? null,
+    attachments: restored,
+  };
 }
 
 async function restore(): Promise<void> {

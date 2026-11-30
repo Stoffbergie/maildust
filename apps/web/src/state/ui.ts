@@ -1,81 +1,6 @@
-import type { AccountId } from "@mailbridge/contracts";
 import { Atom } from "effect/reactivity";
 
-import { readStored, writeStored } from "../lib/storage";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-
-export interface PaneWidths {
-  readonly sidebar: number;
-  readonly list: number;
-}
-
-export const PANE_LIMITS = {
-  sidebar: { min: 180, max: 340, initial: 224 },
-  list: { min: 300, max: 600, initial: 380 },
-} as const;
-
-const PANE_WIDTHS_KEY = "mailbridge:pane-widths";
-const COLLAPSED_ACCOUNTS_KEY = "mailbridge:collapsed-accounts";
-
-function isPaneWidths(value: unknown): value is PaneWidths {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as PaneWidths).sidebar === "number" &&
-    typeof (value as PaneWidths).list === "number"
-  );
-}
-
-function isStringArray(value: unknown): value is ReadonlyArray<string> {
-  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
-}
-
-export const paneWidthsAtom = Atom.make<PaneWidths>(
-  readStored(
-    PANE_WIDTHS_KEY,
-    { sidebar: PANE_LIMITS.sidebar.initial, list: PANE_LIMITS.list.initial },
-    isPaneWidths,
-  ),
-).pipe(Atom.keepAlive);
-
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value));
-}
-
-export function setPaneWidth(pane: keyof PaneWidths, width: number) {
-  const limits = PANE_LIMITS[pane];
-  appAtomRegistry.update(paneWidthsAtom, (current) => ({
-    ...current,
-    [pane]: clamp(Math.round(width), limits.min, limits.max),
-  }));
-}
-
-export function persistPaneWidths() {
-  writeStored(PANE_WIDTHS_KEY, appAtomRegistry.get(paneWidthsAtom));
-}
-
-export const collapsedAccountsAtom = Atom.make<ReadonlySet<AccountId>>(
-  new Set(readStored(COLLAPSED_ACCOUNTS_KEY, [], isStringArray) as ReadonlyArray<AccountId>),
-).pipe(Atom.keepAlive);
-
-export function toggleAccountCollapsed(accountId: AccountId) {
-  appAtomRegistry.update(collapsedAccountsAtom, (current) => {
-    const next = new Set(current);
-    if (next.has(accountId)) next.delete(accountId);
-    else next.add(accountId);
-    writeStored(COLLAPSED_ACCOUNTS_KEY, [...next]);
-    return next;
-  });
-}
-
-export type FocusRegion = "sidebar" | "list" | "reader";
-
-/** Which pane the keyboard drives. The list's selection is drawn in the accent colour only here. */
-export const focusRegionAtom = Atom.make<FocusRegion>("list").pipe(Atom.keepAlive);
-
-export function setFocusRegion(region: FocusRegion) {
-  if (appAtomRegistry.get(focusRegionAtom) !== region) appAtomRegistry.set(focusRegionAtom, region);
-}
 
 export type PaletteMode = "commands" | "move";
 
@@ -98,15 +23,54 @@ export function setShortcutsOpen(open: boolean) {
   appAtomRegistry.set(shortcutsOpenAtom, open);
 }
 
+/** The places panel that slides in from the left. `edge` means the pointer opened it. */
+export const navPanelAtom = Atom.make<"closed" | "keyboard" | "edge">("closed").pipe(
+  Atom.keepAlive,
+);
+
+export function openNavPanel(how: "keyboard" | "edge") {
+  appAtomRegistry.set(navPanelAtom, how);
+}
+
+export function closeNavPanel() {
+  appAtomRegistry.set(navPanelAtom, "closed");
+}
+
+export function toggleNavPanel() {
+  const open = appAtomRegistry.get(navPanelAtom) !== "closed";
+  appAtomRegistry.set(navPanelAtom, open ? "closed" : "keyboard");
+}
+
+/** Set after G while the next letter picks where to go. */
+export const goPrefixAtom = Atom.make(false).pipe(Atom.keepAlive);
+
+export function setGoPrefix(active: boolean) {
+  if (appAtomRegistry.get(goPrefixAtom) !== active) appAtomRegistry.set(goPrefixAtom, active);
+}
+
+/** Set while the From list of the draft with this id is open. */
+export const fromPickerAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive);
+
+export function setFromPicker(draftId: string | null) {
+  appAtomRegistry.set(fromPickerAtom, draftId);
+}
+
 export type ColorScheme = "light" | "dark";
 
-export const colorSchemeAtom = Atom.make<ColorScheme>(
-  typeof document !== "undefined" && document.documentElement.classList.contains("dark")
-    ? "dark"
-    : "light",
-).pipe(Atom.keepAlive);
+const DARK_QUERY = "(prefers-color-scheme: dark)";
 
-export function setColorScheme(scheme: ColorScheme) {
-  document.documentElement.classList.toggle("dark", scheme === "dark");
-  appAtomRegistry.set(colorSchemeAtom, scheme);
+function systemScheme(): ColorScheme {
+  if (typeof window === "undefined") return "light";
+  return window.matchMedia(DARK_QUERY).matches ? "dark" : "light";
+}
+
+/** The system's light or dark setting. The page's colours follow it in CSS before first paint. */
+export const colorSchemeAtom = Atom.make<ColorScheme>(systemScheme()).pipe(Atom.keepAlive);
+
+export function followSystemScheme(): () => void {
+  const query = window.matchMedia(DARK_QUERY);
+  const apply = () => appAtomRegistry.set(colorSchemeAtom, systemScheme());
+  apply();
+  query.addEventListener("change", apply);
+  return () => query.removeEventListener("change", apply);
 }

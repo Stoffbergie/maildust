@@ -64,8 +64,10 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
       id: AccountId.make("acct-personal"),
       name: "Personal",
       kind: "gmail",
-      addresses: ["alex.rivera@example.com"],
-      fullName: "Alex Rivera",
+      identities: [
+        { name: "Alex Rivera", address: "alex.rivera@example.com" },
+        { name: "Alex Rivera", address: "alex@rivera.example" },
+      ],
     },
     mailboxes: [
       { path: ["INBOX"], role: "inbox" },
@@ -83,8 +85,7 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
       id: AccountId.make("acct-work"),
       name: "Work",
       kind: "exchange",
-      addresses: ["a.rivera@example.net"],
-      fullName: "Alex Rivera",
+      identities: [{ name: "Alex Rivera", address: "a.rivera@example.net" }],
     },
     mailboxes: [
       { path: ["Inbox"], role: "inbox" },
@@ -102,8 +103,7 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
       id: AccountId.make("acct-icloud"),
       name: "iCloud",
       kind: "icloud",
-      addresses: ["alex@example.org"],
-      fullName: null,
+      identities: [{ name: null, address: "alex@example.org" }],
     },
     mailboxes: [
       { path: ["INBOX"], role: "inbox" },
@@ -343,7 +343,7 @@ function extraHtmlFor(isInbox: boolean, index: number): string | undefined {
 }
 
 function ownAddress(account: Account): Address {
-  return { name: "Alex Rivera", address: account.addresses[0] ?? "alex@example.com" };
+  return { name: "Alex Rivera", address: account.identities[0]?.address ?? "alex@example.com" };
 }
 
 /** Roles Gmail keeps as real folders; every other Gmail mailbox is a label over All Mail. */

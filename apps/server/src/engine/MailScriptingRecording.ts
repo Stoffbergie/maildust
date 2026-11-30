@@ -323,8 +323,7 @@ const make = Effect.gen(function* () {
         id: LOCAL_ACCOUNT_ID,
         name: "On My Mac",
         kind: "local",
-        addresses: [],
-        fullName: null,
+        identities: [],
       };
       const accounts = state.accounts.some((account) => account.id === LOCAL_ACCOUNT_ID)
         ? state.accounts

@@ -227,15 +227,17 @@ export function toAccounts(
     const known = appleAccounts.get(entry.id);
     const sent = sentIdentities.get(entry.id);
     const kind = kindOf(catalog, entry, known);
-    const knownAddresses = known?.addresses ?? [];
-    const addresses =
-      knownAddresses.length > 0 || kind === "local" ? knownAddresses : (sent?.addresses ?? []);
+    const knownIdentities = known?.identities ?? [];
+    const sentName = sent?.fullName ?? null;
+    const identities =
+      knownIdentities.length > 0 || kind === "local"
+        ? knownIdentities.map((identity) => ({ ...identity, name: identity.name ?? sentName }))
+        : (sent?.identities ?? []);
     return {
       id: entry.id,
       name: known?.name ?? FALLBACK_NAMES[kind],
       kind,
-      addresses,
-      fullName: known?.fullName ?? sent?.fullName ?? null,
+      identities,
     };
   });
 }

@@ -21,9 +21,12 @@ import {
 import {
   Conversation,
   ConversationInput,
+  ConversationPage,
+  ListConversationsInput,
   ListMessagesInput,
   MessagePage,
   ScopeCounts,
+  SearchConversationsInput,
   SearchMessagesInput,
 } from "./listing.ts";
 import {
@@ -52,6 +55,8 @@ export const MAIL_METHODS = {
   sendSubmit: "send.submit",
   sendSubscribeStatus: "send.subscribeStatus",
   changesSubscribe: "changes.subscribe",
+  conversationsList: "conversations.list",
+  conversationsSearch: "conversations.search",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -111,6 +116,27 @@ export const MessagesSearchRpc = Rpc.make(MAIL_METHODS.messagesSearch, {
     AccountNotFoundError,
     InvalidCursorError,
   ]),
+});
+
+const LIST_ERRORS = Schema.Union([
+  MailStoreUnavailableError,
+  MailboxNotFoundError,
+  AccountNotFoundError,
+  InvalidCursorError,
+]);
+
+/** One row per conversation, newest first, paged by cursor like `messages.list`. */
+export const ConversationsListRpc = Rpc.make(MAIL_METHODS.conversationsList, {
+  payload: ListConversationsInput,
+  success: ConversationPage,
+  error: LIST_ERRORS,
+});
+
+/** Search grouped into conversations, narrowed in the store by its filters. */
+export const ConversationsSearchRpc = Rpc.make(MAIL_METHODS.conversationsSearch, {
+  payload: SearchConversationsInput,
+  success: ConversationPage,
+  error: LIST_ERRORS,
 });
 
 export const MessagesConversationRpc = Rpc.make(MAIL_METHODS.messagesConversation, {
@@ -183,4 +209,6 @@ export const MailRpcGroup = RpcGroup.make(
   SendSubmitRpc,
   SendSubscribeStatusRpc,
   ChangesSubscribeRpc,
+  ConversationsListRpc,
+  ConversationsSearchRpc,
 );

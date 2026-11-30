@@ -14,6 +14,7 @@ import {
   MessageId,
   MessageKey,
   SendId,
+  type ConversationSummary,
   type MailChange,
   type MessageSummary,
   type SendStatus,
@@ -118,6 +119,9 @@ const sortedNewestFirst = (messages: ReadonlyArray<MessageSummary>) =>
       index === 0 || (all[index - 1] as MessageSummary).receivedAt >= message.receivedAt,
   );
 
+const conversationsNewestFirst = (rows: ReadonlyArray<ConversationSummary>) =>
+  sortedNewestFirst(rows.map((row) => row.latest));
+
 /** Everything that only reads, run against either store. Returns what the write checks need. */
 const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
   client: MailClient,
@@ -154,13 +158,33 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
     `${accounts.value.length} accounts, ${accounts.ms.toFixed(1)} ms`,
   );
   const sendable = accounts.value.filter(
-    (account) => account.kind !== "local" && account.addresses.length > 0,
+    (account) => account.kind !== "local" && account.identities.length > 0,
   );
-  const named = sendable.filter((account) => account.fullName !== null);
+  const named = sendable.filter((account) =>
+    account.identities.every((identity) => identity.name !== null),
+  );
   check(
-    "accounts.list gives sending accounts a sender name",
+    "accounts.list gives sending identities a sender name",
     mode === "fake" ? named.length > 0 : named.length === sendable.length,
     `${named.length} of ${sendable.length} named; kinds ${[...new Set(accounts.value.map((account) => account.kind))].join(", ")}`,
+  );
+  const identities = sendable.flatMap((account) => account.identities);
+  const loginNames = identities.filter((identity) =>
+    /\.onmicrosoft\.com$/i.test(identity.address),
+  );
+  const iCloudOutsiders = accounts.value
+    .filter((account) => mode === "readonly" && account.kind === "icloud")
+    .flatMap((account) => account.identities)
+    .filter((identity) => !/@(icloud|me|mac)\.com$/i.test(identity.address));
+  const repeated = sendable.filter(
+    (account) =>
+      new Set(account.identities.map((identity) => identity.address.toLowerCase())).size !==
+      account.identities.length,
+  );
+  check(
+    "accounts.list offers only addresses Mail sends from",
+    loginNames.length === 0 && iCloudOutsiders.length === 0 && repeated.length === 0,
+    `${identities.length} identities; ${loginNames.length} tenant logins, ${iCloudOutsiders.length} non-iCloud on iCloud, ${repeated.length} accounts repeating one`,
   );
 
   const mailboxes = yield* timed(client[MAIL_METHODS.mailboxesList]({}));
@@ -293,6 +317,156 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
     `${unread.messages.length} rows`,
   );
 
+  const inboxIds = new Set(inboxes.map((mailbox) => mailbox.id));
+  const inUnifiedInbox = (member: ConversationSummary["members"][number]) =>
+    inboxIds.has(member.mailboxId) || member.labels.some((label) => inboxIds.has(label));
+  const conversations = yield* timed(
+    client[MAIL_METHODS.conversationsList]({ scope: { _tag: "unifiedInbox" }, limit: 100 }),
+  );
+  const conversationRows = conversations.value.conversations;
+  check(
+    "conversations.list unified inbox",
+    conversationRows.length > 0 && conversationsNewestFirst(conversationRows),
+    `${conversationRows.length} conversations, ${conversations.ms.toFixed(1)} ms`,
+  );
+  check(
+    "conversations.list gives each conversation one row, built from its messages in scope",
+    new Set(conversationRows.map((row) => row.conversationId)).size === conversationRows.length &&
+      conversationRows.every(
+        (row) =>
+          row.members[0]?.id === row.latest.id &&
+          row.members.every(inUnifiedInbox) &&
+          row.messageCount >= row.members.length &&
+          row.unreadCount === row.members.filter((member) => !member.isRead).length,
+      ),
+    `${conversationRows.reduce((total, row) => total + row.messageCount, 0)} messages in ${conversationRows.length} rows`,
+  );
+  if (conversations.value.nextCursor !== null) {
+    const nextConversations = yield* client[MAIL_METHODS.conversationsList]({
+      scope: { _tag: "unifiedInbox" },
+      cursor: conversations.value.nextCursor,
+      limit: 100,
+    });
+    const firstConversationIds = new Set(conversationRows.map((row) => row.conversationId));
+    check(
+      "conversations.list second page holds no conversation from the first",
+      nextConversations.conversations.length > 0 &&
+        nextConversations.conversations.every(
+          (row) => !firstConversationIds.has(row.conversationId),
+        ),
+      `${nextConversations.conversations.length} rows`,
+    );
+  }
+  const largestForConversations = [...mailboxes.value].sort(
+    (left, right) => right.totalCount - left.totalCount,
+  )[0];
+  if (largestForConversations !== undefined) {
+    const scope = { _tag: "mailbox", mailboxId: largestForConversations.id } as const;
+    const firstPage = yield* timed(client[MAIL_METHODS.conversationsList]({ scope, limit: 200 }));
+    const seen = new Set(firstPage.value.conversations.map((row) => row.conversationId));
+    let page = firstPage.value;
+    let pages = 1;
+    let repeats = 0;
+    const started = performance.now();
+    while (page.nextCursor !== null && pages < 10) {
+      page = yield* client[MAIL_METHODS.conversationsList]({
+        scope,
+        cursor: page.nextCursor,
+        limit: 200,
+      });
+      for (const row of page.conversations) {
+        if (seen.has(row.conversationId)) repeats += 1;
+        seen.add(row.conversationId);
+      }
+      pages += 1;
+    }
+    check(
+      "conversations.list pages through the largest mailbox without repeating a conversation",
+      firstPage.value.conversations.length > 0 && repeats === 0,
+      `${largestForConversations.totalCount} messages; first page ${firstPage.ms.toFixed(1)} ms, ${pages} pages, ${seen.size} conversations in ${(performance.now() - started).toFixed(0)} ms`,
+    );
+  }
+  const sentIds = new Set(
+    mailboxes.value.filter((mailbox) => mailbox.role === "sent").map((mailbox) => mailbox.id),
+  );
+  const sentPlace = yield* timed(
+    client[MAIL_METHODS.conversationsList]({ scope: { _tag: "place", role: "sent" }, limit: 50 }),
+  );
+  check(
+    "conversations.list a place across accounts",
+    sentPlace.value.conversations.every((row) =>
+      row.members.every(
+        (member) => sentIds.has(member.mailboxId) || member.labels.some((label) => sentIds.has(label)),
+      ),
+    ),
+    `${sentPlace.value.conversations.length} Sent rows, ${sentPlace.ms.toFixed(1)} ms`,
+  );
+  const placeAccount = sendable[0];
+  if (placeAccount !== undefined) {
+    const accountInbox = yield* client[MAIL_METHODS.conversationsList]({
+      scope: { _tag: "place", role: "inbox", accountId: placeAccount.id },
+      limit: 50,
+    });
+    check(
+      "conversations.list one account's place",
+      accountInbox.conversations.every((row) => row.latest.accountId === placeAccount.id),
+      `${accountInbox.conversations.length} rows`,
+    );
+  }
+  const conversationQuery = mode === "fake" ? "launch" : "the";
+  const searched = yield* timed(
+    client[MAIL_METHODS.conversationsSearch]({ query: conversationQuery, limit: 50 }),
+  );
+  check(
+    "conversations.search",
+    searched.value.conversations.length > 0,
+    `${searched.value.conversations.length} rows, ${searched.ms.toFixed(1)} ms`,
+  );
+  const withAttachments = yield* timed(
+    client[MAIL_METHODS.conversationsSearch]({
+      query: conversationQuery,
+      filters: { hasAttachment: true },
+      limit: 50,
+    }),
+  );
+  check(
+    "conversations.search narrows to attachments in the store",
+    withAttachments.value.conversations.every((row) => row.hasAttachments),
+    `${withAttachments.value.conversations.length} rows, ${withAttachments.ms.toFixed(1)} ms`,
+  );
+  const firstSender = searched.value.conversations[0]?.latest.from.address;
+  if (firstSender !== undefined) {
+    const bySender = yield* timed(
+      client[MAIL_METHODS.conversationsSearch]({
+        query: conversationQuery,
+        filters: { senders: [firstSender] },
+        limit: 50,
+      }),
+    );
+    check(
+      "conversations.search narrows to a sender in the store",
+      bySender.value.conversations.length > 0 &&
+        bySender.value.conversations.every((row) =>
+          row.participants.every((participant) => participant.address === firstSender),
+        ),
+      `${bySender.value.conversations.length} rows, ${bySender.ms.toFixed(1)} ms`,
+    );
+  }
+  if (placeAccount !== undefined) {
+    const byAccount = yield* client[MAIL_METHODS.conversationsSearch]({
+      query: conversationQuery,
+      filters: { accountId: placeAccount.id, hasAttachment: true },
+      limit: 50,
+    });
+    check(
+      "conversations.search stacks an account with other filters",
+      byAccount.conversations.every(
+        (row) => row.latest.accountId === placeAccount.id && row.hasAttachments,
+      ),
+      `${byAccount.conversations.length} rows`,
+    );
+  }
+
   const badCursor = yield* client[MAIL_METHODS.messagesList]({
     scope: { _tag: "unifiedInbox" },
     cursor: MessageCursor.make("not-a-cursor"),
@@ -348,7 +522,8 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
     `${detail.ms.toFixed(1)} ms, ${detail.value.attachments.length} attachments`,
   );
 
-  let blockedRef: typeof ref | null = null;
+  let remoteRef: typeof ref | null = null;
+  const remoteSource = /(src|background)\s*=\s*"https?:|url\("https?:/i;
   let notDownloaded = 0;
   let slowest = 0;
   let largestHtml = 0;
@@ -362,31 +537,21 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
     const body = timedDetail.value.value.body;
     largestHtml = Math.max(largestHtml, body.html?.length ?? 0);
     if (!body.isDownloaded) notDownloaded += 1;
-    if (blockedRef === null && body.remoteImages === "blocked") blockedRef = messageRef;
+    if (remoteRef === null && remoteSource.test(body.html ?? "")) remoteRef = messageRef;
   }
   check(
     "messages.detail on every unified row",
     true,
     `slowest ${slowest.toFixed(1)} ms, largest HTML ${(largestHtml / 1024).toFixed(0)} KB, ${notDownloaded} without a body yet`,
   );
-  if (blockedRef === null) {
-    skip("messages.detail leaves remote images out by default", "no unified row has remote images");
+  if (remoteRef === null) {
+    skip("messages.detail keeps remote content, and nothing that runs", "no unified row loads any");
   } else {
-    const blocked = yield* client[MAIL_METHODS.messagesDetail]({ message: blockedRef });
-    const allowed = yield* client[MAIL_METHODS.messagesDetail]({
-      message: blockedRef,
-      allowRemoteImages: true,
-    });
-    const remoteSource = /(src|background)\s*=\s*"https?:|url\("https?:/i;
+    const remote = yield* client[MAIL_METHODS.messagesDetail]({ message: remoteRef });
     check(
-      "messages.detail leaves remote images out by default",
-      blocked.body.remoteImages === "blocked" && !remoteSource.test(blocked.body.html ?? ""),
-    );
-    check(
-      "messages.detail keeps remote images when asked, and nothing that runs",
-      allowed.body.remoteImages === "allowed" &&
-        remoteSource.test(allowed.body.html ?? "") &&
-        !/<script|\son[a-z]+\s*=/i.test(allowed.body.html ?? ""),
+      "messages.detail keeps remote content, and nothing that runs",
+      remoteSource.test(remote.body.html ?? "") &&
+        !/<script|\son[a-z]+\s*=/i.test(remote.body.html ?? ""),
     );
   }
 
@@ -459,13 +624,13 @@ const exerciseReadOnlyWrites = Effect.fn("probe.exerciseReadOnlyWrites")(functio
       refused._tag === "MailControllerUnavailableError" && refused.reason === "readOnly",
     );
   }
-  const account = accounts.find((candidate) => candidate.addresses.length > 0);
+  const account = accounts.find((candidate) => candidate.identities.length > 0);
   if (account !== undefined) {
     const refusedSend = yield* client[MAIL_METHODS.sendSubmit]({
       sendId: SendId.make(NodeCrypto.randomUUID()),
       draft: {
         accountId: account.id,
-        fromAddress: account.addresses[0] ?? "",
+        fromAddress: account.identities[0]?.address ?? "",
         to: [{ name: null, address: "probe@example.invalid" }],
         cc: [],
         bcc: [],
@@ -611,7 +776,7 @@ const exerciseFakeWrites = Effect.fn("probe.exerciseFakeWrites")(function* (
   const sendId = SendId.make(NodeCrypto.randomUUID());
   const draft = {
     accountId: account.id,
-    fromAddress: account.addresses[0] ?? "",
+    fromAddress: account.identities[0]?.address ?? "",
     to: [{ name: "Probe", address: "probe@example.invalid" }],
     cc: [],
     bcc: [],

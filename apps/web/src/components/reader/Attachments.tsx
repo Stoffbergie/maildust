@@ -17,7 +17,7 @@ import { cn, formatFileSize } from "~/lib/utils";
 import { Tooltip } from "../ui/tooltip";
 
 function FileTypeIcon({ mimeType }: { readonly mimeType: string }) {
-  const className = "size-4.5 shrink-0 text-primary";
+  const className = "size-4.5 shrink-0 text-accent";
   if (mimeType.startsWith("image/")) return <FileImageIcon className={className} />;
   if (mimeType === "application/pdf" || mimeType.startsWith("text/")) {
     return <FileTextIcon className={className} />;
@@ -42,13 +42,13 @@ function AttachmentChip({
     return (
       <Tooltip label="Apple Mail hasn't downloaded this attachment yet. It will appear once Mail syncs it.">
         <div
-          className="flex h-11 min-w-0 max-w-64 items-center gap-2.5 rounded-lg border border-border border-dashed px-2.5 text-muted-foreground"
+          className="flex h-11 min-w-0 max-w-64 items-center gap-2.5 rounded-lg border border-hairline border-dashed px-2.5 text-muted-foreground"
           data-attachment="not-downloaded"
         >
           <CloudDownloadIcon className="size-4.5 shrink-0" />
           <div className="flex min-w-0 flex-col">
-            <span className="truncate text-xs">{attachment.fileName}</span>
-            <span className="text-2xs">Not downloaded · {formatFileSize(attachment.size)}</span>
+            <span className="truncate text-[13px]">{attachment.fileName}</span>
+            <span className="text-[12.5px]">Not downloaded · {formatFileSize(attachment.size)}</span>
           </div>
         </div>
       </Tooltip>
@@ -56,7 +56,7 @@ function AttachmentChip({
   }
   return (
     <div
-      className="group flex h-11 min-w-0 max-w-64 items-center rounded-lg border border-border bg-background hover:bg-accent dark:bg-white/[0.03]"
+      className="group flex h-11 min-w-0 max-w-64 items-center rounded-lg border border-hairline bg-background hover:bg-hover dark:bg-white/[0.03]"
       data-attachment="ready"
     >
       <button
@@ -67,8 +67,8 @@ function AttachmentChip({
       >
         <FileTypeIcon mimeType={attachment.mimeType} />
         <span className="flex min-w-0 flex-col">
-          <span className="truncate text-xs">{attachment.fileName}</span>
-          <span className="text-2xs text-muted-foreground">{formatFileSize(attachment.size)}</span>
+          <span className="truncate text-[13px]">{attachment.fileName}</span>
+          <span className="text-[12.5px] text-muted-foreground">{formatFileSize(attachment.size)}</span>
         </span>
       </button>
       {isDesktop() ? (

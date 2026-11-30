@@ -22,10 +22,10 @@ function AddressToken({
   return (
     <span
       className={cn(
-        "inline-flex h-[22px] max-w-full items-center gap-0.5 rounded-full pr-0.5 pl-2 text-[13px]",
+        "inline-flex h-6 max-w-full items-center gap-0.5 rounded-full pr-0.5 pl-2.5 text-[13.5px]",
         valid
-          ? "bg-primary/10 text-foreground"
-          : "bg-destructive/12 text-destructive-foreground ring-1 ring-destructive/40",
+          ? "bg-key text-foreground"
+          : "bg-destructive/10 text-destructive ring-1 ring-destructive/40",
       )}
       data-address-token={valid ? "valid" : "invalid"}
       title={valid ? formatAddress(address) : `${address.address} is not a valid address`}
@@ -111,11 +111,8 @@ export function AddressField({
   }
 
   return (
-    <div
-      className="relative flex min-h-9 items-start gap-2 border-border border-b px-4 py-[7px]"
-      data-address-field={label}
-    >
-      <span className="mt-[2px] w-12 shrink-0 text-[13px] text-muted-foreground">{label}</span>
+    <div className="relative flex min-h-9 items-start gap-3 py-1.5" data-address-field={label}>
+      <span className="mt-[3px] w-14 shrink-0 text-[14px] text-muted-foreground">{label}</span>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
         {addresses.map((address, index) => (
           <AddressToken
@@ -150,14 +147,14 @@ export function AddressField({
             setFocused(false);
             commitText();
           }}
-          className="h-[22px] min-w-24 flex-1 select-text bg-transparent text-[13px] outline-none"
+          className="h-6 min-w-24 flex-1 select-text bg-transparent text-[14px] outline-none"
         />
       </div>
       {trailing}
       {suggestions.length > 0 ? (
         <div
           role="listbox"
-          className="absolute top-full left-16 z-20 mt-1 w-80 overflow-hidden rounded-lg border border-border bg-popover p-1 shadow-[0_12px_32px_-12px_rgb(0_0_0/35%)]"
+          className="absolute top-full left-16 z-20 mt-1 w-80 overflow-hidden rounded-xl border border-hairline bg-surface p-1.5 shadow-[0_16px_40px_-16px_rgb(0_0_0/35%)]"
         >
           {suggestions.map((suggestion) => (
             <button
@@ -170,19 +167,12 @@ export function AddressField({
                 add([suggestion]);
               }}
               className={cn(
-                "flex w-full flex-col rounded-md px-2 py-1 text-left",
-                suggestion === highlighted && "bg-primary text-primary-foreground",
+                "flex w-full flex-col rounded-lg px-2.5 py-1.5 text-left",
+                suggestion === highlighted && "bg-accent-tint",
               )}
             >
-              <span className="truncate text-[13px]">{displayName(suggestion)}</span>
-              <span
-                className={cn(
-                  "truncate text-2xs",
-                  suggestion === highlighted
-                    ? "text-primary-foreground/80"
-                    : "text-muted-foreground",
-                )}
-              >
+              <span className="truncate text-[13.5px]">{displayName(suggestion)}</span>
+              <span className="truncate text-[12.5px] text-muted-foreground">
                 {suggestion.address}
               </span>
             </button>

@@ -33,16 +33,15 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.messagesCounts]: () => store.countScopes,
       [MAIL_METHODS.messagesSearch]: (input) => store.searchMessages(input),
       [MAIL_METHODS.messagesConversation]: (input) => store.getConversation(input),
-      [MAIL_METHODS.messagesDetail]: (input) =>
-        store.getMessageDetail(input.message, {
-          allowRemoteImages: input.allowRemoteImages === true,
-        }),
+      [MAIL_METHODS.messagesDetail]: (input) => store.getMessageDetail(input.message),
       [MAIL_METHODS.messagesAttachment]: (input) =>
         store.getAttachment(input.message, input.attachmentId),
       [MAIL_METHODS.messagesAct]: (input) => controller.apply(input),
       [MAIL_METHODS.sendSubmit]: (input) => send.submit(input),
       [MAIL_METHODS.sendSubscribeStatus]: (input) => send.statusChanges(input.sendId),
       [MAIL_METHODS.changesSubscribe]: () => watcher.changes,
+      [MAIL_METHODS.conversationsList]: (input) => store.listConversations(input),
+      [MAIL_METHODS.conversationsSearch]: (input) => store.searchConversations(input),
     });
   }),
 );

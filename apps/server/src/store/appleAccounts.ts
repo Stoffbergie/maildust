@@ -1,27 +1,29 @@
 // @effect-diagnostics nodeBuiltinImport:off -- macOS keeps its accounts in SQLite and node:sqlite reads it without a native build.
 import { DatabaseSync } from "node:sqlite";
 
-import type { AccountKind } from "@mailbridge/contracts";
+import type { AccountKind, SendingIdentity } from "@mailbridge/contracts";
 import { parseBuffer } from "bplist-parser";
 
 export interface AppleAccount {
   readonly name: string | null;
   readonly kind: AccountKind | null;
-  readonly addresses: ReadonlyArray<string>;
-  /** The sender name: Mail's own Full Name for the account, else the account's owner. */
-  readonly fullName: string | null;
+  /** The addresses Mail sends from, its default first, each with its sender name. */
+  readonly identities: ReadonlyArray<SendingIdentity>;
 }
 
-/** Properties that hold the account's own addresses, each a keyed-archiver plist. */
-const ADDRESS_PROPERTY_KEYS = [
-  "IdentityEmailAddress",
-  "EmailAliases",
-  "DAAccountEmailAddress",
-  "ASAccountEmailAddresses",
-  "primaryEmail",
-  "appleIDAliases",
-  "appleId",
-];
+/**
+ * Mail's own list of sending identities for an account: what its From menu offers. Each entry
+ * has a display name and the addresses it sends from, with flags for enabled and default.
+ */
+const EMAIL_ALIASES_KEY = "EmailAliases";
+
+/**
+ * Where an account without `EmailAliases` keeps its one mail address. An Apple Account keeps its
+ * iCloud Mail addresses in `appleIDAliases`; its `appleId` and `primaryEmail` are the login, which
+ * can be any address and is never one iCloud Mail sends from.
+ */
+const SINGLE_ADDRESS_KEYS = ["IdentityEmailAddress", "DAAccountEmailAddress"];
+const ICLOUD_ADDRESS_KEY = "appleIDAliases";
 
 /** Mail's Full Name setting first, then the name macOS keeps for the account's owner. */
 const FULL_NAME_PROPERTY_KEYS = ["FullUserName", "ACPropertyFullName"];
@@ -32,7 +34,6 @@ const EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
 interface AccountRow {
   readonly pk: number;
-  readonly identifier: string;
   readonly type: string | null;
   readonly description: string | null;
   readonly username: string | null;
@@ -52,38 +53,105 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === "number" ? value : null;
 }
 
-/** The strings a property's plist holds, unwrapping a keyed archive. */
-function stringsInPlist(value: unknown): ReadonlyArray<string> {
-  if (!(value instanceof Uint8Array)) return [];
-  let root: unknown;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parsePlist(value: unknown): unknown {
+  if (!(value instanceof Uint8Array)) return null;
   try {
-    [root] = parseBuffer(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+    const [root] = parseBuffer(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+    return root;
   } catch {
-    return [];
+    return null;
   }
-  const candidates: Array<unknown> = [];
-  if (typeof root === "object" && root !== null && "$objects" in root) {
-    const objects = root.$objects;
-    if (Array.isArray(objects)) candidates.push(...objects);
-  } else {
-    candidates.push(root);
-  }
-  return candidates.filter(
-    (candidate): candidate is string =>
-      typeof candidate === "string" && candidate !== KEYED_ARCHIVER_NULL,
-  );
 }
 
-function addressesInPlist(value: unknown): ReadonlyArray<string> {
-  return stringsInPlist(value).filter((candidate) => EMAIL_PATTERN.test(candidate));
+function uidOf(value: unknown): number | null {
+  if (!isRecord(value)) return null;
+  return typeof value.UID === "number" ? value.UID : null;
 }
 
-function nameInPlist(value: unknown): string | null {
-  for (const candidate of stringsInPlist(value)) {
+/** Turns a keyed archive back into plain strings, booleans, arrays and objects. */
+function unarchive(root: unknown): unknown {
+  if (!isRecord(root) || !Array.isArray(root.$objects)) return root;
+  const objects: ReadonlyArray<unknown> = root.$objects;
+  const resolve = (value: unknown, depth: number): unknown => {
+    if (depth > 32) return null;
+    const uid = uidOf(value);
+    if (uid !== null) return resolve(objects[uid], depth + 1);
+    if (value === KEYED_ARCHIVER_NULL) return null;
+    if (!isRecord(value)) return value;
+    const keys = value["NS.keys"];
+    const entries = value["NS.objects"];
+    if (Array.isArray(keys) && Array.isArray(entries)) {
+      const result: Record<string, unknown> = {};
+      keys.forEach((key, index) => {
+        const name = resolve(key, depth + 1);
+        if (typeof name === "string") result[name] = resolve(entries[index], depth + 1);
+      });
+      return result;
+    }
+    if (Array.isArray(entries)) return entries.map((entry) => resolve(entry, depth + 1));
+    return null;
+  };
+  const top = root.$top;
+  return resolve(isRecord(top) ? top.root : null, 0);
+}
+
+function propertyValue(value: unknown): unknown {
+  return unarchive(parsePlist(value));
+}
+
+function stringsIn(value: unknown): ReadonlyArray<string> {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.filter((entry): entry is string => typeof entry === "string");
+  return [];
+}
+
+function addressesIn(value: unknown): ReadonlyArray<string> {
+  return stringsIn(value)
+    .map((candidate) => candidate.trim())
+    .filter((candidate) => EMAIL_PATTERN.test(candidate));
+}
+
+function nameIn(value: unknown): string | null {
+  for (const candidate of stringsIn(value)) {
     const name = textOrNull(candidate);
     if (name !== null && !EMAIL_PATTERN.test(name)) return name;
   }
   return null;
+}
+
+function isEnabled(entry: Record<string, unknown>): boolean {
+  return entry.IsEnabled !== false;
+}
+
+/** `EmailAliases` as identities: enabled entries only, primary entry and default address first. */
+function identitiesInAliases(value: unknown, fallbackName: string | null) {
+  if (!Array.isArray(value)) return [];
+  const entries = value.filter(isRecord).filter(isEnabled);
+  const ordered = [
+    ...entries.filter((entry) => entry.IsPrimary === true),
+    ...entries.filter((entry) => entry.IsPrimary !== true),
+  ];
+  const identities: Array<SendingIdentity> = [];
+  for (const entry of ordered) {
+    const name = nameIn(entry.DisplayName) ?? fallbackName;
+    const addresses = Array.isArray(entry.EmailAddresses)
+      ? entry.EmailAddresses.filter(isRecord).filter(isEnabled)
+      : [];
+    const sorted = [
+      ...addresses.filter((address) => address.IsDefault === true),
+      ...addresses.filter((address) => address.IsDefault !== true),
+    ];
+    for (const address of sorted) {
+      for (const email of addressesIn(address.EmailAddress)) {
+        identities.push({ name, address: email });
+      }
+    }
+  }
+  return identities;
 }
 
 function kindFor(row: AccountRow): AccountKind | null {
@@ -101,23 +169,26 @@ function kindFor(row: AccountRow): AccountKind | null {
   }
 }
 
-function uniqueAddresses(addresses: ReadonlyArray<string>, kind: AccountKind | null) {
+function uniqueIdentities(identities: ReadonlyArray<SendingIdentity>) {
   const seen = new Set<string>();
-  const unique: Array<string> = [];
-  for (const address of addresses) {
-    const normalized = address.toLowerCase();
+  const unique: Array<SendingIdentity> = [];
+  for (const identity of identities) {
+    const normalized = identity.address.toLowerCase();
     if (seen.has(normalized)) continue;
     seen.add(normalized);
-    unique.push(address);
+    unique.push(identity);
   }
-  if (kind !== "icloud") return unique;
-  const isAppleMailAddress = (address: string) => /@(icloud|me|mac)\.com$/i.test(address);
-  return [...unique.filter(isAppleMailAddress), ...unique.filter((a) => !isAppleMailAddress(a))];
+  return unique;
 }
 
 /**
- * Reads names, kinds and addresses for the given account ids from the macOS accounts database.
- * Mail's own index has none of these. The database is opened read-only.
+ * Reads names, kinds and sending identities for the given account ids from the macOS accounts
+ * database. Mail's own index has none of these. The database is opened read-only.
+ *
+ * An account's identities are the addresses Mail would send from: its `EmailAliases`, or the one
+ * identity address an account without aliases has. A login name is never one of them, so an
+ * Exchange login such as a tenant address, or an Apple ID that is not an iCloud address, is left
+ * out even though macOS keeps it on the account.
  */
 export function readAppleAccounts(
   databasePath: string,
@@ -128,7 +199,7 @@ export function readAppleAccounts(
   const database = new DatabaseSync(databasePath, { readOnly: true, timeout: 1_000 });
   try {
     const accountQuery = database.prepare(`
-      SELECT account.Z_PK AS pk, account.ZIDENTIFIER AS identifier, type.ZIDENTIFIER AS type,
+      SELECT account.Z_PK AS pk, type.ZIDENTIFIER AS type,
         account.ZACCOUNTDESCRIPTION AS description, account.ZUSERNAME AS username,
         parent.Z_PK AS parentPk, parentType.ZIDENTIFIER AS parentType,
         parent.ZACCOUNTDESCRIPTION AS parentDescription, parent.ZUSERNAME AS parentUsername
@@ -138,11 +209,7 @@ export function readAppleAccounts(
       LEFT JOIN ZACCOUNTTYPE parentType ON parentType.Z_PK = parent.ZACCOUNTTYPE
       WHERE account.ZIDENTIFIER = ?
     `);
-    const keyPlaceholders = ADDRESS_PROPERTY_KEYS.map(() => "?").join(", ");
     const propertyQuery = database.prepare(
-      `SELECT ZVALUE AS value FROM ZACCOUNTPROPERTY WHERE ZOWNER = ? AND ZKEY IN (${keyPlaceholders})`,
-    );
-    const namedPropertyQuery = database.prepare(
       "SELECT ZVALUE AS value FROM ZACCOUNTPROPERTY WHERE ZOWNER = ? AND ZKEY = ?",
     );
     for (const identifier of identifiers) {
@@ -150,7 +217,6 @@ export function readAppleAccounts(
       if (raw === undefined) continue;
       const row: AccountRow = {
         pk: Number(raw.pk),
-        identifier,
         type: textOrNull(raw.type),
         description: textOrNull(raw.description),
         username: textOrNull(raw.username),
@@ -160,26 +226,28 @@ export function readAppleAccounts(
         parentUsername: textOrNull(raw.parentUsername),
       };
       const kind = kindFor(row);
-      const addresses: Array<string> = [];
       const owners = row.parentPk === null ? [row.pk] : [row.pk, row.parentPk];
-      for (const owner of owners) {
-        for (const property of propertyQuery.all(owner, ...ADDRESS_PROPERTY_KEYS)) {
-          addresses.push(...addressesInPlist(property.value));
-        }
-      }
-      const username = row.username ?? row.parentUsername;
-      if (username !== null && EMAIL_PATTERN.test(username)) addresses.push(username);
-      let fullName: string | null = null;
-      for (const key of FULL_NAME_PROPERTY_KEYS) {
+      const property = (key: string) => {
         for (const owner of owners) {
-          fullName ??= nameInPlist(namedPropertyQuery.get(owner, key)?.value);
+          const value = propertyQuery.get(owner, key)?.value;
+          if (value !== undefined && value !== null) return propertyValue(value);
+        }
+        return null;
+      };
+      let fullName: string | null = null;
+      for (const key of FULL_NAME_PROPERTY_KEYS) fullName ??= nameIn(property(key));
+      let identities = identitiesInAliases(property(EMAIL_ALIASES_KEY), fullName);
+      if (identities.length === 0) {
+        const keys = kind === "icloud" ? [ICLOUD_ADDRESS_KEY] : SINGLE_ADDRESS_KEYS;
+        for (const key of keys) {
+          if (identities.length > 0) break;
+          identities = addressesIn(property(key)).map((address) => ({ name: fullName, address }));
         }
       }
       accounts.set(identifier, {
-        name: row.description ?? row.parentDescription ?? username,
+        name: row.description ?? row.parentDescription ?? row.username ?? row.parentUsername,
         kind,
-        addresses: uniqueAddresses(addresses, kind),
-        fullName,
+        identities: uniqueIdentities(identities),
       });
     }
   } finally {

@@ -23,13 +23,19 @@ export const AccountKind = Schema.Literals([
 ]);
 export type AccountKind = typeof AccountKind.Type;
 
+/** An address Mail itself would send from, with the name mail from it goes out with. */
+export const SendingIdentity = Schema.Struct({
+  name: Schema.NullOr(Schema.String),
+  address: EmailAddress,
+});
+export type SendingIdentity = typeof SendingIdentity.Type;
+
 export const Account = Schema.Struct({
   id: AccountId,
   name: Schema.String,
   kind: AccountKind,
-  addresses: Schema.Array(EmailAddress),
-  /** The sender name mail from this account goes out with, when one is known. */
-  fullName: Schema.NullOr(Schema.String),
+  /** The addresses Mail sends from for this account, its default first. Never a login name. */
+  identities: Schema.Array(SendingIdentity),
 });
 export type Account = typeof Account.Type;
 
@@ -103,21 +109,10 @@ export const ReplyHeaders = Schema.Struct({
 });
 export type ReplyHeaders = typeof ReplyHeaders.Type;
 
-/**
- * Remote images in a message's HTML: `blocked` when the server removed some, `allowed` when the
- * client asked for them and they are left in.
- */
-export const RemoteImages = Schema.Literals(["none", "blocked", "allowed"]);
-export type RemoteImages = typeof RemoteImages.Type;
-
 export const MessageBody = Schema.Struct({
-  /**
-   * Sanitised by the server: no scripts, no event handlers, and no remote loads other than images
-   * when the client asked for them.
-   */
+  /** Sanitised by the server: no scripts and no event handlers. Remote content stays. */
   html: Schema.NullOr(Schema.String),
   text: Schema.NullOr(Schema.String),
-  remoteImages: RemoteImages,
   /** False while Mail has indexed the message but not downloaded its body yet. */
   isDownloaded: Schema.Boolean,
 });
@@ -138,8 +133,6 @@ export type MessageDetail = typeof MessageDetail.Type;
 
 export const MessageDetailInput = Schema.Struct({
   message: MessageRef,
-  /** Leaves remote images in the HTML. Off unless the user asked for this message. */
-  allowRemoteImages: Schema.optionalKey(Schema.Boolean),
 });
 export type MessageDetailInput = typeof MessageDetailInput.Type;
 

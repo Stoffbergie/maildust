@@ -1,4 +1,4 @@
-import type { AccountId } from "@mailbridge/contracts";
+import type { AccountId, SendingIdentity } from "@mailbridge/contracts";
 
 import type { MailboxCatalog } from "./mailboxCatalog.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
@@ -10,8 +10,8 @@ const SENT_SAMPLE = 200;
 export interface SentIdentity {
   /** The display name used most on the account's own addresses. */
   readonly fullName: string | null;
-  /** Sender addresses, most used first. */
-  readonly addresses: ReadonlyArray<string>;
+  /** Sender addresses, most used first, each with the name used most on it. */
+  readonly identities: ReadonlyArray<SendingIdentity>;
 }
 
 interface SenderCount {
@@ -45,12 +45,12 @@ function sentSenders(store: OpenMailStore, mailboxRowId: number, isLabel: boolea
 
 /**
  * Each account's sender name and addresses as its recent sent messages show them. Used when the
- * macOS accounts database has no name or no address for an account.
+ * macOS accounts database has no name or no identity for an account.
  */
 export function readSentIdentities(
   store: OpenMailStore,
   catalog: MailboxCatalog,
-  knownAddresses: ReadonlyMap<AccountId, ReadonlyArray<string>>,
+  knownAddresses: ReadonlyMap<AccountId, ReadonlyArray<SendingIdentity>>,
 ): ReadonlyMap<AccountId, SentIdentity> {
   const identities = new Map<AccountId, SentIdentity>();
   for (const account of catalog.accounts) {
@@ -74,7 +74,7 @@ export function readSentIdentities(
     }
     const ranked = [...senders.values()].toSorted((left, right) => right.count - left.count);
     const own = new Set(
-      (knownAddresses.get(account.id) ?? []).map((address) => address.toLowerCase()),
+      (knownAddresses.get(account.id) ?? []).map((identity) => identity.address.toLowerCase()),
     );
     const signing =
       own.size === 0 ? ranked : ranked.filter((entry) => own.has(entry.address.toLowerCase()));
@@ -82,9 +82,13 @@ export function readSentIdentities(
     for (const entry of signing) {
       for (const [name, count] of entry.names) names.set(name, (names.get(name) ?? 0) + count);
     }
+    const fullName = mostUsed(names);
     identities.set(account.id, {
-      fullName: mostUsed(names),
-      addresses: ranked.map((entry) => entry.address),
+      fullName,
+      identities: ranked.map((entry) => ({
+        name: mostUsed(entry.names) ?? fullName,
+        address: entry.address,
+      })),
     });
   }
   return identities;

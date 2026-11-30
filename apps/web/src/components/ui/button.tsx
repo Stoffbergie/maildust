@@ -11,21 +11,21 @@ const buttonVariants = cva(
     variants: {
       size: {
         default: "h-7 px-2.5 text-[13px]",
-        sm: "h-6 px-2 text-xs [&_svg:not([class*='size-'])]:size-3.5",
+        sm: "h-6 px-2 text-[13px] [&_svg:not([class*='size-'])]:size-3.5",
         lg: "h-8 px-3.5 text-[13px]",
         icon: "size-7",
         "icon-sm": "size-6 [&_svg:not([class*='size-'])]:size-3.5",
       },
       variant: {
         default:
-          "border-transparent bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 active:bg-primary/85",
+          "border-transparent bg-accent text-accent-foreground shadow-xs hover:bg-accent/90 active:bg-accent/85",
         outline:
-          "border-input bg-background text-foreground shadow-xs hover:bg-accent active:bg-muted dark:bg-white/[0.04] dark:hover:bg-white/[0.08]",
+          "border-input bg-background text-foreground shadow-xs hover:bg-hover active:bg-key dark:bg-white/[0.04] dark:hover:bg-white/[0.08]",
         ghost:
           "border-transparent text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground active:bg-foreground/[0.09] data-[pressed]:bg-foreground/[0.08] data-[pressed]:text-foreground",
         destructive:
           "border-transparent bg-destructive text-white shadow-xs hover:bg-destructive/90",
-        link: "h-auto border-transparent px-0 text-primary hover:underline",
+        link: "h-auto border-transparent px-0 text-accent hover:underline",
       },
     },
   },

@@ -45,11 +45,13 @@ import * as MailStoreDatabase from "./MailStoreDatabase.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import {
   conversationRows,
+  listConversationPage,
   listPage,
   rowById,
   rowsByGlobalId,
   rowsByMessageIdHash,
   scopeCounts,
+  searchConversationPage,
   searchPage,
   type PageRequest,
 } from "./messageQueries.ts";
@@ -196,7 +198,7 @@ function detailFromIndex(store: OpenMailStore, located: LocatedMessage): Message
     bcc: [],
     replyTo: [],
     replyHeaders: { messageId: located.messageIdHeader, inReplyTo: null, references: [] },
-    body: { html: null, text: null, remoteImages: "none", isDownloaded: false },
+    body: { html: null, text: null, isDownloaded: false },
     attachments,
   };
 }
@@ -224,6 +226,15 @@ const decodePage = Effect.fn("MailStoreReal.decodePage")(function* (
   return nextPage;
 });
 
+const checkAccount = Effect.fn("MailStoreReal.checkAccount")(function* (
+  catalog: MailboxCatalog,
+  accountId: Account["id"],
+) {
+  if (!catalog.accounts.some((account) => account.id === accountId)) {
+    return yield* new AccountNotFoundError({ accountId });
+  }
+});
+
 const checkScope = Effect.fn("MailStoreReal.checkScope")(function* (
   catalog: MailboxCatalog,
   scope: ListScope,
@@ -234,11 +245,10 @@ const checkScope = Effect.fn("MailStoreReal.checkScope")(function* (
       return yield* new MailboxNotFoundError({ mailboxId: scope.mailboxId });
     }
   }
-  if ((scope._tag === "flagged" || scope._tag === "unread") && scope.accountId !== undefined) {
-    const accountId = scope.accountId;
-    if (!catalog.accounts.some((account) => account.id === accountId)) {
-      return yield* new AccountNotFoundError({ accountId });
-    }
+  const hasAccountFilter =
+    scope._tag === "flagged" || scope._tag === "unread" || scope._tag === "place";
+  if (hasAccountFilter && scope.accountId !== undefined) {
+    yield* checkAccount(catalog, scope.accountId);
   }
 });
 
@@ -284,7 +294,7 @@ const make = Effect.gen(function* () {
       ),
     );
     const knownAddresses = new Map(
-      catalog.accounts.map((account) => [account.id, accounts.get(account.id)?.addresses ?? []]),
+      catalog.accounts.map((account) => [account.id, accounts.get(account.id)?.identities ?? []]),
     );
     const sentIdentities = yield* database.use((store) =>
       readSentIdentities(store, catalog, knownAddresses),
@@ -333,14 +343,11 @@ const make = Effect.gen(function* () {
 
   const getMessageDetail = Effect.fn("MailStoreReal.getMessageDetail")(function* (
     ref: MessageRef,
-    options?: { readonly allowRemoteImages?: boolean },
   ) {
     const located = yield* locateOrFail(ref);
     const parsed = yield* readParsed(located);
     if (parsed === null) return yield* database.use((store) => detailFromIndex(store, located));
-    const content = yield* messageContent(parsed, {
-      allowRemoteImages: options?.allowRemoteImages === true,
-    });
+    const content = yield* messageContent(parsed);
     const detail: MessageDetail = {
       summary: located.summary,
       sentAt: sentAtOf(located),
@@ -398,6 +405,29 @@ const make = Effect.gen(function* () {
         scope: input.scope,
       };
       return yield* database.use((store) => searchPage(store, readCatalog(store), search, page));
+    }),
+    listConversations: Effect.fn("MailStoreReal.listConversations")(function* (input) {
+      const page = yield* decodePage(input.cursor, input.limit);
+      yield* checkScope(yield* database.use(readCatalog), input.scope);
+      return yield* database.use((store) =>
+        listConversationPage(store, readCatalog(store), input.scope, page),
+      );
+    }),
+    searchConversations: Effect.fn("MailStoreReal.searchConversations")(function* (input) {
+      const page = yield* decodePage(input.cursor, input.limit);
+      const catalog = yield* database.use(readCatalog);
+      if (input.scope !== undefined) yield* checkScope(catalog, input.scope);
+      const accountFilter = input.filters?.accountId;
+      if (accountFilter !== undefined) yield* checkAccount(catalog, accountFilter);
+      const search = {
+        query: input.query,
+        fields: input.fields ?? ALL_SEARCH_FIELDS,
+        scope: input.scope,
+        filters: input.filters,
+      };
+      return yield* database.use((store) =>
+        searchConversationPage(store, readCatalog(store), search, page),
+      );
     }),
     getConversation: Effect.fn("MailStoreReal.getConversation")(function* (input) {
       const conversationId = Number(input.conversationId);
