@@ -416,7 +416,7 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
   const html =
     paragraphs === null
       ? `<p>Hi ${escapeHtml(greeting)},</p><p>${escapeHtml(draft.body)}</p><p>Thanks,<br>${escapeHtml(signature)}</p>${draft.extraHtml ?? ""}`
-      : paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("");
+      : `${paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("")}${draft.extraHtml ?? ""}`;
   return {
     bodyDownloaded: draft.bodyDownloaded ?? true,
     summary: {
@@ -520,6 +520,7 @@ interface FeaturedMessage {
   readonly isFlagged?: boolean;
   readonly files?: MessageDraft["files"];
   readonly cc?: ReadonlyArray<Address>;
+  readonly extraHtml?: string;
 }
 
 interface FeaturedConversation {
@@ -623,7 +624,10 @@ const FEATURED: ReadonlyArray<FeaturedConversation> = [
         from: { name: "Juniper Books", address: "orders@juniper.example" },
         ago: 8 * HOUR + 35 * MINUTE,
         isRead: true,
-        paragraphs: ["Three books are on their way and should arrive by Thursday."],
+        paragraphs: [
+          "Three books are on their way and should arrive by Thursday.",
+          "Track the parcel with UPS: 1Z999AA10123456784.",
+        ],
       },
     ],
   },
@@ -691,6 +695,32 @@ const FEATURED: ReadonlyArray<FeaturedConversation> = [
       },
     ],
   },
+  {
+    subject: "Your Atlas sign-in code",
+    messages: [
+      {
+        from: { name: "Atlas", address: "no-reply@atlas.example" },
+        ago: 4 * DAY + 2 * HOUR,
+        isRead: false,
+        paragraphs: [
+          "Your sign-in code is 482913.",
+          "It expires in ten minutes. If you did not ask for it, you can ignore this message.",
+        ],
+      },
+    ],
+  },
+  {
+    subject: "Confirm your email address",
+    messages: [
+      {
+        from: { name: "Atlas", address: "no-reply@atlas.example" },
+        ago: 4 * DAY + 3 * HOUR,
+        isRead: true,
+        paragraphs: ["Welcome to Atlas. One more step and your account is ready."],
+        extraHtml: '<p><a href="https://atlas.example/verify?token=fake">Verify email</a></p>',
+      },
+    ],
+  },
 ];
 
 function addFeatured(
@@ -739,6 +769,7 @@ function addFeatured(
         body: featured.paragraphs.find((paragraph) => !paragraph.startsWith("Hi ")) ?? "",
         paragraphs: featured.paragraphs,
         files: featured.files ?? [],
+        ...(featured.extraHtml === undefined ? {} : { extraHtml: featured.extraHtml }),
         receivedAtMillis: nowMillis - featured.ago,
         conversationKey,
         inReplyTo: lastKey,
@@ -750,6 +781,54 @@ function addFeatured(
       messages.set(message.summary.id, message);
       lastKey = message.summary.key;
     }
+  }
+  return rowId;
+}
+
+const BULK_SENDER: Address = { name: "Build bot", address: "builds@ci.example" };
+const BULK_MESSAGES = 1_200;
+
+/**
+ * A sender with far more inbox mail than one action carries, each message its own conversation,
+ * so sweeping a sender has to go in batches. The newest sits just below the featured mail.
+ */
+function addBulkSender(
+  state: Pick<FakeMailState, "accounts" | "mailboxes">,
+  messages: Map<MessageId, FakeMessage>,
+  random: Random,
+  firstRowId: number,
+  nowMillis: number,
+): number {
+  let rowId = firstRowId;
+  const account = state.accounts.find((candidate) => candidate.id === AccountId.make("acct-work"));
+  const inbox = state.mailboxes.find(
+    (mailbox) => mailbox.accountId === account?.id && mailbox.role === "inbox",
+  );
+  if (account === undefined || inbox === undefined) return rowId;
+  for (let index = 0; index < BULK_MESSAGES; index += 1) {
+    rowId += 1;
+    const placement = placementIn(state, inbox);
+    const storage =
+      state.mailboxes.find((candidate) => candidate.id === placement.mailboxId) ?? inbox;
+    const message = buildMessage(random, {
+      rowId,
+      account,
+      mailbox: storage,
+      labels: placement.labels,
+      from: BULK_SENDER,
+      to: [ownAddress(account)],
+      subject: `Build ${4800 - index} passed on main`,
+      body: "Every check passed. No action is needed.",
+      paragraphs: ["Every check passed. No action is needed."],
+      receivedAtMillis: nowMillis - 4 * DAY - 4 * HOUR - index * 37 * MINUTE,
+      conversationKey: `conv-bulk-${rowId}`,
+      inReplyTo: null,
+      isRead: true,
+      isFlagged: false,
+      attachmentCount: 0,
+      attachmentsDownloaded: true,
+    });
+    messages.set(message.summary.id, message);
   }
   return rowId;
 }
@@ -834,6 +913,7 @@ export function makeFakeSeed(nowMillis: number): FakeMailState {
     }
   }
 
+  rowId = addBulkSender({ accounts, mailboxes }, messages, random, rowId, nowMillis);
   rowId = addFeatured({ accounts, mailboxes }, messages, random, rowId, nowMillis);
   return { accounts, mailboxes, messages, nextRowId: rowId + 1, randomState: random.state };
 }
