@@ -152,3 +152,13 @@ export function senderDisplayName(input: SenderNameInput): SenderDisplayName {
 
   return unchanged;
 }
+
+/**
+ * The `fromDisplay` part of a list row: the cleaner name when there is one, else nothing, so a
+ * name that already reads well is sent once.
+ */
+export function listSenderName(input: SenderNameInput): { readonly fromDisplay?: string } {
+  const display = senderDisplayName(input);
+  if (display.kind === "unchanged") return {};
+  return { fromDisplay: display.name };
+}

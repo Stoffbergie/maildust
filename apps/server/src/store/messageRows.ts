@@ -13,7 +13,10 @@ import {
   type ConversationMember,
   type MessageSummary,
 } from "@mailbridge/contracts";
+import { snippetText } from "@mailbridge/shared/snippet";
 import * as DateTime from "effect/DateTime";
+
+import { listSenderName } from "../senderName/senderDisplayName.ts";
 
 import type { MailboxCatalog } from "./mailboxCatalog.ts";
 
@@ -161,16 +164,19 @@ export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary 
   const mailboxRowId = numberColumn(row, "mailboxRowId");
   const mailbox = catalog.byRowId.get(mailboxRowId);
   const prefix = textColumn(row, "subjectPrefix") ?? "";
+  const subject = `${prefix}${textColumn(row, "subject") ?? ""}`;
+  const from = senderOf(row);
   return {
     id: MessageId.make(String(rowId)),
     key: messageKeyFor(textColumn(row, "messageIdHeader"), numberColumn(row, "globalId")),
     conversationId: ConversationId.make(String(numberColumn(row, "conversationId"))),
     accountId: mailbox?.accountId ?? AccountId.make("unknown"),
     mailboxId: MailboxId.make(String(mailboxRowId)),
-    subject: `${prefix}${textColumn(row, "subject") ?? ""}`,
-    from: senderOf(row),
+    subject,
+    from,
+    ...listSenderName({ name: from.name, address: from.address, subject }),
     receivedAt: isoFromUnixSeconds(numberColumn(row, "receivedAt")),
-    snippet: makeSnippet(textColumn(row, "snippet") ?? ""),
+    snippet: makeSnippet(snippetText(textColumn(row, "snippet") ?? "")),
     isRead: numberColumn(row, "isRead") !== 0,
     isFlagged: numberColumn(row, "isFlagged") !== 0,
     hasAttachments: numberColumn(row, "hasAttachments") !== 0,

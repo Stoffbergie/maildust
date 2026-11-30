@@ -15,7 +15,10 @@ import {
   type ReplyHeaders,
   type UnsubscribeOffer,
 } from "@mailbridge/contracts";
+import { snippetText } from "@mailbridge/shared/snippet";
 import * as DateTime from "effect/DateTime";
+
+import { listSenderName } from "../senderName/senderDisplayName.ts";
 
 export interface FakeAttachment {
   readonly meta: AttachmentMeta;
@@ -424,8 +427,13 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
       mailboxId: draft.mailbox.id,
       subject: draft.subject,
       from: draft.from,
+      ...listSenderName({
+        name: draft.from.name,
+        address: draft.from.address,
+        subject: draft.subject,
+      }),
       receivedAt: isoAt(draft.receivedAtMillis),
-      snippet: draft.body.slice(0, 140),
+      snippet: snippetText(draft.body).slice(0, 140),
       isRead: draft.isRead,
       isFlagged: draft.isFlagged,
       hasAttachments: attachments.length > 0,

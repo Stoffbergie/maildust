@@ -23,7 +23,7 @@ function participantsLabel(row: ConversationSummary): string {
     return recipients.map(shortName).join(", ");
   }
   const people = row.participants;
-  if (people.length <= 1) return displayName(row.latest.from);
+  if (people.length <= 1) return row.latest.fromDisplay ?? displayName(row.latest.from);
   return people.map(shortName).join(", ");
 }
 

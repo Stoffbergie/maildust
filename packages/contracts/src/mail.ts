@@ -82,6 +82,8 @@ export const MessageSummary = Schema.Struct({
   mailboxId: MailboxId,
   subject: Schema.String,
   from: Address,
+  /** A cleaner name for the sender in a list, set only when it reads better than `from.name`. */
+  fromDisplay: Schema.optionalKey(Schema.String),
   receivedAt: IsoDateTime,
   snippet: Schema.String,
   isRead: Schema.Boolean,
