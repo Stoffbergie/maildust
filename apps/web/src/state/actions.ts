@@ -39,16 +39,21 @@ interface UndoEntry {
   readonly run: () => void;
 }
 
-/** The last thing Z takes back: a move, or a send still inside its undo window. */
-export const lastUndoAtom = Atom.make<UndoEntry | null>(null).pipe(Atom.keepAlive);
+const MAX_UNDO_STEPS = 20;
 
-export function setUndo(entry: UndoEntry | null) {
-  appAtomRegistry.set(lastUndoAtom, entry);
+/**
+ * What Z takes back, newest last: moves, discarded drafts and sends still inside their undo
+ * window. Pressing Z again goes one more step back.
+ */
+export const undoStackAtom = Atom.make<ReadonlyArray<UndoEntry>>([]).pipe(Atom.keepAlive);
+
+export function setUndo(entry: UndoEntry) {
+  appAtomRegistry.update(undoStackAtom, (stack) => [...stack, entry].slice(-MAX_UNDO_STEPS));
 }
 
-/** Forgets an undo that no longer applies, if it is still the last one. */
+/** Forgets an undo that no longer applies. */
 export function clearUndo(run: () => void) {
-  if (appAtomRegistry.get(lastUndoAtom)?.run === run) appAtomRegistry.set(lastUndoAtom, null);
+  appAtomRegistry.update(undoStackAtom, (stack) => stack.filter((entry) => entry.run !== run));
 }
 
 let nextPendingId = 1;
@@ -189,12 +194,11 @@ function offerUndo(
   if (appliedCount === 0) return;
   const label = labelOverride ?? undoLabel(action, appliedCount);
   if (movedBack.length === 0) {
-    appAtomRegistry.set(lastUndoAtom, null);
     showToast({ title: label });
     return;
   }
   const run = () => {
-    appAtomRegistry.set(lastUndoAtom, null);
+    clearUndo(run);
     const byHome = new Map<MailboxId, Array<MessageSummary>>();
     for (const entry of movedBack) {
       const group = byHome.get(entry.home) ?? [];
@@ -205,7 +209,7 @@ function offerUndo(
       void actOnMessages({ _tag: "move", mailboxId }, group, { quiet: true });
     }
   };
-  appAtomRegistry.set(lastUndoAtom, { label, run });
+  setUndo({ label, run });
   showToast({ title: label, action: { label: "Undo", run }, id: "undo" });
 }
 
@@ -337,5 +341,8 @@ export async function actOnMessages(
 }
 
 export function undoLastAction() {
-  appAtomRegistry.get(lastUndoAtom)?.run();
+  const last = appAtomRegistry.get(undoStackAtom).at(-1);
+  if (last === undefined) return;
+  clearUndo(last.run);
+  last.run();
 }
