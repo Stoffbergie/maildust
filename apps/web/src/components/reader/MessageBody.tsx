@@ -202,6 +202,7 @@ export function HtmlFrame({
     frameDocumentNode.write(content);
     frameDocumentNode.close();
     if (look === "adapted") {
+      frameDocumentNode.body?.classList.add(SHOW_QUOTES_CLASS);
       const keepPanels = scheme === "dark" && DARK_VARIANT_MARKER.test(content);
       fitPicturesToGround(
         adaptMessageToTheme(frameDocumentNode, themePalette(scheme), { keepPanels }),

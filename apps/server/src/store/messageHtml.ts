@@ -117,7 +117,7 @@ export interface SanitizeOptions {
 
 const REMOTE_SOURCE = /^https?:\/\//i;
 /** Tags whose text is never part of what a message shows, dropped with their contents. */
-const HIDDEN_TEXT_TAGS = ["script", "style", "textarea", "option", "noscript", "title"];
+const HIDDEN_TEXT_TAGS = ["script", "style", "textarea", "option", "xmp", "title"];
 
 function contentIdOf(url: string): string | null {
   const match = /^cid:(.+)$/i.exec(url.trim());

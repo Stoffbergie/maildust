@@ -11,6 +11,8 @@ const SAMPLE_PIXELS = 48;
 /** Logos and icons are small; a photograph this tall is never looked at. */
 const MAX_PICTURE_HEIGHT = 200;
 const MAX_PICTURES_PER_MESSAGE = 16;
+/** A picture sent inside the message is looked at directly when it is small enough to be a logo. */
+const MAX_INLINE_LENGTH = 400_000;
 const CLEAR_ALPHA = 40;
 const SOLID_ALPHA = 128;
 const MIN_CLEAR_SHARE = 0.12;
@@ -53,8 +55,14 @@ function toneOfPixels(pixels: Uint8ClampedArray): PictureTone {
   return "other";
 }
 
+/** Where the app can read a picture's pixels: itself when it came with the message, else the local server. */
+function readableAddress(source: string): string | null {
+  if (source.startsWith("data:")) return source;
+  return resolveServerUrl(MESSAGE_PICTURE_PATH, { [MESSAGE_PICTURE_URL_PARAM]: source });
+}
+
 async function readTone(source: string): Promise<PictureTone> {
-  const address = resolveServerUrl(MESSAGE_PICTURE_PATH, { [MESSAGE_PICTURE_URL_PARAM]: source });
+  const address = readableAddress(source);
   if (address === null) return "other";
   const picture = new Image();
   picture.crossOrigin = "anonymous";
@@ -89,6 +97,9 @@ function toneOf(source: string): Promise<PictureTone> {
 }
 
 function couldBeClear(source: string): boolean {
+  if (source.startsWith("data:")) {
+    return /^data:image\/(png|gif|webp)/i.test(source) && source.length <= MAX_INLINE_LENGTH;
+  }
   return /^https:\/\//i.test(source) && !/\.jpe?g(?:$|[?#])/i.test(source);
 }
 

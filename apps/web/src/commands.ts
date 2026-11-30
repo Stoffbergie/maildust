@@ -34,7 +34,6 @@ import {
 } from "./state/desktopSettings";
 import {
   openMessageHasHtml,
-  openMessageIsDesigned,
   showsOriginalDesign,
   toggleOriginalDesign,
   togglePlainReading,
@@ -357,7 +356,6 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     group: "Conversations",
     keys: [],
     needsConversation: true,
-    available: openMessageIsDesigned,
     state: () => (showsOriginalDesign() ? "On" : null),
     run: toggleOriginalDesign,
   },

@@ -1,7 +1,6 @@
 import type { ConversationId } from "@mailbridge/contracts";
 import { Atom } from "effect/reactivity";
 
-import { isDesignedHtml } from "../lib/html";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { openLatestDetail } from "./openMessage";
 import { openConversationAtom } from "./selection";
@@ -29,11 +28,6 @@ export const plainReadingAtom = Atom.make<{ readonly ids: ReadonlySet<Conversati
 export const originalDesignAtom = Atom.make<{ readonly ids: ReadonlySet<ConversationId> }>({
   ids: new Set<ConversationId>(),
 }).pipe(Atom.keepAlive);
-
-export function openMessageIsDesigned(): boolean {
-  const html = openLatestDetail()?.body.html ?? null;
-  return html !== null && isDesignedHtml(html);
-}
 
 function toggleOpenConversationIn(
   atom: Atom.Writable<{ readonly ids: ReadonlySet<ConversationId> }>,

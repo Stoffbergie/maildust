@@ -120,10 +120,23 @@ const STOCK_SANS = new Set([
   "ui-sans-serif",
 ]);
 
+function parseHexColor(hex: string): Rgba {
+  const short = hex.length <= 4;
+  const pair = (index: number) => {
+    const digits = short ? (hex[index] ?? "0").repeat(2) : hex.slice(index * 2, index * 2 + 2);
+    return Number.parseInt(digits, 16);
+  };
+  const hasAlpha = hex.length === 4 || hex.length === 8;
+  return { r: pair(0), g: pair(1), b: pair(2), a: hasAlpha ? pair(3) / 255 : 1 };
+}
+
+/** A colour from a theme token, written as hex, or from a computed style, written as `rgb()`. */
 function parseColor(value: string): Rgba {
-  const numbers = value.match(/-?[\d.]+(?:e-?\d+)?%?/g);
+  const trimmed = value.trim();
+  if (/^#[0-9a-f]{3,8}$/i.test(trimmed)) return parseHexColor(trimmed.slice(1));
+  const numbers = trimmed.match(/-?[\d.]+(?:e-?\d+)?%?/g);
   if (numbers === null || numbers.length < 3) return TRANSPARENT;
-  const isUnitScale = value.startsWith("color(");
+  const isUnitScale = trimmed.startsWith("color(");
   const channel = (index: number) => {
     const raw = Number.parseFloat(numbers[index] ?? "0");
     return isUnitScale ? raw * 255 : raw;
