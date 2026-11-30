@@ -7,7 +7,6 @@ import {
   SendNotFoundError,
   type AccountId,
   type Draft,
-  type Mailbox,
   type MessageSummary,
   type SendId,
   type SendMessageInput,
