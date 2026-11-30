@@ -8,6 +8,7 @@ import { blurActiveElement } from "~/lib/focus";
 import { cn, formatListDate, isMac } from "~/lib/utils";
 import { extendPickedTo, openConversation, togglePicked } from "~/state/selection";
 
+import { ExactTime } from "../ExactTime";
 import { SenderAvatar } from "../SenderAvatar";
 import { MARKER_ICON } from "../ui/icons";
 
@@ -131,9 +132,12 @@ export const ConversationRow = memo(function ConversationRow({
           {unread ? (
             <span aria-label="Unread" className="size-1.5 shrink-0 rounded-full bg-amber" />
           ) : null}
-          <span className="tabular shrink-0 text-meta text-secondary">
+          <ExactTime
+            iso={row.latest.receivedAt}
+            className="tabular shrink-0 text-meta text-secondary"
+          >
             {formatListDate(row.latest.receivedAt)}
-          </span>
+          </ExactTime>
         </div>
         <p className={cn("truncate", unread ? "font-medium text-fg" : "text-fg-read")}>{subject}</p>
         <p className="truncate text-secondary">
