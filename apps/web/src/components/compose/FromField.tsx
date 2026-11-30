@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Popover } from "@base-ui/react/popover";
 import type { Account, AccountId } from "@mailbridge/contracts";
+import type { IdentityWarning } from "@mailbridge/shared/identityGuard";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -64,11 +65,51 @@ function FromValue({
   );
 }
 
+/** The quiet line saying this From is not the one the user uses with these people, with the fix. */
+function SenderWarning({
+  warning,
+  options,
+  onUse,
+}: {
+  readonly warning: IdentityWarning;
+  readonly options: ReadonlyArray<IdentityOption>;
+  readonly onUse: (option: IdentityOption) => void;
+}) {
+  const usual = options.find(
+    (option) =>
+      option.address.toLowerCase() === warning.usual.address &&
+      (warning.usual.accountId === null || option.accountId === warning.usual.accountId),
+  );
+  if (usual === undefined) return null;
+  return (
+    <span
+      className="ml-auto flex min-w-0 items-center gap-3 pl-3 text-label"
+      title={warning.message}
+      data-sender-warning=""
+    >
+      <span className="min-w-0 truncate text-secondary">Usually from {usual.address}</span>
+      <button
+        type="button"
+        onClick={() => onUse(usual)}
+        className="shrink-0 rounded-button px-2 py-1 font-medium text-fg outline-none hover:bg-chip focus-visible:bg-chip"
+      >
+        Use it
+      </button>
+    </span>
+  );
+}
+
 /**
  * Who the message is from, as a line of the composer. Opening it lists every address Mail sends
  * from, the current one checked; typing filters the list and the keyboard chooses.
  */
-export function FromField({ draft }: { readonly draft: ComposeDraft }) {
+export function FromField({
+  draft,
+  warning,
+}: {
+  readonly draft: ComposeDraft;
+  readonly warning: IdentityWarning | null;
+}) {
   const everyAccount = useAtomValue(accounts.atom).value ?? [];
   const names = useAtomValue(accountNamesAtom);
   const open = useAtomValue(fromPickerAtom) === draft.id;
@@ -192,6 +233,9 @@ export function FromField({ draft }: { readonly draft: ComposeDraft }) {
           </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>
+      {warning === null ? null : (
+        <SenderWarning warning={warning} options={options} onUse={(option) => choose(option)} />
+      )}
     </FieldRow>
   );
 }

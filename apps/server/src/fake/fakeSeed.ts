@@ -696,6 +696,35 @@ const FEATURED: ReadonlyArray<FeaturedConversation> = [
     ],
   },
   {
+    subject: "Keys for the flat",
+    messages: [
+      {
+        from: "owner",
+        ago: 9 * DAY,
+        isRead: true,
+        paragraphs: ["Hi Lena,", "Could I pick up the spare keys on Thursday evening?", "Alex"],
+      },
+      {
+        from: LENA,
+        ago: 8 * DAY + 20 * HOUR,
+        isRead: true,
+        paragraphs: ["Thursday is fine, any time after six.", "Lena"],
+      },
+      {
+        from: "owner",
+        ago: 8 * DAY + 18 * HOUR,
+        isRead: true,
+        paragraphs: ["Hi Lena,", "Perfect, I will come by around seven.", "Alex"],
+      },
+      {
+        from: "owner",
+        ago: 7 * DAY,
+        isRead: true,
+        paragraphs: ["Hi Lena,", "Got them, thank you. I will bring them back next week.", "Alex"],
+      },
+    ],
+  },
+  {
     subject: "Your Atlas sign-in code",
     messages: [
       {

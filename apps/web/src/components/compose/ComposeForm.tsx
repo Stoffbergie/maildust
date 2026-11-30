@@ -3,7 +3,7 @@ import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { EllipsisIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { formatFileSize, isMac } from "~/lib/utils";
@@ -11,10 +11,16 @@ import {
   type ComposeDraft,
   addFilesToDraft,
   composerFocusAtom,
+  draftProblem,
   removeAttachment,
   sendDraft,
   updateDraft,
 } from "~/state/compose";
+import { useGreeting } from "~/state/greeting";
+import { attachLatest } from "~/state/latestFiles";
+import { concernsBeforeSend } from "~/state/preSend";
+import { useSenderGuard } from "~/state/senderGuard";
+import { useUsualCompanions } from "~/state/usualCompanions";
 import { takeTypeAhead } from "~/state/typeAhead";
 import { fromPickerAtom, setFromPicker } from "~/state/ui";
 
@@ -24,10 +30,45 @@ import { AddressField } from "./AddressField";
 import { ComposerToolbar } from "./ComposerToolbar";
 import { FieldRow } from "./FieldRow";
 import { FromField } from "./FromField";
+import { SignaturePreview } from "./SignaturePreview";
+import { pasteInSurroundingStyle } from "./smartPaste";
+import { UsualCompanions } from "./UsualCompanions";
 
 function isSendShortcut(event: KeyboardEvent | React.KeyboardEvent) {
   const mod = isMac ? event.metaKey : event.ctrlKey;
   return mod && event.key === "Enter";
+}
+
+function isLatestFileShortcut(event: KeyboardEvent | React.KeyboardEvent) {
+  const mod = isMac ? event.metaKey : event.ctrlKey;
+  if (!mod || !event.shiftKey || event.altKey) return null;
+  const key = event.key.toLowerCase();
+  if (key === "s") return "screenshot" as const;
+  if (key === "d") return "download" as const;
+  return null;
+}
+
+/** The specific concerns found when Send was pressed, for the draft as it was then. */
+interface ShownConcerns {
+  readonly forDraft: ComposeDraft;
+  readonly list: ReadonlyArray<string>;
+}
+
+/** What is worth a second look before sending, in a few words, with Send anyway one step away. */
+function ConcernsStrip({ concerns }: { readonly concerns: ReadonlyArray<string> }) {
+  return (
+    <div
+      role="alert"
+      className="flex shrink-0 flex-col gap-1 border-t border-composer-divider px-5 py-3"
+      data-compose-concerns=""
+    >
+      {concerns.map((concern) => (
+        <p key={concern} className="text-label text-fg-read">
+          {concern}
+        </p>
+      ))}
+    </div>
+  );
 }
 
 function isSenderShortcut(event: React.KeyboardEvent) {
@@ -40,15 +81,18 @@ function isLinkShortcut(event: KeyboardEvent) {
   return mod && !event.shiftKey && event.key.toLowerCase() === "k";
 }
 
+function quotedWords(kind: ComposeDraft["kind"], author: string, partial: boolean): string {
+  if (kind === "forward") return "The forwarded message is included below";
+  if (partial) return `The part of ${author}'s message you selected is included below`;
+  return `${author}'s message is included below`;
+}
+
 /** The message being answered, folded behind a small control but sent with the reply. */
 function QuotedFold({ draft }: { readonly draft: ComposeDraft }) {
   const [open, setOpen] = useState(false);
   if (draft.quoted === null) return null;
   const author = draft.quoted.author ?? "The original";
-  const words =
-    draft.kind === "forward"
-      ? "The forwarded message is included below"
-      : `${author}'s message is included below`;
+  const words = quotedWords(draft.kind, author, draft.quoted.partial === true);
   return (
     <div className="flex flex-col gap-4 pt-1.5" data-quoted={open ? "open" : "folded"}>
       <div className="flex items-center gap-2.5">
@@ -103,6 +147,12 @@ function ComposeAttachments({ draft }: { readonly draft: ComposeDraft }) {
   );
 }
 
+function sendLabelFor(concernsShown: boolean, archiving: boolean): string {
+  if (concernsShown) return "Send anyway";
+  if (archiving) return "Send and archive";
+  return "Send";
+}
+
 function wantsRecipientsFirst(draft: ComposeDraft): boolean {
   return draft.kind === "forward" || draft.to.length + draft.cc.length + draft.bcc.length === 0;
 }
@@ -117,16 +167,36 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
   const [showCc, setShowCc] = useState(draft.cc.length > 0 || draft.showCcBcc);
   const [showBcc, setShowBcc] = useState(draft.bcc.length > 0);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [concerns, setConcerns] = useState<ShownConcerns | null>(null);
+  const [altHeld, setAltHeld] = useState(false);
   const toInput = useRef<HTMLInputElement>(null);
+  const guard = useSenderGuard(draft);
+  const companions = useUsualCompanions([...draft.to, ...draft.cc, ...draft.bcc]);
+  const shownConcerns = concerns !== null && concerns.forDraft === draft ? concerns.list : null;
+  const answersConversation = draft.conversationRow !== null;
   const handledFocus = useRef(0);
   const focusRequest = useAtomValue(composerFocusAtom);
   const pickerOpen = useAtomValue(fromPickerAtom) === draft.id;
   const draftId = draft.id;
 
-  function send() {
+  function send(options: { readonly archive: boolean } = { archive: false }) {
     setAttempted(true);
+    if (draftProblem(draft) !== null) return;
+    if (shownConcerns === null) {
+      const found = concernsBeforeSend(draft, guard.history, guard.verdict);
+      if (found.length > 0) {
+        setConcerns({ forDraft: draft, list: found });
+        return;
+      }
+    }
+    if (options.archive && answersConversation) updateDraft(draftId, { archiveOnSend: true });
     void sendDraft(draftId);
   }
+
+  const latestSend = useRef(send);
+  useLayoutEffect(() => {
+    latestSend.current = send;
+  });
 
   const editor = useEditor(
     {
@@ -135,6 +205,8 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           heading: false,
           codeBlock: false,
           horizontalRule: false,
+          strike: false,
+          code: false,
           link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
         }),
         Placeholder.configure({
@@ -147,10 +219,11 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           "aria-label": "Message",
           "data-compose-editor": "",
         },
+        transformPastedHTML: pasteInSurroundingStyle,
         handleKeyDown: (_view, event) => {
           if (isSendShortcut(event)) {
             event.preventDefault();
-            send();
+            latestSend.current({ archive: event.shiftKey });
             return true;
           }
           if (isLinkShortcut(event)) {
@@ -184,6 +257,8 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
     if (typed !== "") editor.commands.insertContent(typed);
   }, [editor, focusRequest, draft]);
 
+  useGreeting(draft, editor);
+
   const wasPickerOpen = useRef(pickerOpen);
   useEffect(() => {
     if (wasPickerOpen.current && !pickerOpen) editor?.commands.focus();
@@ -195,10 +270,17 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
       className="relative flex min-h-0 flex-1 flex-col"
       data-compose={draft.kind}
       onKeyDown={(event) => {
+        if (event.key === "Alt") setAltHeld(true);
         if (event.defaultPrevented) return;
         if (isSendShortcut(event)) {
           event.preventDefault();
-          send();
+          send({ archive: event.shiftKey });
+          return;
+        }
+        const latest = isLatestFileShortcut(event);
+        if (latest !== null) {
+          event.preventDefault();
+          void attachLatest(draft.id, latest);
           return;
         }
         if (isSenderShortcut(event)) {
@@ -206,6 +288,10 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           setFromPicker(draft.id);
         }
       }}
+      onKeyUp={(event) => {
+        if (event.key === "Alt") setAltHeld(false);
+      }}
+      onBlur={() => setAltHeld(false)}
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
@@ -227,6 +313,12 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         addresses={draft.to}
         inputRef={toInput}
         onChange={(to) => updateDraft(draft.id, { to })}
+        extra={
+          <UsualCompanions
+            people={companions}
+            onAdd={(person) => updateDraft(draft.id, { to: [...draft.to, person] })}
+          />
+        }
         trailing={
           <span className="flex shrink-0 items-center gap-3 self-center">
             {showCc ? null : (
@@ -267,7 +359,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           onChange={(bcc) => updateDraft(draft.id, { bcc })}
         />
       ) : null}
-      <FromField draft={draft} />
+      <FromField draft={draft} warning={guard.verdict?.warning ?? null} />
       <FieldRow label="Subject">
         <input
           value={draft.subject}
@@ -290,10 +382,12 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           }}
         >
           <EditorContent editor={editor} />
+          <SignaturePreview accountId={draft.accountId} />
           <QuotedFold draft={draft} />
           <ComposeAttachments draft={draft} />
         </div>
       </div>
+      {shownConcerns === null ? null : <ConcernsStrip concerns={shownConcerns} />}
       {editor === null ? null : (
         <ComposerToolbar
           draft={draft}
@@ -302,6 +396,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           linkOpen={linkOpen}
           onLinkOpenChange={setLinkOpen}
           onSend={send}
+          sendLabel={sendLabelFor(shownConcerns !== null, altHeld && answersConversation)}
         />
       )}
       {dragging ? (

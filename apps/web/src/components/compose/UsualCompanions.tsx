@@ -1,0 +1,34 @@
+import type { Address } from "@mailbridge/contracts";
+import { PlusIcon } from "lucide-react";
+
+import { displayName, formatAddress } from "~/lib/addresses";
+
+/** People usually on messages with these recipients, offered quietly; a click adds one. */
+export function UsualCompanions({
+  people,
+  onAdd,
+}: {
+  readonly people: ReadonlyArray<Address>;
+  readonly onAdd: (person: Address) => void;
+}) {
+  if (people.length === 0) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-1" data-usual-companions="">
+      {people.map((person) => (
+        <button
+          key={person.address}
+          type="button"
+          tabIndex={-1}
+          title={`Usually on these messages: ${formatAddress(person)}`}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => onAdd(person)}
+          className="flex h-chip items-center gap-1 rounded-full pr-2.5 pl-1.5 text-secondary outline-none hover:bg-chip hover:text-fg"
+          data-usual-companion={person.address}
+        >
+          <PlusIcon size={13} strokeWidth={2.2} aria-hidden="true" />
+          {displayName(person)}
+        </button>
+      ))}
+    </span>
+  );
+}

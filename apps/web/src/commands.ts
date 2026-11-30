@@ -2,6 +2,7 @@ import type { ConversationSummary, MessageDetail, ReplyKind } from "@mailbridge/
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 
+import { selectedQuote } from "./components/reader/quoteSelection";
 import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { undoLastAction } from "./state/actions";
@@ -16,6 +17,7 @@ import {
   openOpenAction,
 } from "./state/quickActions";
 import { detailAtomFor } from "./state/reader";
+import { thoughtfulReplyKind } from "./state/replyKind";
 import { canCopyMessageLink, copyLinkToOpenMessage } from "./state/messageLinks";
 import { openLatestDetail } from "./state/openMessage";
 import {
@@ -91,12 +93,13 @@ export function replyToFocused(kind: ReplyKind) {
     return;
   }
   acknowledgeOpenConversation();
+  const selection = selectedQuote();
   void latestDetail(row).then((detail) => {
     if (detail === null) {
       takeTypeAhead();
       return;
     }
-    startReply(kind, detail, row);
+    startReply(thoughtfulReplyKind(kind, detail), detail, row, selection);
   });
 }
 

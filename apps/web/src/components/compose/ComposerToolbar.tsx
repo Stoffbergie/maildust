@@ -20,10 +20,13 @@ import {
   draftProblem,
   editAsNewDraft,
 } from "~/state/compose";
+import { attachLatest, canAttachLatest } from "~/state/latestFiles";
 
 import { Button } from "../ui/button";
 import { ICON } from "../ui/icons";
 import { IconButton } from "../ui/icon-button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Tooltip } from "../ui/tooltip";
 
 function LinkPopover({
   editor,
@@ -115,6 +118,45 @@ function LinkPopover({
 }
 
 /**
+ * Attaching: files from the Mac, and on the desktop the newest screenshot or download in one step.
+ */
+function AttachControl({
+  draftId,
+  onChooseFiles,
+}: {
+  readonly draftId: string;
+  readonly onChooseFiles: () => void;
+}) {
+  if (!canAttachLatest()) {
+    return (
+      <IconButton label="Attach files" tooltipSide="top" onClick={onChooseFiles}>
+        <PaperclipIcon {...ICON} />
+      </IconButton>
+    );
+  }
+  return (
+    <Menu>
+      <Tooltip label="Attach" side="top">
+        <MenuTrigger
+          aria-label="Attach"
+          className="app-no-drag flex size-icon-button shrink-0 items-center justify-center rounded-button text-icon outline-none hover:bg-soft focus-visible:bg-soft data-popup-open:bg-soft"
+          data-attach-menu=""
+        >
+          <PaperclipIcon {...ICON} />
+        </MenuTrigger>
+      </Tooltip>
+      <MenuPopup side="top">
+        <MenuItem onClick={onChooseFiles}>Choose files…</MenuItem>
+        <MenuItem onClick={() => void attachLatest(draftId, "screenshot")}>
+          Latest screenshot
+        </MenuItem>
+        <MenuItem onClick={() => void attachLatest(draftId, "download")}>Latest download</MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+/**
  * The bar under the editor: formats, attach, then discard and Send. What stops the message from
  * going sits just before discard, in words.
  */
@@ -125,13 +167,15 @@ export function ComposerToolbar({
   linkOpen,
   onLinkOpenChange,
   onSend,
+  sendLabel,
 }: {
   readonly draft: ComposeDraft;
   readonly editor: Editor;
   readonly attempted: boolean;
   readonly linkOpen: boolean;
   readonly onLinkOpenChange: (open: boolean) => void;
-  readonly onSend: () => void;
+  readonly onSend: (options: { readonly archive: boolean }) => void;
+  readonly sendLabel: string;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const formats = useEditorState({
@@ -212,9 +256,7 @@ export function ComposerToolbar({
       <span className="flex h-4 w-[17px] shrink-0 justify-center" aria-hidden="true">
         <span className="h-4 w-px bg-composer-border" />
       </span>
-      <IconButton label="Attach files" tooltipSide="top" onClick={() => fileInput.current?.click()}>
-        <PaperclipIcon {...ICON} />
-      </IconButton>
+      <AttachControl draftId={draft.id} onChooseFiles={() => fileInput.current?.click()} />
       <input
         ref={fileInput}
         type="file"
@@ -247,13 +289,13 @@ export function ComposerToolbar({
         </Button>
       ) : (
         <Button
-          onClick={onSend}
+          onClick={(event) => onSend({ archive: event.altKey })}
           disabled={draft.status._tag === "submitting" || draft.status._tag === "scheduled"}
           className="pr-3.5 pl-3"
           data-send-button=""
         >
           <SendIcon size={14} strokeWidth={2.2} aria-hidden="true" />
-          {failure === null ? "Send" : "Try again"}
+          {failure === null ? sendLabel : "Try again"}
         </Button>
       )}
     </div>

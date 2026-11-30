@@ -54,6 +54,7 @@ function useMoveItems(): ReadonlyArray<PaletteItem> {
 }
 
 function useCommandItems(): ReadonlyArray<PaletteItem> {
+  "use no memo";
   const allMailboxes = useAtomValue(visibleMailboxesAtom).value ?? [];
   const everyAccount = useAtomValue(accounts.atom).value ?? [];
   const splits = useAtomValue(splitsAtom);

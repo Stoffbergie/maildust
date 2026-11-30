@@ -17,6 +17,7 @@ import {
   type SendState,
   type SendStatus,
 } from "@mailbridge/contracts";
+import { prefixedSubject } from "@mailbridge/shared/subjectPrefix";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -43,6 +44,8 @@ import { failureOf } from "./loadable";
 import { accounts } from "./mailData";
 import { fetchAttachment } from "./reader";
 import { currentScopeAtom, locationOf, refOf } from "./scopes";
+import { actOnRows, resolvedSelectionAtom } from "./selection";
+import { signatureFor } from "./signatures";
 
 export interface ComposeAttachment {
   readonly id: string;
@@ -55,6 +58,8 @@ export interface ComposeAttachment {
 export interface QuotedOriginal {
   /** The first name of who wrote the message being answered, for the folded line. */
   readonly author?: string | undefined;
+  /** Only the part the user selected is quoted, not the whole message. */
+  readonly partial?: boolean;
   readonly header: string;
   readonly html: string;
   readonly text: string;
@@ -99,6 +104,11 @@ export interface ComposeDraft {
   readonly quoted: QuotedOriginal | null;
   readonly status: DraftStatus;
   readonly createdAt: number;
+  /** Set once the user picks who it is from, so the app stops choosing for them. */
+  readonly fromChosen?: boolean;
+  /** Archive the conversation once Mail has the reply: send and done as one action. */
+  readonly archiveOnSend?: boolean /** Set once a greeting was put in, so it is never put in twice. */;
+  readonly greeted?: boolean;
 }
 
 export const draftsAtom = Atom.make<ReadonlyArray<ComposeDraft>>([]).pipe(Atom.keepAlive);
@@ -199,6 +209,14 @@ function defaultSender(): SenderChoice | null {
 }
 
 export function chooseSender(draftId: string, accountId: AccountId, fromAddress: string) {
+  updateDraft(draftId, { accountId, fromAddress, fromChosen: true });
+}
+
+/** Changes who a draft is from on the app's own judgement, until the user picks one. */
+export function suggestSender(draftId: string, accountId: AccountId, fromAddress: string) {
+  const draft = readDraft(draftId);
+  if (draft === undefined || draft.fromChosen === true) return;
+  if (draft.accountId === accountId && draft.fromAddress === fromAddress) return;
   updateDraft(draftId, { accountId, fromAddress });
 }
 
@@ -360,12 +378,6 @@ function isEmpty(draft: ComposeDraft): boolean {
   );
 }
 
-function prefixedSubject(subject: string, prefix: "Re:" | "Fwd:"): string {
-  const pattern = prefix === "Re:" ? /^re:/i : /^(fwd?|fw):/i;
-  if (pattern.test(subject.trim())) return subject;
-  return `${prefix} ${subject}`;
-}
-
 function ownAddresses(): ReadonlyArray<string> {
   return allAccounts().flatMap((account) => account.identities.map((identity) => identity.address));
 }
@@ -397,9 +409,14 @@ function firstName(address: Address): string {
   return name.split(" ")[0] ?? name;
 }
 
-function quoteFor(kind: ReplyKind, detail: MessageDetail): QuotedOriginal {
+function quoteFor(
+  kind: ReplyKind,
+  detail: MessageDetail,
+  selection: string | null,
+): QuotedOriginal {
   const { summary } = detail;
-  const body = originalBody(detail);
+  const partial = kind !== "forward" && selection !== null;
+  const body = partial ? { html: textToHtml(selection), text: selection } : originalBody(detail);
   const sentAt = formatLongDate(detail.sentAt ?? summary.receivedAt);
   if (kind === "forward") {
     const lines = [
@@ -420,6 +437,7 @@ function quoteFor(kind: ReplyKind, detail: MessageDetail): QuotedOriginal {
   const header = `On ${sentAt}, ${formatAddress(summary.from)} wrote:`;
   return {
     author: firstName(summary.from),
+    partial,
     header,
     html: `<div>${escapeHtml(header)}</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">${body.html}</blockquote>`,
     text: `${header}\n${quoteText(body.text)}`,
@@ -449,7 +467,12 @@ function sendingAccountFor(detail: MessageDetail): SenderChoice | null {
  * Opens the composer on a reply, reply all or forward, threaded with the message's headers. A
  * reply already being written to that conversation is picked up instead.
  */
-export function startReply(kind: ReplyKind, detail: MessageDetail, row: ConversationSummary) {
+export function startReply(
+  kind: ReplyKind,
+  detail: MessageDetail,
+  row: ConversationSummary,
+  selection: string | null = null,
+) {
   const { summary } = detail;
   const existing = replyDraftFor(appAtomRegistry.get(draftsAtom), summary.conversationId);
   if (existing !== undefined) {
@@ -463,15 +486,16 @@ export function startReply(kind: ReplyKind, detail: MessageDetail, row: Conversa
   );
   let to: ReadonlyArray<Address> = [];
   let cc: ReadonlyArray<Address> = [];
-  if (kind === "reply") to = replyTargets;
+  const sentByMe = own.some((address) => sameAddress(address, summary.from.address));
+  if (kind === "reply") to = sentByMe ? withoutAddresses(detail.to, own) : replyTargets;
   if (kind === "replyAll") {
-    const sentByMe = own.some((address) => sameAddress(address, summary.from.address));
     to = sentByMe
       ? withoutAddresses(detail.to, own)
       : withoutAddresses([...replyTargets, ...detail.to], own);
     cc = withoutAddresses(detail.cc, [...own, ...to.map((address) => address.address)]);
-    if (to.length === 0) to = replyTargets;
+    if (to.length === 0 && !sentByMe) to = replyTargets;
   }
+  if (kind === "reply" && to.length === 0 && !sentByMe) to = replyTargets;
   const messageId = detail.replyHeaders.messageId;
   const references = [...detail.replyHeaders.references];
   if (messageId !== null && !references.includes(messageId)) references.push(messageId);
@@ -485,14 +509,14 @@ export function startReply(kind: ReplyKind, detail: MessageDetail, row: Conversa
     to,
     cc,
     showCcBcc: cc.length > 0,
-    subject: prefixedSubject(summary.subject, kind === "forward" ? "Fwd:" : "Re:"),
+    subject: prefixedSubject(summary.subject, kind === "forward" ? "forward" : "reply"),
     replyContext: {
       kind,
       original: refOf(summary),
       inReplyTo: messageId,
       references,
     },
-    quoted: quoteFor(kind, detail),
+    quoted: quoteFor(kind, detail, selection),
   };
   openDraft(draft);
   if (kind === "forward") void attachOriginalFiles(draft.id, detail);
@@ -581,6 +605,9 @@ function buildDraft(draft: ComposeDraft): Draft | null {
   if (draft.accountId === null || draft.fromAddress === null) return null;
   const quotedHtml = draft.quoted === null ? "" : `<br>${draft.quoted.html}`;
   const quotedText = draft.quoted === null ? "" : `\n\n${draft.quoted.text}`;
+  const signature = signatureFor(draft.accountId);
+  const signatureHtml = signature === null ? "" : `<br><div>${signature.html}</div>`;
+  const signatureText = signature === null ? "" : `\n\n${signature.text}`;
   return {
     accountId: draft.accountId,
     fromAddress: draft.fromAddress,
@@ -588,8 +615,8 @@ function buildDraft(draft: ComposeDraft): Draft | null {
     cc: draft.cc,
     bcc: draft.bcc,
     subject: draft.subject,
-    html: `${draft.html}${quotedHtml}`,
-    text: `${draft.text}${quotedText}`,
+    html: `${draft.html}${signatureHtml}${quotedHtml}`,
+    text: `${draft.text}${signatureText}${quotedText}`,
     attachments: draft.attachments.map((attachment) => ({
       fileName: attachment.fileName,
       mimeType: attachment.mimeType,
@@ -766,7 +793,10 @@ export async function sendDraft(draftId: string) {
 }
 
 function holdForUndo(draftId: string, sendId: SendId, millis: number) {
-  const undo = () => undoSend(draftId);
+  const undo = () => {
+    clearUndo(undo);
+    undoSend(draftId);
+  };
   clearTimeout(scheduledTimers.get(draftId));
   scheduledTimers.set(
     draftId,
@@ -835,7 +865,16 @@ async function handToMail(draftId: string, sendId: SendId) {
     return;
   }
   applySendStatus(draftId, exit.value);
+  archiveAfterSend(draft);
   if (!isSettled(draftId)) void followSend(draftId, sendId);
+}
+
+/** Send and done: once Mail has the reply, its conversation is archived too. */
+function archiveAfterSend(draft: ComposeDraft) {
+  if (draft.archiveOnSend !== true || draft.conversationRow === null) return;
+  const { rows } = appAtomRegistry.get(resolvedSelectionAtom);
+  const current = rows.find((row) => row.conversationId === draft.conversationId);
+  actOnRows({ _tag: "archive" }, [current ?? draft.conversationRow]);
 }
 
 /** Copies a draft that may have gone out into a new one, after the user checked Sent. */

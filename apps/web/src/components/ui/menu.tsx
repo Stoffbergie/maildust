@@ -9,11 +9,15 @@ function MenuPopup({
   className,
   children,
   align = "start",
+  side = "bottom",
   ...props
-}: MenuPrimitive.Popup.Props & { align?: MenuPrimitive.Positioner.Props["align"] }) {
+}: MenuPrimitive.Popup.Props & {
+  align?: MenuPrimitive.Positioner.Props["align"];
+  side?: MenuPrimitive.Positioner.Props["side"];
+}) {
   return (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.Positioner align={align} side="bottom" sideOffset={4} className="z-[130]">
+      <MenuPrimitive.Positioner align={align} side={side} sideOffset={4} className="z-[130]">
         <MenuPrimitive.Popup
           className={cn(
             "app-no-drag flex min-w-52 flex-col gap-0.5 rounded-popover border border-popover-border bg-popover p-1 text-fg shadow-popover outline-none transition-opacity duration-100 data-ending-style:opacity-0 data-starting-style:opacity-0",
