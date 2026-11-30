@@ -71,15 +71,25 @@ function resolveDestination(action: MessageAction, target: MessageSummary) {
   return null;
 }
 
-const FAILURE_VERBS: Record<MessageAction["_tag"], string> = {
-  markRead: "mark as read",
-  markUnread: "mark as unread",
-  flag: "flag",
-  unflag: "unflag",
-  archive: "archive",
-  trash: "move to Trash",
-  move: "move",
-};
+function failureTitle(action: MessageAction, count: number): string {
+  const messages = pluralize(count, "message");
+  switch (action._tag) {
+    case "markRead":
+      return `Couldn't mark ${messages} as read`;
+    case "markUnread":
+      return `Couldn't mark ${messages} as unread`;
+    case "flag":
+      return `Couldn't flag ${messages}`;
+    case "unflag":
+      return `Couldn't unflag ${messages}`;
+    case "archive":
+      return `Couldn't archive ${messages}`;
+    case "trash":
+      return `Couldn't move ${messages} to Trash`;
+    case "move":
+      return `Couldn't move ${messages}`;
+  }
+}
 
 function sendInChunks(action: MessageAction, targets: ReadonlyArray<MessageSummary>) {
   const chunks: Array<ReadonlyArray<MessageSummary>> = [];
@@ -96,10 +106,11 @@ function sendInChunks(action: MessageAction, targets: ReadonlyArray<MessageSumma
 }
 
 function reportFailure(action: MessageAction, count: number, error: unknown) {
-  const title = `Couldn't ${FAILURE_VERBS[action._tag]} ${pluralize(count, "message")}`;
+  const title = failureTitle(action, count);
   if (isControllerUnavailable(error)) {
+    const alreadyShown = appAtomRegistry.get(controllerProblemAtom) === error.reason;
     appAtomRegistry.set(controllerProblemAtom, error.reason);
-    showToast({ title, description: error.message, tone: "error" });
+    if (!alreadyShown) showToast({ title, description: error.message, tone: "error" });
     return;
   }
   const description = error instanceof Error ? error.message : "Mail did not accept the change.";
@@ -213,7 +224,7 @@ export async function actOnMessages(
   });
   if (failedReasons.length > 0) {
     showToast({
-      title: `Couldn't ${FAILURE_VERBS[action._tag]} ${pluralize(failedReasons.length, "message")}`,
+      title: failureTitle(action, failedReasons.length),
       description: failedReasons.includes("notFound")
         ? "Some messages are no longer in that mailbox."
         : "Mail did not accept the change.",

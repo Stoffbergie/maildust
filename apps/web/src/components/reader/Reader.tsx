@@ -177,16 +177,14 @@ function ReaderToolbar({ targets }: { readonly targets: ReadonlyArray<MessageSum
   );
 }
 
-function EmptyReader({ hasMessages }: { readonly hasMessages: boolean }) {
+function EmptyReader() {
   return (
     <div
       className="flex flex-1 flex-col items-center justify-center gap-3 pb-16 text-center"
       data-reader-empty=""
     >
       <MailIcon className="size-9 stroke-[1.25] text-faint-foreground" />
-      <p className="text-[13px] text-muted-foreground">
-        {hasMessages ? "No message selected" : "Nothing to read here"}
-      </p>
+      <p className="text-[13px] text-muted-foreground">No message selected</p>
       <p className="flex items-center gap-1.5 text-2xs text-faint-foreground">
         <Kbd>↑</Kbd>
         <Kbd>↓</Kbd>
@@ -256,9 +254,7 @@ export function Reader() {
       {selected.length <= 1 && focus !== null ? (
         <Conversation key={focus.key} focus={focus} />
       ) : null}
-      {selected.length <= 1 && focus === null ? (
-        <EmptyReader hasMessages={resolved.messages.length > 0} />
-      ) : null}
+      {selected.length <= 1 && focus === null ? <EmptyReader /> : null}
     </div>
   );
 }
