@@ -10,9 +10,10 @@ export const SenderSweepInput = Schema.Struct({
 export type SenderSweepInput = typeof SenderSweepInput.Type;
 
 /**
- * Every inbox conversation the sender has a message in, across all accounts. `messages` holds
- * every inbox message of those conversations, newest first, ready to pass to `messages.act` in
- * batches of at most `MAX_ACTION_MESSAGES`.
+ * What a sender has in the inboxes, across all accounts. `messages` holds every inbox message the
+ * sender wrote, newest first, ready to pass to `messages.act` in batches of at most
+ * `MAX_ACTION_MESSAGES`; `conversations` counts the conversations they are in. Other people's
+ * messages in those conversations are left out.
  */
 export const SenderSweep = Schema.Struct({
   address: EmailAddress,

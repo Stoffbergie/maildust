@@ -285,8 +285,8 @@ export const SignaturesListRpc = Rpc.make(MAIL_METHODS.signaturesList, {
 });
 
 /**
- * Every inbox conversation from a message's sender, across accounts, with all their inbox
- * messages: pass them to `messages.act` with `archive` in batches of `MAX_ACTION_MESSAGES`.
+ * Every inbox message a message's sender wrote, across accounts: pass them to `messages.act`
+ * with `archive` in batches of `MAX_ACTION_MESSAGES`.
  */
 export const SweepFindSenderRpc = Rpc.make(MAIL_METHODS.sweepFindSender, {
   payload: SenderSweepInput,

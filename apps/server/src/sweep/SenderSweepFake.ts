@@ -33,13 +33,11 @@ export const layer = Layer.effect(
             inboxes.has(message.summary.mailboxId) ||
             message.summary.labels.some((label) => inboxes.has(label)),
         );
-        const conversations = new Set(
-          inInbox
-            .filter((message) => message.summary.from.address.toLowerCase() === address)
-            .map((message) => message.summary.conversationId),
+        const fromSender = inInbox.filter(
+          (message) => message.summary.from.address.toLowerCase() === address,
         );
-        const messages: Array<MessageRef> = inInbox
-          .filter((message) => conversations.has(message.summary.conversationId))
+        const conversations = new Set(fromSender.map((message) => message.summary.conversationId));
+        const messages: Array<MessageRef> = fromSender
           .toSorted((left, right) =>
             right.summary.receivedAt.localeCompare(left.summary.receivedAt),
           )

@@ -32,7 +32,8 @@ const INBOX_MESSAGES_SQL = `SELECT m.ROWID AS rowId, m.mailbox AS mailbox, m.glo
     g.message_id_header AS header,
     (SELECT l.mailbox_id FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (SELECT value FROM json_each(?)) LIMIT 1) AS inboxLabel
   FROM messages m LEFT JOIN message_global_data g ON g.ROWID = m.global_message_id
-  WHERE m.conversation_id IN (SELECT value FROM json_each(?)) AND m.deleted = 0
+  WHERE m.conversation_id IN (SELECT value FROM json_each(?))
+    AND m.sender IN (SELECT value FROM json_each(?)) AND m.deleted = 0
   ORDER BY m.date_received DESC`;
 
 interface SenderRow {
@@ -66,7 +67,7 @@ function senderOf(store: OpenMailStore, ref: MessageRef): SenderRow | null {
   return null;
 }
 
-/** Every inbox message in the conversations the sender has an inbox message in, newest first. */
+/** Every inbox message the sender wrote, newest first, and how many conversations they are in. */
 function sweepFor(store: OpenMailStore, address: string) {
   const inboxes = readCatalog(store).mailboxes.filter(
     (mailbox) => mailbox.visible && mailbox.role === "inbox",
@@ -88,7 +89,7 @@ function sweepFor(store: OpenMailStore, address: string) {
   const seen = new Set<number>();
   for (const row of store
     .statement(INBOX_MESSAGES_SQL)
-    .all(labelIds, idsParameter(conversations))) {
+    .all(labelIds, idsParameter(conversations), idsParameter(senderRows))) {
     const rowId = numberOf(row.rowId);
     const mailbox = numberOf(row.mailbox);
     const inboxLabel = row.inboxLabel === null ? null : numberOf(row.inboxLabel);
@@ -117,5 +118,5 @@ const make = Effect.gen(function* () {
   });
 });
 
-/** Answers from Mail's index: the sender's inbox conversations and all their inbox messages. */
+/** Answers from Mail's index: the sender's own inbox messages and the conversations they are in. */
 export const layer = Layer.effect(SenderSweep.SenderSweep, make);
