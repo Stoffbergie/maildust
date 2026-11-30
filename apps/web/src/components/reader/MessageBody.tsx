@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import hankenLatinExtended from "@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-ext-wght-normal.woff2?inline";
 import hankenLatin from "@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2?inline";
-import type { MessageBody as MessageBodyContent } from "@mailbridge/contracts";
+import type { MessageBody as MessageBodyContent, ParcelTracking } from "@mailbridge/contracts";
 import { CloudDownloadIcon, EllipsisIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
@@ -13,6 +13,7 @@ import { startMessageFromLink } from "~/state/compose";
 import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
 
 import { ICON } from "../ui/icons";
+import { linkParcels, splitByParcels } from "./parcelLinks";
 
 /**
  * Nothing runs, and nothing but images, fonts, media and stylesheets loads: a message looks the way
@@ -98,12 +99,16 @@ blockquote{margin:16px 0;padding-left:14px;border-left:2px solid ${rule};color:$
  * The document is written into the frame and measured before the browser paints, so the message
  * appears at its full size in one frame. A frame loaded from `srcdoc` would paint empty first.
  */
+const NO_PARCELS: ReadonlyArray<ParcelTracking> = [];
+
 export function HtmlFrame({
   html,
   foldQuotes = true,
+  parcels = NO_PARCELS,
 }: {
   readonly html: string;
   readonly foldQuotes?: boolean;
+  readonly parcels?: ReadonlyArray<ParcelTracking>;
 }) {
   const scheme = useAtomValue(colorSchemeAtom);
   const designed = DESIGNED_MARKERS.test(html);
@@ -120,6 +125,7 @@ export function HtmlFrame({
     frameDocumentNode.open();
     frameDocumentNode.write(content);
     frameDocumentNode.close();
+    linkParcels(frameDocumentNode, parcels);
     frameDocumentNode.body?.classList.toggle(SHOW_QUOTES_CLASS, quotesShownNow.current);
     const quotes = frameDocumentNode.querySelector(QUOTE_SELECTORS.join(","));
     const markQuotes = () => setHasQuotes(quotes !== null);
@@ -157,7 +163,7 @@ export function HtmlFrame({
       frameDocumentNode.removeEventListener("click", openLink);
       frameDocumentNode.removeEventListener("auxclick", openLink);
     };
-  }, [content, frameRef, quotesShownNow]);
+  }, [content, frameRef, quotesShownNow, parcels]);
 
   useLayoutEffect(() => {
     quotesShownNow.current = quotesShown;
@@ -209,31 +215,55 @@ function QuoteToggle({
 
 const LINK_PATTERN = /(https?:\/\/[^\s<>"]+|mailto:[^\s<>"]+)/g;
 
-function linkify(line: string): React.ReactNode[] {
+function MessageLink({ href, children }: { readonly href: string; readonly children: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-fg underline decoration-secondary"
+      onClick={(event) => {
+        event.preventDefault();
+        followMessageLink(href);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+function withParcelLinks(
+  text: string,
+  parcels: ReadonlyArray<ParcelTracking>,
+  keyPrefix: number,
+): React.ReactNode[] {
+  return splitByParcels(text, parcels).map((piece) =>
+    piece.url === null ? (
+      piece.text
+    ) : (
+      <MessageLink key={`${keyPrefix}-${piece.start}`} href={piece.url}>
+        {piece.text}
+      </MessageLink>
+    ),
+  );
+}
+
+function linkify(line: string, parcels: ReadonlyArray<ParcelTracking>): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
   for (const match of line.matchAll(LINK_PATTERN)) {
     const index = match.index;
-    if (index > lastIndex) parts.push(line.slice(lastIndex, index));
+    if (index > lastIndex)
+      parts.push(...withParcelLinks(line.slice(lastIndex, index), parcels, index));
     const href = match[0].replace(/[).,;:]+$/, "");
     parts.push(
-      <a
-        key={index}
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-fg underline decoration-secondary"
-        onClick={(event) => {
-          event.preventDefault();
-          followMessageLink(href);
-        }}
-      >
+      <MessageLink key={index} href={href}>
         {href}
-      </a>,
+      </MessageLink>,
     );
     lastIndex = index + href.length;
   }
-  if (lastIndex < line.length) parts.push(line.slice(lastIndex));
+  if (lastIndex < line.length) parts.push(...withParcelLinks(line.slice(lastIndex), parcels, -1));
   return parts;
 }
 
@@ -272,25 +302,37 @@ function splitQuoted(text: string): { readonly own: string; readonly quoted: str
   return { own: lines.slice(0, start).join("\n").trimEnd(), quoted: lines.slice(start).join("\n") };
 }
 
-function TextBlocks({ text }: { readonly text: string }) {
+function TextBlocks({
+  text,
+  parcels,
+}: {
+  readonly text: string;
+  readonly parcels: ReadonlyArray<ParcelTracking>;
+}) {
   return textBlocks(text).map((block) =>
     block.quoted ? (
       <blockquote
         key={block.start}
         className="my-4 border-hairline-strong border-l-2 pl-3.5 text-secondary"
       >
-        {linkify(block.text)}
+        {linkify(block.text, parcels)}
       </blockquote>
     ) : (
       <span key={block.start}>
-        {linkify(block.text)}
+        {linkify(block.text, parcels)}
         {"\n"}
       </span>
     ),
   );
 }
 
-function PlainText({ text }: { readonly text: string }) {
+function PlainText({
+  text,
+  parcels,
+}: {
+  readonly text: string;
+  readonly parcels: ReadonlyArray<ParcelTracking>;
+}) {
   const { own, quoted } = splitQuoted(text);
   const [shown, setShown] = useState(false);
   return (
@@ -298,18 +340,24 @@ function PlainText({ text }: { readonly text: string }) {
       className="select-text whitespace-pre-wrap break-words text-body text-fg-body"
       data-body="text"
     >
-      <TextBlocks text={own} />
+      <TextBlocks text={own} parcels={parcels} />
       {quoted === "" ? null : (
         <>
           <QuoteToggle shown={shown} onToggle={() => setShown(!shown)} />
-          {shown ? <TextBlocks text={quoted} /> : null}
+          {shown ? <TextBlocks text={quoted} parcels={parcels} /> : null}
         </>
       )}
     </div>
   );
 }
 
-export function MessageBody({ body }: { readonly body: MessageBodyContent }) {
+export function MessageBody({
+  body,
+  parcels = NO_PARCELS,
+}: {
+  readonly body: MessageBodyContent;
+  readonly parcels?: ReadonlyArray<ParcelTracking> | undefined;
+}) {
   if (!body.isDownloaded) {
     return (
       <p className="flex items-center gap-2 text-body text-secondary" data-body="not-downloaded">
@@ -319,9 +367,11 @@ export function MessageBody({ body }: { readonly body: MessageBodyContent }) {
     );
   }
   if (body.html !== null && body.html.trim() !== "") {
-    return <HtmlFrame html={body.html} />;
+    return <HtmlFrame html={body.html} parcels={parcels} />;
   }
-  if (body.text !== null && body.text.trim() !== "") return <PlainText text={body.text} />;
+  if (body.text !== null && body.text.trim() !== "") {
+    return <PlainText text={body.text} parcels={parcels} />;
+  }
   return (
     <p className="text-body text-secondary" data-body="empty">
       This message has no text.

@@ -19,6 +19,7 @@ import { openConversationAtom } from "~/state/selection";
 import { SenderAvatar } from "../SenderAvatar";
 import { Attachments } from "./Attachments";
 import { useOpenAtFirstUnread } from "./firstUnread";
+import { QuickActionChips } from "./QuickActionChips";
 import { MessageBody } from "./MessageBody";
 
 function isOwn(address: Address, own: ReadonlySet<string>): boolean {
@@ -141,7 +142,8 @@ function OpenMessage({
         <div className="min-h-16" />
       ) : (
         <>
-          <MessageBody body={loaded.body} />
+          <QuickActionChips detail={loaded} />
+          <MessageBody body={loaded.body} parcels={loaded.parcels} />
           <Attachments message={refOf(loaded.summary)} attachments={loaded.attachments} />
         </>
       )}
