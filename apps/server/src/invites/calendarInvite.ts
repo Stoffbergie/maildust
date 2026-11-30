@@ -263,11 +263,20 @@ function isMeetingLink(candidate: string): boolean {
   }
 }
 
+const TRAILING_PUNCTUATION = new Set([".", ",", ";", ":", ")", "]", ">"]);
+
+/** A link without the punctuation that ends the sentence around it. */
+function withoutTrailingPunctuation(link: string): string {
+  let end = link.length;
+  while (end > 0 && TRAILING_PUNCTUATION.has(link[end - 1] ?? "")) end -= 1;
+  return link.slice(0, end);
+}
+
 function meetingLinkOf(event: CalendarComponent): string | null {
   for (const name of MEETING_LINK_PROPERTIES) {
     for (const line of allLines(event, name)) {
       for (const match of unescapeText(line.value).matchAll(URL_PATTERN)) {
-        const candidate = match[0].replace(/[.,;:)\]>]+$/, "");
+        const candidate = withoutTrailingPunctuation(match[0]);
         if (isMeetingLink(candidate)) return candidate;
       }
     }

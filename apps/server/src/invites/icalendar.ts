@@ -12,6 +12,9 @@ export interface CalendarComponent {
   readonly children: ReadonlyArray<CalendarComponent>;
 }
 
+/** Deeper than any real calendar nests; a block below this is read as part of its parent. */
+const MAX_DEPTH = 8;
+
 interface OpenComponent {
   readonly name: string;
   readonly lines: Array<ContentLine>;
@@ -94,6 +97,7 @@ export function parseCalendarText(text: string): ReadonlyArray<CalendarComponent
     const line = parseContentLine(rawLine);
     if (line === null) continue;
     if (line.name === "BEGIN") {
+      if (stack.length >= MAX_DEPTH) continue;
       stack.push({ name: line.value.trim().toUpperCase(), lines: [], children: [] });
       continue;
     }
