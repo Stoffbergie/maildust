@@ -46,6 +46,8 @@ Everything here was measured on macOS 27.2.1 on 2026-11-30. `spike/` holds the s
 - Mark read, mark unread, flag, unflag and delete (move to Trash) all worked. Forty of forty read toggles were reflected in the index within a millisecond of the command returning.
 - Roughly 110 ms of every command is the cost of starting `osascript`. Keep one long-lived scripting process instead of spawning per command.
 - `delete mailbox` is broken on this macOS and always fails.
+- Moving a message between ordinary mailboxes with `move <message> to mailbox "<path>" of <account>` works; a move to Trash took 177 ms and the message got a new `ROWID`.
+- Archiving a Gmail message cannot be done with one move. Moving it to `[Gmail]/All Mail` leaves its Inbox label in place, `set mailbox of` does nothing, and Mail's scripting dictionary has no archive or label command. Two moves do work: to `[Gmail]/Trash`, then from there to `[Gmail]/All Mail`. The message ends up archived with no Inbox label, in about half a second, but it also loses its other Gmail labels.
 
 ### Sending
 
@@ -55,6 +57,8 @@ Sending through Mail's own compose path is unusable: every scripted route wraps 
 2. Write it into a one-message mbox file at `<Name>.mbox/mbox` and run `import Mail mailbox at (POSIX file "<Name>.mbox")`. Mail imports it into a new local folder `Import/<Name>`, or `Import-<N>/<Name>` when `Import` already exists. Find the real path from the index, never by guessing.
 3. Run `redirect <that message> without opening window`, add the `to`, `cc` and `bcc` recipients, set `sender` to the address of the account to send from, and `send`.
 4. Delete the imported message. The emptied folder stays behind and cannot be removed without showing Mail's window, so leave it.
+
+The store hides Mail's `Import` folders from every list, so the send pipeline finds the imported message through the store's dedicated import lookup. The copy in the account's Sent mailbox keeps the `Message-ID` we built, which is how a send is confirmed; on Gmail that copy took about 34 seconds to sync back, while Mail accepted the message within a third of a second.
 
 Measured: about half a second per send, sixteen of sixteen delivered intact from a Gmail account and one from an Exchange account. Formatting, attachments up to 3 MB, non-ASCII subjects and file names, cc, bcc and reply threading all survived. Recipients come only from what is added to the redirect, never from the headers of the built message, so the headers and the added recipients must be kept in agreement. Mail re-encodes the message, so it is not byte-identical, and adds `Resent-From` and `Resent-To` headers.
 
