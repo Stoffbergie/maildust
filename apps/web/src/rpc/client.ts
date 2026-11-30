@@ -6,7 +6,9 @@ import * as Schema from "effect/Schema";
 import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";
 import * as Socket from "effect/socket/Socket";
 
+import { appAtomRegistry } from "./atomRegistry";
 import { resolveSocketUrl } from "./connection";
+import { socketStateAtom } from "./connectionState";
 
 export class MissingConnectionError extends Schema.TaggedError<MissingConnectionError>()(
   "MissingConnectionError",
@@ -27,6 +29,11 @@ export class MailClient extends Context.Service<MailClient, MailRpcClient>()(
 /** A server that stops answering for this long is treated as gone and the socket is reopened. */
 const PING_TIMEOUT = "15 seconds";
 
+const layerConnectionHooks = Layer.succeed(RpcClient.ConnectionHooks)({
+  onConnect: Effect.sync(() => appAtomRegistry.set(socketStateAtom, "connected")),
+  onDisconnect: Effect.sync(() => appAtomRegistry.set(socketStateAtom, "reconnecting")),
+});
+
 const layerProtocol = Layer.unwrap(
   Effect.gen(function* () {
     const socketUrl = resolveSocketUrl();
@@ -41,6 +48,7 @@ const layerProtocol = Layer.unwrap(
             Layer.provide(Socket.layerWebSocketConstructorGlobal),
           ),
           RpcSerialization.layerJson,
+          layerConnectionHooks,
         ),
       ),
     );

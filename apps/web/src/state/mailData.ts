@@ -1,0 +1,20 @@
+import { MAIL_METHODS, type Account, type Mailbox, type MailboxRole } from "@mailbridge/contracts";
+
+import * as MailClient from "../rpc/client";
+import { makeLoadable } from "./loadable";
+
+export const accounts = makeLoadable(
+  MailClient.MailClient.use((client) => client[MAIL_METHODS.accountsList]({})),
+);
+
+export const mailboxes = makeLoadable(
+  MailClient.MailClient.use((client) => client[MAIL_METHODS.mailboxesList]({})),
+);
+
+export function findMailboxByRole(
+  allMailboxes: ReadonlyArray<Mailbox>,
+  accountId: Account["id"],
+  role: MailboxRole,
+): Mailbox | undefined {
+  return allMailboxes.find((mailbox) => mailbox.accountId === accountId && mailbox.role === role);
+}

@@ -1,0 +1,162 @@
+import type {
+  Mailbox,
+  MailboxId,
+  MailboxRole,
+  MessageAction,
+  MessageId,
+  MessageSummary,
+} from "@mailbridge/contracts";
+import { Atom } from "effect/reactivity";
+
+import { FLAGGED_KEY, type ListSource, UNREAD_KEY } from "./scopes";
+
+/**
+ * An action sent to Mail and not yet seen in a fresh read. It is applied over every read that
+ * started before Mail confirmed it, so the click shows at once and never flickers back.
+ */
+export interface PendingAction {
+  readonly id: number;
+  readonly action: MessageAction;
+  /** The messages as they looked when the action was taken. */
+  readonly targets: ReadonlyArray<MessageSummary>;
+  readonly targetIds: ReadonlySet<MessageId>;
+  readonly destination: { readonly id: MailboxId; readonly role: MailboxRole } | null;
+  readonly confirmedAt: number | null;
+}
+
+export const pendingActionsAtom = Atom.make<ReadonlyArray<PendingAction>>([]).pipe(Atom.keepAlive);
+
+export function isMoveAction(action: MessageAction): boolean {
+  return action._tag === "archive" || action._tag === "trash" || action._tag === "move";
+}
+
+function isActiveFor(pending: PendingAction, readStartedAt: number): boolean {
+  return pending.confirmedAt === null || pending.confirmedAt > readStartedAt;
+}
+
+export function patchSummary(summary: MessageSummary, action: MessageAction): MessageSummary {
+  switch (action._tag) {
+    case "markRead":
+      return summary.isRead ? summary : { ...summary, isRead: true };
+    case "markUnread":
+      return summary.isRead ? { ...summary, isRead: false } : summary;
+    case "flag":
+      return summary.isFlagged ? summary : { ...summary, isFlagged: true };
+    case "unflag":
+      return summary.isFlagged ? { ...summary, isFlagged: false } : summary;
+    default:
+      return summary;
+  }
+}
+
+function removesFromList(pending: PendingAction, source: ListSource): boolean {
+  if (!isMoveAction(pending.action)) return false;
+  const isTrash = pending.action._tag === "trash";
+  const leavesForTrash =
+    pending.destination?.role === "trash" || pending.destination?.role === "junk";
+  if (source._tag === "search") return isTrash;
+  if (source.scopeKey === FLAGGED_KEY || source.scopeKey === UNREAD_KEY) {
+    return isTrash || leavesForTrash;
+  }
+  return true;
+}
+
+export function applyPendingToList(
+  messages: ReadonlyArray<MessageSummary>,
+  pending: ReadonlyArray<PendingAction>,
+  source: ListSource,
+  readStartedAt: number,
+): ReadonlyArray<MessageSummary> {
+  const active = pending.filter((entry) => isActiveFor(entry, readStartedAt));
+  if (active.length === 0) return messages;
+  let changed = false;
+  const visible: Array<MessageSummary> = [];
+  for (const message of messages) {
+    let current = message;
+    let removed = false;
+    for (const entry of active) {
+      if (!entry.targetIds.has(message.id)) continue;
+      if (removesFromList(entry, source)) {
+        removed = true;
+        break;
+      }
+      current = patchSummary(current, entry.action);
+    }
+    if (removed || current !== message) changed = true;
+    if (!removed) visible.push(current);
+  }
+  return changed ? visible : messages;
+}
+
+export function applyPendingToSummary(
+  summary: MessageSummary,
+  pending: ReadonlyArray<PendingAction>,
+  readStartedAt: number,
+): MessageSummary {
+  let current = summary;
+  for (const entry of pending) {
+    if (!entry.targetIds.has(summary.id) || !isActiveFor(entry, readStartedAt)) continue;
+    current = patchSummary(current, entry.action);
+  }
+  return current;
+}
+
+interface CountDelta {
+  unread: number;
+  total: number;
+}
+
+function addDelta(
+  deltas: Map<MailboxId, CountDelta>,
+  mailboxId: MailboxId,
+  unread: number,
+  total: number,
+) {
+  const existing = deltas.get(mailboxId) ?? { unread: 0, total: 0 };
+  existing.unread += unread;
+  existing.total += total;
+  deltas.set(mailboxId, existing);
+}
+
+export function applyPendingToMailboxes(
+  mailboxes: ReadonlyArray<Mailbox>,
+  pending: ReadonlyArray<PendingAction>,
+  readStartedAt: number,
+): ReadonlyArray<Mailbox> {
+  const active = pending.filter((entry) => isActiveFor(entry, readStartedAt));
+  if (active.length === 0) return mailboxes;
+  const deltas = new Map<MailboxId, CountDelta>();
+  for (const entry of active) {
+    for (const target of entry.targets) {
+      const homes = [target.mailboxId, ...target.labels];
+      switch (entry.action._tag) {
+        case "markRead":
+          if (!target.isRead) for (const home of homes) addDelta(deltas, home, -1, 0);
+          break;
+        case "markUnread":
+          if (target.isRead) for (const home of homes) addDelta(deltas, home, 1, 0);
+          break;
+        case "archive":
+        case "trash":
+        case "move": {
+          const unread = target.isRead ? 0 : 1;
+          addDelta(deltas, target.mailboxId, -unread, -1);
+          if (entry.destination !== null) addDelta(deltas, entry.destination.id, unread, 1);
+          break;
+        }
+        default:
+          break;
+      }
+    }
+  }
+  if (deltas.size === 0) return mailboxes;
+  return mailboxes.map((mailbox) => {
+    const delta = deltas.get(mailbox.id);
+    if (delta === undefined) return mailbox;
+    return {
+      ...mailbox,
+      unreadCount: Math.max(0, mailbox.unreadCount + delta.unread),
+      totalCount: Math.max(0, mailbox.totalCount + delta.total),
+    };
+  });
+}

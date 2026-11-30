@@ -1,0 +1,228 @@
+import {
+  MAIL_METHODS,
+  MAX_ACTION_MESSAGES,
+  MailControllerUnavailableError,
+  type MailControllerUnavailableReason,
+  type MessageAction,
+  type MessageActionOutcome,
+  type MessageSummary,
+} from "@mailbridge/contracts";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
+import { Atom } from "effect/reactivity";
+
+import { showToast } from "../lib/toasts";
+import { mailboxName } from "../lib/mailboxOrder";
+import { pluralize } from "../lib/utils";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import * as MailClient from "../rpc/client";
+import { runMail } from "../rpc/runtime";
+import { refreshAllLists } from "./lists";
+import { failureOf } from "./loadable";
+import { findMailboxByRole, mailboxes } from "./mailData";
+import { isMoveAction, type PendingAction, pendingActionsAtom } from "./pending";
+import { refreshReaderForChange } from "./reader";
+import { refOf } from "./scopes";
+
+const CONFIRMED_RETENTION_MILLIS = 60_000;
+const isControllerUnavailable = Schema.is(MailControllerUnavailableError);
+
+/** Why Mail last refused to act, until an action goes through again. */
+export const controllerProblemAtom = Atom.make<MailControllerUnavailableReason | null>(null).pipe(
+  Atom.keepAlive,
+);
+
+interface UndoEntry {
+  readonly label: string;
+  readonly run: () => void;
+}
+
+export const lastUndoAtom = Atom.make<UndoEntry | null>(null).pipe(Atom.keepAlive);
+
+let nextPendingId = 1;
+
+function addPending(entry: PendingAction) {
+  appAtomRegistry.update(pendingActionsAtom, (current) => [...current, entry]);
+}
+
+function replacePending(id: number, next: PendingAction | null) {
+  const now = Date.now();
+  appAtomRegistry.update(pendingActionsAtom, (current) => {
+    const kept = current.filter(
+      (entry) =>
+        entry.id !== id &&
+        (entry.confirmedAt === null || now - entry.confirmedAt < CONFIRMED_RETENTION_MILLIS),
+    );
+    return next === null ? kept : [...kept, next];
+  });
+}
+
+function resolveDestination(action: MessageAction, target: MessageSummary) {
+  const all = appAtomRegistry.get(mailboxes.atom).value ?? [];
+  if (action._tag === "move") {
+    const mailbox = all.find((candidate) => candidate.id === action.mailboxId);
+    return mailbox === undefined ? null : { id: mailbox.id, role: mailbox.role };
+  }
+  if (action._tag === "archive" || action._tag === "trash") {
+    const mailbox = findMailboxByRole(all, target.accountId, action._tag);
+    return mailbox === undefined ? null : { id: mailbox.id, role: mailbox.role };
+  }
+  return null;
+}
+
+const FAILURE_VERBS: Record<MessageAction["_tag"], string> = {
+  markRead: "mark as read",
+  markUnread: "mark as unread",
+  flag: "flag",
+  unflag: "unflag",
+  archive: "archive",
+  trash: "move to Trash",
+  move: "move",
+};
+
+function sendInChunks(action: MessageAction, targets: ReadonlyArray<MessageSummary>) {
+  const chunks: Array<ReadonlyArray<MessageSummary>> = [];
+  for (let start = 0; start < targets.length; start += MAX_ACTION_MESSAGES) {
+    chunks.push(targets.slice(start, start + MAX_ACTION_MESSAGES));
+  }
+  return runMail(
+    Effect.forEach(chunks, (chunk) =>
+      MailClient.MailClient.use((client) =>
+        client[MAIL_METHODS.messagesAct]({ action, messages: chunk.map(refOf) }),
+      ),
+    ).pipe(Effect.map((results) => results.flatMap((result) => result.outcomes))),
+  );
+}
+
+function reportFailure(action: MessageAction, count: number, error: unknown) {
+  const title = `Couldn't ${FAILURE_VERBS[action._tag]} ${pluralize(count, "message")}`;
+  if (isControllerUnavailable(error)) {
+    appAtomRegistry.set(controllerProblemAtom, error.reason);
+    showToast({ title, description: error.message, tone: "error" });
+    return;
+  }
+  const description = error instanceof Error ? error.message : "Mail did not accept the change.";
+  showToast({ title, description, tone: "error" });
+}
+
+function undoLabel(action: MessageAction, count: number): string {
+  const messages = pluralize(count, "message");
+  if (action._tag === "archive") return `Archived ${messages}`;
+  if (action._tag === "trash") return `Moved ${messages} to Trash`;
+  const all = appAtomRegistry.get(mailboxes.atom).value ?? [];
+  const target =
+    action._tag === "move" ? all.find((mailbox) => mailbox.id === action.mailboxId) : undefined;
+  if (target === undefined) return `Moved ${messages}`;
+  return `Moved ${messages} to ${mailboxName(target)}`;
+}
+
+function offerUndo(
+  action: MessageAction,
+  targets: ReadonlyArray<MessageSummary>,
+  outcomes: ReadonlyArray<MessageActionOutcome>,
+) {
+  if (!isMoveAction(action)) return;
+  const movedBack: Array<{ readonly original: MessageSummary; readonly now: MessageSummary }> = [];
+  outcomes.forEach((outcome, index) => {
+    const original = targets[index];
+    if (outcome._tag !== "applied" || outcome.message === null || original === undefined) return;
+    if (outcome.message.mailboxId === original.mailboxId) return;
+    movedBack.push({ original, now: outcome.message });
+  });
+  const label = undoLabel(action, targets.length);
+  if (movedBack.length === 0) {
+    appAtomRegistry.set(lastUndoAtom, null);
+    showToast({ title: label });
+    return;
+  }
+  const run = () => {
+    appAtomRegistry.set(lastUndoAtom, null);
+    const byHome = new Map<string, Array<MessageSummary>>();
+    for (const entry of movedBack) {
+      const group = byHome.get(entry.original.mailboxId) ?? [];
+      group.push(entry.now);
+      byHome.set(entry.original.mailboxId, group);
+    }
+    for (const [mailboxId, group] of byHome) {
+      const home = movedBack.find((entry) => entry.original.mailboxId === mailboxId)?.original;
+      if (home === undefined) continue;
+      void actOnMessages({ _tag: "move", mailboxId: home.mailboxId }, group, { quiet: true });
+    }
+  };
+  appAtomRegistry.set(lastUndoAtom, { label, run });
+  showToast({ title: label, action: { label: "Undo", run }, id: "undo" });
+}
+
+/**
+ * Applies an action to messages at once and sends it to Mail. Mail's answer replaces the
+ * optimistic state; whatever Mail refused rolls back.
+ */
+export async function actOnMessages(
+  action: MessageAction,
+  targets: ReadonlyArray<MessageSummary>,
+  options: { readonly quiet?: boolean } = {},
+): Promise<void> {
+  if (targets.length === 0) return;
+  const id = nextPendingId++;
+  const destination = targets[0] === undefined ? null : resolveDestination(action, targets[0]);
+  const entry: PendingAction = {
+    id,
+    action,
+    targets,
+    targetIds: new Set(targets.map((target) => target.id)),
+    destination,
+    confirmedAt: null,
+  };
+  addPending(entry);
+  const exit = await sendInChunks(action, targets);
+  if (Exit.isFailure(exit)) {
+    replacePending(id, null);
+    reportFailure(action, targets.length, failureOf(exit));
+    return;
+  }
+  const outcomes = exit.value;
+  const appliedIds = new Set<string>();
+  const failedReasons: Array<string> = [];
+  for (const outcome of outcomes) {
+    if (outcome._tag === "applied") appliedIds.add(outcome.ref.id);
+    else failedReasons.push(outcome.reason);
+  }
+  appAtomRegistry.set(controllerProblemAtom, null);
+  if (appliedIds.size === 0) {
+    replacePending(id, null);
+  } else {
+    const appliedTargets = targets.filter((target) => appliedIds.has(target.id));
+    replacePending(id, {
+      ...entry,
+      targets: appliedTargets,
+      targetIds: new Set(appliedTargets.map((target) => target.id)),
+      confirmedAt: Date.now(),
+    });
+  }
+  void mailboxes.refresh();
+  refreshAllLists();
+  refreshReaderForChange({
+    _tag: "changed",
+    sequence: 0,
+    accountsChanged: false,
+    mailboxIds: [],
+    messageIds: targets.map((target) => target.id),
+    removedMessageIds: [],
+    messageKeys: targets.map((target) => target.key),
+  });
+  if (failedReasons.length > 0) {
+    showToast({
+      title: `Couldn't ${FAILURE_VERBS[action._tag]} ${pluralize(failedReasons.length, "message")}`,
+      description: failedReasons.includes("notFound")
+        ? "Some messages are no longer in that mailbox."
+        : "Mail did not accept the change.",
+      tone: "error",
+    });
+  }
+  if (!options.quiet) offerUndo(action, targets, outcomes);
+}
+
+export function undoLastAction() {
+  appAtomRegistry.get(lastUndoAtom)?.run();
+}

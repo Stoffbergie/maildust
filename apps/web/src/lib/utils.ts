@@ -1,17 +1,71 @@
 import { type CxOptions, cx } from "class-variance-authority";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
+
+const twMerge = extendTailwindMerge({
+  extend: { theme: { text: ["2xs", "3xs"] } },
+});
 
 export function cn(...inputs: CxOptions) {
   return twMerge(cx(inputs));
 }
 
-const LIST_DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
+const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+const MONTH_DAY_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const FULL_DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
+  year: "2-digit",
+  month: "numeric",
+  day: "numeric",
+});
+const LONG_DATE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
   month: "short",
   day: "numeric",
+  year: "numeric",
   hour: "numeric",
   minute: "2-digit",
 });
 
-export function formatListDate(isoDate: string): string {
-  return LIST_DATE_FORMAT.format(new Date(isoDate));
+const DAY_MILLIS = 24 * 60 * 60 * 1000;
+
+function startOfDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 }
+
+/** Mail's list style: a time today, "Yesterday", a weekday this week, then a short date. */
+export function formatListDate(isoDate: string, now: Date = new Date()): string {
+  const date = new Date(isoDate);
+  const daysAgo = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MILLIS);
+  if (daysAgo <= 0) return TIME_FORMAT.format(date);
+  if (daysAgo === 1) return "Yesterday";
+  if (daysAgo < 7) return WEEKDAY_FORMAT.format(date);
+  if (date.getFullYear() === now.getFullYear()) return MONTH_DAY_FORMAT.format(date);
+  return FULL_DATE_FORMAT.format(date);
+}
+
+export function formatLongDate(isoDate: string): string {
+  return LONG_DATE_TIME_FORMAT.format(new Date(isoDate));
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function formatCount(count: number): string {
+  if (count < 10_000) return count.toLocaleString();
+  return `${Math.floor(count / 1000)}K`;
+}
+
+export function pluralize(count: number, singular: string, plural = `${singular}s`): string {
+  return `${count.toLocaleString()} ${count === 1 ? singular : plural}`;
+}
+
+export function randomId(): string {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export const isMac =
+  typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform ?? "");
