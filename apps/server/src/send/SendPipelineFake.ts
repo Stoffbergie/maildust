@@ -1,0 +1,177 @@
+import {
+  ConversationId,
+  DraftInvalidError,
+  MAX_DRAFT_ATTACHMENT_BYTES,
+  MessageKey,
+  SendNotFoundError,
+  type Draft,
+  type SendId,
+  type SendMessageInput,
+  type SendState,
+  type SendStatus,
+} from "@mailbridge/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import * as FakeMailData from "../fake/FakeMailData.ts";
+import {
+  type FakeMailState,
+  type FakeMessage,
+  findMessage,
+  isoAt,
+  makeRowId,
+} from "../fake/fakeSeed.ts";
+import * as SendPipeline from "./SendPipeline.ts";
+
+const STEP_DELAY = "150 millis";
+const ADDRESS_PATTERN = /^[^\s@]+@[^\s@]+$/;
+
+function isFinished(state: SendState): boolean {
+  return state._tag === "delivered" || state._tag === "failed";
+}
+
+const validateDraft = Effect.fn("SendPipelineFake.validateDraft")(function* (
+  state: FakeMailState,
+  draft: Draft,
+) {
+  const account = state.accounts.find((candidate) => candidate.id === draft.accountId);
+  if (account === undefined) return yield* new DraftInvalidError({ reason: "unknownAccount" });
+  if (!account.addresses.includes(draft.fromAddress)) {
+    return yield* new DraftInvalidError({ reason: "senderNotOnAccount" });
+  }
+  const recipients = [...draft.to, ...draft.cc, ...draft.bcc];
+  if (recipients.length === 0) return yield* new DraftInvalidError({ reason: "noRecipients" });
+  if (recipients.some((recipient) => !ADDRESS_PATTERN.test(recipient.address))) {
+    return yield* new DraftInvalidError({ reason: "invalidAddress" });
+  }
+  const attachmentBytes = draft.attachments.reduce(
+    (total, attachment) => total + attachment.data.byteLength,
+    0,
+  );
+  if (attachmentBytes > MAX_DRAFT_ATTACHMENT_BYTES) {
+    return yield* new DraftInvalidError({ reason: "attachmentTooLarge" });
+  }
+});
+
+function fileSentCopy(
+  state: FakeMailState,
+  input: SendMessageInput,
+  nowMillis: number,
+): readonly [FakeMessage | undefined, FakeMailState] {
+  const { draft } = input;
+  const sentMailbox = state.mailboxes.find(
+    (mailbox) => mailbox.accountId === draft.accountId && mailbox.role === "sent",
+  );
+  if (sentMailbox === undefined) return [undefined, state];
+  const original =
+    draft.replyContext === null ? undefined : findMessage(state, draft.replyContext.original);
+  const rowId = state.nextRowId;
+  const key = MessageKey.make(`<sent-${input.sendId}@mailbridge.example>`);
+  const message: FakeMessage = {
+    summary: {
+      id: makeRowId(rowId),
+      key,
+      conversationId:
+        original?.summary.conversationId ?? ConversationId.make(`conv-${draft.accountId}-${rowId}`),
+      accountId: draft.accountId,
+      mailboxId: sentMailbox.id,
+      subject: draft.subject,
+      from: { name: "Alex Rivera", address: draft.fromAddress },
+      receivedAt: isoAt(nowMillis),
+      snippet: draft.text.slice(0, 140),
+      isRead: true,
+      isFlagged: false,
+      hasAttachments: draft.attachments.length > 0,
+      labels: [],
+    },
+    sentAt: isoAt(nowMillis),
+    to: draft.to,
+    cc: draft.cc,
+    replyTo: [],
+    replyHeaders: {
+      messageId: key,
+      inReplyTo: draft.replyContext?.inReplyTo ?? null,
+      references: draft.replyContext?.references ?? [],
+    },
+    html: draft.html ?? "",
+    text: draft.text,
+    attachments: [],
+  };
+  const messages = new Map(state.messages);
+  messages.set(message.summary.id, message);
+  return [message, { ...state, messages, nextRowId: rowId + 1 }];
+}
+
+const make = Effect.gen(function* () {
+  const data = yield* FakeMailData.FakeMailData;
+  const sends = yield* Ref.make(new Map<SendId, SubscriptionRef.SubscriptionRef<SendStatus>>());
+  const scope = yield* Effect.scope;
+
+  const statusAt = Effect.fn("SendPipelineFake.statusAt")(function* (
+    sendId: SendId,
+    state: SendState,
+  ) {
+    return { sendId, state, updatedAt: isoAt(yield* Clock.currentTimeMillis) };
+  });
+
+  const progress = Effect.fn("SendPipelineFake.progress")(function* (
+    input: SendMessageInput,
+    status: SubscriptionRef.SubscriptionRef<SendStatus>,
+  ) {
+    for (const step of ["building", "handingToMail", "sending"] as const) {
+      yield* Effect.sleep(STEP_DELAY);
+      yield* SubscriptionRef.set(status, yield* statusAt(input.sendId, { _tag: step }));
+    }
+    yield* Effect.sleep(STEP_DELAY);
+    const now = yield* Clock.currentTimeMillis;
+    yield* data.modify((state) => {
+      const [message, next] = fileSentCopy(state, input, now);
+      if (message === undefined) return [undefined, next, undefined] as const;
+      return [
+        undefined,
+        next,
+        {
+          mailboxIds: [message.summary.mailboxId],
+          messageIds: [message.summary.id],
+          messageKeys: [message.summary.key],
+        },
+      ] as const;
+    });
+    yield* SubscriptionRef.set(
+      status,
+      yield* statusAt(input.sendId, { _tag: "delivered", deliveredAt: isoAt(now) }),
+    );
+  });
+
+  const submit = Effect.fn("SendPipelineFake.submit")(function* (input: SendMessageInput) {
+    const existing = (yield* Ref.get(sends)).get(input.sendId);
+    if (existing !== undefined) return yield* SubscriptionRef.get(existing);
+    yield* validateDraft(yield* data.read, input.draft);
+    const initial = yield* statusAt(input.sendId, { _tag: "queued" });
+    const status = yield* SubscriptionRef.make(initial);
+    yield* Ref.update(sends, (current) => new Map(current).set(input.sendId, status));
+    yield* progress(input, status).pipe(Effect.forkIn(scope));
+    return initial;
+  });
+
+  const statusChanges = (sendId: SendId) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const status = (yield* Ref.get(sends)).get(sendId);
+        if (status === undefined) return yield* new SendNotFoundError({ sendId });
+        return SubscriptionRef.changes(status).pipe(
+          Stream.takeUntil((current) => isFinished(current.state)),
+        );
+      }),
+    );
+
+  return SendPipeline.SendPipeline.of({ submit, statusChanges });
+});
+
+export const layer = Layer.effect(SendPipeline.SendPipeline, make).pipe(
+  Layer.provide(FakeMailData.layer),
+);

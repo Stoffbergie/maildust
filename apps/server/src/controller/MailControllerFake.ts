@@ -1,0 +1,141 @@
+import {
+  MailboxNotFoundError,
+  type MailboxId,
+  type MailboxRole,
+  type MessageAction,
+  type MessageActionOutcome,
+  type MessageId,
+  type MessageKey,
+} from "@mailbridge/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import * as FakeMailData from "../fake/FakeMailData.ts";
+import { type FakeMailState, type FakeMessage, findMessage, makeRowId } from "../fake/fakeSeed.ts";
+import * as MailController from "./MailController.ts";
+
+const SCRIPTING_LATENCY = "120 millis";
+
+interface Touched {
+  readonly mailboxIds: Array<MailboxId>;
+  readonly messageIds: Array<MessageId>;
+  readonly removedMessageIds: Array<MessageId>;
+  readonly messageKeys: Array<MessageKey>;
+}
+
+function targetMailboxId(
+  state: FakeMailState,
+  message: FakeMessage,
+  action: MessageAction,
+): MailboxId | "none" | "otherAccount" {
+  const byRole = (role: MailboxRole) =>
+    state.mailboxes.find(
+      (mailbox) => mailbox.accountId === message.summary.accountId && mailbox.role === role,
+    )?.id ?? "none";
+  switch (action._tag) {
+    case "archive":
+      return byRole("archive");
+    case "trash":
+      return byRole("trash");
+    case "move": {
+      const target = state.mailboxes.find((mailbox) => mailbox.id === action.mailboxId);
+      if (target === undefined) return "none";
+      return target.accountId === message.summary.accountId ? target.id : "otherAccount";
+    }
+    default:
+      return "none";
+  }
+}
+
+function updateState(message: FakeMessage, action: MessageAction): FakeMessage {
+  switch (action._tag) {
+    case "markRead":
+      return { ...message, summary: { ...message.summary, isRead: true } };
+    case "markUnread":
+      return { ...message, summary: { ...message.summary, isRead: false } };
+    case "flag":
+      return { ...message, summary: { ...message.summary, isFlagged: true } };
+    case "unflag":
+      return { ...message, summary: { ...message.summary, isFlagged: false } };
+    default:
+      return message;
+  }
+}
+
+function isMove(action: MessageAction): boolean {
+  return action._tag === "archive" || action._tag === "trash" || action._tag === "move";
+}
+
+function applyAction(
+  state: FakeMailState,
+  input: Parameters<MailController.MailController["Service"]["apply"]>[0],
+): readonly [ReadonlyArray<MessageActionOutcome>, FakeMailState, Touched] {
+  const messages = new Map(state.messages);
+  let nextRowId = state.nextRowId;
+  const touched: Touched = {
+    mailboxIds: [],
+    messageIds: [],
+    removedMessageIds: [],
+    messageKeys: [],
+  };
+  const outcomes = input.messages.map((ref): MessageActionOutcome => {
+    const current = findMessage({ ...state, messages }, ref);
+    if (current === undefined) return { _tag: "failed", ref, reason: "notFound" };
+    touched.messageKeys.push(current.summary.key);
+    touched.mailboxIds.push(current.summary.mailboxId, ...current.summary.labels);
+    if (!isMove(input.action)) {
+      const updated = updateState(current, input.action);
+      messages.set(updated.summary.id, updated);
+      touched.messageIds.push(updated.summary.id);
+      return { _tag: "applied", ref, message: updated.summary };
+    }
+    const target = targetMailboxId(state, current, input.action);
+    if (target === "otherAccount" || target === "none") {
+      return { _tag: "failed", ref, reason: "rejected" };
+    }
+    if (target === current.summary.mailboxId) {
+      return { _tag: "applied", ref, message: current.summary };
+    }
+    const moved: FakeMessage = {
+      ...current,
+      summary: { ...current.summary, id: makeRowId(nextRowId), mailboxId: target, labels: [] },
+    };
+    nextRowId += 1;
+    messages.delete(current.summary.id);
+    messages.set(moved.summary.id, moved);
+    touched.removedMessageIds.push(current.summary.id);
+    touched.messageIds.push(moved.summary.id);
+    touched.mailboxIds.push(target);
+    return { _tag: "applied", ref, message: moved.summary };
+  });
+  return [outcomes, { ...state, messages, nextRowId }, touched];
+}
+
+const make = Effect.gen(function* () {
+  const data = yield* FakeMailData.FakeMailData;
+
+  const apply = Effect.fn("MailControllerFake.apply")(function* (
+    input: Parameters<MailController.MailController["Service"]["apply"]>[0],
+  ) {
+    const action = input.action;
+    if (action._tag === "move") {
+      const state = yield* data.read;
+      if (!state.mailboxes.some((mailbox) => mailbox.id === action.mailboxId)) {
+        return yield* new MailboxNotFoundError({ mailboxId: action.mailboxId });
+      }
+    }
+    yield* Effect.sleep(SCRIPTING_LATENCY);
+    const outcomes = yield* data.modify((state) => {
+      const [result, next, touched] = applyAction(state, input);
+      const changed = touched.messageKeys.length > 0;
+      return [result, next, changed ? touched : undefined] as const;
+    });
+    return { outcomes };
+  });
+
+  return MailController.MailController.of({ apply });
+});
+
+export const layer = Layer.effect(MailController.MailController, make).pipe(
+  Layer.provide(FakeMailData.layer),
+);

@@ -1,0 +1,72 @@
+import { MAIL_METHODS, MailRpcGroup } from "@mailbridge/contracts";
+import { SOCKET_PATH } from "@mailbridge/shared/connectionUrl";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { RpcSerialization, RpcServer } from "effect/rpc";
+
+import { hasLaunchToken } from "./auth/launchToken.ts";
+import * as ServerConfig from "./config.ts";
+import * as MailController from "./controller/MailController.ts";
+import * as MailEngine from "./engine/MailEngine.ts";
+import * as SendPipeline from "./send/SendPipeline.ts";
+import * as MailStore from "./store/MailStore.ts";
+import * as MailStoreWatcher from "./store/MailStoreWatcher.ts";
+
+const layerHandlers = MailRpcGroup.toLayer(
+  Effect.gen(function* () {
+    const store = yield* MailStore.MailStore;
+    const watcher = yield* MailStoreWatcher.MailStoreWatcher;
+    const controller = yield* MailController.MailController;
+    const send = yield* SendPipeline.SendPipeline;
+    const engine = yield* MailEngine.MailEngine;
+    return MailRpcGroup.of({
+      [MAIL_METHODS.engineGetStatus]: () => engine.status,
+      [MAIL_METHODS.engineSubscribeStatus]: () => engine.statusChanges,
+      [MAIL_METHODS.accountsList]: () => store.listAccounts,
+      [MAIL_METHODS.mailboxesList]: () => store.listMailboxes,
+      [MAIL_METHODS.messagesList]: (input) => store.listMessages(input),
+      [MAIL_METHODS.messagesSearch]: (input) => store.searchMessages(input),
+      [MAIL_METHODS.messagesConversation]: (input) => store.getConversation(input),
+      [MAIL_METHODS.messagesDetail]: (input) => store.getMessageDetail(input.message),
+      [MAIL_METHODS.messagesAttachment]: (input) =>
+        store.getAttachment(input.message, input.attachmentId),
+      [MAIL_METHODS.messagesAct]: (input) => controller.apply(input),
+      [MAIL_METHODS.sendSubmit]: (input) => send.submit(input),
+      [MAIL_METHODS.sendSubscribeStatus]: (input) => send.statusChanges(input.sendId),
+      [MAIL_METHODS.changesSubscribe]: () => watcher.changes,
+    });
+  }),
+);
+
+/** Socket-level defect frames would end every pending request on the connection. */
+const RPC_SERVER_OPTIONS = {
+  disableTracing: true,
+  disableFatalDefects: true,
+} as const;
+
+/** The RPC socket. An upgrade without this launch's token is refused before any RPC runs. */
+export const layer = Layer.unwrap(
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
+    yield* RpcServer.make(MailRpcGroup, RPC_SERVER_OPTIONS).pipe(
+      Effect.provideService(RpcServer.Protocol, protocol),
+      Effect.forkScoped,
+    );
+    return HttpRouter.add(
+      "GET",
+      SOCKET_PATH,
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const url = HttpServerRequest.toURL(request);
+        if (Option.isNone(url) || !hasLaunchToken(url.value, Redacted.value(config.token))) {
+          return HttpServerResponse.empty({ status: 401 });
+        }
+        return yield* httpEffect;
+      }),
+    );
+  }),
+).pipe(Layer.provide(layerHandlers), Layer.provide(RpcSerialization.layerJson));

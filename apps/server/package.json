@@ -1,0 +1,24 @@
+{
+  "name": "@mailbridge/server",
+  "private": true,
+  "bin": {
+    "mailbridge-server": "./dist/bin.mjs"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/bin.ts",
+    "build": "vp pack",
+    "start": "node dist/bin.mjs",
+    "typecheck": "effect-tsgo tsrs --noEmit"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@mailbridge/contracts": "workspace:*",
+    "@mailbridge/shared": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
