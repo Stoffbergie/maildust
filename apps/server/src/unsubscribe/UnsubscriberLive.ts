@@ -20,10 +20,10 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { HttpClient, HttpClientRequest } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
-import { onlyPublicHosts } from "../net/publicHosts.ts";
+import { layerHttpClient, onlyPublicHosts } from "../net/publicHosts.ts";
 import * as SendPipeline from "../send/SendPipeline.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { type LedgerEntry, UnsubscribeLedger } from "./UnsubscribeLedger.ts";
@@ -326,5 +326,5 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(Unsubscriber.Unsubscriber, make).pipe(
-  Layer.provide(Layer.merge(FetchHttpClient.layer, SecureRandom.layerWebCrypto)),
+  Layer.provide(Layer.merge(layerHttpClient, SecureRandom.layerWebCrypto)),
 );

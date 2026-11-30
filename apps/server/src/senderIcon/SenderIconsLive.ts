@@ -10,9 +10,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { HttpClient } from "effect/http";
 
-import { onlyPublicHosts } from "../net/publicHosts.ts";
+import { layerHttpClient, onlyPublicHosts } from "../net/publicHosts.ts";
 import { readPhoto, readPhotoIndex } from "./contactPhotos.ts";
 import { contentTypeOfExtension, extensionOf, sniffImage, type IconImage } from "./iconImage.ts";
 import { bimiIcon, gravatarIcon, websiteIcon } from "./iconSources.ts";
@@ -195,5 +195,5 @@ const make = Effect.gen(function* () {
 
 /** Looks icons up lazily, a few at a time, and keeps every answer on disk, nothing included. */
 export const layer = Layer.effect(SenderIcons.SenderIcons, make).pipe(
-  Layer.provide(Layer.merge(FetchHttpClient.layer, NodeServices.layer)),
+  Layer.provide(Layer.merge(layerHttpClient, NodeServices.layer)),
 );

@@ -3,17 +3,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import { HttpClient, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { hasLaunchToken } from "../auth/launchToken.ts";
 import * as ServerConfig from "../config.ts";
-import { onlyPublicHosts } from "../net/publicHosts.ts";
+import { layerHttpClient, onlyPublicHosts } from "../net/publicHosts.ts";
 import { sniffImage } from "../senderIcon/iconImage.ts";
 import { fetchLimited } from "../senderIcon/iconSources.ts";
 
@@ -64,4 +58,4 @@ const route = Effect.gen(function* () {
  * HTTPS addresses and only passes on bytes that are a picture, so it cannot be used to read
  * anything on this Mac or the local network.
  */
-export const layer = Layer.unwrap(route).pipe(Layer.provide(FetchHttpClient.layer));
+export const layer = Layer.unwrap(route).pipe(Layer.provide(layerHttpClient));

@@ -88,7 +88,7 @@ function toneOf(source: string): Promise<PictureTone> {
   const started = reading.get(source);
   if (started !== undefined) return started;
   const tone = readTone(source).then((found) => {
-    tones.set(source, found);
+    if (!source.startsWith("data:")) tones.set(source, found);
     reading.delete(source);
     return found;
   });
