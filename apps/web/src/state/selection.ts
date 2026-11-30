@@ -386,7 +386,7 @@ export function stepPastRows(
   const { rows: listRows, listKey } = readResolved();
   const open = appAtomRegistry.get(openConversationAtom);
   const openLeaves = open === null || removedIds.has(open.row.conversationId);
-  clearPicked();
+  if (openNextAs === "user") clearPicked();
   if (!openLeaves) return;
   const next = nextAfterRemoval(listRows, removedIds);
   if (next === null) {

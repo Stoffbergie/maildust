@@ -44,11 +44,12 @@ function asSummary(ref: MessageRef, template: MessageSummary): MessageSummary {
   };
 }
 
-function conversationsIn(ids: ReadonlySet<string>): ReadonlySet<ConversationId> {
+/** The rows on screen a sweep empties: every message in them is one it takes. */
+function conversationsEmptiedBy(ids: ReadonlySet<string>): ReadonlySet<ConversationId> {
   const { rows } = appAtomRegistry.get(resolvedSelectionAtom);
   return new Set(
     rows
-      .filter((row) => row.members.some((member) => ids.has(member.id)))
+      .filter((row) => row.members.every((member) => ids.has(member.id)))
       .map((row) => row.conversationId),
   );
 }
@@ -70,7 +71,7 @@ export async function sweepOpenSender() {
   const { messages, conversations } = found.value;
   if (messages.length === 0) return;
   const targets = messages.map((ref) => asSummary(ref, detail.summary));
-  stepPastRows(conversationsIn(new Set(messages.map((ref) => ref.id))), "app");
+  stepPastRows(conversationsEmptiedBy(new Set(messages.map((ref) => ref.id))), "app");
   const label = `Archived ${pluralize(conversations, "conversation")} from ${sender}`;
   const large = messages.length > MAX_ACTION_MESSAGES;
   if (large) {

@@ -35,7 +35,7 @@ import {
 import { openMessageHasHtml, togglePlainReading } from "./state/messageView";
 import { sweepOpenSender } from "./state/sweep";
 import { openMessageOffersUnsubscribe, unsubscribeFromOpen } from "./state/unsubscribe";
-import { PLACE_NAMES, messageRefFromKey } from "./state/scopes";
+import { PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
 import { startSearch } from "./state/search";
 import {
   acknowledgeOpenConversation,
@@ -114,7 +114,8 @@ export function replyToFocused(kind: ReplyKind, how: "thoughtful" | "asAsked" = 
     return;
   }
   acknowledgeOpenConversation();
-  const selection = selectedQuote();
+  const scopeKey = appAtomRegistry.get(currentScopeAtom);
+  const selection = kind === "forward" ? null : selectedQuote();
   void quotedDetail(row, selection).then(async (quoted) => {
     const detail = quoted ?? (await messageDetail(row.latest));
     if (detail === null) {
@@ -122,7 +123,10 @@ export function replyToFocused(kind: ReplyKind, how: "thoughtful" | "asAsked" = 
       return;
     }
     const replyKind = how === "asAsked" ? kind : thoughtfulReplyKind(kind, detail);
-    startReply(replyKind, detail, row, quoted === null ? null : (selection?.text ?? null));
+    startReply(replyKind, detail, row, {
+      selection: quoted === null ? null : (selection?.text ?? null),
+      scopeKey,
+    });
   });
 }
 

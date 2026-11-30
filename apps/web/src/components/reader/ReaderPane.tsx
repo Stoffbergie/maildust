@@ -40,7 +40,16 @@ import { Tooltip } from "../ui/tooltip";
 import { Conversation } from "./Conversation";
 import { LinkStatus } from "./LinkStatus";
 
-function MoreMenu({ disabled }: { readonly disabled: boolean }) {
+function MoreMenu({
+  disabled,
+  settling,
+}: {
+  readonly disabled: boolean;
+  readonly settling: boolean;
+}) {
+  const run = (id: string) => () => {
+    if (!settling) commandById(id)?.run();
+  };
   const detail = useAtomValue(openLatestDetailAtom);
   const picked = useAtomValue(resolvedSelectionAtom).picked.size;
   const single = detail !== null && picked <= 1;
@@ -57,27 +66,31 @@ function MoreMenu({ disabled }: { readonly disabled: boolean }) {
         </MenuTrigger>
       </Tooltip>
       <MenuPopup>
-        <MenuItem onClick={() => openPalette("move")}>Move to mailbox…</MenuItem>
-        <MenuItem onClick={() => commandById("junk")?.run()}>Move to Junk</MenuItem>
+        <MenuItem
+          onClick={() => {
+            if (!settling) openPalette("move");
+          }}
+        >
+          Move to mailbox…
+        </MenuItem>
+        <MenuItem onClick={run("junk")}>Move to Junk</MenuItem>
         {single && detail.unsubscribe !== undefined ? (
-          <MenuItem onClick={() => commandById("unsubscribe")?.run()}>Unsubscribe</MenuItem>
+          <MenuItem onClick={run("unsubscribe")}>Unsubscribe</MenuItem>
         ) : null}
         {single ? (
-          <MenuItem onClick={() => commandById("sweep-sender")?.run()}>
+          <MenuItem onClick={run("sweep-sender")}>
             Archive everything from {displayName(detail.summary.from)}
           </MenuItem>
         ) : null}
         {single && detail.body.html !== null ? (
-          <MenuItem onClick={() => commandById("plain-reading")?.run()}>
+          <MenuItem onClick={run("plain-reading")}>
             {plainIds.has(detail.summary.conversationId)
               ? "Show as designed"
               : "Read as plain text"}
           </MenuItem>
         ) : null}
         {single && isDesktop() ? (
-          <MenuItem onClick={() => commandById("copy-link")?.run()}>
-            Copy link to this email
-          </MenuItem>
+          <MenuItem onClick={run("copy-link")}>Copy link to this email</MenuItem>
         ) : null}
       </MenuPopup>
     </Menu>
@@ -142,7 +155,7 @@ function Actions({
       >
         {unread ? <MailOpenIcon {...ICON} /> : <MailIcon {...ICON} />}
       </IconButton>
-      <MoreMenu disabled={none} />
+      <MoreMenu disabled={none} settling={settling} />
       {picked > 1 ? (
         <span className="tabular pl-3 text-meta text-secondary" data-picked-count="">
           {picked} selected

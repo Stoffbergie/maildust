@@ -159,14 +159,17 @@ export function unsubscribePageStep(
 
   /**
    * Whether a control belongs to unsubscribing: the page's title or heading says so, or the
-   * words sit in the small block around the control. A mention elsewhere, such as a footer
-   * link, does not make an unrelated button the one to press.
+   * words sit in its own form, or in the small block around a control outside any form. The page
+   * as a whole never counts, so a mention elsewhere, such as a footer link, does not make an
+   * unrelated button the one to press.
    */
   function isAboutUnsubscribing(control: Element): boolean {
     if (pageIsAboutUnsubscribing) return true;
+    const form = control.closest("form");
+    if (form !== null) return UNSUBSCRIBE_WORDS.test(textOf(form));
     for (
       let block: Element | null = control;
-      block !== null && block !== document.documentElement;
+      block !== null && block !== document.body && block !== document.documentElement;
       block = block.parentElement
     ) {
       const text = textOf(block);

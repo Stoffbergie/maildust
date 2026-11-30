@@ -149,6 +149,22 @@ function ComposeAttachments({ draft }: { readonly draft: ComposeDraft }) {
   );
 }
 
+/**
+ * A draft together with the history of its recipients, for the checks before sending. The
+ * history is asked for again if the draft changed while it was on its way, so the two always
+ * belong together.
+ */
+async function draftWithHistory(draftId: string) {
+  let draft = readDraft(draftId);
+  while (draft !== undefined) {
+    const history = await loadCorrespondents(guardedRecipients(draft));
+    const now = readDraft(draftId);
+    if (now === draft) return { draft, history };
+    draft = now;
+  }
+  return null;
+}
+
 function sendLabelFor(concernsShown: boolean, archiving: boolean): string {
   if (concernsShown) return "Send anyway";
   if (archiving) return "Send and archive";
@@ -187,12 +203,12 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
     if (asked === undefined || draftProblem(asked) !== null) return;
     const alreadyWarned = concerns !== null && concerns.forDraft === asked;
     if (!alreadyWarned) {
-      const history = await loadCorrespondents(guardedRecipients(asked));
-      const checked = readDraft(draftId);
-      if (checked === undefined || draftProblem(checked) !== null) return;
-      const found = concernsBeforeSend(checked, history, senderVerdict(checked, history));
+      const checked = await draftWithHistory(draftId);
+      if (checked === null || draftProblem(checked.draft) !== null) return;
+      const verdict = senderVerdict(checked.draft, checked.history);
+      const found = concernsBeforeSend(checked.draft, checked.history, verdict);
       if (found.length > 0) {
-        setConcerns({ forDraft: checked, list: found });
+        setConcerns({ forDraft: checked.draft, list: found });
         return;
       }
     }

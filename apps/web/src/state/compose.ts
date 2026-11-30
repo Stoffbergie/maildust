@@ -484,7 +484,12 @@ export function startReply(
   kind: ReplyKind,
   detail: MessageDetail,
   row: ConversationSummary,
-  selection: string | null = null,
+  options: {
+    /** Text selected in the message, to quote instead of all of it. */
+    readonly selection?: string | null;
+    /** The place or mailbox the row was seen in, when the screen may have moved on since. */
+    readonly scopeKey?: ScopeKey;
+  } = {},
 ) {
   const { summary } = detail;
   const existing = replyDraftFor(appAtomRegistry.get(draftsAtom), summary.conversationId);
@@ -520,7 +525,7 @@ export function startReply(
     kind,
     conversationId: summary.conversationId,
     conversationRow: row,
-    conversationScope: appAtomRegistry.get(currentScopeAtom),
+    conversationScope: options.scopeKey ?? appAtomRegistry.get(currentScopeAtom),
     accountId: sender?.accountId ?? null,
     fromAddress: sender?.fromAddress ?? null,
     to,
@@ -533,7 +538,7 @@ export function startReply(
       inReplyTo: messageId,
       references,
     },
-    quoted: quoteFor(kind, detail, selection),
+    quoted: quoteFor(kind, detail, options.selection ?? null),
   };
   openDraft(draft);
   if (kind === "forward") void attachOriginalFiles(draft.id, detail);
@@ -779,6 +784,8 @@ async function followSend(draftId: string, sendId: SendId) {
 }
 
 const scheduledTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** The undo step of each message still in its undo window, forgotten however the window ends. */
+const scheduledUndos = new Map<string, () => void>();
 
 function rememberSender(draft: ComposeDraft) {
   if (draft.accountId === null || draft.fromAddress === null) return;
@@ -822,10 +829,12 @@ function holdForUndo(draftId: string, sendId: SendId, millis: number) {
     draftId,
     setTimeout(() => {
       scheduledTimers.delete(draftId);
+      scheduledUndos.delete(draftId);
       clearUndo(undo);
       void handToMail(draftId, sendId);
     }, millis),
   );
+  scheduledUndos.set(draftId, undo);
   setUndo({ label: "Sending", run: undo });
   showToast({
     id: `send-${draftId}`,
@@ -841,6 +850,9 @@ export function undoSend(draftId: string) {
   if (draft === undefined || draft.status._tag !== "scheduled") return;
   clearTimeout(scheduledTimers.get(draftId));
   scheduledTimers.delete(draftId);
+  const undo = scheduledUndos.get(draftId);
+  if (undo !== undefined) clearUndo(undo);
+  scheduledUndos.delete(draftId);
   dismissToast(`send-${draftId}`);
   updateDraft(draftId, { status: { _tag: "editing" } });
   reopenDraft(draftId);

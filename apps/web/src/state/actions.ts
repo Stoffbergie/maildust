@@ -35,7 +35,7 @@ export const controllerProblemAtom = Atom.make<MailControllerUnavailableReason |
 
 interface UndoEntry {
   readonly label: string;
-  readonly run: () => void | Promise<void>;
+  readonly run: () => void;
 }
 
 const MAX_UNDO_STEPS = 20;
@@ -51,7 +51,7 @@ export function setUndo(entry: UndoEntry) {
 }
 
 /** Forgets an undo that no longer applies. */
-export function clearUndo(run: UndoEntry["run"]) {
+export function clearUndo(run: () => void) {
   appAtomRegistry.update(undoStackAtom, (stack) => stack.filter((entry) => entry.run !== run));
 }
 
@@ -174,6 +174,12 @@ function undoLabel(action: MessageAction, count: number): string {
   return `Moved ${messages} to ${mailboxName(target)}`;
 }
 
+/**
+ * Moves that put mail back, one after the other: a step finishes before the step before it
+ * starts, so two steps that touched the same message never cross.
+ */
+let movesBack: Promise<void> = Promise.resolve();
+
 function offerUndo(
   action: MessageAction,
   targets: ReadonlyArray<MessageSummary>,
@@ -197,8 +203,7 @@ function offerUndo(
     showToast({ title: label });
     return;
   }
-  const run = async () => {
-    clearUndo(run);
+  const moveBack = async () => {
     const byHome = new Map<MailboxId, Array<MessageSummary>>();
     for (const entry of movedBack) {
       const group = byHome.get(entry.home) ?? [];
@@ -210,6 +215,10 @@ function offerUndo(
         actOnMessages({ _tag: "move", mailboxId }, group, { quiet: true }),
       ),
     );
+  };
+  const run = () => {
+    clearUndo(run);
+    movesBack = movesBack.then(moveBack).catch(() => undefined);
   };
   setUndo({ label, run });
   showToast({ title: label, action: { label: "Undo", run }, id: "undo" });
@@ -349,18 +358,14 @@ export async function actOnMessages(
       tone: "error",
     });
   }
-  if (!options.quiet) offerUndo(action, targets, outcomes, scopeKey, options.label);
+  if (options.quiet) return;
+  const label = failure === null ? options.label : undefined;
+  offerUndo(action, targets, outcomes, scopeKey, label);
 }
 
-let undoInProgress: Promise<void> = Promise.resolve();
-
-/**
- * Takes back the newest step. A step that moves mail back finishes before the one before it
- * starts, so two steps that touched the same message never cross.
- */
 export function undoLastAction() {
   const last = appAtomRegistry.get(undoStackAtom).at(-1);
   if (last === undefined) return;
   clearUndo(last.run);
-  undoInProgress = undoInProgress.then(() => last.run()).catch(() => undefined);
+  last.run();
 }
