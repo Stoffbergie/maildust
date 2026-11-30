@@ -49,6 +49,13 @@ function headerAddress(address: Address) {
  * The draft carries no inline flag, so an attachment counts as an inline image when the HTML
  * refers to it as `cid:<file name>`.
  */
+/** The composer rejects an empty body given as an object, so an empty body goes in as a plain string. */
+function bodyPart(content: string) {
+  if (content === "") return "";
+  const contentTransferEncoding: "base64" | false = transferEncodingFor(content) ?? false;
+  return { content, contentTransferEncoding };
+}
+
 function isReferencedInline(attachment: DraftAttachment, html: string | null): boolean {
   if (html === null) return false;
   return html.includes(`cid:${attachment.fileName}`);
@@ -102,17 +109,8 @@ export const buildMessage = Effect.fn("buildMessage")(function* (options: {
     date: options.date,
     inReplyTo: draft.replyContext?.inReplyTo ?? undefined,
     references: threading.length === 0 ? undefined : [...threading],
-    text: {
-      content: draft.text,
-      contentTransferEncoding: transferEncodingFor(draft.text) ?? false,
-    },
-    html:
-      draft.html === null
-        ? undefined
-        : {
-            content: draft.html,
-            contentTransferEncoding: transferEncodingFor(draft.html) ?? false,
-          },
+    text: bodyPart(draft.text),
+    html: draft.html === null || draft.html === "" ? undefined : bodyPart(draft.html),
     attachments: draft.attachments.map((attachment) => composerAttachment(attachment, draft.html)),
     newline: "linux",
     disableFileAccess: true,
