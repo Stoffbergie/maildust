@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
+import { onlyPublicHosts } from "../net/publicHosts.ts";
 import { readPhoto, readPhotoIndex } from "./contactPhotos.ts";
 import { contentTypeOfExtension, extensionOf, sniffImage, type IconImage } from "./iconImage.ts";
 import { bimiIcon, gravatarIcon, websiteIcon } from "./iconSources.ts";
@@ -24,6 +25,7 @@ const NOTHING_FRESH_MILLIS = 7 * 24 * 60 * 60 * 1000;
 const CONTACTS_FRESH_MILLIS = 10 * 60 * 1000;
 const LOOKUP_TIMEOUT = "12 seconds";
 const MAX_CONCURRENT_LOOKUPS = 6;
+const MAX_ICON_REDIRECTS = 5;
 const MEMORY_CAPACITY = 5_000;
 const MEMORY_LIFETIME = "1 hour";
 
@@ -50,7 +52,9 @@ function splitName(name: string): { readonly key: string; readonly extension: st
 
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
-  const client = yield* HttpClient.HttpClient;
+  const client = onlyPublicHosts(yield* HttpClient.HttpClient).pipe(
+    HttpClient.followRedirects(MAX_ICON_REDIRECTS),
+  );
   const home = yield* Config.String("HOME");
   const directory = `${home}/Library/Application Support/Mailbridge/sender-icons`;
   const addressBookRoot = `${home}/Library/Application Support/AddressBook`;

@@ -15,6 +15,10 @@
       "types": "./src/preSendChecks.ts",
       "import": "./src/preSendChecks.ts"
     },
+    "./publicAddress": {
+      "types": "./src/publicAddress.ts",
+      "import": "./src/publicAddress.ts"
+    },
     "./snippet": {
       "types": "./src/snippet.ts",
       "import": "./src/snippet.ts"

@@ -3,6 +3,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import type { DesktopUnsubscribePageRequest, UnsubscribePageResult } from "@mailbridge/contracts";
+import { isPublicWebUrl } from "@mailbridge/shared/publicAddress";
 import * as Electron from "electron";
 
 import {
@@ -19,6 +20,7 @@ const AGENT_WORLD_ID = 1031;
 const QUIET_AFTER_ACTION_MILLIS = 1_200;
 const ADDRESS_PATTERN = /^[^\s@<>",;]+@[^\s@<>",;]+$/;
 const ABORTED_LOAD = -3;
+const NETWORK_PROTOCOLS = ["https:", "http:", "wss:", "ws:"];
 
 interface KeptPage {
   readonly window: Electron.BrowserWindow;
@@ -37,6 +39,16 @@ function isWebUrl(url: string): boolean {
   }
 }
 
+/** The host a request goes to over the network, or null for one that stays in the page. */
+function hostOfNetworkUrl(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return NETWORK_PROTOCOLS.includes(parsed.protocol) ? parsed.host : null;
+  } catch {
+    return null;
+  }
+}
+
 function isRequest(value: unknown): value is DesktopUnsubscribePageRequest {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as { url?: unknown; address?: unknown };
@@ -51,7 +63,7 @@ function isRequest(value: unknown): value is DesktopUnsubscribePageRequest {
 /**
  * A window that is never shown unless the user asks, in a throwaway in-memory session that shares
  * nothing with the app: no preload, no Node, no permissions, no downloads, no pop-ups, no dialogs,
- * and navigation only to web pages.
+ * navigation only to web pages, and no request of any kind to this Mac or the local network.
  */
 function makePageWindow(): Electron.BrowserWindow {
   const pageSession = Electron.session.fromPartition(`unsubscribe-${NodeCrypto.randomUUID()}`, {
@@ -63,6 +75,17 @@ function makePageWindow(): Electron.BrowserWindow {
   pageSession.on("will-download", (event, item) => {
     event.preventDefault();
     item.cancel();
+  });
+  const publicHosts = new Map<string, Promise<boolean>>();
+  pageSession.webRequest.onBeforeRequest((details, respond) => {
+    const host = hostOfNetworkUrl(details.url);
+    if (host === null) {
+      respond({});
+      return;
+    }
+    const isPublic = publicHosts.get(host) ?? isPublicWebUrl(details.url, NETWORK_PROTOCOLS);
+    publicHosts.set(host, isPublic);
+    void isPublic.then((allowed) => respond({ cancel: !allowed }));
   });
   const window = new Electron.BrowserWindow({
     show: false,

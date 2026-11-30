@@ -23,6 +23,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
+import { onlyPublicHosts } from "../net/publicHosts.ts";
 import * as SendPipeline from "../send/SendPipeline.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { type LedgerEntry, UnsubscribeLedger } from "./UnsubscribeLedger.ts";
@@ -67,6 +68,14 @@ function lower(address: string): string {
   return address.trim().toLowerCase();
 }
 
+/**
+ * What the ledger files an unsubscribe under: the list and the account subscribed to it, so
+ * leaving a list on one account leaves the same list on another account still to do.
+ */
+function subscriptionKey(detail: MessageDetail, listKey: string): string {
+  return `${listKey}|${detail.summary.accountId}`;
+}
+
 function planFor(detail: MessageDetail, accounts: ReadonlyArray<Account>, listKey: string): Plan {
   const account = accounts.find((candidate) => candidate.id === detail.summary.accountId);
   const accountAddresses = new Set(
@@ -106,7 +115,7 @@ const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
   const send = yield* SendPipeline.SendPipeline;
   const ledger = yield* UnsubscribeLedger;
-  const httpClient = yield* HttpClient.HttpClient;
+  const httpClient = onlyPublicHosts(yield* HttpClient.HttpClient);
   const random = yield* SecureRandom.SecureRandom;
   const attempts = yield* Ref.make(new Map<UnsubscribeAttemptId, PageAttempt>());
 
@@ -123,7 +132,10 @@ const make = Effect.gen(function* () {
     return outcome;
   });
 
-  /** RFC 8058: a POST of the fixed form body, with no cookies and nothing about the user. */
+  /**
+   * RFC 8058: a POST of the fixed form body, with no cookies and nothing about the user, to a
+   * public HTTPS address only. A redirect in answer counts as taken and is not followed.
+   */
   const postOneClick = Effect.fn("Unsubscriber.postOneClick")(function* (url: string) {
     const request = HttpClientRequest.post(url).pipe(
       HttpClientRequest.bodyText(ONE_CLICK_BODY, "application/x-www-form-urlencoded"),
@@ -134,6 +146,7 @@ const make = Effect.gen(function* () {
       Effect.catchTags({
         TimeoutError: () => Effect.succeed(failed("timedOut")),
         HttpClientError: () => Effect.succeed(failed("unreachable")),
+        NotPublicHostError: () => Effect.succeed(failed("unreachable")),
       }),
     );
   });
@@ -251,7 +264,8 @@ const make = Effect.gen(function* () {
       const nothing: UnsubscribeOutcome = { _tag: "failed", reason: "nothingOffered" };
       return nothing;
     }
-    const known = yield* ledger.find(offer.listKey);
+    const listKey = subscriptionKey(detail, offer.listKey);
+    const known = yield* ledger.find(listKey);
     if (Option.isSome(known) && stillStands(known.value, detail.summary.receivedAt)) {
       const already: UnsubscribeOutcome = {
         _tag: "done",
@@ -262,7 +276,7 @@ const make = Effect.gen(function* () {
       return already;
     }
     const accounts = yield* store.listAccounts;
-    const plan = planFor(detail, accounts, offer.listKey);
+    const plan = planFor(detail, accounts, listKey);
     return yield* tryMethods(plan, offer.methods, input.canRunPage, null);
   });
 
@@ -299,7 +313,7 @@ const make = Effect.gen(function* () {
   const annotate = Effect.fn("Unsubscriber.annotate")(function* (detail: MessageDetail) {
     const offer = detail.unsubscribe;
     if (offer === undefined) return detail;
-    const known = yield* ledger.find(offer.listKey);
+    const known = yield* ledger.find(subscriptionKey(detail, offer.listKey));
     if (Option.isNone(known) || !stillStands(known.value, detail.summary.receivedAt)) return detail;
     const annotated: MessageDetail = {
       ...detail,

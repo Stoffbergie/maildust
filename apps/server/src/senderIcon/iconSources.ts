@@ -5,7 +5,9 @@ import * as NodeDns from "node:dns/promises";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { HttpClientRequest } from "effect/http";
+
+import type { PublicHttpClient } from "../net/publicHosts.ts";
 
 import { sanitiseSvg, sniffImage, type IconImage } from "./iconImage.ts";
 
@@ -40,9 +42,12 @@ function concatenate(chunks: ReadonlyArray<Uint8Array>): Uint8Array {
   return bytes;
 }
 
-/** A GET with a time limit and a byte limit, read as a stream so a huge body is cut off early. */
+/**
+ * A GET with a time limit and a byte limit, read as a stream so a huge body is cut off early.
+ * The client refuses anything but a public HTTPS address, on every redirect too.
+ */
 const fetchLimited = Effect.fn("SenderIcons.fetchLimited")(function* (
-  client: HttpClient.HttpClient,
+  client: PublicHttpClient,
   url: string,
   maxBytes: number,
 ) {
@@ -86,7 +91,7 @@ function acceptImage(bytes: Uint8Array): Option.Option<IconImage> {
 }
 
 const fetchImage = Effect.fn("SenderIcons.fetchImage")(function* (
-  client: HttpClient.HttpClient,
+  client: PublicHttpClient,
   url: string,
 ) {
   const fetched = yield* fetchLimited(client, url, MAX_IMAGE_BYTES);
@@ -95,7 +100,7 @@ const fetchImage = Effect.fn("SenderIcons.fetchImage")(function* (
 
 /** The picture the person chose on Gravatar, or nothing: `d=404` turns the default art off. */
 export const gravatarIcon = Effect.fn("SenderIcons.gravatar")(function* (
-  client: HttpClient.HttpClient,
+  client: PublicHttpClient,
   address: string,
 ) {
   const hash = NodeCrypto.createHash("sha256").update(address.trim().toLowerCase()).digest("hex");
@@ -127,7 +132,7 @@ export function bimiLogoUrl(records: ReadonlyArray<string>): string | null {
 
 /** The brand logo the organisation publishes for mail clients in DNS, always an SVG. */
 export const bimiIcon = Effect.fn("SenderIcons.bimi")(function* (
-  client: HttpClient.HttpClient,
+  client: PublicHttpClient,
   organisation: string,
 ) {
   const location = bimiLogoUrl(yield* readTxt(`default._bimi.${organisation}`));
@@ -215,7 +220,7 @@ export function siteIconCandidates(html: string, pageUrl: string): ReadonlyArray
 }
 
 const homePage = Effect.fn("SenderIcons.homePage")(function* (
-  client: HttpClient.HttpClient,
+  client: PublicHttpClient,
   organisation: string,
 ) {
   for (const url of [`https://${organisation}/`, `https://www.${organisation}/`]) {
@@ -227,7 +232,7 @@ const homePage = Effect.fn("SenderIcons.homePage")(function* (
 
 /** The website's largest declared icon: a touch icon or SVG before a small favicon. */
 export const websiteIcon = Effect.fn("SenderIcons.website")(function* (
-  client: HttpClient.HttpClient,
+  client: PublicHttpClient,
   organisation: string,
 ) {
   const page = yield* homePage(client, organisation);
