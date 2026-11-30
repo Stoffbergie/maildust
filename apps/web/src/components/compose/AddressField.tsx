@@ -5,7 +5,7 @@ import type * as React from "react";
 
 import { displayName, formatAddress, isValidAddress, parseAddressList } from "~/lib/addresses";
 import { cn } from "~/lib/utils";
-import { suggestAddresses } from "~/state/contacts";
+import { usePeopleSuggestions } from "~/state/peopleSuggestions";
 
 import { SenderAvatar } from "../SenderAvatar";
 import { FieldRow } from "./FieldRow";
@@ -64,6 +64,7 @@ export function AddressField({
   autoFocus = false,
   trailing,
   inputRef,
+  extra,
 }: {
   readonly label: string;
   readonly addresses: ReadonlyArray<Address>;
@@ -71,11 +72,13 @@ export function AddressField({
   readonly autoFocus?: boolean;
   readonly trailing?: React.ReactNode;
   readonly inputRef?: React.Ref<HTMLInputElement>;
+  /** Quiet offers after the typed text, such as people usually on these messages. */
+  readonly extra?: React.ReactNode;
 }) {
   const [text, setText] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [focused, setFocused] = useState(false);
-  const suggestions = focused ? suggestAddresses(text, addresses) : [];
+  const suggestions = usePeopleSuggestions(text, addresses, focused);
   const highlighted = suggestions[Math.min(highlight, suggestions.length - 1)];
 
   function add(next: ReadonlyArray<Address>) {
@@ -161,6 +164,7 @@ export function AddressField({
           }}
           className="h-chip min-w-24 flex-1 select-text bg-transparent text-fg outline-none"
         />
+        {extra}
       </div>
       {trailing}
       {suggestions.length > 0 ? (
