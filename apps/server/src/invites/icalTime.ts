@@ -400,21 +400,6 @@ export function addDays(fields: LocalFields, days: number): LocalFields {
   return { ...shiftDays(fields, days), hour: 0, minute: 0, second: 0 };
 }
 
-/** The wall-clock time on this Mac, which is the owner's, at an instant. */
-export function localFieldsAt(utcMillis: number): LocalFields {
-  const parts = DateTime.toParts(
-    DateTime.makeZonedUnsafe(utcMillis, { timeZone: DateTime.zoneMakeLocal() }),
-  );
-  return {
-    year: parts.year,
-    month: parts.month,
-    day: parts.day,
-    hour: parts.hour,
-    minute: parts.minute,
-    second: parts.second,
-  };
-}
-
 /** A UTC ISO date-time for epoch milliseconds. */
 export function isoInstant(utcMillis: number): string {
   return DateTime.formatIso(DateTime.makeUnsafe(utcMillis));

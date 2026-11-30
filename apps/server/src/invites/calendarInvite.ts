@@ -29,7 +29,6 @@ import {
   instantDaysLater,
   isoDate,
   isoInstant,
-  localFieldsAt,
   parseDuration,
   parseLocalFields,
   readTime,
@@ -256,39 +255,159 @@ function secondOfDay(fields: LocalFields): number {
   return fields.hour * 3600 + fields.minute * 60 + fields.second;
 }
 
+/** The event's first start and the line it was read from, which says the zone it repeats in. */
+interface RepeatStart {
+  readonly time: CalendarTime;
+  readonly line: ContentLine;
+  readonly calendar: ReadonlyArray<CalendarComponent>;
+}
+
+function dayNumber(fields: LocalFields): number {
+  return Math.floor(fieldsAsUtc({ ...fields, hour: 0, minute: 0, second: 0 }) / DAY_MILLIS);
+}
+
+function dayInWords(fields: LocalFields, startYear: number): string {
+  const dayAndMonth = `${fields.day} ${MONTH_NAMES[fields.month - 1]}`;
+  if (fields.year === startYear) return dayAndMonth;
+  return `${dayAndMonth} ${fields.year}`;
+}
+
+function isFloating(line: ContentLine): boolean {
+  return line.params.get("TZID") === undefined && !line.value.trim().endsWith("Z");
+}
+
+/** A repeat rule's frequency, interval and parts, already known to be said in words. */
+interface RuleShape {
+  readonly frequency: string;
+  readonly interval: number;
+  readonly parts: ReadonlyMap<string, string>;
+}
+
 /**
- * The last day a rule's `UNTIL` lets the event happen on, in the owner's time: "12 March", with
- * the year when it is not the year the event starts.
+ * The last day, as a day number in the event's own zone, on which a rule's `UNTIL` still lets
+ * the event start. Null when that day is not certain.
  */
-function untilInWords(value: string, start: CalendarTime | null): string | null {
-  const fields = parseLocalFields(value);
-  if (fields === null) return null;
-  const until = value.endsWith("Z") ? localFieldsAt(fieldsAsUtc(fields)) : fields;
-  let lastDay = until;
-  let startYear: number | null = null;
-  if (start !== null && start._tag === "instant") {
-    const startHere = localFieldsAt(start.utcMillis);
-    startYear = startHere.year;
-    const untilIsTime = value.includes("T");
-    if (untilIsTime && secondOfDay(until) < secondOfDay(startHere)) lastDay = addDays(until, -1);
+function lastAllowedDay(value: string, start: RepeatStart): number | null {
+  const until = parseLocalFields(value);
+  if (until === null) return null;
+  const untilIsDate = !value.includes("T");
+  const first = start.time.fields;
+  if (start.time._tag === "date") return untilIsDate ? dayNumber(until) : null;
+  if (untilIsDate) return null;
+  if (!value.endsWith("Z")) {
+    if (!isFloating(start.line)) return null;
+    const startsInTime = secondOfDay(until) >= secondOfDay(first);
+    return startsInTime ? dayNumber(until) : dayNumber(until) - 1;
   }
-  if (start !== null && start._tag === "date") startYear = start.fields.year;
-  const dayAndMonth = `${lastDay.day} ${MONTH_NAMES[lastDay.month - 1]}`;
-  if (lastDay.year === startYear) return dayAndMonth;
-  return `${dayAndMonth} ${lastDay.year}`;
+  const untilMillis = fieldsAsUtc(until);
+  const daysToUntil = dayNumber(until) - dayNumber(first);
+  for (let extraDays = 1; extraDays >= -2; extraDays -= 1) {
+    const days = daysToUntil + extraDays;
+    const occurrence = instantDaysLater(start.line, start.calendar, first, days);
+    if (occurrence === null) return null;
+    if (occurrence <= untilMillis) return dayNumber(first) + days;
+  }
+  return null;
+}
+
+const WEEK_ORDER = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+
+/** Sunday is `SU`. Day number 0, the first of January 1970, was a Thursday. */
+function weekdayCodeOf(day: number): string {
+  return WEEK_ORDER[(((day + 4) % 7) + 7) % 7] ?? "";
+}
+
+/** Which week a day falls in, counting weeks that begin on `weekStart`. */
+function weekNumber(day: number, weekStart: string): number {
+  return Math.floor((day + 4 - WEEK_ORDER.indexOf(weekStart)) / 7);
+}
+
+function daysInMonth(fields: LocalFields): number {
+  const firstOfMonth = Date.UTC(fields.year, fields.month - 1, 1);
+  const firstOfNext = Date.UTC(fields.year, fields.month, 1);
+  return Math.round((firstOfNext - firstOfMonth) / DAY_MILLIS);
+}
+
+function onMonthDay(
+  fields: LocalFields,
+  day: number,
+  first: LocalFields,
+  parts: ReadonlyMap<string, string>,
+): boolean {
+  const byDay = parts.get("BYDAY");
+  const byMonthDay = parts.get("BYMONTHDAY");
+  const lastOfMonth = daysInMonth(fields);
+  if (byDay !== undefined) {
+    const match = /^([+-]?\d)(SU|MO|TU|WE|TH|FR|SA)$/.exec(byDay);
+    if (match === null || match[2] !== weekdayCodeOf(day)) return false;
+    const ordinal = Number(match[1]);
+    if (ordinal > 0) return Math.ceil(fields.day / 7) === ordinal;
+    return Math.ceil((lastOfMonth - fields.day + 1) / 7) === -ordinal;
+  }
+  if (byMonthDay === "-1") return fields.day === lastOfMonth;
+  if (byMonthDay !== undefined) return fields.day === Number(byMonthDay);
+  return fields.day === first.day;
+}
+
+/** Whether a rule said in words puts an occurrence on a day number. */
+function occursOn(day: number, first: LocalFields, rule: RuleShape): boolean {
+  const firstDay = dayNumber(first);
+  if (day < firstDay) return false;
+  const fields = addDays(first, day - firstDay);
+  const byDay = rule.parts.get("BYDAY");
+  if (rule.frequency === "DAILY") {
+    if ((day - firstDay) % rule.interval !== 0) return false;
+    return byDay === undefined || byDay.split(",").includes(weekdayCodeOf(day));
+  }
+  if (rule.frequency === "WEEKLY") {
+    const weekdays = byDay === undefined ? [weekdayCodeOf(firstDay)] : byDay.split(",");
+    if (!weekdays.includes(weekdayCodeOf(day))) return false;
+    const weekStart = rule.parts.get("WKST") ?? "MO";
+    const weeks = weekNumber(day, weekStart) - weekNumber(firstDay, weekStart);
+    return weeks % rule.interval === 0;
+  }
+  if (rule.frequency === "MONTHLY") {
+    const months = (fields.year - first.year) * 12 + fields.month - first.month;
+    return months % rule.interval === 0 && onMonthDay(fields, day, first, rule.parts);
+  }
+  if (rule.frequency === "YEARLY") {
+    const years = fields.year - first.year;
+    return years % rule.interval === 0 && fields.month === first.month && fields.day === first.day;
+  }
+  return false;
+}
+
+/** How far back from `UNTIL` the last occurrence is looked for before giving up. */
+const MAX_DAYS_TO_LAST_OCCURRENCE = 5 * 366;
+
+/**
+ * The date of a rule's last occurrence in the event's own zone: "12 March", with the year when
+ * it is not the year the event starts. Null when it is not certain.
+ */
+function untilInWords(value: string, start: RepeatStart | null, rule: RuleShape): string | null {
+  if (start === null) return null;
+  const lastDay = lastAllowedDay(value, start);
+  if (lastDay === null) return null;
+  const first = start.time.fields;
+  const firstDay = dayNumber(first);
+  const earliest = Math.max(firstDay, lastDay - MAX_DAYS_TO_LAST_OCCURRENCE);
+  for (let day = lastDay; day >= earliest; day -= 1) {
+    if (occursOn(day, first, rule)) return dayInWords(addDays(first, day - firstDay), first.year);
+  }
+  return null;
 }
 
 /** How a rule ends: "" when it does not, ", 5 times", " until 12 March", or null when unclear. */
-function endInWords(parts: ReadonlyMap<string, string>, start: CalendarTime | null): string | null {
-  const count = parts.get("COUNT");
-  const until = parts.get("UNTIL");
+function endInWords(rule: RuleShape, start: RepeatStart | null): string | null {
+  const count = rule.parts.get("COUNT");
+  const until = rule.parts.get("UNTIL");
   if (count !== undefined && until !== undefined) return null;
   if (count !== undefined) {
     if (!/^[1-9]\d{0,3}$/.test(count)) return null;
     return count === "1" ? ", once" : `, ${count} times`;
   }
   if (until !== undefined) {
-    const day = untilInWords(until, start);
+    const day = untilInWords(until, start, rule);
     return day === null ? null : ` until ${day}`;
   }
   return "";
@@ -296,9 +415,9 @@ function endInWords(parts: ReadonlyMap<string, string>, start: CalendarTime | nu
 
 /**
  * An `RRULE` in words when every part of it can be said plainly, such as "Every weekday" or
- * "Every week on Monday until 12 March"; otherwise just "Repeats".
+ * "Every week on Monday until 9 March", the date of the last time; otherwise just "Repeats".
  */
-export function repeatInWords(rule: string, start: CalendarTime | null): string | null {
+export function repeatInWords(rule: string, start: RepeatStart | null): string | null {
   const parts = ruleParts(rule);
   const frequency = parts.get("FREQ");
   if (frequency === undefined) return null;
@@ -311,8 +430,9 @@ export function repeatInWords(rule: string, start: CalendarTime | null): string 
   if (frequency === "WEEKLY") words = weeklyInWords(interval, parts);
   if (frequency === "MONTHLY") words = monthlyInWords(interval, parts);
   if (frequency === "YEARLY") words = yearlyInWords(interval, parts);
-  const end = endInWords(parts, start);
-  if (words === null || end === null) return "Repeats";
+  if (words === null) return "Repeats";
+  const end = endInWords({ frequency, interval, parts }, start);
+  if (end === null) return "Repeats";
   return words + end;
 }
 
@@ -380,7 +500,7 @@ interface EventTimes {
 
 interface ReadTimes {
   readonly times: EventTimes;
-  readonly start: CalendarTime | null;
+  readonly start: RepeatStart | null;
 }
 
 /** Outlook marks some all-day events only with this flag, on midnight times in a zone. */
@@ -441,7 +561,7 @@ function timesOf(
       end: endFields === null ? null : isoDate(endFields),
       allDay: true,
     };
-    return { times, start };
+    return { times, start: { time: start, line: startLine, calendar } };
   }
   if (start._tag !== "instant") return "unplaceable DTSTART";
   let endMillis: number | null = null;
@@ -455,7 +575,7 @@ function timesOf(
     end: endMillis === null ? null : isoInstant(endMillis),
     allDay: false,
   };
-  return { times, start };
+  return { times, start: { time: start, line: startLine, calendar } };
 }
 
 /** Exchange writes the answer into a reply's or cancellation's title; the card says it already. */
