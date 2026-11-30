@@ -127,7 +127,7 @@ function OpenMessage({
           )}
         </div>
         <span className="tabular shrink-0 self-start text-meta text-secondary">
-          {formatReaderDate(loaded?.sentAt ?? summary.receivedAt)}
+          {formatReaderDate(summary.receivedAt)}
         </span>
       </header>
       {detail._tag === "Failure" && loaded === null ? (
@@ -197,7 +197,8 @@ export function Conversation({ row }: { readonly row: ConversationSummary }) {
   const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
   const focus = row.latest;
   const hasFocus = fromServer.some((message) => sameMessage(message, focus));
-  const messages = (hasFocus ? fromServer : [...fromServer, focus])
+  const withFocus = fromServer.map((message) => (sameMessage(message, focus) ? focus : message));
+  const messages = (hasFocus ? withFocus : [...fromServer, focus])
     .map((message) => applyPendingToSummary(message, pending, loadedAt))
     .toSorted((left, right) => (left.receivedAt < right.receivedAt ? -1 : 1));
   const newest = messages.at(-1) ?? focus;

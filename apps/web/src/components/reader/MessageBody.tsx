@@ -322,5 +322,9 @@ export function MessageBody({ body }: { readonly body: MessageBodyContent }) {
     return <HtmlFrame html={body.html} />;
   }
   if (body.text !== null && body.text.trim() !== "") return <PlainText text={body.text} />;
-  return <p className="text-body text-secondary">This message has no text.</p>;
+  return (
+    <p className="text-body text-secondary" data-body="empty">
+      This message has no text.
+    </p>
+  );
 }
