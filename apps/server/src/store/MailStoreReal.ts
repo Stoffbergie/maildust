@@ -45,6 +45,7 @@ import * as MailStoreDatabase from "./MailStoreDatabase.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import {
   conversationRows,
+  inboxUnreadCount,
   listPage,
   rowById,
   rowsByGlobalId,
@@ -414,6 +415,9 @@ const make = Effect.gen(function* () {
     countScopes: database
       .use((store) => scopeCounts(store, readCatalog(store)))
       .pipe(Effect.withSpan("MailStoreReal.countScopes")),
+    countInboxUnread: database
+      .use((store) => inboxUnreadCount(store, readCatalog(store)))
+      .pipe(Effect.withSpan("MailStoreReal.countInboxUnread")),
     searchIndexStatus: indexer.status,
     getMessageDetail,
     getAttachment,
