@@ -115,7 +115,8 @@ function daysIn(year: number, month: number): number {
   return Math.round((Date.UTC(year, month, 1) - Date.UTC(year, month - 1, 1)) / DAY_MILLIS);
 }
 
-const NTH_WEEKDAY_PATTERN = /^([+-]?[1-5])(SU|MO|TU|WE|TH|FR|SA)$/;
+/** A weekday every month has, such as `2SU` or `-1SU`; a fifth one is missing from some. */
+const NTH_WEEKDAY_PATTERN = /^([+-]?[1-4])(SU|MO|TU|WE|TH|FR|SA)$/;
 
 /** The day of `month` in `year` named by `BYDAY` such as `-1SU` (last Sunday) or `2MO`. */
 function nthWeekdayOfMonth(year: number, month: number, byDay: string): number | null {
@@ -166,7 +167,8 @@ const ZONE_RULE_PARTS = new Set(["FREQ", "INTERVAL", "BYMONTH", "BYDAY", "UNTIL"
 
 /**
  * The onsets of a yearly zone rule in the year before `year` and in `year`, or in the last two
- * years it ran when it stopped before then. Null for a rule this reader cannot follow exactly.
+ * years it ran when it stopped before then. Only a rule that falls in every year is followed, so
+ * its `COUNT` is a number of years; null for any other rule.
  */
 function yearlyOnsets(
   rule: string,
@@ -182,6 +184,9 @@ function yearlyOnsets(
   if (!Number.isInteger(month) || month < 1 || month > 12) return null;
   const byDay = parts.get("BYDAY");
   if (byDay !== undefined && !NTH_WEEKDAY_PATTERN.test(byDay)) return null;
+  if (byDay === undefined && start.day > 28) return null;
+  const dayIn = (candidateYear: number) =>
+    byDay === undefined ? start.day : nthWeekdayOfMonth(candidateYear, month, byDay);
   const untilValue = parts.get("UNTIL");
   const countValue = parts.get("COUNT");
   if (untilValue !== undefined && countValue !== undefined) return null;
@@ -195,12 +200,14 @@ function yearlyOnsets(
   if (countValue !== undefined) {
     const count = Number(countValue);
     if (!Number.isSafeInteger(count) || count < 1) return null;
+    const startsTheRule = start.month === month && start.day === dayIn(start.year);
+    if (!startsTheRule) return null;
     lastYear = Math.min(year, start.year + count - 1);
   }
   const onsets: Array<number> = [];
   for (const candidateYear of [lastYear - 1, lastYear]) {
     if (candidateYear < start.year) continue;
-    const day = byDay === undefined ? start.day : nthWeekdayOfMonth(candidateYear, month, byDay);
+    const day = dayIn(candidateYear);
     if (day === null) continue;
     const onset = fieldsAsUtc({ ...start, year: candidateYear, month, day });
     if (until !== null && onset > until) continue;
