@@ -36,6 +36,18 @@ import {
   MessageRef,
 } from "./mail.ts";
 import { SendMessageInput, SendStatus, SubscribeSendStatusInput } from "./send.ts";
+import { IdentityHistory, IdentityHistoryInput } from "./identity.ts";
+import {
+  GreetingInput,
+  GreetingResult,
+  PeopleSearchInput,
+  PeopleSearchResult,
+  UsuallyIncluded,
+  UsuallyIncludedInput,
+} from "./people.ts";
+import { SignaturesResult } from "./signatures.ts";
+import { SenderSweep, SenderSweepInput } from "./sweep.ts";
+import { UnsubscribeInput, UnsubscribeOutcome, UnsubscribeReportPageInput } from "./unsubscribe.ts";
 
 export const MAIL_METHODS = {
   engineGetStatus: "engine.getStatus",
@@ -54,6 +66,14 @@ export const MAIL_METHODS = {
   sendSubmit: "send.submit",
   sendSubscribeStatus: "send.subscribeStatus",
   changesSubscribe: "changes.subscribe",
+  identityHistory: "identity.history",
+  unsubscribeRun: "unsubscribe.run",
+  unsubscribeReportPage: "unsubscribe.reportPage",
+  peopleSearch: "people.search",
+  peopleUsuallyIncluded: "people.usuallyIncluded",
+  peopleGreeting: "people.greeting",
+  signaturesList: "signatures.list",
+  sweepFindSender: "sweep.findSender",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -176,6 +196,78 @@ export const ChangesSubscribeRpc = Rpc.make(MAIL_METHODS.changesSubscribe, {
   stream: true,
 });
 
+/**
+ * For each address, which of the user's own addresses have been used with that person, how often
+ * and how recently, and which they write to. Answers from memory, fast enough for every keystroke.
+ */
+export const IdentityHistoryRpc = Rpc.make(MAIL_METHODS.identityHistory, {
+  payload: IdentityHistoryInput,
+  success: IdentityHistory,
+  error: MailStoreUnavailableError,
+});
+
+/**
+ * Unsubscribes from the list a message came from, trying each offered method in turn. Repeating it
+ * for a list already left answers `done` with `alreadyDone` and does nothing.
+ */
+export const UnsubscribeRunRpc = Rpc.make(MAIL_METHODS.unsubscribeRun, {
+  payload: UnsubscribeInput,
+  success: UnsubscribeOutcome,
+  error: Schema.Union([
+    MailControllerUnavailableError,
+    MailStoreUnavailableError,
+    MessageNotFoundError,
+  ]),
+});
+
+/** Reports how a `runPage` attempt ended, and continues with the next method when it failed. */
+export const UnsubscribeReportPageRpc = Rpc.make(MAIL_METHODS.unsubscribeReportPage, {
+  payload: UnsubscribeReportPageInput,
+  success: UnsubscribeOutcome,
+  error: Schema.Union([
+    MailControllerUnavailableError,
+    MailStoreUnavailableError,
+    MessageNotFoundError,
+  ]),
+});
+
+/** Recipient suggestions for what was typed, ranked by who the user actually writes to. */
+export const PeopleSearchRpc = Rpc.make(MAIL_METHODS.peopleSearch, {
+  payload: PeopleSearchInput,
+  success: PeopleSearchResult,
+  error: MailStoreUnavailableError,
+});
+
+/** The people usually on messages with a draft's recipients, to offer adding them. */
+export const PeopleUsuallyIncludedRpc = Rpc.make(MAIL_METHODS.peopleUsuallyIncluded, {
+  payload: UsuallyIncludedInput,
+  success: UsuallyIncluded,
+  error: MailStoreUnavailableError,
+});
+
+/** The greeting the user has been opening messages to these To recipients with. */
+export const PeopleGreetingRpc = Rpc.make(MAIL_METHODS.peopleGreeting, {
+  payload: GreetingInput,
+  success: GreetingResult,
+  error: MailStoreUnavailableError,
+});
+
+/** The user's Mail signatures and the one each account puts on new messages. */
+export const SignaturesListRpc = Rpc.make(MAIL_METHODS.signaturesList, {
+  payload: Schema.Struct({}),
+  success: SignaturesResult,
+});
+
+/**
+ * Every inbox conversation from a message's sender, across accounts, with all their inbox
+ * messages: pass them to `messages.act` with `archive` in batches of `MAX_ACTION_MESSAGES`.
+ */
+export const SweepFindSenderRpc = Rpc.make(MAIL_METHODS.sweepFindSender, {
+  payload: SenderSweepInput,
+  success: SenderSweep,
+  error: Schema.Union([MailStoreUnavailableError, MessageNotFoundError]),
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -193,4 +285,12 @@ export const MailRpcGroup = RpcGroup.make(
   SendSubmitRpc,
   SendSubscribeStatusRpc,
   ChangesSubscribeRpc,
+  IdentityHistoryRpc,
+  UnsubscribeRunRpc,
+  UnsubscribeReportPageRpc,
+  PeopleSearchRpc,
+  PeopleUsuallyIncludedRpc,
+  PeopleGreetingRpc,
+  SignaturesListRpc,
+  SweepFindSenderRpc,
 );

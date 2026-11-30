@@ -6,6 +6,22 @@
     "./connectionUrl": {
       "types": "./src/connectionUrl.ts",
       "import": "./src/connectionUrl.ts"
+    },
+    "./identityGuard": {
+      "types": "./src/identityGuard.ts",
+      "import": "./src/identityGuard.ts"
+    },
+    "./preSendChecks": {
+      "types": "./src/preSendChecks.ts",
+      "import": "./src/preSendChecks.ts"
+    },
+    "./snippet": {
+      "types": "./src/snippet.ts",
+      "import": "./src/snippet.ts"
+    },
+    "./subjectPrefix": {
+      "types": "./src/subjectPrefix.ts",
+      "import": "./src/subjectPrefix.ts"
     }
   },
   "scripts": {

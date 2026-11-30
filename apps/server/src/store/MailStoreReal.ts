@@ -67,6 +67,7 @@ import {
 } from "./messageRows.ts";
 import * as SearchIndexer from "./SearchIndexer.ts";
 import { readSentIdentities, type SentIdentity } from "./sentIdentities.ts";
+import { unsubscribeOfferOf } from "./unsubscribeHeaders.ts";
 
 const ALL_SEARCH_FIELDS: ReadonlyArray<SearchField> = ["subject", "sender", "body"];
 const ACCOUNTS_CACHE_MILLIS = 5 * 60 * 1000;
@@ -346,6 +347,7 @@ const make = Effect.gen(function* () {
       summary: located.summary,
       sentAt: sentAtOf(located),
       ...content,
+      ...unsubscribeOfferOf(parsed.mail, located.summary.from.address),
     };
     return detail;
   }, withFileSystem);

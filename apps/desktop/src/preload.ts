@@ -38,6 +38,7 @@ import {
   START_ATTACHMENT_DRAG_CHANNEL,
   WRITE_UI_STATE_CHANNEL,
 } from "./ipc/channels.ts";
+import { unsubscribePageBridge } from "./unsubscribe/unsubscribeBridge.ts";
 
 /**
  * Listens for something the main process hands the UI. The main process holds items until the
@@ -99,6 +100,7 @@ const bridge: DesktopBridge = {
 
   onOpenFiles: (listener) =>
     listenInbound<ReadonlyArray<DesktopOpenedFile>>(OPEN_FILES_CHANNEL, listener),
+  ...unsubscribePageBridge,
 };
 
 contextBridge.exposeInMainWorld("mailbridgeDesktop", bridge);

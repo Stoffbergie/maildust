@@ -42,6 +42,7 @@ import {
   OPEN_SYSTEM_SETTINGS_CHANNEL,
   RELAUNCH_CHANNEL,
 } from "./ipc/channels.ts";
+import { handleUnsubscribePages } from "./unsubscribe/unsubscribePages.ts";
 
 applyHiddenVerification();
 
@@ -121,6 +122,7 @@ handleMailLinkHandler(isFromAppMainFrame);
 handleLaunchAtLogin(isFromAppMainFrame);
 handleCopyMessageLink(isFromAppMainFrame);
 handleRecentFiles(isFromAppMainFrame);
+handleUnsubscribePages(isFromAppMainFrame);
 Electron.app.on("open-url", (event, url) => {
   event.preventDefault();
   routeAppLink(url);

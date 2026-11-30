@@ -19,7 +19,8 @@
     "effect": "catalog:",
     "mailparser": "catalog:",
     "nodemailer": "catalog:",
-    "sanitize-html": "catalog:"
+    "sanitize-html": "catalog:",
+    "tldts": "catalog:"
   },
   "devDependencies": {
     "@types/mailparser": "catalog:",

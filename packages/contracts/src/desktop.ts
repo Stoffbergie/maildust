@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import type { AccountId, AttachmentId } from "./baseSchemas.ts";
 import { NonEmptyString } from "./baseSchemas.ts";
 import type { MessageRef } from "./mail.ts";
+import type { UnsubscribePageResult } from "./unsubscribe.ts";
 
 /** What the desktop shell hands its server on file descriptor 3 at launch. */
 export const ServerBootstrap = Schema.Struct({
@@ -20,6 +21,13 @@ export type DesktopSettingsPane = "fullDiskAccess" | "automation";
 
 /** How an attachment leaves the app: in its default app, or in Quick Look. */
 export type DesktopAttachmentMode = "open" | "quickLook";
+
+/** What the desktop shell needs to finish an unsubscribe page out of sight. */
+export interface DesktopUnsubscribePageRequest {
+  readonly url: string;
+  /** The address the newsletter was sent to: the only thing ever typed into the page. */
+  readonly address: string;
+}
 
 export interface DesktopAttachmentFile {
   readonly fileName: string;
@@ -154,4 +162,15 @@ export interface DesktopBridge {
   readonly onOpenFiles: (
     listener: (files: ReadonlyArray<DesktopOpenedFile>) => void,
   ) => DesktopUnsubscribe;
+  /**
+   * Loads an unsubscribe page out of sight in a throwaway session and finishes it. On `needsYou`
+   * the page stays loaded for a few minutes under its `pageId`, ready to show.
+   */
+  readonly runUnsubscribePage: (
+    request: DesktopUnsubscribePageRequest,
+  ) => Promise<UnsubscribePageResult>;
+  /** Shows a page kept after `needsYou` so the user can finish it. False once it has expired. */
+  readonly showUnsubscribePage: (pageId: string) => Promise<boolean>;
+  /** Closes a kept page. */
+  readonly closeUnsubscribePage: (pageId: string) => void;
 }

@@ -11,9 +11,15 @@ import { hasLaunchToken } from "./auth/launchToken.ts";
 import * as ServerConfig from "./config.ts";
 import * as MailController from "./controller/MailController.ts";
 import * as MailEngine from "./engine/MailEngine.ts";
+import * as IdentityHistory from "./identity/IdentityHistory.ts";
+import { withParcels } from "./parcels/parcelNumbers.ts";
+import { withQuickActions } from "./quickActions/quickActions.ts";
+import * as MailSignatures from "./signatures/MailSignatures.ts";
 import * as SendPipeline from "./send/SendPipeline.ts";
 import * as MailStore from "./store/MailStore.ts";
 import * as MailStoreWatcher from "./store/MailStoreWatcher.ts";
+import * as SenderSweep from "./sweep/SenderSweep.ts";
+import * as Unsubscriber from "./unsubscribe/Unsubscriber.ts";
 
 const layerHandlers = MailRpcGroup.toLayer(
   Effect.gen(function* () {
@@ -22,6 +28,10 @@ const layerHandlers = MailRpcGroup.toLayer(
     const controller = yield* MailController.MailController;
     const send = yield* SendPipeline.SendPipeline;
     const engine = yield* MailEngine.MailEngine;
+    const identities = yield* IdentityHistory.IdentityHistory;
+    const unsubscriber = yield* Unsubscriber.Unsubscriber;
+    const signatures = yield* MailSignatures.MailSignatures;
+    const sweep = yield* SenderSweep.SenderSweep;
     return MailRpcGroup.of({
       [MAIL_METHODS.engineGetStatus]: () => engine.status,
       [MAIL_METHODS.engineSubscribeStatus]: () => engine.statusChanges,
@@ -35,15 +45,29 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.messagesSearch]: (input) => store.searchMessages(input),
       [MAIL_METHODS.messagesConversation]: (input) => store.getConversation(input),
       [MAIL_METHODS.messagesDetail]: (input) =>
-        store.getMessageDetail(input.message, {
-          allowRemoteImages: input.allowRemoteImages === true,
-        }),
+        store
+          .getMessageDetail(input.message, {
+            allowRemoteImages: input.allowRemoteImages === true,
+          })
+          .pipe(
+            Effect.flatMap(unsubscriber.annotate),
+            Effect.map(withQuickActions),
+            Effect.map(withParcels),
+          ),
       [MAIL_METHODS.messagesAttachment]: (input) =>
         store.getAttachment(input.message, input.attachmentId),
       [MAIL_METHODS.messagesAct]: (input) => controller.apply(input),
       [MAIL_METHODS.sendSubmit]: (input) => send.submit(input),
       [MAIL_METHODS.sendSubscribeStatus]: (input) => send.statusChanges(input.sendId),
       [MAIL_METHODS.changesSubscribe]: () => watcher.changes,
+      [MAIL_METHODS.identityHistory]: (input) => identities.history(input),
+      [MAIL_METHODS.unsubscribeRun]: (input) => unsubscriber.run(input),
+      [MAIL_METHODS.unsubscribeReportPage]: (input) => unsubscriber.reportPage(input),
+      [MAIL_METHODS.peopleSearch]: (input) => identities.searchPeople(input),
+      [MAIL_METHODS.peopleUsuallyIncluded]: (input) => identities.usuallyIncluded(input),
+      [MAIL_METHODS.peopleGreeting]: (input) => identities.greeting(input),
+      [MAIL_METHODS.signaturesList]: () => signatures.list,
+      [MAIL_METHODS.sweepFindSender]: (input) => sweep.find(input),
     });
   }),
 );

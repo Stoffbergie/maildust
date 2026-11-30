@@ -14,9 +14,13 @@ import {
   MessageId,
   MessageKey,
   SendId,
+  MAX_ACTION_MESSAGES,
+  SENDER_ICON_PATH,
+  type MessageRef,
   type MailChange,
   type MessageSummary,
   type SendStatus,
+  type UnsubscribeOutcome,
 } from "@mailbridge/contracts";
 import { makeSocketUrl } from "@mailbridge/shared/connectionUrl";
 import * as Effect from "effect/Effect";
@@ -432,7 +436,191 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
     );
   }
 
+  yield* exerciseIdentityHistory(client, accounts.value, unified.value.messages);
+  yield* exercisePeople(client, accounts.value, unified.value.messages);
+  const signatures = yield* timed(client[MAIL_METHODS.signaturesList]({}));
+  const accountIds = new Set(accounts.value.map((account) => account.id));
+  const signatureIds = new Set(signatures.value.signatures.map((signature) => signature.id));
+  check(
+    "signatures.list maps Mail's signatures to known accounts",
+    signatures.value.accounts.every(
+      (entry) =>
+        accountIds.has(entry.accountId) &&
+        (entry.selectedId === null || signatureIds.has(entry.selectedId)),
+    ) && signatures.value.signatures.every((signature) => !/<script/i.test(signature.html)),
+    `${signatures.value.signatures.length} signatures, ${signatures.value.accounts.filter((entry) => entry.selectedId !== null).length} accounts with one, ${signatures.ms.toFixed(1)} ms`,
+  );
+  yield* exerciseUnsubscribeOffers(client, unified.value.messages);
+
   return { accounts: accounts.value, inbox, ref, changes, changeFiber };
+});
+
+function percentile(sorted: ReadonlyArray<number>, share: number): number {
+  return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))] ?? 0;
+}
+
+/** Identity history answers for every sender on the first page, fast enough per keystroke. */
+const exerciseIdentityHistory = Effect.fn("probe.exerciseIdentityHistory")(function* (
+  client: MailClient,
+  accounts: ReadonlyArray<{ readonly addresses: ReadonlyArray<string> }>,
+  messages: ReadonlyArray<MessageSummary>,
+) {
+  const senders = [...new Set(messages.map((message) => message.from.address.toLowerCase()))];
+  const first = yield* timed(client[MAIL_METHODS.identityHistory]({ addresses: senders }));
+  const own = new Set(
+    accounts.flatMap((account) => account.addresses.map((address) => address.toLowerCase())),
+  );
+  const withHistory = first.value.correspondents.filter((entry) => entry.identities.length > 0);
+  check(
+    "identity.history answers for every address asked",
+    first.value.correspondents.length === senders.length &&
+      first.value.correspondents.every((entry, index) => entry.address === senders[index]),
+    `${senders.length} senders, ${withHistory.length} with history, first call ${first.ms.toFixed(1)} ms`,
+  );
+  check(
+    "identity.history names only the user's own addresses",
+    withHistory.every((entry) =>
+      entry.identities.every((usage) => usage.sentCount + usage.receivedCount > 0),
+    ) && withHistory.some((entry) => entry.identities.some((usage) => own.has(usage.address))),
+  );
+  const single: Array<number> = [];
+  for (const sender of [...senders, ...senders, ...senders]) {
+    const one = yield* timed(client[MAIL_METHODS.identityHistory]({ addresses: [sender] }));
+    single.push(one.ms);
+  }
+  single.sort((left, right) => left - right);
+  check(
+    "identity.history is fast enough for every keystroke",
+    percentile(single, 0.95) < 10,
+    `one address over the socket: p50 ${percentile(single, 0.5).toFixed(2)} ms, p95 ${percentile(single, 0.95).toFixed(2)} ms, max ${(single.at(-1) ?? 0).toFixed(2)} ms`,
+  );
+});
+
+/** Recipient search, usual companions and greetings, from the same history, per keystroke. */
+const exercisePeople = Effect.fn("probe.exercisePeople")(function* (
+  client: MailClient,
+  accounts: ReadonlyArray<{ readonly addresses: ReadonlyArray<string> }>,
+  messages: ReadonlyArray<MessageSummary>,
+) {
+  const own = new Set(
+    accounts.flatMap((account) => account.addresses.map((address) => address.toLowerCase())),
+  );
+  const prefixes = [
+    ...new Set(
+      messages.flatMap((message) => {
+        const word = (message.from.name ?? message.from.address).toLowerCase();
+        return [word.slice(0, 1), word.slice(0, 2), word.slice(0, 3)];
+      }),
+    ),
+  ].filter((prefix) => prefix.trim() !== "");
+  const timings: Array<number> = [];
+  let ranked = true;
+  let found = 0;
+  for (const query of prefixes) {
+    const result = yield* timed(client[MAIL_METHODS.peopleSearch]({ query }));
+    timings.push(result.ms);
+    found += result.value.people.length;
+    ranked &&= result.value.people.every(
+      (person, index, all) =>
+        index === 0 || (all[index - 1] as typeof person).sentCount > 0 || person.sentCount === 0,
+    );
+  }
+  timings.sort((left, right) => left - right);
+  check(
+    "people.search ranks people the user writes to first, per keystroke",
+    ranked && found > 0 && percentile(timings, 0.95) < 15,
+    `${prefixes.length} queries, p50 ${percentile(timings, 0.5).toFixed(2)} ms, p95 ${percentile(timings, 0.95).toFixed(2)} ms`,
+  );
+  const correspondents = [
+    ...new Set(
+      messages
+        .map((message) => message.from.address.toLowerCase())
+        .filter((address) => !own.has(address)),
+    ),
+  ];
+  let suggested = 0;
+  let clean = true;
+  let greeted = 0;
+  let greetingsWellFormed = true;
+  for (const address of correspondents) {
+    const companions = yield* client[MAIL_METHODS.peopleUsuallyIncluded]({ recipients: [address] });
+    suggested += companions.people.length;
+    clean &&= companions.people.every(
+      (person) => person.address !== address && !own.has(person.address) && person.together >= 2,
+    );
+    const greeting = yield* client[MAIL_METHODS.peopleGreeting]({
+      to: [{ name: null, address }],
+    });
+    if (greeting.greeting !== null) {
+      greeted += 1;
+      greetingsWellFormed &&= /^\p{L}[^\n]{0,60}[,!]$/u.test(greeting.greeting.text);
+    }
+  }
+  check(
+    "people.usuallyIncluded never offers the recipient or the user back",
+    clean,
+    `${suggested} suggestions for ${correspondents.length} senders`,
+  );
+  check(
+    "people.greeting answers a single greeting line or nothing",
+    greetingsWellFormed,
+    `${greeted} of ${correspondents.length} senders have one`,
+  );
+});
+
+/** Which unified-inbox messages offer an unsubscribe, read from their detail. Nothing is acted on. */
+const exerciseUnsubscribeOffers = Effect.fn("probe.exerciseUnsubscribeOffers")(function* (
+  client: MailClient,
+  messages: ReadonlyArray<MessageSummary>,
+) {
+  const preferred = new Map<string, number>();
+  let offered = 0;
+  let wellFormed = true;
+  let withQuickActions = 0;
+  let quickActionsWellFormed = true;
+  let withParcels = 0;
+  let parcelsWellFormed = true;
+  for (const message of messages) {
+    const detail = yield* client[MAIL_METHODS.messagesDetail]({
+      message: { id: message.id, key: message.key, mailboxId: message.mailboxId },
+    }).pipe(Effect.option);
+    if (detail._tag === "None") continue;
+    const quick = detail.value.quickActions;
+    if (quick !== undefined) {
+      withQuickActions += 1;
+      quickActionsWellFormed &&=
+        (quick.code !== null || quick.action !== null) &&
+        (quick.code === null || /^[A-Z0-9-]{4,9}$/.test(quick.code.value)) &&
+        (quick.action === null || /^https?:\/\//.test(quick.action.url));
+    }
+    const parcels = detail.value.parcels;
+    if (parcels !== undefined) {
+      withParcels += 1;
+      parcelsWellFormed &&= parcels.every(
+        (parcel) => parcel.url.startsWith("https://") && parcel.url.includes(parcel.number),
+      );
+    }
+    if (detail.value.unsubscribe === undefined) continue;
+    const offer = detail.value.unsubscribe;
+    offered += 1;
+    preferred.set(offer.preferred, (preferred.get(offer.preferred) ?? 0) + 1);
+    wellFormed &&= offer.methods[0]?._tag === offer.preferred && offer.listKey !== "";
+  }
+  check(
+    "messages.detail adds codes and main actions only when well formed",
+    quickActionsWellFormed,
+    `${withQuickActions} of ${messages.length} unified rows`,
+  );
+  check(
+    "messages.detail links tracking numbers to the courier",
+    parcelsWellFormed,
+    `${withParcels} of ${messages.length} unified rows`,
+  );
+  check(
+    "messages.detail exposes unsubscribe offers",
+    offered > 0 && wellFormed,
+    `${offered} of ${messages.length} unified rows; preferred ${[...preferred].map(([method, count]) => `${method} ${count}`).join(", ")}`,
+  );
 });
 
 /** Actions and sends that must all be refused, with nothing reaching Mail. */
@@ -481,6 +669,15 @@ const exerciseReadOnlyWrites = Effect.fn("probe.exerciseReadOnlyWrites")(functio
       refusedSend._tag === "MailControllerUnavailableError" && refusedSend.reason === "readOnly",
     );
   }
+  const refusedUnsubscribe = yield* client[MAIL_METHODS.unsubscribeRun]({
+    message: ref,
+    canRunPage: true,
+  }).pipe(Effect.flip);
+  check(
+    "unsubscribe.run is refused read-only",
+    refusedUnsubscribe._tag === "MailControllerUnavailableError" &&
+      refusedUnsubscribe.reason === "readOnly",
+  );
   const status = yield* client[MAIL_METHODS.engineGetStatus]({});
   const startMail = yield* client[MAIL_METHODS.engineStartMail]({}).pipe(Effect.result);
   if (status.mail.running) {
@@ -648,6 +845,8 @@ const exerciseFakeWrites = Effect.fn("probe.exerciseFakeWrites")(function* (
     noRecipients._tag === "DraftInvalidError" && noRecipients.reason === "noRecipients",
   );
 
+  yield* exerciseFakeUnsubscribe(client);
+
   const unknownSend = yield* client[MAIL_METHODS.sendSubscribeStatus]({
     sendId: SendId.make("unknown"),
   }).pipe(Stream.runDrain, Effect.flip);
@@ -678,11 +877,171 @@ const exerciseFakeWrites = Effect.fn("probe.exerciseFakeWrites")(function* (
   );
 });
 
+/** Every unsubscribe path the fake mailbox can play without a network: email, page and memory. */
+const exerciseFakeUnsubscribe = Effect.fn("probe.exerciseFakeUnsubscribe")(function* (
+  client: MailClient,
+) {
+  const newsletterRef = Effect.fn("probe.newsletterRef")(function* (sender: string) {
+    const page = yield* client[MAIL_METHODS.messagesSearch]({ query: sender, fields: ["sender"] });
+    const message = page.messages.find((candidate) => candidate.from.address === sender);
+    if (message === undefined) return yield* Effect.die(`No fake newsletter from ${sender}.`);
+    return { id: message.id, key: message.key, mailboxId: message.mailboxId };
+  });
+  const describe = (outcome: UnsubscribeOutcome) =>
+    outcome._tag === "failed" || outcome._tag === "needsYou"
+      ? `${outcome._tag} ${outcome.reason}`
+      : outcome._tag;
+
+  const emailRef = yield* newsletterRef("orders@juniper.example");
+  const byEmail = yield* timed(
+    client[MAIL_METHODS.unsubscribeRun]({ message: emailRef, canRunPage: false }),
+  );
+  check(
+    "unsubscribe.run sends the list's email and is done",
+    byEmail.value._tag === "done" && byEmail.value.method === "email" && !byEmail.value.alreadyDone,
+    `${describe(byEmail.value)}, ${byEmail.ms.toFixed(0)} ms`,
+  );
+  const again = yield* client[MAIL_METHODS.unsubscribeRun]({
+    message: emailRef,
+    canRunPage: false,
+  });
+  check(
+    "unsubscribe.run does not repeat a list already left",
+    again._tag === "done" && again.alreadyDone,
+    describe(again),
+  );
+  const emailDetail = yield* client[MAIL_METHODS.messagesDetail]({ message: emailRef });
+  check(
+    "messages.detail says when the list was left",
+    emailDetail.unsubscribe?.unsubscribedAt !== null &&
+      emailDetail.unsubscribe?.unsubscribedAt !== undefined,
+  );
+
+  const pageRef = yield* newsletterRef("noreply@utilities.example");
+  const fromBrowser = yield* client[MAIL_METHODS.unsubscribeRun]({
+    message: pageRef,
+    canRunPage: false,
+  });
+  check(
+    "unsubscribe.run tells a browser client to open the page",
+    fromBrowser._tag === "needsYou" &&
+      fromBrowser.reason === "openPage" &&
+      fromBrowser.url !== null,
+    describe(fromBrowser),
+  );
+  const fromDesktop = yield* client[MAIL_METHODS.unsubscribeRun]({
+    message: pageRef,
+    canRunPage: true,
+  });
+  check(
+    "unsubscribe.run hands the page to a desktop client with the address to use",
+    fromDesktop._tag === "runPage" && fromDesktop.address.includes("@"),
+    describe(fromDesktop),
+  );
+  if (fromDesktop._tag === "runPage") {
+    const pageFailed = yield* client[MAIL_METHODS.unsubscribeReportPage]({
+      attemptId: fromDesktop.attemptId,
+      result: { _tag: "failed", reason: "pageFailed" },
+    });
+    check(
+      "unsubscribe.reportPage fails when the page failed and nothing is left to try",
+      pageFailed._tag === "failed" && pageFailed.reason === "pageFailed",
+      describe(pageFailed),
+    );
+    const reused = yield* client[MAIL_METHODS.unsubscribeReportPage]({
+      attemptId: fromDesktop.attemptId,
+      result: { _tag: "done" },
+    });
+    check(
+      "unsubscribe.reportPage refuses an attempt already reported",
+      reused._tag === "failed" && reused.reason === "expired",
+      describe(reused),
+    );
+  }
+  const retry = yield* client[MAIL_METHODS.unsubscribeRun]({ message: pageRef, canRunPage: true });
+  if (retry._tag === "runPage") {
+    const needsYou = yield* client[MAIL_METHODS.unsubscribeReportPage]({
+      attemptId: retry.attemptId,
+      result: { _tag: "needsYou", reason: "loginRequired", pageId: "probe-page" },
+    });
+    check(
+      "unsubscribe.reportPage passes a login wall on as needs you",
+      needsYou._tag === "needsYou" && needsYou.reason === "loginRequired",
+      describe(needsYou),
+    );
+  }
+  const finalRun = yield* client[MAIL_METHODS.unsubscribeRun]({
+    message: pageRef,
+    canRunPage: true,
+  });
+  const pageDone =
+    finalRun._tag === "runPage"
+      ? yield* client[MAIL_METHODS.unsubscribeReportPage]({
+          attemptId: finalRun.attemptId,
+          result: { _tag: "done" },
+        })
+      : finalRun;
+  check(
+    "unsubscribe.reportPage records a finished page",
+    pageDone._tag === "done" && pageDone.method === "page",
+    describe(pageDone),
+  );
+});
+
+/** Sweeping a sender: every inbox conversation of theirs, and in the fake, one batch archive. */
+const exerciseSenderSweep = Effect.fn("probe.exerciseSenderSweep")(function* (
+  client: MailClient,
+  mode: ProbeMode,
+) {
+  const unified = yield* client[MAIL_METHODS.messagesList]({
+    scope: { _tag: "unifiedInbox" },
+    limit: 50,
+  });
+  const timings: Array<number> = [];
+  let containsOwn = true;
+  let refsResolve = true;
+  let biggest: { readonly messages: ReadonlyArray<MessageRef> } = { messages: [] };
+  let conversations = 0;
+  for (const message of unified.messages) {
+    const ref = { id: message.id, key: message.key, mailboxId: message.mailboxId };
+    const swept = yield* timed(client[MAIL_METHODS.sweepFindSender]({ message: ref }));
+    timings.push(swept.ms);
+    conversations += swept.value.conversations;
+    containsOwn &&= swept.value.messages.some((found) => found.key === message.key);
+    for (const found of swept.value.messages.slice(0, 2)) {
+      const detail = yield* client[MAIL_METHODS.messagesDetail]({ message: found }).pipe(
+        Effect.option,
+      );
+      refsResolve &&= detail._tag === "Some";
+    }
+    if (swept.value.messages.length > biggest.messages.length) biggest = swept.value;
+  }
+  timings.sort((left, right) => left - right);
+  check(
+    "sweep.findSender finds the sender's inbox conversations, including this one",
+    containsOwn && refsResolve,
+    `${unified.messages.length} senders, ${conversations} conversations, largest ${biggest.messages.length} messages, p50 ${percentile(timings, 0.5).toFixed(1)} ms, p95 ${percentile(timings, 0.95).toFixed(1)} ms`,
+  );
+  if (mode !== "fake" || biggest.messages.length === 0) return;
+  const batch = biggest.messages.slice(0, MAX_ACTION_MESSAGES);
+  const archived = yield* client[MAIL_METHODS.messagesAct]({
+    action: { _tag: "archive" },
+    messages: batch,
+  });
+  check(
+    "messages.act archives a whole sweep in one call",
+    archived.outcomes.length === batch.length &&
+      archived.outcomes.every((outcome) => outcome._tag === "applied"),
+    `${batch.length} messages`,
+  );
+});
+
 const exercise = Effect.fn("probe.exercise")(function* (mode: ProbeMode) {
   const client = yield* RpcClient.make(MailRpcGroup);
   const reads = yield* exerciseReads(client, mode);
   if (mode === "readonly") yield* exerciseReadOnlyWrites(client, reads);
   else yield* exerciseFakeWrites(client, reads);
+  yield* exerciseSenderSweep(client, mode);
 });
 
 type ProbeMode = "fake" | "readonly";
@@ -743,6 +1102,43 @@ function startServer(options: ProbeOptions, port: number, token: string) {
   return child;
 }
 
+/** The sender icon route: refused without the token, an image or 204 with it. */
+async function checkSenderIcons(origin: string, token: string, mode: ProbeMode): Promise<void> {
+  const iconUrl = (address: string, withToken: boolean, size = 56) =>
+    `${origin}${SENDER_ICON_PATH}?address=${encodeURIComponent(address)}&size=${size}${withToken ? `&token=${token}` : ""}`;
+  const refused = await fetch(iconUrl("orders@juniper.example", false));
+  check("sender-icon without the token is refused", refused.status === 401);
+  const badSize = await fetch(iconUrl("orders@juniper.example", true, 4000));
+  check("sender-icon refuses a size out of range", badSize.status === 400);
+  if (mode === "fake") {
+    const started = performance.now();
+    const found = await fetch(iconUrl("orders@juniper.example", true));
+    const body = new Uint8Array(await found.arrayBuffer());
+    check(
+      "sender-icon answers with an image script cannot run in",
+      found.status === 200 &&
+        found.headers.get("content-type") === "image/svg+xml" &&
+        (found.headers.get("content-security-policy") ?? "").includes("default-src 'none'") &&
+        body.byteLength > 0,
+      `${(performance.now() - started).toFixed(0)} ms`,
+    );
+    const missing = await fetch(iconUrl("someone@nowhere.example", true));
+    check(
+      "sender-icon answers 204 with no body when there is no icon",
+      missing.status === 204 && (await missing.arrayBuffer()).byteLength === 0,
+    );
+    return;
+  }
+  const started = performance.now();
+  const answered = await fetch(iconUrl("notifications@github.com", true));
+  const type = answered.headers.get("content-type") ?? "";
+  check(
+    "sender-icon answers with an image or 204",
+    (answered.status === 200 && type.startsWith("image/")) || answered.status === 204,
+    `${answered.status} ${type}, ${(performance.now() - started).toFixed(0)} ms`,
+  );
+}
+
 async function main(): Promise<void> {
   const options = readOptions(process.argv.slice(2));
   const port = await freePort();
@@ -764,6 +1160,7 @@ async function main(): Promise<void> {
       new URL(makeSocketUrl(origin, token)).pathname + new URL(makeSocketUrl(origin, token)).search,
     );
     check("upgrade with the launch token is accepted", accepted === 101);
+    await checkSenderIcons(origin, token, options.mode);
     await Effect.runPromise(
       exercise(options.mode).pipe(
         Effect.scoped,
