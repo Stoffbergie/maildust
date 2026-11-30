@@ -261,21 +261,43 @@ export function replyDraftFor(
   );
 }
 
+/** What a new message can start with: from a mail link, or files opened with the app. */
+export interface MessagePrefill {
+  readonly to?: ReadonlyArray<Address>;
+  readonly cc?: ReadonlyArray<Address>;
+  readonly bcc?: ReadonlyArray<Address>;
+  readonly subject?: string;
+  readonly body?: string;
+  readonly attachments?: ReadonlyArray<ComposeAttachment>;
+}
+
+/** Opens the composer on a new message filled in with what it starts from, and returns its id. */
+export function startMessageWith(prefill: MessagePrefill): string {
+  const cc = prefill.cc ?? [];
+  const bcc = prefill.bcc ?? [];
+  const body = prefill.body ?? "";
+  const html = body === "" ? "" : textToHtml(body);
+  const draft: ComposeDraft = {
+    ...blankDraft(),
+    to: prefill.to ?? [],
+    cc,
+    bcc,
+    showCcBcc: cc.length + bcc.length > 0,
+    subject: prefill.subject ?? "",
+    initialHtml: html,
+    html,
+    text: body,
+    attachments: prefill.attachments ?? [],
+  };
+  openDraft(draft);
+  return draft.id;
+}
+
 /** Starts a message from a `mailto:` link, such as one clicked in an email. */
 export function startMessageFromLink(href: string) {
   const prefill = parseMailtoLink(href);
   if (prefill === null) return;
-  openDraft({
-    ...blankDraft(),
-    to: prefill.to,
-    cc: prefill.cc,
-    bcc: prefill.bcc,
-    showCcBcc: prefill.cc.length + prefill.bcc.length > 0,
-    subject: prefill.subject,
-    initialHtml: prefill.body === "" ? "" : textToHtml(prefill.body),
-    html: prefill.body === "" ? "" : textToHtml(prefill.body),
-    text: prefill.body,
-  });
+  startMessageWith(prefill);
 }
 
 export function startNewMessage() {

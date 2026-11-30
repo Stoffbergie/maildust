@@ -9,6 +9,7 @@ import {
   FileTextIcon,
 } from "lucide-react";
 
+import { attachmentDragProps } from "~/lib/attachmentDrag";
 import { deliverAttachment } from "~/lib/attachments";
 import { isDesktop } from "~/lib/desktop";
 import { formatFileSize } from "~/lib/utils";
@@ -54,7 +55,11 @@ function AttachmentChip({
     );
   }
   return (
-    <div className={CHIP_CLASS} data-attachment="ready">
+    <div
+      className={CHIP_CLASS}
+      data-attachment="ready"
+      {...attachmentDragProps(message, attachment.id)}
+    >
       <button
         type="button"
         onClick={() => void deliverAttachment(message, attachment, "open")}

@@ -5,10 +5,12 @@ import { handleGlobalKeyDown } from "~/keyboard";
 import { toastManager } from "~/lib/toasts";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { setToastDismisser } from "~/state/compose";
+import { startComposingFromMac } from "~/state/composeFromMac";
 import { startDraftPersistence } from "~/state/draftPersistence";
 import { listStateFamily } from "~/state/lists";
 import { engineStatusAtom, mailChangesAtom } from "~/state/mail";
 import { splitsAtom } from "~/state/places";
+import { startFollowingMessageLinks } from "~/state/messageLinks";
 import { listKeyFor } from "~/state/scopes";
 import { startKeepingConversationOpen } from "~/state/selection";
 import { followSystemScheme, sidebarCollapsedAtom } from "~/state/ui";
@@ -22,10 +24,13 @@ import { ShortcutsDialog } from "./ShortcutsDialog";
 import { Sidebar } from "./sidebar/Sidebar";
 import { Toaster } from "./ui/toast";
 import { TooltipProvider } from "./ui/tooltip";
+import { WindowDrop } from "./WindowDrop";
 
 function useAppServices() {
   useEffect(() => followSystemScheme(), []);
   useEffect(() => startKeepingConversationOpen(), []);
+  useEffect(() => startComposingFromMac(), []);
+  useEffect(() => startFollowingMessageLinks(), []);
   useEffect(() => {
     setToastDismisser((id) => toastManager.close(id));
     void startDraftPersistence();
@@ -76,6 +81,7 @@ export function AppShell() {
           <Composer />
           <CommandPalette />
           <ShortcutsDialog />
+          <WindowDrop />
         </EngineGate>
       </Toaster>
     </TooltipProvider>
