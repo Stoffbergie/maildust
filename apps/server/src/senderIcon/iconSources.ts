@@ -54,6 +54,7 @@ export const fetchLimited = Effect.fn("SenderIcons.fetchLimited")(function* (
   const request = HttpClientRequest.get(url).pipe(
     HttpClientRequest.setHeader("user-agent", BROWSER_USER_AGENT),
     HttpClientRequest.setHeader("accept", "image/*,text/html;q=0.9,*/*;q=0.5"),
+    HttpClientRequest.setHeader("accept-encoding", "identity"),
   );
   return yield* Effect.gen(function* () {
     const response = yield* client.execute(request);

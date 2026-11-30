@@ -48,7 +48,8 @@ async function hostIsPublic(hostname: string): Promise<boolean> {
 /**
  * True when a web address points at the public internet, by what its host resolves to now. Mail
  * decides which addresses the app fetches, so one that leads back to this Mac or the local
- * network is refused. `protocols` lists the schemes that count, such as `https:`.
+ * network is refused, and so is one that carries a user name or password. `protocols` lists the
+ * schemes that count, such as `https:`.
  */
 export async function isPublicWebUrl(
   url: string,
@@ -61,5 +62,6 @@ export async function isPublicWebUrl(
     return false;
   }
   if (!protocols.includes(parsed.protocol)) return false;
+  if (parsed.username !== "" || parsed.password !== "") return false;
   return hostIsPublic(parsed.hostname);
 }
