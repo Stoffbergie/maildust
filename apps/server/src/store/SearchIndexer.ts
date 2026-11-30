@@ -209,7 +209,18 @@ const make = Effect.gen(function* () {
     const documents: Array<IndexedDocument> = [];
     const withoutFile: Array<number> = [];
     for (const message of messages) {
-      const document = yield* readDocument(message);
+      const document = yield* readDocument(message).pipe(
+        Effect.catchDefect(() =>
+          Effect.logWarning("A message could not be read for the search index.").pipe(
+            Effect.as<IndexedDocument>({
+              globalId: message.globalId,
+              state: DocumentState.unparseable,
+              snippet: "",
+              body: null,
+            }),
+          ),
+        ),
+      );
       documents.push(document);
       if (document.state === DocumentState.fileMissing) withoutFile.push(message.rowId);
       yield* Effect.yieldNow;
