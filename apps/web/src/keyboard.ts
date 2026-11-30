@@ -165,7 +165,7 @@ function handleSearchChip(event: KeyboardEvent): boolean {
  */
 function isSentenceStart(event: KeyboardEvent): boolean {
   if (event.altKey || event.ctrlKey || event.metaKey) return false;
-  if (SHIFT_KEYS[event.key] !== undefined) return false;
+  if (SHIFT_KEYS[event.key.toUpperCase()] !== undefined) return false;
   return event.key.length === 1 && /^\p{Lu}$/u.test(event.key);
 }
 
@@ -217,7 +217,7 @@ export function handleGlobalKeyDown(event: KeyboardEvent) {
   if (handleArrows(event)) return;
   if (handleEnter(event)) return;
   if (handleSearchChip(event)) return;
-  const shifted = event.shiftKey ? SHIFT_KEYS[event.key] : undefined;
+  const shifted = event.shiftKey ? SHIFT_KEYS[event.key.toUpperCase()] : undefined;
   if (shifted !== undefined) {
     run(event, shifted);
     return;

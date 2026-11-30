@@ -128,7 +128,9 @@ export function HtmlFrame({
     const measure = () => {
       const next = Math.max(
         MIN_FRAME_HEIGHT,
-        Math.ceil(frameDocumentNode.documentElement.scrollHeight),
+        Math.ceil(
+          frameDocumentNode.body?.scrollHeight ?? frameDocumentNode.documentElement.scrollHeight,
+        ),
       );
       setHeight((current) => (current === next ? current : next));
     };

@@ -14,7 +14,7 @@ export function FieldRow({
     <div
       className={cn(
         "relative flex min-h-field shrink-0 items-center gap-3 border-b border-composer-divider px-5",
-        wraps && "py-2.5",
+        wraps && "py-2.25",
         className,
       )}
       {...props}
