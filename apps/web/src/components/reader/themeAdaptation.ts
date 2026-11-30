@@ -65,6 +65,8 @@ interface Snapshot {
   readonly width: number;
   readonly height: number;
   readonly hasOwnText: boolean;
+  /** A table cell is part of a table, never a control of its own. */
+  readonly isTableCell: boolean;
   /** True when it is the backdrop of pictures and holds no text: a logo strip, an icon tile. */
   readonly showsOnlyPictures: boolean;
 }
@@ -276,6 +278,7 @@ function snapshotOf(
     width: element.offsetWidth,
     height: element.offsetHeight,
     hasOwnText: hasOwnText(element),
+    isTableCell: element.tagName === "TD" || element.tagName === "TH",
     showsOnlyPictures: contents.hasBarePicture && !contents.hasText,
   };
 }
@@ -325,6 +328,7 @@ interface SurfaceChoice {
 /** A small black or white block on a contrasting page: a button, a badge, a chip. */
 function isAccent(snapshot: Snapshot, original: Rgb, parent: Surface, page: Page): boolean {
   return (
+    !snapshot.isTableCell &&
     contrast(original, parent.original) >= READABLE_CONTRAST &&
     snapshot.height <= ACCENT_MAX_HEIGHT &&
     snapshot.width <= page.width * ACCENT_MAX_WIDTH_SHARE
