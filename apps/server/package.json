@@ -15,7 +15,8 @@
     "@effect/platform-node": "catalog:",
     "@mailbridge/contracts": "workspace:*",
     "@mailbridge/shared": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "nodemailer": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
