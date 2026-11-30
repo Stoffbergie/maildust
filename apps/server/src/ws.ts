@@ -53,6 +53,9 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.identityHistory]: (input) => identities.history(input),
       [MAIL_METHODS.unsubscribeRun]: (input) => unsubscriber.run(input),
       [MAIL_METHODS.unsubscribeReportPage]: (input) => unsubscriber.reportPage(input),
+      [MAIL_METHODS.peopleSearch]: (input) => identities.searchPeople(input),
+      [MAIL_METHODS.peopleUsuallyIncluded]: (input) => identities.usuallyIncluded(input),
+      [MAIL_METHODS.peopleGreeting]: (input) => identities.greeting(input),
     });
   }),
 );

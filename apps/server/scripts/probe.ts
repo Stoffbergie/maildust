@@ -435,6 +435,7 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
   }
 
   yield* exerciseIdentityHistory(client, accounts.value, unified.value.messages);
+  yield* exercisePeople(client, accounts.value, unified.value.messages);
   yield* exerciseUnsubscribeOffers(client, unified.value.messages);
 
   return { accounts: accounts.value, inbox, ref, changes, changeFiber };
@@ -478,6 +479,78 @@ const exerciseIdentityHistory = Effect.fn("probe.exerciseIdentityHistory")(funct
     "identity.history is fast enough for every keystroke",
     percentile(single, 0.95) < 10,
     `one address over the socket: p50 ${percentile(single, 0.5).toFixed(2)} ms, p95 ${percentile(single, 0.95).toFixed(2)} ms, max ${(single.at(-1) ?? 0).toFixed(2)} ms`,
+  );
+});
+
+/** Recipient search, usual companions and greetings, from the same history, per keystroke. */
+const exercisePeople = Effect.fn("probe.exercisePeople")(function* (
+  client: MailClient,
+  accounts: ReadonlyArray<{ readonly addresses: ReadonlyArray<string> }>,
+  messages: ReadonlyArray<MessageSummary>,
+) {
+  const own = new Set(
+    accounts.flatMap((account) => account.addresses.map((address) => address.toLowerCase())),
+  );
+  const prefixes = [
+    ...new Set(
+      messages.flatMap((message) => {
+        const word = (message.from.name ?? message.from.address).toLowerCase();
+        return [word.slice(0, 1), word.slice(0, 2), word.slice(0, 3)];
+      }),
+    ),
+  ].filter((prefix) => prefix.trim() !== "");
+  const timings: Array<number> = [];
+  let ranked = true;
+  let found = 0;
+  for (const query of prefixes) {
+    const result = yield* timed(client[MAIL_METHODS.peopleSearch]({ query }));
+    timings.push(result.ms);
+    found += result.value.people.length;
+    ranked &&= result.value.people.every(
+      (person, index, all) =>
+        index === 0 || (all[index - 1] as typeof person).sentCount > 0 || person.sentCount === 0,
+    );
+  }
+  timings.sort((left, right) => left - right);
+  check(
+    "people.search ranks people the user writes to first, per keystroke",
+    ranked && found > 0 && percentile(timings, 0.95) < 15,
+    `${prefixes.length} queries, p50 ${percentile(timings, 0.5).toFixed(2)} ms, p95 ${percentile(timings, 0.95).toFixed(2)} ms`,
+  );
+  const correspondents = [
+    ...new Set(
+      messages
+        .map((message) => message.from.address.toLowerCase())
+        .filter((address) => !own.has(address)),
+    ),
+  ];
+  let suggested = 0;
+  let clean = true;
+  let greeted = 0;
+  let greetingsWellFormed = true;
+  for (const address of correspondents) {
+    const companions = yield* client[MAIL_METHODS.peopleUsuallyIncluded]({ recipients: [address] });
+    suggested += companions.people.length;
+    clean &&= companions.people.every(
+      (person) => person.address !== address && !own.has(person.address) && person.together >= 2,
+    );
+    const greeting = yield* client[MAIL_METHODS.peopleGreeting]({
+      to: [{ name: null, address }],
+    });
+    if (greeting.greeting !== null) {
+      greeted += 1;
+      greetingsWellFormed &&= /^\p{L}[^\n]{0,60}[,!]$/u.test(greeting.greeting.text);
+    }
+  }
+  check(
+    "people.usuallyIncluded never offers the recipient or the user back",
+    clean,
+    `${suggested} suggestions for ${correspondents.length} senders`,
+  );
+  check(
+    "people.greeting answers a single greeting line or nothing",
+    greetingsWellFormed,
+    `${greeted} of ${correspondents.length} senders have one`,
   );
 });
 

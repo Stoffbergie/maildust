@@ -36,6 +36,14 @@ import {
 } from "./mail.ts";
 import { SendMessageInput, SendStatus, SubscribeSendStatusInput } from "./send.ts";
 import { IdentityHistory, IdentityHistoryInput } from "./identity.ts";
+import {
+  GreetingInput,
+  GreetingResult,
+  PeopleSearchInput,
+  PeopleSearchResult,
+  UsuallyIncluded,
+  UsuallyIncludedInput,
+} from "./people.ts";
 import { UnsubscribeInput, UnsubscribeOutcome, UnsubscribeReportPageInput } from "./unsubscribe.ts";
 
 export const MAIL_METHODS = {
@@ -57,6 +65,9 @@ export const MAIL_METHODS = {
   identityHistory: "identity.history",
   unsubscribeRun: "unsubscribe.run",
   unsubscribeReportPage: "unsubscribe.reportPage",
+  peopleSearch: "people.search",
+  peopleUsuallyIncluded: "people.usuallyIncluded",
+  peopleGreeting: "people.greeting",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -207,6 +218,27 @@ export const UnsubscribeReportPageRpc = Rpc.make(MAIL_METHODS.unsubscribeReportP
   ]),
 });
 
+/** Recipient suggestions for what was typed, ranked by who the user actually writes to. */
+export const PeopleSearchRpc = Rpc.make(MAIL_METHODS.peopleSearch, {
+  payload: PeopleSearchInput,
+  success: PeopleSearchResult,
+  error: MailStoreUnavailableError,
+});
+
+/** The people usually on messages with a draft's recipients, to offer adding them. */
+export const PeopleUsuallyIncludedRpc = Rpc.make(MAIL_METHODS.peopleUsuallyIncluded, {
+  payload: UsuallyIncludedInput,
+  success: UsuallyIncluded,
+  error: MailStoreUnavailableError,
+});
+
+/** The greeting the user has been opening messages to these To recipients with. */
+export const PeopleGreetingRpc = Rpc.make(MAIL_METHODS.peopleGreeting, {
+  payload: GreetingInput,
+  success: GreetingResult,
+  error: MailStoreUnavailableError,
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -226,4 +258,7 @@ export const MailRpcGroup = RpcGroup.make(
   IdentityHistoryRpc,
   UnsubscribeRunRpc,
   UnsubscribeReportPageRpc,
+  PeopleSearchRpc,
+  PeopleUsuallyIncludedRpc,
+  PeopleGreetingRpc,
 );

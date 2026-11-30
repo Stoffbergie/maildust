@@ -14,3 +14,4 @@ export * from "./unsubscribe.ts";
 export * from "./senderIcon.ts";
 export * from "./senderName.ts";
 export * from "./quickActions.ts";
+export * from "./people.ts";

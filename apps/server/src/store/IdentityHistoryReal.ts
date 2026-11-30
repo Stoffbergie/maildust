@@ -1,4 +1,11 @@
-import type { AccountId, IdentityHistoryInput } from "@mailbridge/contracts";
+import {
+  MAX_PEOPLE_RESULTS,
+  type AccountId,
+  type GreetingInput,
+  type IdentityHistoryInput,
+  type PeopleSearchInput,
+  type UsuallyIncludedInput,
+} from "@mailbridge/contracts";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -11,8 +18,11 @@ import {
   addChangedMessages,
   buildCorrespondenceIndex,
   historyOf,
+  nameOf,
+  peopleOf,
   type CorrespondenceIndex,
 } from "./correspondence.ts";
+import { greetingFor, searchPeople, usualCompanions } from "./correspondencePeople.ts";
 import { readCatalog } from "./mailboxCatalog.ts";
 import * as MailStore from "./MailStore.ts";
 import * as MailStoreDatabase from "./MailStoreDatabase.ts";
@@ -20,6 +30,11 @@ import * as MailStoreWatcher from "./MailStoreWatcher.ts";
 
 /** Removed messages leave counts a little high until the next rebuild, at most this often. */
 const REBUILD_AFTER_REMOVALS = Duration.minutes(5);
+const DEFAULT_PEOPLE_RESULTS = 8;
+
+function normalised(addresses: ReadonlyArray<string>): ReadonlyArray<string> {
+  return [...new Set(addresses.map((address) => address.trim().toLowerCase()))];
+}
 
 const make = Effect.gen(function* () {
   const database = yield* MailStoreDatabase.MailStoreDatabase;
@@ -99,6 +114,38 @@ const make = Effect.gen(function* () {
       const built = yield* current;
       const asked = [...new Set(input.addresses.map((address) => address.trim().toLowerCase()))];
       return { correspondents: asked.map((address) => historyOf(built, address)) };
+    }),
+    searchPeople: Effect.fn("IdentityHistoryReal.searchPeople")(function* (
+      input: PeopleSearchInput,
+    ) {
+      const built = yield* current;
+      const nowSeconds = (yield* Clock.currentTimeMillis) / 1000;
+      const limit = Math.min(input.limit ?? DEFAULT_PEOPLE_RESULTS, MAX_PEOPLE_RESULTS);
+      return { people: searchPeople(peopleOf(built), input.query, nowSeconds, limit) };
+    }),
+    usuallyIncluded: Effect.fn("IdentityHistoryReal.usuallyIncluded")(function* (
+      input: UsuallyIncludedInput,
+    ) {
+      const built = yield* current;
+      const recipients = normalised(input.recipients);
+      const exclude = new Set([...recipients, ...built.own.keys()]);
+      const limit = Math.min(input.limit ?? DEFAULT_PEOPLE_RESULTS, MAX_PEOPLE_RESULTS);
+      const people = usualCompanions(
+        built.people,
+        recipients,
+        exclude,
+        (address) => nameOf(built, address),
+        limit,
+      );
+      return { people };
+    }),
+    greeting: Effect.fn("IdentityHistoryReal.greeting")(function* (input: GreetingInput) {
+      const built = yield* current;
+      const to = input.to.map((recipient) => ({
+        address: recipient.address.trim().toLowerCase(),
+        name: recipient.name,
+      }));
+      return { greeting: greetingFor(built.people, to) };
     }),
   });
 });

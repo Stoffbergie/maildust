@@ -1,15 +1,88 @@
-import type {
-  AccountId,
-  CorrespondentHistory,
-  IdentityHistoryInput,
-  IdentityUsage,
+import {
+  MAX_PEOPLE_RESULTS,
+  type AccountId,
+  type CorrespondentHistory,
+  type GreetingInput,
+  type IdentityHistoryInput,
+  type IdentityUsage,
+  type PeopleSearchInput,
+  type UsuallyIncludedInput,
 } from "@mailbridge/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as FakeMailData from "../fake/FakeMailData.ts";
 import type { FakeMailState } from "../fake/fakeSeed.ts";
 import * as IdentityHistory from "../identity/IdentityHistory.ts";
+import {
+  foldCompanions,
+  foldGreetings,
+  greetingFor,
+  makePeopleIndex,
+  searchPeople,
+  usualCompanions,
+  type ParticipantRow,
+  type PersonSummary,
+} from "./correspondencePeople.ts";
+
+const DEFAULT_PEOPLE_RESULTS = 8;
+const RECIPIENT_TO = 0;
+const RECIPIENT_CC = 1;
+
+function ownAddressesOf(state: FakeMailState): Map<string, AccountId> {
+  const own = new Map<string, AccountId>();
+  for (const account of state.accounts) {
+    for (const address of account.addresses) own.set(address.toLowerCase(), account.id);
+  }
+  return own;
+}
+
+function secondsOf(iso: string | null): number {
+  if (iso === null) return 0;
+  const millis = Date.parse(iso);
+  return Number.isNaN(millis) ? 0 : millis / 1000;
+}
+
+/** The fake mailbox folded the way the real index folds the store, through the same functions. */
+function peopleIndexIn(state: FakeMailState) {
+  const own = ownAddressesOf(state);
+  const rowIds = new Map<string, number>();
+  const addresses = new Map<number, { readonly address: string; readonly name: string }>();
+  const rowOf = (address: string, name: string | null) => {
+    const lower = address.toLowerCase();
+    const known = rowIds.get(lower);
+    if (known !== undefined) return known;
+    const rowId = rowIds.size + 1;
+    rowIds.set(lower, rowId);
+    addresses.set(rowId, { address: lower, name: name ?? "" });
+    return rowId;
+  };
+  const rows: Array<ParticipantRow> = [];
+  const openings = new Map<number, string>();
+  let globalId = 0;
+  for (const message of state.messages.values()) {
+    globalId += 1;
+    const sender = rowOf(message.summary.from.address, message.summary.from.name);
+    const date = secondsOf(message.sentAt);
+    for (const recipient of message.to) {
+      rows.push([globalId, sender, rowOf(recipient.address, recipient.name), date, RECIPIENT_TO]);
+    }
+    for (const recipient of message.cc) {
+      rows.push([globalId, sender, rowOf(recipient.address, recipient.name), date, RECIPIENT_CC]);
+    }
+    openings.set(globalId, message.text);
+  }
+  const known = { own, addresses };
+  const namesByAddress = new Map<string, Array<string>>();
+  for (const { address, name } of addresses.values()) {
+    if (name !== "") namesByAddress.set(address, [name]);
+  }
+  const people = makePeopleIndex();
+  foldCompanions(people, known, rows);
+  foldGreetings(people, known, (address) => namesByAddress.get(address) ?? [], rows, openings);
+  return { own, people, namesByAddress, addresses: [...rowIds.keys()] };
+}
 
 interface Usage {
   sentCount: number;
@@ -85,6 +158,59 @@ const make = Effect.gen(function* () {
       const state = yield* data.read;
       const asked = [...new Set(input.addresses.map((address) => address.trim().toLowerCase()))];
       return { correspondents: asked.map((address) => historyIn(state, address)) };
+    }),
+    searchPeople: Effect.fn("IdentityHistoryFake.searchPeople")(function* (
+      input: PeopleSearchInput,
+    ) {
+      const state = yield* data.read;
+      const { own, addresses } = peopleIndexIn(state);
+      const summaries: Array<PersonSummary> = addresses
+        .filter((address) => !own.has(address))
+        .map((address) => {
+          const history = historyIn(state, address);
+          const sum = (pick: (usage: IdentityUsage) => number) =>
+            history.identities.reduce((total, usage) => total + pick(usage), 0);
+          const latest = (pick: (usage: IdentityUsage) => string | null) =>
+            Math.max(0, ...history.identities.map((usage) => secondsOf(pick(usage))));
+          return {
+            address,
+            names: history.names,
+            sentCount: sum((usage) => usage.sentCount),
+            lastSent: latest((usage) => usage.lastSentAt),
+            receivedCount: sum((usage) => usage.receivedCount),
+            lastReceived: latest((usage) => usage.lastReceivedAt),
+          };
+        });
+      const nowSeconds = (yield* Clock.currentTimeMillis) / 1000;
+      const limit = Math.min(input.limit ?? DEFAULT_PEOPLE_RESULTS, MAX_PEOPLE_RESULTS);
+      return { people: searchPeople(summaries, input.query, nowSeconds, limit) };
+    }),
+    usuallyIncluded: Effect.fn("IdentityHistoryFake.usuallyIncluded")(function* (
+      input: UsuallyIncludedInput,
+    ) {
+      const state = yield* data.read;
+      const { own, people, namesByAddress } = peopleIndexIn(state);
+      const recipients = [...new Set(input.recipients.map((address) => address.toLowerCase()))];
+      const exclude = new Set([...recipients, ...own.keys()]);
+      const limit = Math.min(input.limit ?? DEFAULT_PEOPLE_RESULTS, MAX_PEOPLE_RESULTS);
+      return {
+        people: usualCompanions(
+          people,
+          recipients,
+          exclude,
+          (address) => namesByAddress.get(address)?.[0] ?? null,
+          limit,
+        ),
+      };
+    }),
+    greeting: Effect.fn("IdentityHistoryFake.greeting")(function* (input: GreetingInput) {
+      const state = yield* data.read;
+      const { people } = peopleIndexIn(state);
+      const to = input.to.map((recipient) => ({
+        address: recipient.address.toLowerCase(),
+        name: recipient.name,
+      }));
+      return { greeting: greetingFor(people, to) };
     }),
   });
 });

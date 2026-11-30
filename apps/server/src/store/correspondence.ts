@@ -1,5 +1,13 @@
 import type { AccountId, CorrespondentHistory, IdentityUsage } from "@mailbridge/contracts";
 
+import {
+  foldCompanions,
+  foldGreetings,
+  makePeopleIndex,
+  type ParticipantRow,
+  type PeopleIndex,
+  type PersonSummary,
+} from "./correspondencePeople.ts";
 import type { MailboxCatalog } from "./mailboxCatalog.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import { idsParameter, isoFromUnixSeconds } from "./messageRows.ts";
@@ -36,6 +44,8 @@ export interface CorrespondenceIndex {
   readonly correspondents: Map<string, Correspondent>;
   /** `global id|person row|identity row|direction`, so a copy in a second mailbox counts once. */
   readonly seen: Set<string>;
+  /** Who appears together and how the user greets people. */
+  readonly people: PeopleIndex;
 }
 
 const SENT_SENDERS_SQL = `SELECT lower(a.address) AS address, count(*) AS n FROM messages m INDEXED BY messages_mailbox_date_received_index
@@ -47,17 +57,51 @@ const ADDRESSES_SQL = "SELECT ROWID, lower(address), comment FROM addresses";
 const MISSING_ADDRESSES_SQL =
   "SELECT ROWID, lower(address), comment FROM addresses WHERE ROWID IN (SELECT value FROM json_each(?))";
 
-const SENT_ROWS_SQL = `SELECT m.global_message_id, m.sender, r.address, coalesce(m.date_sent, m.date_received)
+const SENT_ROWS_SQL = `SELECT m.global_message_id, m.sender, r.address, coalesce(m.date_sent, m.date_received), r.type
   FROM messages m INDEXED BY messages_sender_index JOIN recipients r ON r.message = m.ROWID
   WHERE m.sender IN (SELECT value FROM json_each(?)) AND m.deleted = 0`;
 const RECEIVED_ROWS_SQL = `SELECT m.global_message_id, m.sender, r.address, m.date_received
   FROM recipients r INDEXED BY recipients_address_index JOIN messages m ON m.ROWID = r.message
   WHERE r.address IN (SELECT value FROM json_each(?)) AND m.deleted = 0`;
-const CHANGED_ROWS_SQL = `SELECT m.global_message_id, m.sender, r.address, coalesce(m.date_sent, m.date_received), m.date_received
+const CHANGED_ROWS_SQL = `SELECT m.global_message_id, m.sender, r.address, coalesce(m.date_sent, m.date_received), m.date_received, r.type
   FROM messages m JOIN recipients r ON r.message = m.ROWID
   WHERE m.ROWID IN (SELECT value FROM json_each(?)) AND m.deleted = 0`;
 
 type ExchangeRow = readonly [globalId: number, sender: number, recipient: number, date: number];
+
+const RECEIVED_PARTICIPANT_ROWS_SQL = `SELECT m.global_message_id, m.sender, r.address, coalesce(m.date_sent, m.date_received), r.type
+  FROM messages m JOIN recipients r ON r.message = m.ROWID
+  WHERE m.deleted = 0 AND m.ROWID IN (
+    SELECT r2.message FROM recipients r2 INDEXED BY recipients_address_index
+    WHERE r2.address IN (SELECT value FROM json_each(?)))`;
+const OPENINGS_SQL = `SELECT m.global_message_id, coalesce(nullif(sm.summary, ''), d.snippet, '')
+  FROM messages m LEFT JOIN summaries sm ON sm.ROWID = m.summary
+  LEFT JOIN search.documents d ON d.global_id = m.global_message_id
+  WHERE m.ROWID IN (SELECT value FROM json_each(?)) OR (? = 1 AND m.sender IN (SELECT value FROM json_each(?)) AND m.deleted = 0)`;
+
+function readOpenings(
+  store: OpenMailStore,
+  options: { readonly rowIds: ReadonlyArray<number>; readonly sentBy: ReadonlyArray<number> },
+): Map<number, string> {
+  const openings = new Map<number, string>();
+  const everySent = options.sentBy.length > 0 ? 1 : 0;
+  for (const [globalId, text] of rowsAsArrays<readonly [number, string | null]>(
+    store,
+    OPENINGS_SQL,
+    idsParameter(options.rowIds),
+    everySent,
+    idsParameter(options.sentBy),
+  )) {
+    if (text !== null && text !== "") openings.set(globalId, text);
+  }
+  return openings;
+}
+
+function namesFor(index: CorrespondenceIndex) {
+  return (address: string): ReadonlyArray<string> => [
+    ...(index.correspondents.get(address)?.names.keys() ?? []),
+  ];
+}
 
 function rowsAsArrays<Row>(store: OpenMailStore, sql: string, ...params: Array<string | number>) {
   const statement = store.statement(sql);
@@ -183,13 +227,11 @@ export function buildCorrespondenceIndex(
     addresses,
     correspondents: new Map(),
     seen: new Set(),
+    people: makePeopleIndex(),
   };
   const ownParameter = idsParameter(ownRowIds);
-  for (const [globalId, sender, recipient, date] of rowsAsArrays<ExchangeRow>(
-    store,
-    SENT_ROWS_SQL,
-    ownParameter,
-  )) {
+  const sentRows = rowsAsArrays<ParticipantRow>(store, SENT_ROWS_SQL, ownParameter);
+  for (const [globalId, sender, recipient, date] of sentRows) {
     record(index, "sent", globalId, recipient, sender, date ?? 0);
   }
   for (const [globalId, sender, recipient, date] of rowsAsArrays<ExchangeRow>(
@@ -199,6 +241,14 @@ export function buildCorrespondenceIndex(
   )) {
     record(index, "received", globalId, sender, recipient, date ?? 0);
   }
+  foldCompanions(index.people, index, sentRows);
+  foldCompanions(
+    index.people,
+    index,
+    rowsAsArrays<ParticipantRow>(store, RECEIVED_PARTICIPANT_ROWS_SQL, ownParameter),
+  );
+  const openings = readOpenings(store, { rowIds: [], sentBy: ownRowIds });
+  foldGreetings(index.people, index, namesFor(index), sentRows, openings);
   return index;
 }
 
@@ -216,6 +266,7 @@ export function addChangedMessages(
       recipient: number,
       sentAt: number,
       receivedAt: number,
+      type: number,
     ]
   >(store, CHANGED_ROWS_SQL, idsParameter(rowIds));
   const referenced = new Set<number>();
@@ -232,6 +283,39 @@ export function addChangedMessages(
       record(index, "received", globalId, sender, recipient, receivedAt ?? 0);
     }
   }
+  const participantRows: Array<ParticipantRow> = rows.map(
+    ([globalId, sender, recipient, sentAt, , type]) => [globalId, sender, recipient, sentAt, type],
+  );
+  foldCompanions(index.people, index, participantRows);
+  const openings = readOpenings(store, { rowIds, sentBy: [] });
+  foldGreetings(index.people, index, namesFor(index), participantRows, openings);
+}
+
+/** Everyone the index knows, with their exchanges with any of the user's addresses added up. */
+export function* peopleOf(index: CorrespondenceIndex): Generator<PersonSummary> {
+  for (const [address, correspondent] of index.correspondents) {
+    let sentCount = 0;
+    let lastSent = 0;
+    let receivedCount = 0;
+    let lastReceived = 0;
+    for (const usage of correspondent.identities.values()) {
+      sentCount += usage.sentCount;
+      lastSent = Math.max(lastSent, usage.lastSent);
+      receivedCount += usage.receivedCount;
+      lastReceived = Math.max(lastReceived, usage.lastReceived);
+    }
+    const names = [...correspondent.names]
+      .toSorted((left, right) => right[1] - left[1])
+      .map(([name]) => name);
+    yield { address, names, sentCount, lastSent, receivedCount, lastReceived };
+  }
+}
+
+/** The name the person is most often called in the user's mail, if any. */
+export function nameOf(index: CorrespondenceIndex, address: string): string | null {
+  const names = index.correspondents.get(address)?.names;
+  if (names === undefined || names.size === 0) return null;
+  return [...names].toSorted((left, right) => right[1] - left[1])[0]?.[0] ?? null;
 }
 
 function isoOrNull(seconds: number): string | null {
