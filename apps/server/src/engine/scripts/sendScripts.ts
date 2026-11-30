@@ -1,0 +1,112 @@
+import type { AccountId } from "@mailbridge/contracts";
+
+import type { MailScript } from "../MailScripting.ts";
+import { indent, lines, mailboxPathText, quoteText } from "./appleScriptText.ts";
+
+/** The custom error number the send script raises when Mail would not use the draft's sender. */
+export const SENDER_REJECTED_ERROR = 1001;
+
+/** Proven on macOS 27.2.1: Mail imports the package into `Import/<Name>` or `Import-<N>/<Name>`. */
+export function importMailboxScript(packagePath: string): MailScript {
+  return {
+    name: "importMailbox",
+    source: `tell application "Mail" to import Mail mailbox at (POSIX file ${quoteText(packagePath)})`,
+    intent: { _tag: "importMailbox", packagePath },
+  };
+}
+
+/**
+ * Only run while Mail is hidden: minimises every viewer window that is not minimised yet, so the
+ * redirect that follows leaves Mail out of sight. Not yet run against Mail.
+ */
+export function keepMailInvisibleScript(): MailScript {
+  const source = lines(
+    'tell application "Mail"',
+    indent(1, [
+      "set minimisedCount to 0",
+      "repeat with viewerIndex from 1 to (count of message viewers)",
+      ...indent(1, [
+        "set viewerWindow to window of message viewer viewerIndex",
+        "if not (miniaturized of viewerWindow) then",
+        ...indent(1, [
+          "set miniaturized of viewerWindow to true",
+          "set minimisedCount to minimisedCount + 1",
+        ]),
+        "end if",
+      ]),
+      "end repeat",
+      "return minimisedCount as text",
+    ]),
+    "end tell",
+  );
+  return { name: "keepMailInvisible", source, intent: { _tag: "keepMailInvisible" } };
+}
+
+function recipientLines(kind: "to" | "cc" | "bcc", addresses: ReadonlyArray<string>) {
+  return addresses.map(
+    (address) =>
+      `tell r to make new ${kind} recipient at end of ${kind} recipients with properties {address:${quoteText(address)}}`,
+  );
+}
+
+/**
+ * Proven on macOS 27.2.1, with one addition: the sender is read back and the send is abandoned,
+ * unsent, if Mail did not take the draft's address. Returns `true sender=<address>` on success.
+ */
+export function redirectAndSendScript(options: {
+  readonly importedPath: ReadonlyArray<string>;
+  readonly accountId: AccountId;
+  readonly sender: string;
+  readonly to: ReadonlyArray<string>;
+  readonly cc: ReadonlyArray<string>;
+  readonly bcc: ReadonlyArray<string>;
+}): MailScript {
+  const sender = quoteText(options.sender);
+  const source = lines(
+    'tell application "Mail"',
+    indent(1, [
+      `set src to first message of mailbox ${quoteText(mailboxPathText(options.importedPath))}`,
+      "set r to redirect src without opening window",
+      ...recipientLines("to", options.to),
+      ...recipientLines("cc", options.cc),
+      ...recipientLines("bcc", options.bcc),
+      `set sender of r to ${sender}`,
+      "set senderUsed to sender of r",
+      `if senderUsed does not contain ${sender} then`,
+      ...indent(1, [
+        "close r saving no",
+        `error "Mail did not take the sender." number ${SENDER_REJECTED_ERROR}`,
+      ]),
+      "end if",
+      "set sent to send r",
+      'return (sent as text) & " sender=" & senderUsed',
+    ]),
+    "end tell",
+  );
+  return {
+    name: "redirectAndSend",
+    source,
+    intent: {
+      _tag: "redirectAndSend",
+      importedPath: options.importedPath,
+      accountId: options.accountId,
+      sender: options.sender,
+      to: options.to,
+      cc: options.cc,
+      bcc: options.bcc,
+    },
+  };
+}
+
+/** Deletes the imported copy once it was sent. The emptied import folder stays behind. */
+export function deleteImportedScript(importedPath: ReadonlyArray<string>): MailScript {
+  return {
+    name: "deleteImported",
+    source: lines(
+      'tell application "Mail"',
+      indent(1, [`delete (first message of mailbox ${quoteText(mailboxPathText(importedPath))})`]),
+      "end tell",
+    ),
+    intent: { _tag: "deleteImported", importedPath },
+  };
+}

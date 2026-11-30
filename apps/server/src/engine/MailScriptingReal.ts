@@ -1,0 +1,248 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import {
+  MailScriptError,
+  MailScripting,
+  reasonForErrorNumber,
+  type MailProcessState,
+  type MailScript,
+} from "./MailScripting.ts";
+
+const DEFAULT_TIMEOUT_MILLIS = 30_000;
+const MAIL_BUNDLE_ID = "com.apple.mail";
+
+/**
+ * A JavaScript for Automation program that stays running and executes one AppleScript per line
+ * of JSON on stdin, answering with one line of JSON on stdout. It saves the ~110 ms that starting
+ * `osascript` costs on every command. Both directions are kept to ASCII so chunk boundaries never
+ * split a character.
+ */
+const WORKER_SOURCE = String.raw`
+ObjC.import("Foundation");
+const app = Application.currentApplication();
+app.includeStandardAdditions = true;
+function asciiJson(value) {
+  return JSON.stringify(value).replace(/[\u007f-￿]/g, function (character) {
+    return "\\u" + ("000" + character.charCodeAt(0).toString(16)).slice(-4);
+  });
+}
+function execute(request) {
+  try {
+    const result = app.runScript(request.source, { in: "AppleScript" });
+    const text = result === undefined || result === null ? "" : String(result);
+    return { id: request.id, ok: true, text: text };
+  } catch (error) {
+    const number = typeof error.errorNumber === "number" ? error.errorNumber : -2700;
+    return { id: request.id, ok: false, number: number };
+  }
+}
+function run() {
+  const input = $.NSFileHandle.fileHandleWithStandardInput;
+  const output = $.NSFileHandle.fileHandleWithStandardOutput;
+  let buffer = "";
+  for (;;) {
+    const data = input.availableData;
+    if (Number(data.length) === 0) return "";
+    buffer += $.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding).js;
+    let newline = buffer.indexOf("\n");
+    while (newline >= 0) {
+      const line = buffer.slice(0, newline);
+      buffer = buffer.slice(newline + 1);
+      const reply = execute(JSON.parse(line));
+      output.writeData($(asciiJson(reply) + "\n").dataUsingEncoding($.NSUTF8StringEncoding));
+      newline = buffer.indexOf("\n");
+    }
+  }
+}
+`;
+
+const WorkerReply = Schema.Union([
+  Schema.Struct({ id: Schema.Number, ok: Schema.Literal(true), text: Schema.String }),
+  Schema.Struct({ id: Schema.Number, ok: Schema.Literal(false), number: Schema.Number }),
+]);
+type WorkerReply = typeof WorkerReply.Type;
+const decodeWorkerReply = Schema.decodeUnknownOption(Schema.fromJsonString(WorkerReply));
+
+type WorkerEvent =
+  | { readonly _tag: "reply"; readonly reply: WorkerReply }
+  | { readonly _tag: "exited" };
+
+interface Worker {
+  readonly scope: Scope.Closeable;
+  readonly pid: number;
+  readonly requests: Queue.Queue<Uint8Array>;
+  readonly events: Queue.Queue<WorkerEvent>;
+  readonly alive: Ref.Ref<boolean>;
+}
+
+function toAsciiJsonLine(value: unknown): Uint8Array {
+  const json = JSON.stringify(value).replace(
+    /[\u007f-￿]/g,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  return new TextEncoder().encode(`${json}\n`);
+}
+
+/** Reads Launch Services' record for Mail: present only while Mail runs. */
+export function parseLaunchServicesInfo(output: string): MailProcessState {
+  const running = /"pid"\s*=\s*\d+/.test(output);
+  const hidden = /"Hidden"\s*=\s*true/.test(output);
+  return { running, hidden: running && hidden };
+}
+
+const make = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const layerScope = yield* Effect.scope;
+  const lock = yield* Semaphore.make(1);
+  const current = yield* Ref.make(Option.none<Worker>());
+  const nextRequestId = yield* Ref.make(0);
+
+  const startWorker = Effect.gen(function* () {
+    const scope = yield* Scope.fork(layerScope);
+    const requests = yield* Queue.unbounded<Uint8Array>();
+    const events = yield* Queue.unbounded<WorkerEvent>();
+    const alive = yield* Ref.make(true);
+    const command = ChildProcess.make("osascript", ["-l", "JavaScript", "-e", WORKER_SOURCE], {
+      stdin: { stream: Stream.fromQueue(requests) },
+      forceKillAfter: "1 second",
+    });
+    const handle = yield* spawner.spawn(command).pipe(Scope.provide(scope));
+    const markExited = Ref.set(alive, false).pipe(
+      Effect.andThen(Queue.offer(events, { _tag: "exited" })),
+    );
+    yield* handle.stdout.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.runForEach((line) =>
+        Option.match(decodeWorkerReply(line), {
+          onNone: () => Effect.logWarning("The scripting worker wrote a line it should not have."),
+          onSome: (reply) => Queue.offer(events, { _tag: "reply", reply }),
+        }),
+      ),
+      Effect.ignore,
+      Effect.ensuring(markExited),
+      Effect.forkIn(scope),
+    );
+    yield* handle.stderr.pipe(Stream.runDrain, Effect.ignore, Effect.forkIn(scope));
+    yield* Effect.logDebug(`Started the scripting worker, pid ${handle.pid}.`);
+    const worker: Worker = { scope, pid: handle.pid, requests, events, alive };
+    return worker;
+  });
+
+  const stopWorker = (worker: Worker) =>
+    Ref.set(current, Option.none()).pipe(
+      Effect.andThen(Scope.close(worker.scope, Exit.void)),
+      Effect.andThen(Effect.logDebug(`Stopped the scripting worker, pid ${worker.pid}.`)),
+    );
+
+  const liveWorker = Effect.gen(function* () {
+    const existing = yield* Ref.get(current);
+    if (Option.isSome(existing)) {
+      if (yield* Ref.get(existing.value.alive)) return existing.value;
+      yield* stopWorker(existing.value);
+    }
+    const started = yield* startWorker;
+    yield* Ref.set(current, Option.some(started));
+    return started;
+  });
+
+  const awaitReply = Effect.fn("MailScriptingReal.awaitReply")(function* (
+    worker: Worker,
+    requestId: number,
+  ) {
+    for (;;) {
+      const event = yield* Queue.take(worker.events);
+      if (event._tag === "exited") return Option.none<WorkerReply>();
+      if (event.reply.id === requestId) return Option.some(event.reply);
+    }
+  });
+
+  const processState = spawner
+    .string(ChildProcess.make("lsappinfo", ["info", "-long", MAIL_BUNDLE_ID]))
+    .pipe(
+      Effect.map(parseLaunchServicesInfo),
+      Effect.catch((error) =>
+        Effect.logWarning("Could not read Mail's process state.", error).pipe(
+          Effect.as<MailProcessState>({ running: false, hidden: false }),
+        ),
+      ),
+    );
+
+  const failure = (
+    script: MailScript,
+    reason: MailScriptError["reason"],
+    errorNumber: number | null,
+  ) => new MailScriptError({ script: script.name, reason, errorNumber });
+
+  const runLocked = Effect.fn("MailScriptingReal.run")(function* (
+    script: MailScript,
+    timeoutMillis: number,
+  ) {
+    const state = yield* processState;
+    if (!state.running) return yield* failure(script, "mailNotRunning", null);
+    const worker = yield* liveWorker.pipe(
+      Effect.mapError(() => failure(script, "workerFailed", null)),
+    );
+    const requestId = yield* Ref.updateAndGet(nextRequestId, (value) => value + 1);
+    const startedAt = yield* Clock.currentTimeMillis;
+    yield* Queue.offer(worker.requests, toAsciiJsonLine({ id: requestId, source: script.source }));
+    const outcome = yield* awaitReply(worker, requestId).pipe(Effect.timeoutOption(timeoutMillis));
+    const elapsed = (yield* Clock.currentTimeMillis) - startedAt;
+    if (Option.isNone(outcome)) {
+      yield* Effect.logWarning(`Mail script ${script.name} timed out after ${elapsed} ms.`);
+      yield* stopWorker(worker);
+      return yield* failure(script, "timedOut", null);
+    }
+    if (Option.isNone(outcome.value)) {
+      yield* stopWorker(worker);
+      return yield* failure(script, "workerFailed", null);
+    }
+    const reply = outcome.value.value;
+    yield* Effect.logDebug(`Mail script ${script.name} returned in ${elapsed} ms.`);
+    if (reply.ok) return reply.text;
+    return yield* failure(script, reasonForErrorNumber(reply.number), reply.number);
+  });
+
+  const run = (script: MailScript, options?: { readonly timeoutMillis?: number }) =>
+    lock.withPermits(1)(runLocked(script, options?.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS));
+
+  const launchHidden = spawner.exitCode(ChildProcess.make("open", ["-g", "-j", "-a", "Mail"])).pipe(
+    Effect.mapError(
+      () =>
+        new MailScriptError({
+          script: "launchHidden",
+          reason: "mailNotRunning",
+          errorNumber: null,
+        }),
+    ),
+    Effect.flatMap((exitCode) =>
+      exitCode === 0
+        ? Effect.void
+        : Effect.fail(
+            new MailScriptError({
+              script: "launchHidden",
+              reason: "mailNotRunning",
+              errorNumber: exitCode,
+            }),
+          ),
+    ),
+  );
+
+  return MailScripting.of({ run, processState, launchHidden });
+});
+
+/** Runs scripts against the real Apple Mail through one long-lived `osascript` worker. */
+export const layer = Layer.effect(MailScripting, make).pipe(Layer.provide(NodeServices.layer));

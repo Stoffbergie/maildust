@@ -1,0 +1,135 @@
+import {
+  MailControllerUnavailableError,
+  type AccountId,
+  type MailControllerUnavailableReason,
+  type MessageAction,
+} from "@mailbridge/contracts";
+import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+/** Where a message lives as Mail's scripting sees it: a mailbox path, inside an account or on this Mac. */
+export interface ScriptMailbox {
+  readonly accountId: AccountId;
+  readonly path: ReadonlyArray<string>;
+  /** Local mailboxes ("On My Mac") are addressed without an account. */
+  readonly isLocal: boolean;
+}
+
+/** What a script asks Mail to do, so the recording backend can answer without reading the source. */
+export type MailScriptIntent =
+  | {
+      readonly _tag: "messageAction";
+      readonly action: MessageAction["_tag"];
+      readonly source: ScriptMailbox;
+      readonly messageIds: ReadonlyArray<string>;
+      readonly destination: ScriptMailbox | null;
+    }
+  | { readonly _tag: "importMailbox"; readonly packagePath: string }
+  | { readonly _tag: "keepMailInvisible" }
+  | {
+      readonly _tag: "redirectAndSend";
+      readonly importedPath: ReadonlyArray<string>;
+      readonly accountId: AccountId;
+      readonly sender: string;
+      readonly to: ReadonlyArray<string>;
+      readonly cc: ReadonlyArray<string>;
+      readonly bcc: ReadonlyArray<string>;
+    }
+  | { readonly _tag: "deleteImported"; readonly importedPath: ReadonlyArray<string> };
+
+/** One AppleScript program for Mail, with a name for logs and the intent it carries out. */
+export interface MailScript {
+  readonly name: string;
+  readonly source: string;
+  readonly intent: MailScriptIntent;
+}
+
+export const MailScriptFailureReason = Schema.Literals([
+  "mailNotRunning",
+  "automationDenied",
+  "timedOut",
+  "scriptFailed",
+  "workerFailed",
+]);
+export type MailScriptFailureReason = typeof MailScriptFailureReason.Type;
+
+export class MailScriptError extends Schema.TaggedError<MailScriptError>()("MailScriptError", {
+  script: Schema.String,
+  reason: MailScriptFailureReason,
+  errorNumber: Schema.NullOr(Schema.Number),
+}) {
+  override get message(): string {
+    const number = this.errorNumber === null ? "" : ` (error ${this.errorNumber})`;
+    return `Mail script ${this.script} failed: ${this.reason}${number}`;
+  }
+}
+
+/** The process-level facts about Mail, read without sending Mail an Apple event. */
+export interface MailProcessState {
+  readonly running: boolean;
+  readonly hidden: boolean;
+}
+
+/**
+ * The only way Mailbridge talks to Apple Mail. Every AppleScript is built in `scripts/` and run
+ * here; nothing else in the server may build or run AppleScript.
+ */
+export class MailScripting extends Context.Service<
+  MailScripting,
+  {
+    /** Runs one script, serialised with every other script, and returns its text result. */
+    readonly run: (
+      script: MailScript,
+      options?: { readonly timeoutMillis?: number },
+    ) => Effect.Effect<string, MailScriptError>;
+    /** Whether Mail runs and is hidden, from Launch Services. Never an Apple event. */
+    readonly processState: Effect.Effect<MailProcessState>;
+    /** Starts Mail with `open -g -j -a Mail`: in the background, hidden, never activated. */
+    readonly launchHidden: Effect.Effect<void, MailScriptError>;
+  }
+>()("@mailbridge/server/engine/MailScripting") {}
+
+export const AppleScriptErrorNumbers = {
+  noSuchObject: -1728,
+  invalidIndex: -1719,
+  eventNotPermitted: -1743,
+  eventTimedOut: -1712,
+  applicationNotRunning: -600,
+  connectionInvalid: -609,
+  userCanceled: -128,
+} as const;
+
+/** Maps an AppleScript error number to the failure it means for Mailbridge. */
+export function reasonForErrorNumber(errorNumber: number): MailScriptFailureReason {
+  switch (errorNumber) {
+    case AppleScriptErrorNumbers.eventNotPermitted:
+      return "automationDenied";
+    case AppleScriptErrorNumbers.applicationNotRunning:
+    case AppleScriptErrorNumbers.connectionInvalid:
+      return "mailNotRunning";
+    case AppleScriptErrorNumbers.eventTimedOut:
+      return "timedOut";
+    default:
+      return "scriptFailed";
+  }
+}
+
+function controllerReasonFor(reason: MailScriptFailureReason): MailControllerUnavailableReason {
+  switch (reason) {
+    case "mailNotRunning":
+      return "mailNotRunning";
+    case "automationDenied":
+      return "automationDenied";
+    case "timedOut":
+      return "timedOut";
+    case "scriptFailed":
+    case "workerFailed":
+      return "failed";
+  }
+}
+
+/** The wire error a client sees when a script could not run at all. */
+export function toControllerUnavailable(error: MailScriptError): MailControllerUnavailableError {
+  return new MailControllerUnavailableError({ reason: controllerReasonFor(error.reason) });
+}
