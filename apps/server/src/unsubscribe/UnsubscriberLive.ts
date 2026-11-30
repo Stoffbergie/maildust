@@ -1,4 +1,5 @@
 import {
+  MailControllerUnavailableError,
   SendId,
   UnsubscribeAttemptId,
   type Account,
@@ -21,6 +22,7 @@ import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import * as ServerConfig from "../config.ts";
 import * as SendPipeline from "../send/SendPipeline.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { type LedgerEntry, UnsubscribeLedger } from "./UnsubscribeLedger.ts";
@@ -94,6 +96,7 @@ function stillStands(entry: LedgerEntry, receivedAt: string): boolean {
 }
 
 const make = Effect.gen(function* () {
+  const config = yield* ServerConfig.ServerConfig;
   const store = yield* MailStore.MailStore;
   const send = yield* SendPipeline.SendPipeline;
   const ledger = yield* UnsubscribeLedger;
@@ -233,6 +236,9 @@ const make = Effect.gen(function* () {
   });
 
   const run = Effect.fn("Unsubscriber.run")(function* (input: UnsubscribeInput) {
+    if (config.scripting === "readonly") {
+      return yield* new MailControllerUnavailableError({ reason: "readOnly" });
+    }
     const detail = yield* store.getMessageDetail(input.message);
     const offer = detail.unsubscribe;
     if (offer === undefined) {

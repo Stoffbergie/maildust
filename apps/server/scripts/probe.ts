@@ -551,6 +551,15 @@ const exerciseReadOnlyWrites = Effect.fn("probe.exerciseReadOnlyWrites")(functio
       refusedSend._tag === "MailControllerUnavailableError" && refusedSend.reason === "readOnly",
     );
   }
+  const refusedUnsubscribe = yield* client[MAIL_METHODS.unsubscribeRun]({
+    message: ref,
+    canRunPage: true,
+  }).pipe(Effect.flip);
+  check(
+    "unsubscribe.run is refused read-only",
+    refusedUnsubscribe._tag === "MailControllerUnavailableError" &&
+      refusedUnsubscribe.reason === "readOnly",
+  );
   const status = yield* client[MAIL_METHODS.engineGetStatus]({});
   const startMail = yield* client[MAIL_METHODS.engineStartMail]({}).pipe(Effect.result);
   if (status.mail.running) {

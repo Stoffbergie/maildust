@@ -1,4 +1,5 @@
 import type {
+  MailControllerUnavailableError,
   MailStoreUnavailableError,
   MessageDetail,
   MessageNotFoundError,
@@ -9,7 +10,10 @@ import type {
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
-type UnsubscribeError = MailStoreUnavailableError | MessageNotFoundError;
+type UnsubscribeError =
+  | MailControllerUnavailableError
+  | MailStoreUnavailableError
+  | MessageNotFoundError;
 
 /**
  * Unsubscribes from a message's list with the method most likely to finish, falling back to the

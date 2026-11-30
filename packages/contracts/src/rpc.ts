@@ -189,14 +189,22 @@ export const IdentityHistoryRpc = Rpc.make(MAIL_METHODS.identityHistory, {
 export const UnsubscribeRunRpc = Rpc.make(MAIL_METHODS.unsubscribeRun, {
   payload: UnsubscribeInput,
   success: UnsubscribeOutcome,
-  error: Schema.Union([MailStoreUnavailableError, MessageNotFoundError]),
+  error: Schema.Union([
+    MailControllerUnavailableError,
+    MailStoreUnavailableError,
+    MessageNotFoundError,
+  ]),
 });
 
 /** Reports how a `runPage` attempt ended, and continues with the next method when it failed. */
 export const UnsubscribeReportPageRpc = Rpc.make(MAIL_METHODS.unsubscribeReportPage, {
   payload: UnsubscribeReportPageInput,
   success: UnsubscribeOutcome,
-  error: Schema.Union([MailStoreUnavailableError, MessageNotFoundError]),
+  error: Schema.Union([
+    MailControllerUnavailableError,
+    MailStoreUnavailableError,
+    MessageNotFoundError,
+  ]),
 });
 
 export const MailRpcGroup = RpcGroup.make(
