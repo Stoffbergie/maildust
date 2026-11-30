@@ -11,9 +11,11 @@ import { hasLaunchToken } from "./auth/launchToken.ts";
 import * as ServerConfig from "./config.ts";
 import * as MailController from "./controller/MailController.ts";
 import * as MailEngine from "./engine/MailEngine.ts";
+import * as IdentityHistory from "./identity/IdentityHistory.ts";
 import * as SendPipeline from "./send/SendPipeline.ts";
 import * as MailStore from "./store/MailStore.ts";
 import * as MailStoreWatcher from "./store/MailStoreWatcher.ts";
+import * as Unsubscriber from "./unsubscribe/Unsubscriber.ts";
 
 const layerHandlers = MailRpcGroup.toLayer(
   Effect.gen(function* () {
@@ -22,6 +24,8 @@ const layerHandlers = MailRpcGroup.toLayer(
     const controller = yield* MailController.MailController;
     const send = yield* SendPipeline.SendPipeline;
     const engine = yield* MailEngine.MailEngine;
+    const identities = yield* IdentityHistory.IdentityHistory;
+    const unsubscriber = yield* Unsubscriber.Unsubscriber;
     return MailRpcGroup.of({
       [MAIL_METHODS.engineGetStatus]: () => engine.status,
       [MAIL_METHODS.engineSubscribeStatus]: () => engine.statusChanges,
@@ -34,15 +38,20 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.messagesSearch]: (input) => store.searchMessages(input),
       [MAIL_METHODS.messagesConversation]: (input) => store.getConversation(input),
       [MAIL_METHODS.messagesDetail]: (input) =>
-        store.getMessageDetail(input.message, {
-          allowRemoteImages: input.allowRemoteImages === true,
-        }),
+        store
+          .getMessageDetail(input.message, {
+            allowRemoteImages: input.allowRemoteImages === true,
+          })
+          .pipe(Effect.flatMap(unsubscriber.annotate)),
       [MAIL_METHODS.messagesAttachment]: (input) =>
         store.getAttachment(input.message, input.attachmentId),
       [MAIL_METHODS.messagesAct]: (input) => controller.apply(input),
       [MAIL_METHODS.sendSubmit]: (input) => send.submit(input),
       [MAIL_METHODS.sendSubscribeStatus]: (input) => send.statusChanges(input.sendId),
       [MAIL_METHODS.changesSubscribe]: () => watcher.changes,
+      [MAIL_METHODS.identityHistory]: (input) => identities.history(input),
+      [MAIL_METHODS.unsubscribeRun]: (input) => unsubscriber.run(input),
+      [MAIL_METHODS.unsubscribeReportPage]: (input) => unsubscriber.reportPage(input),
     });
   }),
 );

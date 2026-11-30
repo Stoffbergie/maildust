@@ -13,6 +13,7 @@ import * as EngineLayer from "./engine/EngineLayer.ts";
 import { layerHealth } from "./http.ts";
 import * as SendLayer from "./send/SendLayer.ts";
 import * as StoreLayer from "./store/StoreLayer.ts";
+import * as UnsubscribeLayer from "./unsubscribe/UnsubscribeLayer.ts";
 import * as Ws from "./ws.ts";
 
 const layerMailServices = Layer.mergeAll(
@@ -20,6 +21,8 @@ const layerMailServices = Layer.mergeAll(
   SendLayer.layer,
   EngineLayer.layer,
 ).pipe(Layer.provideMerge(StoreLayer.layer));
+
+const layerFeatureServices = UnsubscribeLayer.layer.pipe(Layer.provideMerge(layerMailServices));
 
 const layerHttpServer = Layer.unwrap(
   Effect.gen(function* () {
@@ -38,7 +41,7 @@ const layerRoutes = HttpRouter.serve(Layer.mergeAll(Ws.layer, layerHealth), {
 
 export const layer = (bootstrap: ServerBootstrap | undefined) =>
   layerRoutes.pipe(
-    Layer.provide(layerMailServices),
+    Layer.provide(layerFeatureServices),
     Layer.provide(layerHttpServer),
     Layer.provide(ServerConfig.layer(bootstrap)),
   );

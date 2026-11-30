@@ -13,6 +13,7 @@ import {
   type MessageRef,
   type MessageSummary,
   type ReplyHeaders,
+  type UnsubscribeOffer,
 } from "@mailbridge/contracts";
 import * as DateTime from "effect/DateTime";
 
@@ -33,6 +34,8 @@ export interface FakeMessage {
   readonly html: string;
   readonly text: string;
   readonly attachments: ReadonlyArray<FakeAttachment>;
+  /** What the message offers for unsubscribing, for the senders that are newsletters. */
+  readonly unsubscribe?: UnsubscribeOffer;
 }
 
 export type FakeMailbox = Omit<Mailbox, "unreadCount" | "totalCount">;
@@ -279,6 +282,58 @@ interface MessageDraft {
   readonly extraHtml?: string | undefined;
 }
 
+/** Each fake newsletter offers a different mix, so every unsubscribe method has a message. */
+const NEWSLETTER_OFFERS: Readonly<Record<string, UnsubscribeOffer>> = {
+  "hello@riverside.example": {
+    methods: [
+      { _tag: "oneClick", url: "https://riverside.example/unsubscribe/one-click?u=fake" },
+      {
+        _tag: "email",
+        address: "leave@riverside.example",
+        subject: "unsubscribe",
+        body: "unsubscribe",
+      },
+      {
+        _tag: "page",
+        url: "https://riverside.example/unsubscribe/one-click?u=fake",
+        source: "header",
+      },
+    ],
+    preferred: "oneClick",
+    listKey: "list:news.riverside.example",
+    unsubscribedAt: null,
+  },
+  "orders@juniper.example": {
+    methods: [
+      {
+        _tag: "email",
+        address: "unsubscribe@juniper.example",
+        subject: "Unsubscribe",
+        body: "Please remove me",
+      },
+    ],
+    preferred: "email",
+    listKey: "list:offers.juniper.example",
+    unsubscribedAt: null,
+  },
+  "noreply@utilities.example": {
+    methods: [
+      { _tag: "page", url: "https://utilities.example/email-preferences?u=fake", source: "header" },
+    ],
+    preferred: "page",
+    listKey: "sender:noreply@utilities.example",
+    unsubscribedAt: null,
+  },
+  "itinerary@northwind.example": {
+    methods: [
+      { _tag: "page", url: "https://northwind.example/unsubscribe?u=fake", source: "body" },
+    ],
+    preferred: "page",
+    listKey: "sender:itinerary@northwind.example",
+    unsubscribedAt: null,
+  },
+};
+
 function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
   const key = MessageKey.make(`<fake-${draft.rowId}@mailbridge.example>`);
   const attachments: Array<FakeAttachment> = [];
@@ -332,7 +387,13 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
     html,
     text,
     attachments,
+    ...newsletterOffer(draft.from.address),
   };
+}
+
+function newsletterOffer(address: string): { readonly unsubscribe?: UnsubscribeOffer } {
+  const offer = NEWSLETTER_OFFERS[address];
+  return offer === undefined ? {} : { unsubscribe: offer };
 }
 
 function extraHtmlFor(isInbox: boolean, index: number): string | undefined {

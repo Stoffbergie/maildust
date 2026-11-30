@@ -242,6 +242,7 @@ const make = Effect.gen(function* () {
           isDownloaded: message.bodyDownloaded,
         },
         attachments: message.attachments.map((attachment) => attachment.meta),
+        ...(message.unsubscribe === undefined ? {} : { unsubscribe: message.unsubscribe }),
       };
     }),
     findMessagesByKey: Effect.fn("MailStoreFake.findMessagesByKey")(function* (key) {

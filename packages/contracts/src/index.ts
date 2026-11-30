@@ -8,3 +8,6 @@ export * from "./engine.ts";
 export * from "./errors.ts";
 export * from "./desktop.ts";
 export * from "./rpc.ts";
+export * from "./identity.ts";
+export * from "./unsubscribeOffer.ts";
+export * from "./unsubscribe.ts";

@@ -12,6 +12,7 @@ import {
   MessageKey,
   NonNegativeInt,
 } from "./baseSchemas.ts";
+import { UnsubscribeOffer } from "./unsubscribeOffer.ts";
 
 export const AccountKind = Schema.Literals([
   "imap",
@@ -133,6 +134,8 @@ export const MessageDetail = Schema.Struct({
   replyHeaders: ReplyHeaders,
   body: MessageBody,
   attachments: Schema.Array(AttachmentMeta),
+  /** Present when the message offers a way to unsubscribe from its list. */
+  unsubscribe: Schema.optionalKey(UnsubscribeOffer),
 });
 export type MessageDetail = typeof MessageDetail.Type;
 

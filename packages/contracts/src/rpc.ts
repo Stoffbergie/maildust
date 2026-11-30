@@ -35,6 +35,8 @@ import {
   MessageRef,
 } from "./mail.ts";
 import { SendMessageInput, SendStatus, SubscribeSendStatusInput } from "./send.ts";
+import { IdentityHistory, IdentityHistoryInput } from "./identity.ts";
+import { UnsubscribeInput, UnsubscribeOutcome, UnsubscribeReportPageInput } from "./unsubscribe.ts";
 
 export const MAIL_METHODS = {
   engineGetStatus: "engine.getStatus",
@@ -52,6 +54,9 @@ export const MAIL_METHODS = {
   sendSubmit: "send.submit",
   sendSubscribeStatus: "send.subscribeStatus",
   changesSubscribe: "changes.subscribe",
+  identityHistory: "identity.history",
+  unsubscribeRun: "unsubscribe.run",
+  unsubscribeReportPage: "unsubscribe.reportPage",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -167,6 +172,33 @@ export const ChangesSubscribeRpc = Rpc.make(MAIL_METHODS.changesSubscribe, {
   stream: true,
 });
 
+/**
+ * For each address, which of the user's own addresses have been used with that person, how often
+ * and how recently, and which they write to. Answers from memory, fast enough for every keystroke.
+ */
+export const IdentityHistoryRpc = Rpc.make(MAIL_METHODS.identityHistory, {
+  payload: IdentityHistoryInput,
+  success: IdentityHistory,
+  error: MailStoreUnavailableError,
+});
+
+/**
+ * Unsubscribes from the list a message came from, trying each offered method in turn. Repeating it
+ * for a list already left answers `done` with `alreadyDone` and does nothing.
+ */
+export const UnsubscribeRunRpc = Rpc.make(MAIL_METHODS.unsubscribeRun, {
+  payload: UnsubscribeInput,
+  success: UnsubscribeOutcome,
+  error: Schema.Union([MailStoreUnavailableError, MessageNotFoundError]),
+});
+
+/** Reports how a `runPage` attempt ended, and continues with the next method when it failed. */
+export const UnsubscribeReportPageRpc = Rpc.make(MAIL_METHODS.unsubscribeReportPage, {
+  payload: UnsubscribeReportPageInput,
+  success: UnsubscribeOutcome,
+  error: Schema.Union([MailStoreUnavailableError, MessageNotFoundError]),
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -183,4 +215,7 @@ export const MailRpcGroup = RpcGroup.make(
   SendSubmitRpc,
   SendSubscribeStatusRpc,
   ChangesSubscribeRpc,
+  IdentityHistoryRpc,
+  UnsubscribeRunRpc,
+  UnsubscribeReportPageRpc,
 );

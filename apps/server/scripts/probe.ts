@@ -17,6 +17,7 @@ import {
   type MailChange,
   type MessageSummary,
   type SendStatus,
+  type UnsubscribeOutcome,
 } from "@mailbridge/contracts";
 import { makeSocketUrl } from "@mailbridge/shared/connectionUrl";
 import * as Effect from "effect/Effect";
@@ -432,7 +433,76 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
     );
   }
 
+  yield* exerciseIdentityHistory(client, accounts.value, unified.value.messages);
+  yield* exerciseUnsubscribeOffers(client, unified.value.messages);
+
   return { accounts: accounts.value, inbox, ref, changes, changeFiber };
+});
+
+function percentile(sorted: ReadonlyArray<number>, share: number): number {
+  return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))] ?? 0;
+}
+
+/** Identity history answers for every sender on the first page, fast enough per keystroke. */
+const exerciseIdentityHistory = Effect.fn("probe.exerciseIdentityHistory")(function* (
+  client: MailClient,
+  accounts: ReadonlyArray<{ readonly addresses: ReadonlyArray<string> }>,
+  messages: ReadonlyArray<MessageSummary>,
+) {
+  const senders = [...new Set(messages.map((message) => message.from.address.toLowerCase()))];
+  const first = yield* timed(client[MAIL_METHODS.identityHistory]({ addresses: senders }));
+  const own = new Set(
+    accounts.flatMap((account) => account.addresses.map((address) => address.toLowerCase())),
+  );
+  const withHistory = first.value.correspondents.filter((entry) => entry.identities.length > 0);
+  check(
+    "identity.history answers for every address asked",
+    first.value.correspondents.length === senders.length &&
+      first.value.correspondents.every((entry, index) => entry.address === senders[index]),
+    `${senders.length} senders, ${withHistory.length} with history, first call ${first.ms.toFixed(1)} ms`,
+  );
+  check(
+    "identity.history names only the user's own addresses",
+    withHistory.every((entry) =>
+      entry.identities.every((usage) => usage.sentCount + usage.receivedCount > 0),
+    ) && withHistory.some((entry) => entry.identities.some((usage) => own.has(usage.address))),
+  );
+  const single: Array<number> = [];
+  for (const sender of [...senders, ...senders, ...senders]) {
+    const one = yield* timed(client[MAIL_METHODS.identityHistory]({ addresses: [sender] }));
+    single.push(one.ms);
+  }
+  single.sort((left, right) => left - right);
+  check(
+    "identity.history is fast enough for every keystroke",
+    percentile(single, 0.95) < 10,
+    `one address over the socket: p50 ${percentile(single, 0.5).toFixed(2)} ms, p95 ${percentile(single, 0.95).toFixed(2)} ms, max ${(single.at(-1) ?? 0).toFixed(2)} ms`,
+  );
+});
+
+/** Which unified-inbox messages offer an unsubscribe, read from their detail. Nothing is acted on. */
+const exerciseUnsubscribeOffers = Effect.fn("probe.exerciseUnsubscribeOffers")(function* (
+  client: MailClient,
+  messages: ReadonlyArray<MessageSummary>,
+) {
+  const preferred = new Map<string, number>();
+  let offered = 0;
+  let wellFormed = true;
+  for (const message of messages) {
+    const detail = yield* client[MAIL_METHODS.messagesDetail]({
+      message: { id: message.id, key: message.key, mailboxId: message.mailboxId },
+    }).pipe(Effect.option);
+    if (detail._tag === "None" || detail.value.unsubscribe === undefined) continue;
+    const offer = detail.value.unsubscribe;
+    offered += 1;
+    preferred.set(offer.preferred, (preferred.get(offer.preferred) ?? 0) + 1);
+    wellFormed &&= offer.methods[0]?._tag === offer.preferred && offer.listKey !== "";
+  }
+  check(
+    "messages.detail exposes unsubscribe offers",
+    offered > 0 && wellFormed,
+    `${offered} of ${messages.length} unified rows; preferred ${[...preferred].map(([method, count]) => `${method} ${count}`).join(", ")}`,
+  );
 });
 
 /** Actions and sends that must all be refused, with nothing reaching Mail. */
@@ -648,6 +718,8 @@ const exerciseFakeWrites = Effect.fn("probe.exerciseFakeWrites")(function* (
     noRecipients._tag === "DraftInvalidError" && noRecipients.reason === "noRecipients",
   );
 
+  yield* exerciseFakeUnsubscribe(client);
+
   const unknownSend = yield* client[MAIL_METHODS.sendSubscribeStatus]({
     sendId: SendId.make("unknown"),
   }).pipe(Stream.runDrain, Effect.flip);
@@ -675,6 +747,117 @@ const exerciseFakeWrites = Effect.fn("probe.exerciseFakeWrites")(function* (
   check(
     "changes.subscribe sequence grows by one",
     sequences.slice(1).every((sequence, index) => sequence === (sequences[index] as number) + 1),
+  );
+});
+
+/** Every unsubscribe path the fake mailbox can play without a network: email, page and memory. */
+const exerciseFakeUnsubscribe = Effect.fn("probe.exerciseFakeUnsubscribe")(function* (
+  client: MailClient,
+) {
+  const newsletterRef = Effect.fn("probe.newsletterRef")(function* (sender: string) {
+    const page = yield* client[MAIL_METHODS.messagesSearch]({ query: sender, fields: ["sender"] });
+    const message = page.messages.find((candidate) => candidate.from.address === sender);
+    if (message === undefined) return yield* Effect.die(`No fake newsletter from ${sender}.`);
+    return { id: message.id, key: message.key, mailboxId: message.mailboxId };
+  });
+  const describe = (outcome: UnsubscribeOutcome) =>
+    outcome._tag === "failed" || outcome._tag === "needsYou"
+      ? `${outcome._tag} ${outcome.reason}`
+      : outcome._tag;
+
+  const emailRef = yield* newsletterRef("orders@juniper.example");
+  const byEmail = yield* timed(
+    client[MAIL_METHODS.unsubscribeRun]({ message: emailRef, canRunPage: false }),
+  );
+  check(
+    "unsubscribe.run sends the list's email and is done",
+    byEmail.value._tag === "done" && byEmail.value.method === "email" && !byEmail.value.alreadyDone,
+    `${describe(byEmail.value)}, ${byEmail.ms.toFixed(0)} ms`,
+  );
+  const again = yield* client[MAIL_METHODS.unsubscribeRun]({
+    message: emailRef,
+    canRunPage: false,
+  });
+  check(
+    "unsubscribe.run does not repeat a list already left",
+    again._tag === "done" && again.alreadyDone,
+    describe(again),
+  );
+  const emailDetail = yield* client[MAIL_METHODS.messagesDetail]({ message: emailRef });
+  check(
+    "messages.detail says when the list was left",
+    emailDetail.unsubscribe?.unsubscribedAt !== null &&
+      emailDetail.unsubscribe?.unsubscribedAt !== undefined,
+  );
+
+  const pageRef = yield* newsletterRef("noreply@utilities.example");
+  const fromBrowser = yield* client[MAIL_METHODS.unsubscribeRun]({
+    message: pageRef,
+    canRunPage: false,
+  });
+  check(
+    "unsubscribe.run tells a browser client to open the page",
+    fromBrowser._tag === "needsYou" &&
+      fromBrowser.reason === "openPage" &&
+      fromBrowser.url !== null,
+    describe(fromBrowser),
+  );
+  const fromDesktop = yield* client[MAIL_METHODS.unsubscribeRun]({
+    message: pageRef,
+    canRunPage: true,
+  });
+  check(
+    "unsubscribe.run hands the page to a desktop client with the address to use",
+    fromDesktop._tag === "runPage" && fromDesktop.address.includes("@"),
+    describe(fromDesktop),
+  );
+  if (fromDesktop._tag === "runPage") {
+    const pageFailed = yield* client[MAIL_METHODS.unsubscribeReportPage]({
+      attemptId: fromDesktop.attemptId,
+      result: { _tag: "failed", reason: "pageFailed" },
+    });
+    check(
+      "unsubscribe.reportPage fails when the page failed and nothing is left to try",
+      pageFailed._tag === "failed" && pageFailed.reason === "pageFailed",
+      describe(pageFailed),
+    );
+    const reused = yield* client[MAIL_METHODS.unsubscribeReportPage]({
+      attemptId: fromDesktop.attemptId,
+      result: { _tag: "done" },
+    });
+    check(
+      "unsubscribe.reportPage refuses an attempt already reported",
+      reused._tag === "failed" && reused.reason === "expired",
+      describe(reused),
+    );
+  }
+  const retry = yield* client[MAIL_METHODS.unsubscribeRun]({ message: pageRef, canRunPage: true });
+  if (retry._tag === "runPage") {
+    const needsYou = yield* client[MAIL_METHODS.unsubscribeReportPage]({
+      attemptId: retry.attemptId,
+      result: { _tag: "needsYou", reason: "loginRequired", pageId: "probe-page" },
+    });
+    check(
+      "unsubscribe.reportPage passes a login wall on as needs you",
+      needsYou._tag === "needsYou" && needsYou.reason === "loginRequired",
+      describe(needsYou),
+    );
+  }
+  const finalRun = yield* client[MAIL_METHODS.unsubscribeRun]({
+    message: pageRef,
+    canRunPage: true,
+  });
+  const pageDone =
+    finalRun._tag === "runPage"
+      ? yield* client[MAIL_METHODS.unsubscribeReportPage]({
+          attemptId: finalRun.attemptId,
+          result: { _tag: "done" },
+        })
+      : finalRun;
+  check(
+    "unsubscribe.reportPage records a finished page",
+    pageDone._tag === "done" && pageDone.method === "page",
+    describe(pageDone),
   );
 });
 
