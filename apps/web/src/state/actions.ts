@@ -8,7 +8,6 @@ import {
   type MessageActionOutcome,
   type MessageSummary,
 } from "@mailbridge/contracts";
-import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
@@ -36,7 +35,7 @@ export const controllerProblemAtom = Atom.make<MailControllerUnavailableReason |
 
 interface UndoEntry {
   readonly label: string;
-  readonly run: () => void;
+  readonly run: () => void | Promise<void>;
 }
 
 const MAX_UNDO_STEPS = 20;
@@ -52,7 +51,7 @@ export function setUndo(entry: UndoEntry) {
 }
 
 /** Forgets an undo that no longer applies. */
-export function clearUndo(run: () => void) {
+export function clearUndo(run: UndoEntry["run"]) {
   appAtomRegistry.update(undoStackAtom, (stack) => stack.filter((entry) => entry.run !== run));
 }
 
@@ -107,34 +106,35 @@ function failureTitle(action: MessageAction, count: number): string {
   }
 }
 
-function sendInChunks(
+interface ChunkedResult {
+  /** Mail's answer for each target of the batches that went through, in target order. */
+  readonly outcomes: ReadonlyArray<MessageActionOutcome>;
+  /** Why a batch was refused. The batches after it were not sent. */
+  readonly failure: unknown;
+}
+
+async function sendInChunks(
   action: MessageAction,
   targets: ReadonlyArray<MessageSummary>,
   scopeKey: ScopeKey,
   onProgress: ((done: number, total: number) => void) | undefined,
-) {
-  const chunks: Array<ReadonlyArray<MessageSummary>> = [];
+): Promise<ChunkedResult> {
+  const outcomes: Array<MessageActionOutcome> = [];
   for (let start = 0; start < targets.length; start += MAX_ACTION_MESSAGES) {
-    chunks.push(targets.slice(start, start + MAX_ACTION_MESSAGES));
-  }
-  let done = 0;
-  return runMail(
-    Effect.forEach(chunks, (chunk) =>
+    const chunk = targets.slice(start, start + MAX_ACTION_MESSAGES);
+    const exit = await runMail(
       MailClient.MailClient.use((client) =>
         client[MAIL_METHODS.messagesAct]({
           action,
           messages: chunk.map((message) => refInScope(message, scopeKey)),
         }),
-      ).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            done += chunk.length;
-            onProgress?.(done, targets.length);
-          }),
-        ),
       ),
-    ).pipe(Effect.map((results) => results.flatMap((result) => result.outcomes))),
-  );
+    );
+    if (Exit.isFailure(exit)) return { outcomes, failure: failureOf(exit) };
+    outcomes.push(...exit.value.outcomes);
+    onProgress?.(outcomes.length, targets.length);
+  }
+  return { outcomes, failure: null };
 }
 
 function reportFailure(action: MessageAction, count: number, error: unknown) {
@@ -197,7 +197,7 @@ function offerUndo(
     showToast({ title: label });
     return;
   }
-  const run = () => {
+  const run = async () => {
     clearUndo(run);
     const byHome = new Map<MailboxId, Array<MessageSummary>>();
     for (const entry of movedBack) {
@@ -205,9 +205,11 @@ function offerUndo(
       group.push(entry.now);
       byHome.set(entry.home, group);
     }
-    for (const [mailboxId, group] of byHome) {
-      void actOnMessages({ _tag: "move", mailboxId }, group, { quiet: true });
-    }
+    await Promise.all(
+      [...byHome].map(([mailboxId, group]) =>
+        actOnMessages({ _tag: "move", mailboxId }, group, { quiet: true }),
+      ),
+    );
   };
   setUndo({ label, run });
   showToast({ title: label, action: { label: "Undo", run }, id: "undo" });
@@ -262,41 +264,51 @@ function putBack(leftBehind: ReadonlyArray<LeftBehind>) {
  */
 export async function actOnMessages(
   action: MessageAction,
-  targets: ReadonlyArray<MessageSummary>,
+  allTargets: ReadonlyArray<MessageSummary>,
   options: {
     readonly quiet?: boolean;
     readonly label?: string;
     /** Called after each batch Mail finishes, for a long action to show how far it is. */
     readonly onProgress?: (done: number, total: number) => void;
+    /** The place or mailbox the messages were seen in, when it is not the one on screen. */
+    readonly scopeKey?: ScopeKey;
   } = {},
 ): Promise<void> {
-  if (targets.length === 0) return;
+  if (allTargets.length === 0) return;
   const id = nextPendingId++;
-  const destination = targets[0] === undefined ? null : resolveDestination(action, targets[0]);
+  const firstTarget = allTargets[0];
+  const destination = firstTarget === undefined ? null : resolveDestination(action, firstTarget);
   const entry: PendingAction = {
     id,
     action,
-    targets,
-    targetIds: new Set(targets.map((target) => target.id)),
+    targets: allTargets,
+    targetIds: new Set(allTargets.map((target) => target.id)),
     destination,
     confirmedAt: null,
   };
   addPending(entry);
-  const scopeKey = appAtomRegistry.get(currentScopeAtom);
-  const exit = await sendInChunks(action, targets, scopeKey, options.onProgress);
-  if (Exit.isFailure(exit)) {
+  const scopeKey = options.scopeKey ?? appAtomRegistry.get(currentScopeAtom);
+  const { outcomes, failure } = await sendInChunks(
+    action,
+    allTargets,
+    scopeKey,
+    options.onProgress,
+  );
+  if (failure !== null) {
+    reportFailure(action, allTargets.length - outcomes.length, failure);
+  }
+  if (outcomes.length === 0) {
     replacePending(id, null);
-    reportFailure(action, targets.length, failureOf(exit));
     return;
   }
-  const outcomes = exit.value;
+  const targets = allTargets.slice(0, outcomes.length);
   const appliedIds = new Set<string>();
   const failedReasons: Array<string> = [];
   for (const outcome of outcomes) {
     if (outcome._tag === "applied") appliedIds.add(outcome.ref.id);
     else failedReasons.push(outcome.reason);
   }
-  appAtomRegistry.set(controllerProblemAtom, null);
+  if (failure === null) appAtomRegistry.set(controllerProblemAtom, null);
   if (appliedIds.size === 0) {
     replacePending(id, null);
   } else {
@@ -340,9 +352,15 @@ export async function actOnMessages(
   if (!options.quiet) offerUndo(action, targets, outcomes, scopeKey, options.label);
 }
 
+let undoInProgress: Promise<void> = Promise.resolve();
+
+/**
+ * Takes back the newest step. A step that moves mail back finishes before the one before it
+ * starts, so two steps that touched the same message never cross.
+ */
 export function undoLastAction() {
   const last = appAtomRegistry.get(undoStackAtom).at(-1);
   if (last === undefined) return;
   clearUndo(last.run);
-  last.run();
+  undoInProgress = undoInProgress.then(() => last.run()).catch(() => undefined);
 }

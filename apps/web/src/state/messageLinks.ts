@@ -1,12 +1,22 @@
-import { MAIL_METHODS, type ConversationSummary, type MessageSummary } from "@mailbridge/contracts";
+import {
+  MAIL_METHODS,
+  type ConversationSummary,
+  type MessageId,
+  type MessageSummary,
+} from "@mailbridge/contracts";
 import * as Exit from "effect/Exit";
+import { Atom } from "effect/reactivity";
 
 import { showToast } from "../lib/toasts";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
 import { openLatestDetail } from "./openMessage";
 import { refOf } from "./scopes";
 import { openConversation } from "./selection";
+
+/** The message the last followed link pointed at, which opens unfolded wherever it sits. */
+export const linkedMessageAtom = Atom.make<MessageId | null>(null).pipe(Atom.keepAlive);
 
 export function canCopyMessageLink(): boolean {
   return window.mailbridgeDesktop !== undefined && openLatestDetail() !== null;
@@ -68,6 +78,7 @@ export function startFollowingMessageLinks(): () => void {
         });
         return;
       }
+      appAtomRegistry.set(linkedMessageAtom, exit.value.summary.id);
       openConversation(rowFor(exit.value.summary));
     });
   });

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import hankenLatinExtended from "@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-ext-wght-normal.woff2?inline";
 import hankenLatin from "@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2?inline";
 import type { MessageBody as MessageBodyContent, ParcelTracking } from "@mailbridge/contracts";
+import type { MessageRefKey } from "~/state/scopes";
 import { CloudDownloadIcon, EllipsisIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
@@ -128,13 +129,14 @@ export function HtmlFrame({
   html,
   foldQuotes = true,
   parcels = NO_PARCELS,
-  inReader = false,
+  quoteAs,
 }: {
   readonly html: string;
   readonly foldQuotes?: boolean;
   readonly parcels?: ReadonlyArray<ParcelTracking>;
   /** A message in the reader: its selection can be quoted and its keys reach the app. */
-  readonly inReader?: boolean;
+  /** The message this is, in the reader: text selected in it can be quoted in a reply to it. */
+  readonly quoteAs?: MessageRefKey | undefined;
 }) {
   const scheme = useAtomValue(colorSchemeAtom);
   const designed = DESIGNED_MARKERS.test(html);
@@ -182,7 +184,10 @@ export function HtmlFrame({
     };
     frameDocumentNode.addEventListener("click", openLink);
     frameDocumentNode.addEventListener("auxclick", openLink);
-    const stopWatching = inReader ? watchQuoteSelection(frameDocumentNode) : () => undefined;
+    const inReader = quoteAs !== undefined;
+    const stopWatching = inReader
+      ? watchQuoteSelection(frameDocumentNode, quoteAs)
+      : () => undefined;
     const showLink = (event: MouseEvent) => {
       setHoveredLink(linkAt(event.target)?.getAttribute("href") ?? null);
     };
@@ -212,7 +217,7 @@ export function HtmlFrame({
       frameDocumentNode.removeEventListener("click", openLink);
       frameDocumentNode.removeEventListener("auxclick", openLink);
     };
-  }, [content, frameRef, quotesShownNow, parcels, inReader]);
+  }, [content, frameRef, quotesShownNow, parcels, quoteAs]);
 
   useLayoutEffect(() => {
     quotesShownNow.current = quotesShown;
@@ -380,17 +385,19 @@ function TextBlocks({
 function PlainText({
   text,
   parcels,
+  quoteAs,
 }: {
   readonly text: string;
   readonly parcels: ReadonlyArray<ParcelTracking>;
+  readonly quoteAs: MessageRefKey;
 }) {
   const { own, quoted } = splitQuoted(text);
   const [shown, setShown] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (container.current === null) return;
-    return watchPlainTextSelection(container.current);
-  }, [container]);
+    return watchPlainTextSelection(container.current, quoteAs);
+  }, [container, quoteAs]);
   return (
     <div
       ref={container}
@@ -412,8 +419,11 @@ export function MessageBody({
   body,
   parcels = NO_PARCELS,
   plain = false,
+  message,
 }: {
   readonly body: MessageBodyContent;
+  /** The message the body belongs to. */
+  readonly message: MessageRefKey;
   readonly parcels?: ReadonlyArray<ParcelTracking> | undefined;
   /** Clean reading: the mail as plain text in the app's own type, whatever its design. */
   readonly plain?: boolean;
@@ -428,13 +438,13 @@ export function MessageBody({
   }
   if (plain) {
     const text = body.text ?? (body.html === null ? "" : htmlToText(body.html));
-    if (text.trim() !== "") return <PlainText text={text} parcels={parcels} />;
+    if (text.trim() !== "") return <PlainText text={text} parcels={parcels} quoteAs={message} />;
   }
   if (body.html !== null && body.html.trim() !== "") {
-    return <HtmlFrame html={body.html} parcels={parcels} inReader />;
+    return <HtmlFrame html={body.html} parcels={parcels} quoteAs={message} />;
   }
   if (body.text !== null && body.text.trim() !== "") {
-    return <PlainText text={body.text} parcels={parcels} />;
+    return <PlainText text={body.text} parcels={parcels} quoteAs={message} />;
   }
   return (
     <p className="text-body text-secondary" data-body="empty">

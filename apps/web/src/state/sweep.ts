@@ -70,7 +70,7 @@ export async function sweepOpenSender() {
   const { messages, conversations } = found.value;
   if (messages.length === 0) return;
   const targets = messages.map((ref) => asSummary(ref, detail.summary));
-  stepPastRows(conversationsIn(new Set(messages.map((ref) => ref.id))));
+  stepPastRows(conversationsIn(new Set(messages.map((ref) => ref.id))), "app");
   const label = `Archived ${pluralize(conversations, "conversation")} from ${sender}`;
   const large = messages.length > MAX_ACTION_MESSAGES;
   if (large) {

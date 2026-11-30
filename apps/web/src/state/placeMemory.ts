@@ -41,17 +41,29 @@ function latest<A>(entries: ReadonlyArray<readonly [string, A]>): Record<string,
   return Object.fromEntries(entries.slice(-MAX_REMEMBERED));
 }
 
-const timers = new Map<string, ReturnType<typeof setTimeout>>();
+interface PendingWrite {
+  readonly timer: ReturnType<typeof setTimeout>;
+  readonly value: () => unknown;
+}
+
+const pendingWrites = new Map<string, PendingWrite>();
 
 function writeSoon(key: string, value: () => unknown) {
-  clearTimeout(timers.get(key));
-  timers.set(
-    key,
-    setTimeout(() => {
-      timers.delete(key);
-      writeUiState(key, value());
-    }, WRITE_DELAY_MILLIS),
-  );
+  clearTimeout(pendingWrites.get(key)?.timer);
+  const timer = setTimeout(() => {
+    pendingWrites.delete(key);
+    writeUiState(key, value());
+  }, WRITE_DELAY_MILLIS);
+  pendingWrites.set(key, { timer, value });
+}
+
+/** Writes what is still waiting, as the window goes away. */
+function writeNow() {
+  for (const [key, pending] of pendingWrites) {
+    clearTimeout(pending.timer);
+    writeUiState(key, pending.value());
+  }
+  pendingWrites.clear();
 }
 
 /** Where a place's list was scrolled to when it was last on screen, if it was. */
@@ -95,7 +107,9 @@ export function startPlaceMemory(): () => void {
     lastFocus = selection.focusByList;
     writeSoon(OPEN_KEY, () => latest([...lastFocus].filter(([listKey]) => isPlaceList(listKey))));
   });
+  window.addEventListener("pagehide", writeNow);
   return () => {
+    window.removeEventListener("pagehide", writeNow);
     stopPlace();
     stopFocus();
   };

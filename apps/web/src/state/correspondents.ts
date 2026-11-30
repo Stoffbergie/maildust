@@ -16,6 +16,7 @@ import { runMail } from "../rpc/runtime";
 
 const known = new Map<string, CorrespondentHistory>();
 const asked = new Set<string>();
+const arriving = new Map<string, Promise<void>>();
 
 /** Bumped whenever a correspondent's history arrives, so drafts that read it draw again. */
 const correspondentsVersionAtom = Atom.make(0).pipe(Atom.keepAlive);
@@ -24,26 +25,43 @@ function normalise(address: string): string {
   return address.trim().toLowerCase();
 }
 
-async function load(addresses: ReadonlyArray<string>) {
-  const missing = [...new Set(addresses.map(normalise))].filter(
-    (address) => isValidAddress(address) && !asked.has(address),
+async function loadBatch(batch: ReadonlyArray<string>) {
+  const exit = await runMail(
+    MailClient.MailClient.use((client) =>
+      client[MAIL_METHODS.identityHistory]({ addresses: batch }),
+    ),
   );
-  if (missing.length === 0) return;
+  for (const address of batch) arriving.delete(address);
+  if (Exit.isFailure(exit)) {
+    for (const address of batch) asked.delete(address);
+    return;
+  }
+  for (const entry of exit.value.correspondents) known.set(normalise(entry.address), entry);
+  appAtomRegistry.update(correspondentsVersionAtom, (version) => version + 1);
+}
+
+/** Asks for the history of the addresses not asked about yet, and waits for all of them. */
+async function load(addresses: ReadonlyArray<string>) {
+  const wanted = [...new Set(addresses.map(normalise))].filter(isValidAddress);
+  const missing = wanted.filter((address) => !asked.has(address));
   for (const address of missing) asked.add(address);
   for (let start = 0; start < missing.length; start += MAX_IDENTITY_HISTORY_ADDRESSES) {
     const batch = missing.slice(start, start + MAX_IDENTITY_HISTORY_ADDRESSES);
-    const exit = await runMail(
-      MailClient.MailClient.use((client) =>
-        client[MAIL_METHODS.identityHistory]({ addresses: batch }),
-      ),
-    );
-    if (Exit.isFailure(exit)) {
-      for (const address of batch) asked.delete(address);
-      continue;
-    }
-    for (const entry of exit.value.correspondents) known.set(normalise(entry.address), entry);
-    appAtomRegistry.update(correspondentsVersionAtom, (version) => version + 1);
+    const loading = loadBatch(batch);
+    for (const address of batch) arriving.set(address, loading);
   }
+  await Promise.all(wanted.map((address) => arriving.get(address)));
+}
+
+/**
+ * The history of these people once the store has answered for every one of them, for a check
+ * that must not run on half an answer.
+ */
+export async function loadCorrespondents(
+  addresses: ReadonlyArray<Address>,
+): Promise<ReadonlyArray<CorrespondentHistory>> {
+  await load(addresses.map((address) => address.address));
+  return correspondentsFor(addresses, appAtomRegistry.get(correspondentsVersionAtom));
 }
 
 /**

@@ -43,8 +43,8 @@ import { clearUndo, controllerProblemAtom, setUndo } from "./actions";
 import { failureOf } from "./loadable";
 import { accounts } from "./mailData";
 import { fetchAttachment } from "./reader";
-import { currentScopeAtom, locationOf, refOf } from "./scopes";
-import { actOnRows, resolvedSelectionAtom } from "./selection";
+import { type ScopeKey, currentScopeAtom, locationOf, refOf } from "./scopes";
+import { actOnRows } from "./selection";
 import { signatureFor } from "./signatures";
 
 export interface ComposeAttachment {
@@ -87,6 +87,8 @@ export interface ComposeDraft {
   readonly conversationId: ConversationId | null;
   /** That conversation's list row when the reply began. */
   readonly conversationRow: ConversationSummary | null;
+  /** The place or mailbox that row was seen in, so archiving it later acts on the same copy. */
+  readonly conversationScope?: ScopeKey;
   readonly accountId: AccountId | null;
   readonly fromAddress: string | null;
   readonly to: ReadonlyArray<Address>;
@@ -107,7 +109,8 @@ export interface ComposeDraft {
   /** Set once the user picks who it is from, so the app stops choosing for them. */
   readonly fromChosen?: boolean;
   /** Archive the conversation once Mail has the reply: send and done as one action. */
-  readonly archiveOnSend?: boolean /** Set once a greeting was put in, so it is never put in twice. */;
+  readonly archiveOnSend?: boolean;
+  /** Set once a greeting was put in, so it is never put in twice. */
   readonly greeted?: boolean;
 }
 
@@ -138,7 +141,7 @@ const SEND_FAILURE_MESSAGES: Record<SendFailureReason, string> = {
 const MAY_HAVE_SENT_MESSAGE =
   "This message may already have gone out. Check Sent in Mail before writing it again.";
 
-function readDraft(id: string): ComposeDraft | undefined {
+export function readDraft(id: string): ComposeDraft | undefined {
   return appAtomRegistry.get(draftsAtom).find((draft) => draft.id === id);
 }
 
@@ -148,7 +151,10 @@ export function updateDraft(id: string, patch: Partial<ComposeDraft>) {
   );
 }
 
-function updateDraftWith(id: string, change: (draft: ComposeDraft) => Partial<ComposeDraft>) {
+export function updateDraftWith(
+  id: string,
+  change: (draft: ComposeDraft) => Partial<ComposeDraft>,
+) {
   appAtomRegistry.update(draftsAtom, (current) =>
     current.map((draft) => (draft.id === id ? { ...draft, ...change(draft) } : draft)),
   );
@@ -329,8 +335,14 @@ export function startNewMessage() {
   openDraft(blankDraft());
 }
 
+/** Shows a draft in the composer. One waiting in its undo window is taken back out first. */
 export function reopenDraft(id: string) {
-  if (readDraft(id) === undefined) return;
+  const draft = readDraft(id);
+  if (draft === undefined) return;
+  if (draft.status._tag === "scheduled") {
+    undoSend(id);
+    return;
+  }
   showInComposer(id);
 }
 
@@ -365,6 +377,7 @@ export function discardDraft(id: string) {
 }
 
 function isEmpty(draft: ComposeDraft): boolean {
+  if (draft.pendingAttachments > 0) return false;
   if (draft.kind !== "new") {
     return draft.text.trim() === "" && draft.attachments.length === 0 && draft.kind !== "forward";
   }
@@ -493,9 +506,12 @@ export function startReply(
       ? withoutAddresses(detail.to, own)
       : withoutAddresses([...replyTargets, ...detail.to], own);
     cc = withoutAddresses(detail.cc, [...own, ...to.map((address) => address.address)]);
-    if (to.length === 0 && !sentByMe) to = replyTargets;
+    if (to.length === 0 && cc.length > 0) {
+      to = cc;
+      cc = [];
+    }
   }
-  if (kind === "reply" && to.length === 0 && !sentByMe) to = replyTargets;
+  if (to.length === 0 && kind !== "forward") to = sentByMe ? detail.to : replyTargets;
   const messageId = detail.replyHeaders.messageId;
   const references = [...detail.replyHeaders.references];
   if (messageId !== null && !references.includes(messageId)) references.push(messageId);
@@ -504,6 +520,7 @@ export function startReply(
     kind,
     conversationId: summary.conversationId,
     conversationRow: row,
+    conversationScope: appAtomRegistry.get(currentScopeAtom),
     accountId: sender?.accountId ?? null,
     fromAddress: sender?.fromAddress ?? null,
     to,
@@ -693,12 +710,15 @@ function applySendStatus(draftId: string, status: SendStatus) {
       updateDraft(draftId, { status: { _tag: "sending", sendId: status.sendId, state } });
       return;
     case "accepted":
+      archiveAfterSend(draftId);
       finishAccepted(draftId, status.sendId);
       return;
     case "delivered":
+      archiveAfterSend(draftId);
       finishDelivered(draftId);
       return;
     case "unconfirmed":
+      archiveAfterSend(draftId);
       finishUnconfirmed(draftId);
       return;
     case "failed":
@@ -865,16 +885,21 @@ async function handToMail(draftId: string, sendId: SendId) {
     return;
   }
   applySendStatus(draftId, exit.value);
-  archiveAfterSend(draft);
   if (!isSettled(draftId)) void followSend(draftId, sendId);
 }
 
-/** Send and done: once Mail has the reply, its conversation is archived too. */
-function archiveAfterSend(draft: ComposeDraft) {
-  if (draft.archiveOnSend !== true || draft.conversationRow === null) return;
-  const { rows } = appAtomRegistry.get(resolvedSelectionAtom);
-  const current = rows.find((row) => row.conversationId === draft.conversationId);
-  actOnRows({ _tag: "archive" }, [current ?? draft.conversationRow]);
+/**
+ * Send and done: once Mail has taken the reply, the conversation it answered is archived too, as
+ * it was when the reply began. It happens once, however often the send reports in.
+ */
+function archiveAfterSend(draftId: string) {
+  const draft = readDraft(draftId);
+  if (draft === undefined || draft.archiveOnSend !== true || draft.conversationRow === null) return;
+  updateDraft(draftId, { archiveOnSend: false });
+  actOnRows({ _tag: "archive" }, [draft.conversationRow], {
+    openNextAs: "app",
+    ...(draft.conversationScope === undefined ? {} : { scopeKey: draft.conversationScope }),
+  });
 }
 
 /** Copies a draft that may have gone out into a new one, after the user checked Sent. */

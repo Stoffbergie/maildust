@@ -304,14 +304,15 @@ async function refreshTailRows(listKey: ListKey, change: Extract<MailChange, { _
   const source = listSourceFromKey(listKey);
   const replacements = new Map<string, MessageSummary>();
   const leftScope = new Set<string>();
-  for (const result of exit.value) {
-    if (result._tag === "None") continue;
+  exit.value.forEach((result, index) => {
+    const asked = stale[index];
+    if (asked === undefined || result._tag === "None") return;
     if (belongsToScope(result.value, source.scopeKey)) {
-      replacements.set(result.value.id, result.value);
+      replacements.set(asked.id, result.value);
     } else {
-      leftScope.add(result.value.id);
+      leftScope.add(asked.id);
     }
-  }
+  });
   const current = readState(listKey);
   const rows: Array<ConversationSummary> = [];
   for (const row of current.rows) {

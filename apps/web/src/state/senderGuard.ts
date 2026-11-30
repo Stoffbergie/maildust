@@ -12,8 +12,17 @@ export interface SenderGuard {
   readonly history: ReadonlyArray<CorrespondentHistory>;
 }
 
-function recipientsOf(draft: ComposeDraft): ReadonlyArray<Address> {
+export function guardedRecipients(draft: ComposeDraft): ReadonlyArray<Address> {
   return [...draft.to, ...draft.cc];
+}
+
+/** Whether a draft's From fits what the user has used with its recipients before. */
+export function senderVerdict(
+  draft: ComposeDraft,
+  history: ReadonlyArray<CorrespondentHistory>,
+): IdentityVerdict | null {
+  if (draft.fromAddress === null || guardedRecipients(draft).length === 0) return null;
+  return identityVerdict({ fromAddress: draft.fromAddress, to: draft.to, cc: draft.cc }, history);
 }
 
 function sendsFrom(everyAccount: ReadonlyArray<Account>, accountId: string, address: string) {
@@ -30,12 +39,9 @@ function sendsFrom(everyAccount: ReadonlyArray<Account>, accountId: string, addr
  * the user has never used with them, and only then.
  */
 export function useSenderGuard(draft: ComposeDraft): SenderGuard {
-  const history = useCorrespondents(recipientsOf(draft));
+  const history = useCorrespondents(guardedRecipients(draft));
   const everyAccount = useAtomValue(accounts.atom).value ?? [];
-  const verdict =
-    draft.fromAddress === null || recipientsOf(draft).length === 0
-      ? null
-      : identityVerdict({ fromAddress: draft.fromAddress, to: draft.to, cc: draft.cc }, history);
+  const verdict = senderVerdict(draft, history);
   const suggested = verdict?.suggested ?? null;
   const canSuggest =
     draft.kind === "new" &&

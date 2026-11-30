@@ -12,14 +12,16 @@ import {
   addFilesToDraft,
   composerFocusAtom,
   draftProblem,
+  readDraft,
   removeAttachment,
   sendDraft,
   updateDraft,
 } from "~/state/compose";
+import { loadCorrespondents } from "~/state/correspondents";
 import { useGreeting } from "~/state/greeting";
 import { attachLatest } from "~/state/latestFiles";
 import { concernsBeforeSend } from "~/state/preSend";
-import { useSenderGuard } from "~/state/senderGuard";
+import { guardedRecipients, senderVerdict, useSenderGuard } from "~/state/senderGuard";
 import { useUsualCompanions } from "~/state/usualCompanions";
 import { takeTypeAhead } from "~/state/typeAhead";
 import { fromPickerAtom, setFromPicker } from "~/state/ui";
@@ -179,13 +181,18 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
   const pickerOpen = useAtomValue(fromPickerAtom) === draft.id;
   const draftId = draft.id;
 
-  function send(options: { readonly archive: boolean } = { archive: false }) {
+  async function send(options: { readonly archive: boolean } = { archive: false }) {
     setAttempted(true);
-    if (draftProblem(draft) !== null) return;
-    if (shownConcerns === null) {
-      const found = concernsBeforeSend(draft, guard.history, guard.verdict);
+    const asked = readDraft(draftId);
+    if (asked === undefined || draftProblem(asked) !== null) return;
+    const alreadyWarned = concerns !== null && concerns.forDraft === asked;
+    if (!alreadyWarned) {
+      const history = await loadCorrespondents(guardedRecipients(asked));
+      const checked = readDraft(draftId);
+      if (checked === undefined || draftProblem(checked) !== null) return;
+      const found = concernsBeforeSend(checked, history, senderVerdict(checked, history));
       if (found.length > 0) {
-        setConcerns({ forDraft: draft, list: found });
+        setConcerns({ forDraft: checked, list: found });
         return;
       }
     }
@@ -223,7 +230,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         handleKeyDown: (_view, event) => {
           if (isSendShortcut(event)) {
             event.preventDefault();
-            latestSend.current({ archive: event.shiftKey });
+            void latestSend.current({ archive: event.shiftKey });
             return true;
           }
           if (isLinkShortcut(event)) {
@@ -274,7 +281,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         if (event.defaultPrevented) return;
         if (isSendShortcut(event)) {
           event.preventDefault();
-          send({ archive: event.shiftKey });
+          void send({ archive: event.shiftKey });
           return;
         }
         const latest = isLatestFileShortcut(event);

@@ -1,8 +1,13 @@
-import type { ConversationSummary, MessageDetail, ReplyKind } from "@mailbridge/contracts";
+import type {
+  ConversationSummary,
+  MessageDetail,
+  MessageRef,
+  ReplyKind,
+} from "@mailbridge/contracts";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 
-import { selectedQuote } from "./components/reader/quoteSelection";
+import { type QuoteSelection, selectedQuote } from "./components/reader/quoteSelection";
 import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { undoLastAction } from "./state/actions";
@@ -30,7 +35,7 @@ import {
 import { openMessageHasHtml, togglePlainReading } from "./state/messageView";
 import { sweepOpenSender } from "./state/sweep";
 import { openMessageOffersUnsubscribe, unsubscribeFromOpen } from "./state/unsubscribe";
-import { PLACE_NAMES } from "./state/scopes";
+import { PLACE_NAMES, messageRefFromKey } from "./state/scopes";
 import { startSearch } from "./state/search";
 import {
   acknowledgeOpenConversation,
@@ -79,15 +84,30 @@ function singleTarget(): ConversationSummary | null {
   return rows.length === 1 ? (rows[0] ?? null) : null;
 }
 
-async function latestDetail(row: ConversationSummary): Promise<MessageDetail | null> {
+async function messageDetail(message: MessageRef): Promise<MessageDetail | null> {
   const result = await Effect.runPromiseExit(
-    AtomRegistry.getResult(appAtomRegistry, detailAtomFor(row.latest)),
+    AtomRegistry.getResult(appAtomRegistry, detailAtomFor(message)),
   );
   return result._tag === "Success" ? result.value : null;
 }
 
-/** Opens the composer to answer the open conversation in this way. */
-export function replyToFocused(kind: ReplyKind) {
+/** The message a selection was made in, when it belongs to this conversation. */
+async function quotedDetail(
+  row: ConversationSummary,
+  selection: QuoteSelection | null,
+): Promise<MessageDetail | null> {
+  if (selection === null) return null;
+  const detail = await messageDetail(messageRefFromKey(selection.message));
+  if (detail === null || detail.summary.conversationId !== row.conversationId) return null;
+  return detail;
+}
+
+/**
+ * Opens the composer to answer the open conversation. A reply asked for from the keyboard goes
+ * to everyone who was on the message; `asAsked` keeps a reply to the sender alone, for the Reply
+ * button. Text selected in one of its messages is quoted alone, as a reply to that message.
+ */
+export function replyToFocused(kind: ReplyKind, how: "thoughtful" | "asAsked" = "thoughtful") {
   const row = singleTarget();
   if (row === null) {
     takeTypeAhead();
@@ -95,12 +115,14 @@ export function replyToFocused(kind: ReplyKind) {
   }
   acknowledgeOpenConversation();
   const selection = selectedQuote();
-  void latestDetail(row).then((detail) => {
+  void quotedDetail(row, selection).then(async (quoted) => {
+    const detail = quoted ?? (await messageDetail(row.latest));
     if (detail === null) {
       takeTypeAhead();
       return;
     }
-    startReply(thoughtfulReplyKind(kind, detail), detail, row, selection);
+    const replyKind = how === "asAsked" ? kind : thoughtfulReplyKind(kind, detail);
+    startReply(replyKind, detail, row, quoted === null ? null : (selection?.text ?? null));
   });
 }
 

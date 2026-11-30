@@ -88,11 +88,24 @@ function MoreMenu({ disabled }: { readonly disabled: boolean }) {
  * The top line of the message pane: what to do with the conversation on the left, how to answer
  * it on the right. With several conversations picked, the left side acts on all of them.
  */
-function Actions({ row }: { readonly row: ConversationSummary | null }) {
+function Actions({
+  row,
+  settling,
+}: {
+  readonly row: ConversationSummary | null;
+  /**
+   * True while the pane still shows the conversation before the one just chosen. A click then
+   * would land on a conversation the pane is not showing yet, so it does nothing.
+   */
+  readonly settling: boolean;
+}) {
   const picked = useAtomValue(resolvedSelectionAtom).picked.size;
   useAtomValue(openConversationAtom);
   const targets = row === null && picked === 0 ? [] : targetRows();
   const none = targets.length === 0;
+  const onceShown = (run: () => void) => () => {
+    if (!settling) run();
+  };
   const flagged = targets.length > 0 && targets.every((target) => target.isFlagged);
   const unread = targets.some((target) => target.unreadCount > 0);
   const canAnswer = targets.length === 1;
@@ -101,19 +114,31 @@ function Actions({ row }: { readonly row: ConversationSummary | null }) {
       className="app-drag flex h-topline shrink-0 items-center gap-0.5 px-actions pt-topline-pad"
       data-reader-actions=""
     >
-      <IconButton label="Archive" disabled={none} onClick={() => actOnRows({ _tag: "archive" })}>
+      <IconButton
+        label="Archive"
+        disabled={none}
+        onClick={onceShown(() => actOnRows({ _tag: "archive" }))}
+      >
         <ArchiveIcon {...ICON} />
       </IconButton>
-      <IconButton label="Delete" disabled={none} onClick={() => actOnRows({ _tag: "trash" })}>
+      <IconButton
+        label="Delete"
+        disabled={none}
+        onClick={onceShown(() => actOnRows({ _tag: "trash" }))}
+      >
         <Trash2Icon {...ICON} />
       </IconButton>
-      <IconButton label={flagged ? "Unflag" : "Flag"} disabled={none} onClick={toggleFlagOnRows}>
+      <IconButton
+        label={flagged ? "Unflag" : "Flag"}
+        disabled={none}
+        onClick={onceShown(toggleFlagOnRows)}
+      >
         <FlagIcon {...ICON} className={flagged ? "fill-amber text-amber" : undefined} />
       </IconButton>
       <IconButton
         label={unread ? "Mark read" : "Mark unread"}
         disabled={none}
-        onClick={toggleReadOnRows}
+        onClick={onceShown(toggleReadOnRows)}
       >
         {unread ? <MailOpenIcon {...ICON} /> : <MailIcon {...ICON} />}
       </IconButton>
@@ -128,18 +153,22 @@ function Actions({ row }: { readonly row: ConversationSummary | null }) {
         label="Reply"
         primary
         disabled={!canAnswer}
-        onClick={() => replyToFocused("reply")}
+        onClick={onceShown(() => replyToFocused("reply", "asAsked"))}
       >
         <ReplyIcon {...ICON} />
       </IconButton>
       <IconButton
         label="Reply all"
         disabled={!canAnswer}
-        onClick={() => replyToFocused("replyAll")}
+        onClick={onceShown(() => replyToFocused("replyAll"))}
       >
         <ReplyAllIcon {...ICON} />
       </IconButton>
-      <IconButton label="Forward" disabled={!canAnswer} onClick={() => replyToFocused("forward")}>
+      <IconButton
+        label="Forward"
+        disabled={!canAnswer}
+        onClick={onceShown(() => replyToFocused("forward"))}
+      >
         <ForwardIcon {...ICON} />
       </IconButton>
     </div>
@@ -206,7 +235,7 @@ export function ReaderPane() {
       className="relative flex h-full min-w-0 flex-1 flex-col"
       data-reader={empty ? "empty" : "open"}
     >
-      <Actions row={showing} />
+      <Actions row={showing} settling={requested !== null && shown !== requested} />
       <div
         key={showing?.conversationId ?? "empty"}
         className="min-h-0 flex-1 overflow-y-auto px-reader pt-2.5 pb-6"

@@ -14,7 +14,8 @@ import { accountNamesAtom, ownAddressesAtom } from "~/state/places";
 import { applyPendingToSummary, pendingActionsAtom } from "~/state/pending";
 import { conversationFamily, detailAtomFor } from "~/state/reader";
 import { plainReadingAtom } from "~/state/messageView";
-import { refOf } from "~/state/scopes";
+import { linkedMessageAtom } from "~/state/messageLinks";
+import { messageRefKey, refOf } from "~/state/scopes";
 import { openConversationAtom } from "~/state/selection";
 
 import { ExactTime } from "../ExactTime";
@@ -149,7 +150,12 @@ function OpenMessage({
       ) : (
         <>
           <QuickActionChips detail={loaded} />
-          <MessageBody body={loaded.body} parcels={loaded.parcels} plain={plain} />
+          <MessageBody
+            body={loaded.body}
+            parcels={loaded.parcels}
+            plain={plain}
+            message={messageRefKey(refOf(summary))}
+          />
           <Attachments message={refOf(loaded.summary)} attachments={loaded.attachments} />
         </>
       )}
@@ -221,6 +227,7 @@ export function Conversation({
     .map((message) => applyPendingToSummary(message, pending, loadedAt))
     .toSorted((left, right) => (left.receivedAt < right.receivedAt ? -1 : 1));
   const newest = messages.at(-1) ?? focus;
+  const linkedMessage = useAtomValue(linkedMessageAtom);
   const accountName = everyAccount.length > 1 ? (names.get(focus.accountId) ?? null) : null;
 
   function wasUnread(message: MessageSummary): boolean {
@@ -230,7 +237,7 @@ export function Conversation({
   function isOpen(message: MessageSummary): boolean {
     const choice = toggled.get(message.id);
     if (choice !== undefined) return choice;
-    return message.id === newest.id || wasUnread(message);
+    return message.id === newest.id || message.id === linkedMessage || wasUnread(message);
   }
 
   const firstUnread = messages.find(wasUnread) ?? null;

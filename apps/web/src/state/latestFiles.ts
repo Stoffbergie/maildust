@@ -2,8 +2,7 @@ import type { DesktopLocalFileResult } from "@mailbridge/contracts";
 
 import { showToast } from "../lib/toasts";
 import { formatFileSize, randomId } from "../lib/utils";
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { draftsAtom, updateDraft } from "./compose";
+import { updateDraftWith } from "./compose";
 
 export type LatestFileKind = "screenshot" | "download";
 
@@ -26,7 +25,11 @@ function read(kind: LatestFileKind): Promise<DesktopLocalFileResult> | null {
 export async function attachLatest(draftId: string, kind: LatestFileKind) {
   const reading = read(kind);
   if (reading === null) return;
-  const result = await reading;
+  updateDraftWith(draftId, (draft) => ({ pendingAttachments: draft.pendingAttachments + 1 }));
+  const result = await reading.catch((): DesktopLocalFileResult => ({ _tag: "notFound" }));
+  updateDraftWith(draftId, (draft) => ({
+    pendingAttachments: Math.max(0, draft.pendingAttachments - 1),
+  }));
   if (result._tag === "notFound") {
     showToast({ title: NOT_FOUND[kind] });
     return;
@@ -39,10 +42,8 @@ export async function attachLatest(draftId: string, kind: LatestFileKind) {
     });
     return;
   }
-  const draft = appAtomRegistry.get(draftsAtom).find((candidate) => candidate.id === draftId);
-  if (draft === undefined) return;
   const { file } = result;
-  updateDraft(draftId, {
+  updateDraftWith(draftId, (draft) => ({
     attachments: [
       ...draft.attachments,
       {
@@ -53,5 +54,5 @@ export async function attachLatest(draftId: string, kind: LatestFileKind) {
         data: file.data,
       },
     ],
-  });
+  }));
 }

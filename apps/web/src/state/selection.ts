@@ -379,7 +379,10 @@ function nextAfterRemoval(
  * Moves the keyboard and the reader on to the conversation after these, as they leave the list,
  * so the next step is already there.
  */
-export function stepPastRows(removedIds: ReadonlySet<ConversationId>) {
+export function stepPastRows(
+  removedIds: ReadonlySet<ConversationId>,
+  openNextAs: OpenReason = "user",
+) {
   const { rows: listRows, listKey } = readResolved();
   const open = appAtomRegistry.get(openConversationAtom);
   const openLeaves = open === null || removedIds.has(open.row.conversationId);
@@ -390,7 +393,7 @@ export function stepPastRows(removedIds: ReadonlySet<ConversationId>) {
     setFocus(listKey, null);
     closeConversation();
   } else {
-    openConversation(next);
+    openConversation(next, openNextAs);
   }
 }
 
@@ -430,14 +433,25 @@ function doneLabel(action: MessageAction, count: number): string | undefined {
 export function actOnRows(
   action: MessageAction,
   explicitRows?: ReadonlyArray<ConversationSummary>,
+  options: {
+    /** The place or mailbox the rows were seen in, when it is not the one on screen. */
+    readonly scopeKey?: ScopeKey;
+    /** Who opens the next conversation: the user who moved these away, or the app on its own. */
+    readonly openNextAs?: OpenReason;
+  } = {},
 ) {
   const rows = explicitRows ?? targetRows();
   const targets = messagesFor(action, rows);
   if (targets.length === 0) return;
   settleAwaitingFor(rows);
-  if (isMoveAction(action)) stepPastRows(new Set(rows.map((row) => row.conversationId)));
+  if (isMoveAction(action)) {
+    stepPastRows(new Set(rows.map((row) => row.conversationId)), options.openNextAs);
+  }
   const label = doneLabel(action, rows.length);
-  void actOnMessages(action, targets, label === undefined ? {} : { label });
+  void actOnMessages(action, targets, {
+    ...(label === undefined ? {} : { label }),
+    ...(options.scopeKey === undefined ? {} : { scopeKey: options.scopeKey }),
+  });
 }
 
 export function toggleReadOnRows() {
