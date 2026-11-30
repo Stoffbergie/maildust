@@ -595,16 +595,15 @@ function titleOf(event: CalendarComponent, method: InviteMethod): string {
 }
 
 /**
- * An event's repeat in words, null when it does not repeat. One that leaves dates out with
- * `EXDATE` or adds its own with `RDATE` reads just "Repeats": its rule alone no longer says when
- * it happens.
+ * An event's repeat in words, null when it does not repeat. One that adds its own dates with
+ * `RDATE`, with or without a rule, or leaves dates of its rule out with `EXDATE`, reads just
+ * "Repeats": a rule alone no longer says when it happens.
  */
 function repeatOf(event: CalendarComponent, start: RepeatStart | null): string | null {
   const rule = firstLine(event, "RRULE");
+  if (firstLine(event, "RDATE") !== undefined) return "Repeats";
   if (rule === undefined) return null;
-  const changesDates =
-    firstLine(event, "EXDATE") !== undefined || firstLine(event, "RDATE") !== undefined;
-  if (changesDates) return "Repeats";
+  if (firstLine(event, "EXDATE") !== undefined) return "Repeats";
   return repeatInWords(rule.value, start);
 }
 
