@@ -1,0 +1,122 @@
+import type { AttachmentMeta, CalendarInvite, MessageDetail } from "@mailbridge/contracts";
+import { CalendarCheckIcon, CalendarIcon, CalendarPlusIcon, CalendarXIcon } from "lucide-react";
+
+import { displayName } from "~/lib/addresses";
+import { deliverAttachment } from "~/lib/attachments";
+import { openWebLink } from "~/lib/links";
+import { refOf } from "~/state/scopes";
+
+import { Button } from "../ui/button";
+import { ICON } from "../ui/icons";
+import {
+  cancelledInWords,
+  invitedInWords,
+  isCancelled,
+  meetingLabel,
+  replyInWords,
+  whenInWords,
+} from "./inviteWords";
+
+/** The message's files without the calendar parts the invite card stands in for. */
+export function filesBesideInvite(detail: MessageDetail): ReadonlyArray<AttachmentMeta> {
+  const invite = detail.invite;
+  if (invite === undefined) return detail.attachments;
+  const shownAsInvite = new Set<string>(invite.attachmentIds);
+  return detail.attachments.filter((attachment) => !shownAsInvite.has(attachment.id));
+}
+
+function InviteIcon({ invite }: { readonly invite: CalendarInvite }) {
+  const props = { ...ICON, className: "mt-0.5 shrink-0 text-icon", "aria-hidden": true };
+  if (isCancelled(invite)) return <CalendarXIcon {...props} />;
+  if (invite.method !== "reply") return <CalendarIcon {...props} />;
+  const declined = invite.attendees.some((attendee) => attendee.response === "declined");
+  if (declined) return <CalendarXIcon {...props} />;
+  return <CalendarCheckIcon {...props} />;
+}
+
+function invitePart(detail: MessageDetail, invite: CalendarInvite): AttachmentMeta {
+  const known = detail.attachments.find((attachment) => attachment.id === invite.attachmentId);
+  if (known !== undefined) return known;
+  return {
+    id: invite.attachmentId,
+    fileName: "invite.ics",
+    mimeType: "text/calendar",
+    size: 0,
+    isInline: false,
+    contentId: null,
+    isDownloaded: true,
+  };
+}
+
+function Where({ invite }: { readonly invite: CalendarInvite }) {
+  const url = invite.meetingUrl;
+  if (url !== null) {
+    return (
+      <a
+        href={url}
+        onClick={(event) => {
+          event.preventDefault();
+          openWebLink(url);
+        }}
+        className="min-w-0 truncate text-secondary underline decoration-secondary/50 underline-offset-3 hover:text-fg-read"
+        data-invite-meeting=""
+      >
+        {meetingLabel(invite, url)}
+      </a>
+    );
+  }
+  if (invite.location === null) return null;
+  return <p className="truncate text-secondary">{invite.location}</p>;
+}
+
+/**
+ * A calendar invite above the message body: what, when in the owner's time, where and who, in the
+ * attachment chip's quiet fill. Its one action opens the invite in Calendar, which handles the
+ * answer; a cancellation and a reply read as plain sentences.
+ */
+export function InviteCard({ detail }: { readonly detail: MessageDetail }) {
+  const invite = detail.invite;
+  if (invite === undefined) return null;
+  const isReply = invite.method === "reply";
+  const cancelled = isCancelled(invite);
+  const title = invite.title === "" ? "Untitled event" : invite.title;
+  const headline = isReply ? replyInWords(invite, displayName(detail.summary.from)) : title;
+  const invited = isReply || cancelled ? null : invitedInWords(invite);
+  const actionLabel = isReply || cancelled ? "Open in Calendar" : "Add to Calendar";
+  return (
+    <section
+      className="mb-5.5 flex max-w-2xl items-start gap-3 rounded-row bg-soft py-3 pr-3 pl-3.5"
+      aria-label="Calendar invite"
+      data-invite={invite.method}
+    >
+      <InviteIcon invite={invite} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <p className="select-text font-medium text-fg" data-invite-headline="">
+          {headline}
+        </p>
+        {isReply ? <p className="select-text text-fg-body">{title}</p> : null}
+        {cancelled ? (
+          <p className="text-fg-read" data-invite-cancelled="">
+            {cancelledInWords(invite)}
+          </p>
+        ) : null}
+        <p className="select-text text-fg-body" data-invite-when="">
+          {whenInWords(invite)}
+        </p>
+        {invite.repeat === null ? null : <p className="text-secondary">{invite.repeat}</p>}
+        <Where invite={invite} />
+        {invited === null ? null : <p className="text-secondary">{invited}</p>}
+      </div>
+      <Button
+        onClick={() =>
+          void deliverAttachment(refOf(detail.summary), invitePart(detail, invite), "open")
+        }
+        className="font-normal"
+        data-invite-action=""
+      >
+        <CalendarPlusIcon {...ICON} aria-hidden="true" />
+        {actionLabel}
+      </Button>
+    </section>
+  );
+}

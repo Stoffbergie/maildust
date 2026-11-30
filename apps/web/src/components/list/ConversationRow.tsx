@@ -1,5 +1,5 @@
 import type { ConversationSummary } from "@mailbridge/contracts";
-import { CheckIcon, FlagIcon, PaperclipIcon, SquarePenIcon } from "lucide-react";
+import { CalendarIcon, CheckIcon, FlagIcon, PaperclipIcon, SquarePenIcon } from "lucide-react";
 import { memo } from "react";
 import type * as React from "react";
 
@@ -38,6 +38,28 @@ function choose(event: React.PointerEvent, row: ConversationSummary) {
   if (event.shiftKey) extendPickedTo(row);
   else if (toggle) togglePicked(row);
   else openConversation(row);
+}
+
+/** A calendar when the newest message is an invite, else a paperclip when there are files. */
+function FilesMarker({ row }: { readonly row: ConversationSummary }) {
+  if (row.latest.hasInvite === true) {
+    return (
+      <CalendarIcon
+        {...MARKER_ICON}
+        aria-label="Calendar invite"
+        className="shrink-0 text-secondary"
+        data-invite-marker=""
+      />
+    );
+  }
+  if (!row.hasAttachments) return null;
+  return (
+    <PaperclipIcon
+      {...MARKER_ICON}
+      aria-label="Has attachments"
+      className="shrink-0 text-secondary"
+    />
+  );
 }
 
 function PickedMark() {
@@ -115,13 +137,7 @@ export const ConversationRow = memo(function ConversationRow({
               data-draft-marker=""
             />
           ) : null}
-          {row.hasAttachments ? (
-            <PaperclipIcon
-              {...MARKER_ICON}
-              aria-label="Has attachments"
-              className="shrink-0 text-secondary"
-            />
-          ) : null}
+          <FilesMarker row={row} />
           {row.isFlagged ? (
             <FlagIcon
               {...MARKER_ICON}
