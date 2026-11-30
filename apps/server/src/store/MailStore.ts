@@ -58,6 +58,13 @@ export class MailStore extends Context.Service<
       | AttachmentNotFoundError
       | AttachmentNotDownloadedError
     >;
+    /**
+     * Finds the internal folder Apple Mail imported a mailbox into, once it holds a message.
+     * These folders are hidden from every list, so this is the only way to see them.
+     */
+    readonly findImportedMailboxPath: (
+      mailboxName: string,
+    ) => Effect.Effect<Option.Option<ReadonlyArray<string>>, MailStoreUnavailableError>;
     /** Finds each message by id, falling back to its key when the id went stale after a move. */
     readonly resolveMessages: (
       messages: ReadonlyArray<MessageRef>,

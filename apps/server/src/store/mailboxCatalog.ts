@@ -106,6 +106,17 @@ function roleFor(path: ReadonlyArray<string>): MailboxRole {
   return "other";
 }
 
+const IMPORT_FOLDER = /^import(-\d+)?$/i;
+
+export function isImportedMailbox(mailbox: CatalogMailbox, mailboxName: string): boolean {
+  return (
+    mailbox.scheme === "local" &&
+    mailbox.path.length === 2 &&
+    mailbox.path[1] === mailboxName &&
+    IMPORT_FOLDER.test(mailbox.path[0] ?? "")
+  );
+}
+
 function isVisible(scheme: string, path: ReadonlyArray<string>): boolean {
   if (path.length === 0) return false;
   if (scheme !== "local") return true;

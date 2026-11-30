@@ -45,7 +45,6 @@ import { toMbox } from "./mboxFile.ts";
 import * as SendPipeline from "./SendPipeline.ts";
 
 const ADDRESS_PATTERN = /^[^\s@<>",;]+@[^\s@<>",;]+$/;
-const IMPORT_FOLDER_PATTERN = /^Import(-\d+)?$/;
 const IMPORT_POLL_INTERVAL = "100 millis";
 const DELIVERY_POLL_INTERVAL = "500 millis";
 const SENT_LOOKBACK = 50;
@@ -150,28 +149,6 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const findImported = Effect.fn("SendPipelineReal.findImported")(function* (
-    name: string,
-    messageKey: string,
-  ) {
-    const mailboxes = yield* store.listMailboxes;
-    const candidates = mailboxes.filter(
-      (mailbox) =>
-        mailbox.path.length === 2 &&
-        mailbox.path[1] === name &&
-        IMPORT_FOLDER_PATTERN.test(mailbox.path[0] ?? ""),
-    );
-    for (const mailbox of candidates) {
-      const page = yield* store.listMessages({
-        scope: { _tag: "mailbox", mailboxId: mailbox.id },
-        limit: 5,
-      });
-      const message = page.messages.find((candidate) => normaliseKey(candidate.key) === messageKey);
-      if (message !== undefined) return Option.some({ mailbox, message });
-    }
-    return Option.none<{ readonly mailbox: Mailbox; readonly message: MessageSummary }>();
-  });
-
   const findInSent = Effect.fn("SendPipelineReal.findInSent")(function* (
     accountId: AccountId,
     messageKey: string,
@@ -220,7 +197,6 @@ const make = Effect.gen(function* () {
   const handToMail = Effect.fn("SendPipelineReal.handToMail")(function* (
     name: string,
     mbox: Uint8Array,
-    messageKey: string,
   ) {
     const packagePath = path.join(outgoingDirectory, `${name}.mbox`);
     const writeAndImport = Effect.gen(function* () {
@@ -232,7 +208,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(() => new SendStopped({ reason: "importFailed" })));
       yield* runScript(importMailboxScript(packagePath));
       return yield* pollFor(
-        findImported(name, messageKey),
+        store.findImportedMailboxPath(name),
         importTimeoutMillis,
         IMPORT_POLL_INTERVAL,
       );
@@ -269,13 +245,13 @@ const make = Effect.gen(function* () {
       ),
     );
     const name = packageName(input.sendId, uuid);
-    const imported = yield* handToMail(name, mbox, messageKey);
+    const importedPath = yield* handToMail(name, mbox);
 
     yield* setState({ _tag: "sending" });
     yield* keepMailInvisible;
     const recipients = draftRecipients(draft);
     const sendScript = redirectAndSendScript({
-      importedPath: imported.mailbox.path,
+      importedPath: importedPath,
       accountId: draft.accountId,
       sender: draft.fromAddress,
       to: recipientAddresses(recipients.to),
@@ -287,7 +263,7 @@ const make = Effect.gen(function* () {
     );
     if (!reply.startsWith("true")) return yield* new SendStopped({ reason: "rejectedByMail" });
 
-    yield* runScript(deleteImportedScript(imported.mailbox.path)).pipe(
+    yield* runScript(deleteImportedScript(importedPath)).pipe(
       Effect.catch((stopped) =>
         Effect.logWarning(`Could not delete the imported copy: ${stopped.reason}.`),
       ),

@@ -33,7 +33,13 @@ import {
   parseMessageFile,
   readMessageFile,
 } from "./emlxMessage.ts";
-import { readCatalog, toAccounts, toMailbox, type MailboxCatalog } from "./mailboxCatalog.ts";
+import {
+  isImportedMailbox,
+  readCatalog,
+  toAccounts,
+  toMailbox,
+  type MailboxCatalog,
+} from "./mailboxCatalog.ts";
 import * as MailStore from "./MailStore.ts";
 import * as MailStoreDatabase from "./MailStoreDatabase.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
@@ -365,6 +371,22 @@ const make = Effect.gen(function* () {
     }),
     getMessageDetail,
     getAttachment,
+    findImportedMailboxPath: Effect.fn("MailStoreReal.findImportedMailboxPath")(
+      function* (mailboxName) {
+        return yield* database.use((store) => {
+          const imported = readCatalog(store).mailboxes.find(
+            (mailbox) =>
+              isImportedMailbox(mailbox, mailboxName) &&
+              store
+                .statement(
+                  "SELECT 1 AS found FROM messages WHERE mailbox = ? AND deleted = 0 LIMIT 1",
+                )
+                .get(mailbox.rowId) !== undefined,
+          );
+          return imported === undefined ? Option.none() : Option.some(imported.path);
+        });
+      },
+    ),
     resolveMessages: Effect.fn("MailStoreReal.resolveMessages")(function* (refs) {
       return yield* database.use((store) => {
         const catalog = readCatalog(store);

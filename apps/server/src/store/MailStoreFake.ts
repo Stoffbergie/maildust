@@ -214,6 +214,21 @@ const make = Effect.gen(function* () {
         data: attachment.data,
       };
     }),
+    findImportedMailboxPath: Effect.fn("MailStoreFake.findImportedMailboxPath")(
+      function* (mailboxName) {
+        const state = yield* data.read;
+        const imported = state.mailboxes.find(
+          (mailbox) =>
+            mailbox.path.length === 2 &&
+            mailbox.path[1] === mailboxName &&
+            /^Import(-\d+)?$/.test(mailbox.path[0] ?? "") &&
+            [...state.messages.values()].some(
+              (message) => message.summary.mailboxId === mailbox.id,
+            ),
+        );
+        return imported === undefined ? Option.none() : Option.some(imported.path);
+      },
+    ),
     resolveMessages: Effect.fn("MailStoreFake.resolveMessages")(function* (refs) {
       const state = yield* data.read;
       return refs.map((ref) =>
