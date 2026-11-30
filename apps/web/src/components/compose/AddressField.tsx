@@ -95,7 +95,10 @@ export function AddressField({
       onChange(addresses.slice(0, -1));
       return;
     }
-    if (event.metaKey || event.ctrlKey) return;
+    if (event.metaKey || event.ctrlKey) {
+      if (event.key === "Enter") commitText();
+      return;
+    }
     const commits = COMMIT_KEYS.has(event.key) || (event.key === "Tab" && text.trim() !== "");
     if (!commits) return;
     if (text.trim() === "") {
