@@ -381,109 +381,53 @@ function occursOn(day: number, first: LocalFields, rule: RuleShape): boolean {
   return false;
 }
 
-/**
- * The days between `fromDay` and `toDay` that an event's `EXDATE`s take out, as day numbers in its
- * own zone. One more than a day outside them cannot take out an occurrence inside, whatever its
- * zone, and is passed over. Those near enough are read only when written as the start is, in the
- * same zone and, for a time, at the same time of day, so a day stands for exactly one occurrence;
- * null otherwise.
- */
-function excludedDays(
-  lines: ReadonlyArray<ContentLine>,
-  start: RepeatStart,
-  fromDay: number,
-  toDay: number,
-): ReadonlySet<number> | null {
-  const days = new Set<number>();
-  const startZone = start.line.params.get("TZID")?.trim();
-  const startIsUtc = start.line.value.trim().endsWith("Z");
-  const startIsDate = start.time._tag === "date";
-  for (const line of lines) {
-    for (const rawValue of line.value.split(",")) {
-      const value = rawValue.trim();
-      const fields = parseLocalFields(value);
-      if (fields === null) return null;
-      const day = dayNumber(fields);
-      if (day < fromDay - 1 || day > toDay + 1) continue;
-      if (line.params.get("TZID")?.trim() !== startZone) return null;
-      const isTime = value.includes("T");
-      if (isTime === startIsDate) return null;
-      if (value.endsWith("Z") !== startIsUtc) return null;
-      if (isTime && secondOfDay(fields) !== secondOfDay(start.time.fields)) return null;
-      days.add(day);
-    }
-  }
-  return days;
-}
-
 /** How far back from `UNTIL` the last occurrence is looked for before giving up. */
 const MAX_DAYS_TO_LAST_OCCURRENCE = 5 * 366;
 
 /**
- * The date of a rule's last occurrence in the event's own zone, skipping excluded days: "12
- * March", with the year when it is not the year the event starts. Null when it is not certain.
+ * The date of a rule's last occurrence in the event's own zone: "12 March", with the year when
+ * it is not the year the event starts. Null when it is not certain.
  */
-function untilInWords(
-  value: string,
-  start: RepeatStart | null,
-  rule: RuleShape,
-  exclusions: ReadonlyArray<ContentLine>,
-): string | null {
+function untilInWords(value: string, start: RepeatStart | null, rule: RuleShape): string | null {
   if (start === null) return null;
   const lastDay = lastAllowedDay(value, start);
   if (lastDay === null) return null;
   const first = start.time.fields;
   const firstDay = dayNumber(first);
   const earliest = Math.max(firstDay, lastDay - MAX_DAYS_TO_LAST_OCCURRENCE);
-  const excluded = excludedDays(exclusions, start, earliest, lastDay);
-  if (excluded === null) return null;
   for (let day = lastDay; day >= earliest; day -= 1) {
-    if (excluded.has(day) || !occursOn(day, first, rule)) continue;
-    return dayInWords(addDays(first, day - firstDay), first.year);
+    if (occursOn(day, first, rule)) return dayInWords(addDays(first, day - firstDay), first.year);
   }
   return null;
 }
 
-/**
- * How a rule ends: "" when it does not, ", 5 times", " until 12 March", or null when unclear. A
- * count is said only when no `EXDATE` takes occurrences out of it.
- */
-function endInWords(
-  rule: RuleShape,
-  start: RepeatStart | null,
-  exclusions: ReadonlyArray<ContentLine>,
-): string | null {
+/** How a rule ends: "" when it does not, ", 5 times", " until 12 March", or null when unclear. */
+function endInWords(rule: RuleShape, start: RepeatStart | null): string | null {
   const count = rule.parts.get("COUNT");
   const until = rule.parts.get("UNTIL");
   if (count !== undefined && until !== undefined) return null;
   if (count !== undefined) {
-    if (exclusions.length > 0 || !/^[1-9]\d{0,3}$/.test(count)) return null;
+    if (!/^[1-9]\d{0,3}$/.test(count)) return null;
     return count === "1" ? ", once" : `, ${count} times`;
   }
   if (until !== undefined) {
-    const day = untilInWords(until, start, rule, exclusions);
+    const day = untilInWords(until, start, rule);
     return day === null ? null : ` until ${day}`;
   }
   return "";
 }
 
 /**
- * An event's `RRULE` in words when every part of it can be said plainly, such as "Every weekday"
- * or "Every week on Monday until 9 March", the date of the last time; otherwise just "Repeats",
- * as for an event that adds dates of its own with `RDATE`.
+ * An `RRULE` in words when every part of it can be said plainly, such as "Every weekday" or
+ * "Every week on Monday until 9 March", the date of the last time; otherwise just "Repeats".
  */
-export function repeatInWords(
-  rule: string,
-  event: CalendarComponent,
-  start: RepeatStart | null,
-): string | null {
+export function repeatInWords(rule: string, start: RepeatStart | null): string | null {
   const parts = ruleParts(rule);
   const frequency = parts.get("FREQ");
   if (frequency === undefined) return null;
   if ([...parts.keys()].some((key) => !RULE_PARTS_IN_WORDS.has(key))) return "Repeats";
   const intervalValue = parts.get("INTERVAL") ?? "1";
   if (!/^[1-9]\d{0,2}$/.test(intervalValue)) return "Repeats";
-  if (firstLine(event, "RDATE") !== undefined) return "Repeats";
   const interval = Number(intervalValue);
   const byDay = parts.get("BYDAY");
   const weekdays = byDay === undefined ? null : weekdayCodes(byDay);
@@ -494,7 +438,7 @@ export function repeatInWords(
   if (frequency === "MONTHLY") words = monthlyInWords(interval, parts);
   if (frequency === "YEARLY") words = yearlyInWords(interval, parts);
   if (words === null) return "Repeats";
-  const end = endInWords(shape, start, allLines(event, "EXDATE"));
+  const end = endInWords(shape, start);
   if (end === null) return "Repeats";
   return words + end;
 }
@@ -650,6 +594,20 @@ function titleOf(event: CalendarComponent, method: InviteMethod): string {
   return title.replace(ANSWER_PREFIX, "");
 }
 
+/**
+ * An event's repeat in words, null when it does not repeat. One that leaves dates out with
+ * `EXDATE` or adds its own with `RDATE` reads just "Repeats": its rule alone no longer says when
+ * it happens.
+ */
+function repeatOf(event: CalendarComponent, start: RepeatStart | null): string | null {
+  const rule = firstLine(event, "RRULE");
+  if (rule === undefined) return null;
+  const changesDates =
+    firstLine(event, "EXDATE") !== undefined || firstLine(event, "RDATE") !== undefined;
+  if (changesDates) return "Repeats";
+  return repeatInWords(rule.value, start);
+}
+
 function readEvent(calendar: ReadonlyArray<CalendarComponent>): InviteReading {
   const vcalendar = findComponents(calendar, "VCALENDAR")[0];
   if (vcalendar === undefined) return { _tag: "failed", reason: "no VCALENDAR" };
@@ -666,7 +624,6 @@ function readEvent(calendar: ReadonlyArray<CalendarComponent>): InviteReading {
   const people = allLines(event, "ATTENDEE")
     .filter((line) => !NOT_PEOPLE.has(line.params.get("CUTYPE")?.toUpperCase() ?? ""))
     .map(attendeeOf);
-  const rule = firstLine(event, "RRULE");
   return {
     _tag: "parsed",
     event: {
@@ -681,7 +638,7 @@ function readEvent(calendar: ReadonlyArray<CalendarComponent>): InviteReading {
       organizer,
       attendees: people,
       moreAttendees: 0,
-      repeat: rule === undefined ? null : repeatInWords(rule.value, event, read.start),
+      repeat: repeatOf(event, read.start),
     },
   };
 }
