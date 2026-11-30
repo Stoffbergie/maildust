@@ -150,17 +150,40 @@ export function unsubscribePageStep(
     return /e-?mail|epos|e-?post|correo|courriel/.test(hints);
   }
 
-  function buttonScore(
-    control: Element,
-    formHasAddress: boolean,
-    pageMentionsUnsubscribe: boolean,
-  ): number {
+  const UNSUBSCRIBE_WORDS = /unsubscri|opt[\s-]?out|afmeld|abmeld|d[ée]sabonn|baja/;
+  const NEARBY_TEXT_LIMIT = 800;
+  const headline = [document.title, ...Array.from(document.querySelectorAll("h1, h2")).map(textOf)]
+    .join(" ")
+    .toLowerCase();
+  const pageIsAboutUnsubscribing = UNSUBSCRIBE_WORDS.test(headline);
+
+  /**
+   * Whether a control belongs to unsubscribing: the page's title or heading says so, or the
+   * words sit in the small block around the control. A mention elsewhere, such as a footer
+   * link, does not make an unrelated button the one to press.
+   */
+  function isAboutUnsubscribing(control: Element): boolean {
+    if (pageIsAboutUnsubscribing) return true;
+    for (
+      let block: Element | null = control;
+      block !== null && block !== document.documentElement;
+      block = block.parentElement
+    ) {
+      const text = textOf(block);
+      if (text.length > NEARBY_TEXT_LIMIT) return false;
+      if (UNSUBSCRIBE_WORDS.test(text)) return true;
+    }
+    return false;
+  }
+
+  function buttonScore(control: Element): number {
     const text = controlText(control);
     if (text === "" || text.length > 60) return 0;
     if (NEVER_PRESS.test(text)) return 0;
     if (STRONG_BUTTON.test(text)) return 10;
-    if (CONFIRM_BUTTON.test(text) && pageMentionsUnsubscribe) return 8;
-    if (GENERIC_BUTTON.test(text) && (formHasAddress || pageMentionsUnsubscribe)) return 5;
+    if (!isAboutUnsubscribing(control)) return 0;
+    if (CONFIRM_BUTTON.test(text)) return 8;
+    if (GENERIC_BUTTON.test(text)) return 5;
     return 0;
   }
 
@@ -175,9 +198,6 @@ export function unsubscribePageStep(
   if (Array.from(document.querySelectorAll(CAPTCHA_SELECTOR)).some(isVisible))
     return { kind: "captcha" };
 
-  const pageMentionsUnsubscribe = /unsubscri|opt[\s-]?out|afmeld|abmeld|d[ée]sabonn|baja/.test(
-    text,
-  );
   const controls = Array.from(
     document.querySelectorAll(
       'button, input[type="submit"], input[type="button"], [role="button"], a[href]',
@@ -206,7 +226,7 @@ export function unsubscribePageStep(
     const formHasAddress = form !== null && emailFields.some((field) => field.form === form);
     if (control.tagName === "A" && !STRONG_BUTTON.test(controlText(control))) continue;
     if (pressedOnThisPage.includes(controlText(control).slice(0, 40))) continue;
-    let score = buttonScore(control, formHasAddress, pageMentionsUnsubscribe);
+    let score = buttonScore(control);
     if (score === 0) continue;
     if (formHasAddress) score += 3;
     if (best === null || score > best.score) best = { control, score, form };
@@ -247,7 +267,7 @@ export function unsubscribePageStep(
     return { kind: "acted", filledAddress, pressed: controlText(best.control).slice(0, 40) };
   }
   const filledForm = fieldsToFill[0]?.form ?? null;
-  if (filledAddress && filledForm !== null && pageMentionsUnsubscribe) {
+  if (filledAddress && filledForm !== null && isAboutUnsubscribing(filledForm)) {
     filledForm.requestSubmit();
     return { kind: "acted", filledAddress, pressed: "form" };
   }
