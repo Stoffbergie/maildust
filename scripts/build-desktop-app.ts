@@ -145,7 +145,19 @@ function main(): void {
       extendInfo: {
         NSAppleEventsUsageDescription:
           "Mailbridge asks Apple Mail to mark, flag, move and send your mail. It never shows Mail's window.",
+        CFBundleDocumentTypes: [
+          {
+            CFBundleTypeName: "Attachment",
+            CFBundleTypeRole: "Viewer",
+            LSHandlerRank: "Alternate",
+            LSItemContentTypes: ["public.data"],
+          },
+        ],
       },
+      protocols: [
+        { name: "Email Address URL", schemes: ["mailto"], role: "Viewer" },
+        { name: "Mailbridge Message Link", schemes: ["mailbridge-link"], role: "Viewer" },
+      ],
     },
   });
   run(
