@@ -1,5 +1,6 @@
 {
   "name": "@mailbridge/desktop",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "main": "dist-electron/main.cjs",
@@ -17,6 +18,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "electron-builder": "26.16.1",
     "vite-plus": "catalog:"
   },
   "productName": "Mailbridge"

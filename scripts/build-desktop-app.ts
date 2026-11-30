@@ -1,0 +1,136 @@
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- A plain Node build script that reports to its terminal.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+const PRODUCT_NAME = "Mailbridge";
+const APP_ID = "app.mailbridge.desktop";
+const ICON_SIZES = [16, 32, 128, 256, 512] as const;
+
+/**
+ * Runs after the app is assembled and before it is signed: removes Electron's own demo app, which
+ * a custom Electron runtime leaves in place.
+ */
+const AFTER_PACK_SOURCE = `const fs = require("node:fs");
+const path = require("node:path");
+exports.default = async function afterPack(context) {
+  const app = path.join(context.appOutDir, context.packager.appInfo.productFilename + ".app");
+  fs.rmSync(path.join(app, "Contents", "Resources", "default_app.asar"), { force: true });
+};
+`;
+
+const repoRoot = NodePath.join(import.meta.dirname, "..");
+const desktopDirectory = NodePath.join(repoRoot, "apps/desktop");
+const releaseDirectory = NodePath.join(repoRoot, "release");
+const stageDirectory = NodePath.join(releaseDirectory, "stage");
+const stageResources = NodePath.join(stageDirectory, "resources");
+const electronDirectory = NodePath.join(desktopDirectory, "node_modules/electron");
+
+function run(name: string, command: string, args: ReadonlyArray<string>, cwd = repoRoot): void {
+  console.log(`[build:desktop] ${name}`);
+  const result = NodeChildProcess.spawnSync(command, args, { cwd, stdio: "inherit" });
+  if (result.status !== 0) throw new Error(`${name} failed.`);
+}
+
+function readJson(path: string): Record<string, unknown> {
+  return JSON.parse(NodeFS.readFileSync(path, "utf8")) as Record<string, unknown>;
+}
+
+function writeJson(path: string, value: unknown): void {
+  NodeFS.writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+/** Turns the 1024 px source icon into an `.icns` with `sips` and `iconutil`, as T3 Code does. */
+function buildIcns(sourcePng: string, targetIcns: string): void {
+  const iconset = NodePath.join(stageResources, "icon.iconset");
+  NodeFS.mkdirSync(iconset, { recursive: true });
+  for (const size of ICON_SIZES) {
+    for (const scale of [1, 2]) {
+      const pixels = String(size * scale);
+      const suffix = scale === 1 ? "" : "@2x";
+      const target = NodePath.join(iconset, `icon_${size}x${size}${suffix}.png`);
+      run(`icon ${size}${suffix}`, "sips", ["-z", pixels, pixels, sourcePng, "--out", target]);
+    }
+  }
+  run("icns", "iconutil", ["-c", "icns", iconset, "-o", targetIcns]);
+  NodeFS.rmSync(iconset, { recursive: true, force: true });
+}
+
+/**
+ * Builds a local `Mailbridge.app` under `release/`, signed ad hoc rather than with a developer
+ * identity so macOS keys its permissions to Mailbridge itself: builds every app, stages the
+ * Electron main and preload with the bundled server and web build as resources, and packages them
+ * with electron-builder against the Electron runtime already in `node_modules`.
+ */
+function main(): void {
+  run("build server, web and desktop", "pnpm", ["run", "build"]);
+  if (!NodeFS.existsSync(NodePath.join(electronDirectory, "dist"))) {
+    run("fetch the Electron runtime", "pnpm", ["run", "ensure:electron"], desktopDirectory);
+  }
+  NodeFS.rmSync(releaseDirectory, { recursive: true, force: true });
+  NodeFS.mkdirSync(stageResources, { recursive: true });
+  NodeFS.cpSync(
+    NodePath.join(desktopDirectory, "dist-electron"),
+    NodePath.join(stageDirectory, "dist-electron"),
+    { recursive: true },
+  );
+  const desktopPackage = readJson(NodePath.join(desktopDirectory, "package.json"));
+  const electronVersion = String(
+    readJson(NodePath.join(electronDirectory, "package.json")).version,
+  );
+  writeJson(NodePath.join(stageDirectory, "package.json"), {
+    name: "mailbridge",
+    productName: PRODUCT_NAME,
+    version: String(desktopPackage.version ?? "0.1.0"),
+    description: "A fast mail client for Apple Mail's own mailbox.",
+    main: "dist-electron/main.cjs",
+  });
+  const icon = NodePath.join(stageResources, "icon.icns");
+  buildIcns(NodePath.join(desktopDirectory, "resources/icon.png"), icon);
+  const afterPackPath = NodePath.join(stageDirectory, "after-pack.cjs");
+  NodeFS.writeFileSync(afterPackPath, AFTER_PACK_SOURCE);
+  const configPath = NodePath.join(stageDirectory, "electron-builder.json");
+  writeJson(configPath, {
+    appId: APP_ID,
+    productName: PRODUCT_NAME,
+    electronVersion,
+    electronDist: NodePath.join(electronDirectory, "dist"),
+    directories: { output: releaseDirectory, buildResources: stageResources },
+    files: ["dist-electron/**/*", "!dist-electron/**/*.map", "package.json"],
+    extraResources: [
+      { from: NodePath.join(repoRoot, "apps/server/dist"), to: "server", filter: ["bin.mjs"] },
+      { from: NodePath.join(repoRoot, "apps/web/dist"), to: "web", filter: ["**/*", "!**/*.map"] },
+    ],
+    asar: true,
+    npmRebuild: false,
+    nodeGypRebuild: false,
+    publish: null,
+    afterPack: afterPackPath,
+    mac: {
+      target: [{ target: "dir" }],
+      icon,
+      identity: "-",
+      hardenedRuntime: false,
+      category: "public.app-category.productivity",
+      extendInfo: {
+        NSAppleEventsUsageDescription:
+          "Mailbridge asks Apple Mail to mark, flag, move and send your mail. It never shows Mail's window.",
+      },
+    },
+  });
+  run(
+    "package with electron-builder",
+    "pnpm",
+    ["exec", "electron-builder", "--mac", "--projectDir", stageDirectory, "--config", configPath],
+    desktopDirectory,
+  );
+  const appPath = NodeFS.readdirSync(releaseDirectory)
+    .filter((entry) => entry.startsWith("mac"))
+    .map((entry) => NodePath.join(releaseDirectory, entry, `${PRODUCT_NAME}.app`))
+    .find((candidate) => NodeFS.existsSync(candidate));
+  NodeFS.rmSync(stageDirectory, { recursive: true, force: true });
+  if (appPath === undefined) throw new Error("electron-builder did not produce Mailbridge.app.");
+  console.log(`[build:desktop] Built ${appPath}`);
+}
+
+main();
