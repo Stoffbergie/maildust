@@ -84,5 +84,5 @@ These protect the real mailbox on the machine you are working on.
 - Inferred types over annotations. No `any`.
 - Do not add unit or integration test files unless asked. Prove behaviour by running the real workflow and reporting what you observed.
 - Conventional commit messages in plain language, describing the change only.
-- Work in a git worktree, never in the main checkout.
+- Work in a git worktree, never in the main checkout. Create it next to the main checkout as `../mailbridge-<topic>` on a branch named `<topic>`, branched from `main`, and leave it in place when you finish.
 - Do not commit plans, notes or scratch files.
