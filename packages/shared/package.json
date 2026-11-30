@@ -18,6 +18,10 @@
     "./snippet": {
       "types": "./src/snippet.ts",
       "import": "./src/snippet.ts"
+    },
+    "./subjectPrefix": {
+      "types": "./src/subjectPrefix.ts",
+      "import": "./src/subjectPrefix.ts"
     }
   },
   "scripts": {
