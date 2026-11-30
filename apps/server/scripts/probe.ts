@@ -576,6 +576,8 @@ const exerciseUnsubscribeOffers = Effect.fn("probe.exerciseUnsubscribeOffers")(f
   let wellFormed = true;
   let withQuickActions = 0;
   let quickActionsWellFormed = true;
+  let withParcels = 0;
+  let parcelsWellFormed = true;
   for (const message of messages) {
     const detail = yield* client[MAIL_METHODS.messagesDetail]({
       message: { id: message.id, key: message.key, mailboxId: message.mailboxId },
@@ -589,6 +591,13 @@ const exerciseUnsubscribeOffers = Effect.fn("probe.exerciseUnsubscribeOffers")(f
         (quick.code === null || /^[A-Z0-9-]{4,9}$/.test(quick.code.value)) &&
         (quick.action === null || /^https?:\/\//.test(quick.action.url));
     }
+    const parcels = detail.value.parcels;
+    if (parcels !== undefined) {
+      withParcels += 1;
+      parcelsWellFormed &&= parcels.every(
+        (parcel) => parcel.url.startsWith("https://") && parcel.url.includes(parcel.number),
+      );
+    }
     if (detail.value.unsubscribe === undefined) continue;
     const offer = detail.value.unsubscribe;
     offered += 1;
@@ -599,6 +608,11 @@ const exerciseUnsubscribeOffers = Effect.fn("probe.exerciseUnsubscribeOffers")(f
     "messages.detail adds codes and main actions only when well formed",
     quickActionsWellFormed,
     `${withQuickActions} of ${messages.length} unified rows`,
+  );
+  check(
+    "messages.detail links tracking numbers to the courier",
+    parcelsWellFormed,
+    `${withParcels} of ${messages.length} unified rows`,
   );
   check(
     "messages.detail exposes unsubscribe offers",

@@ -12,6 +12,7 @@ import {
   MessageKey,
   NonNegativeInt,
 } from "./baseSchemas.ts";
+import { ParcelTracking } from "./parcels.ts";
 import { QuickActions } from "./quickActions.ts";
 import { UnsubscribeOffer } from "./unsubscribeOffer.ts";
 
@@ -139,6 +140,8 @@ export const MessageDetail = Schema.Struct({
   unsubscribe: Schema.optionalKey(UnsubscribeOffer),
   /** Present when the message has an unmistakable code to copy or one main button. */
   quickActions: Schema.optionalKey(QuickActions),
+  /** Courier tracking numbers in the message, each with its tracking page. */
+  parcels: Schema.optionalKey(Schema.Array(ParcelTracking)),
 });
 export type MessageDetail = typeof MessageDetail.Type;
 

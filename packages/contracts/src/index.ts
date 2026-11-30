@@ -16,3 +16,4 @@ export * from "./senderName.ts";
 export * from "./quickActions.ts";
 export * from "./people.ts";
 export * from "./signatures.ts";
+export * from "./parcels.ts";
