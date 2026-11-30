@@ -191,11 +191,16 @@ function dayOfMonthInWords(value: string): string | null {
   return `the ${day}${suffix}`;
 }
 
-/** Plain weekday codes such as `MO,WE`, in week order, or null when any carries an ordinal. */
+/**
+ * Plain weekday codes such as `MO,WE`, each once and in week order, so never more than seven;
+ * null when any carries an ordinal or is not a weekday.
+ */
 function weekdayCodes(byDay: string): ReadonlyArray<string> | null {
-  const codes = byDay.split(",");
-  if (codes.some((code) => DAY_NAMES[code] === undefined)) return null;
-  return Object.keys(DAY_NAMES).filter((code) => codes.includes(code));
+  const codes = new Set(byDay.split(","));
+  for (const code of codes) {
+    if (!Object.hasOwn(DAY_NAMES, code)) return null;
+  }
+  return Object.keys(DAY_NAMES).filter((code) => codes.has(code));
 }
 
 function onDaysInWords(unit: string, codes: ReadonlyArray<string>): string {
@@ -205,21 +210,19 @@ function onDaysInWords(unit: string, codes: ReadonlyArray<string>): string {
   return `${unit} on ${listInWords(codes.map((code) => DAY_NAMES[code] ?? ""))}`;
 }
 
-function dailyInWords(interval: number, parts: ReadonlyMap<string, string>): string | null {
+function dailyInWords(rule: RuleShape): string | null {
+  const { interval, parts, weekdays } = rule;
   if (parts.has("BYMONTH") || parts.has("BYMONTHDAY")) return null;
-  const byDay = parts.get("BYDAY");
-  if (byDay === undefined) return everyUnit(interval, "day");
-  if (interval !== 1) return null;
-  const codes = weekdayCodes(byDay);
-  return codes === null ? null : onDaysInWords("Every week", codes);
+  if (!parts.has("BYDAY")) return everyUnit(interval, "day");
+  if (interval !== 1 || weekdays === null) return null;
+  return onDaysInWords("Every week", weekdays);
 }
 
-function weeklyInWords(interval: number, parts: ReadonlyMap<string, string>): string | null {
+function weeklyInWords(rule: RuleShape): string | null {
+  const { interval, parts, weekdays: codes } = rule;
   if (parts.has("BYMONTH") || parts.has("BYMONTHDAY")) return null;
   const unit = everyUnit(interval, "week");
-  const byDay = parts.get("BYDAY");
-  if (byDay === undefined) return unit;
-  const codes = weekdayCodes(byDay);
+  if (!parts.has("BYDAY")) return unit;
   if (codes === null) return null;
   const weekStartMatters = interval > 1 && codes.length > 1;
   if (weekStartMatters && (parts.get("WKST") ?? "MO") !== "MO") return null;
@@ -276,11 +279,13 @@ function isFloating(line: ContentLine): boolean {
   return line.params.get("TZID") === undefined && !line.value.trim().endsWith("Z");
 }
 
-/** A repeat rule's frequency, interval and parts, already known to be said in words. */
+/** A repeat rule's frequency, interval and parts, with its `BYDAY` weekdays read once. */
 interface RuleShape {
   readonly frequency: string;
   readonly interval: number;
   readonly parts: ReadonlyMap<string, string>;
+  /** Plain weekdays from `BYDAY`, null when it has none or names them with ordinals. */
+  readonly weekdays: ReadonlyArray<string> | null;
 }
 
 /**
@@ -354,13 +359,12 @@ function occursOn(day: number, first: LocalFields, rule: RuleShape): boolean {
   const firstDay = dayNumber(first);
   if (day < firstDay) return false;
   const fields = addDays(first, day - firstDay);
-  const byDay = rule.parts.get("BYDAY");
   if (rule.frequency === "DAILY") {
     if ((day - firstDay) % rule.interval !== 0) return false;
-    return byDay === undefined || byDay.split(",").includes(weekdayCodeOf(day));
+    return rule.weekdays === null || rule.weekdays.includes(weekdayCodeOf(day));
   }
   if (rule.frequency === "WEEKLY") {
-    const weekdays = byDay === undefined ? [weekdayCodeOf(firstDay)] : byDay.split(",");
+    const weekdays = rule.weekdays ?? [weekdayCodeOf(firstDay)];
     if (!weekdays.includes(weekdayCodeOf(day))) return false;
     const weekStart = rule.parts.get("WKST") ?? "MO";
     const weeks = weekNumber(day, weekStart) - weekNumber(firstDay, weekStart);
@@ -425,13 +429,16 @@ export function repeatInWords(rule: string, start: RepeatStart | null): string |
   const intervalValue = parts.get("INTERVAL") ?? "1";
   if (!/^[1-9]\d{0,2}$/.test(intervalValue)) return "Repeats";
   const interval = Number(intervalValue);
+  const byDay = parts.get("BYDAY");
+  const weekdays = byDay === undefined ? null : weekdayCodes(byDay);
+  const shape: RuleShape = { frequency, interval, parts, weekdays };
   let words: string | null = null;
-  if (frequency === "DAILY") words = dailyInWords(interval, parts);
-  if (frequency === "WEEKLY") words = weeklyInWords(interval, parts);
+  if (frequency === "DAILY") words = dailyInWords(shape);
+  if (frequency === "WEEKLY") words = weeklyInWords(shape);
   if (frequency === "MONTHLY") words = monthlyInWords(interval, parts);
   if (frequency === "YEARLY") words = yearlyInWords(interval, parts);
   if (words === null) return "Repeats";
-  const end = endInWords({ frequency, interval, parts }, start);
+  const end = endInWords(shape, start);
   if (end === null) return "Repeats";
   return words + end;
 }
