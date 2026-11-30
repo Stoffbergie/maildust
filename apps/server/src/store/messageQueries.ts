@@ -198,12 +198,17 @@ function readRows(store: OpenMailStore, plan: Plan, page: PageRequest): Readonly
     const candidates = unionOf(plan.candidates);
     if (countUpTo(store, candidates, CANDIDATE_LIMIT + 1) <= CANDIDATE_LIMIT) {
       const sql = `SELECT ${SUMMARY_COLUMNS}
-        FROM (SELECT DISTINCT id FROM (${candidates.sql})) c
-        CROSS JOIN messages m ON m.ROWID = c.id
+        FROM (
+          SELECT m.ROWID AS id, m.date_received AS receivedAt
+          FROM (SELECT DISTINCT id FROM (${candidates.sql})) c
+          CROSS JOIN messages m ON m.ROWID = c.id
+          WHERE ${where.sql}
+          ORDER BY +m.date_received DESC, m.ROWID DESC
+          LIMIT ?
+        ) page
+        CROSS JOIN messages m ON m.ROWID = page.id
         ${SUMMARY_JOINS}
-        WHERE ${where.sql}
-        ORDER BY +m.date_received DESC, m.ROWID DESC
-        LIMIT ?`;
+        ORDER BY page.receivedAt DESC, page.id DESC`;
       return store.statement(sql).all(...candidates.params, ...where.params, fetchLimit);
     }
   }
