@@ -6,6 +6,8 @@ import * as NodePath from "node:path";
 const PRODUCT_NAME = "Mailbridge";
 const APP_ID = "app.mailbridge.desktop";
 const ICON_SIZES = [16, 32, 128, 256, 512] as const;
+const LOCAL_SIGNING_IDENTITY =
+  process.env.MAILBRIDGE_SIGNING_IDENTITY ?? "Mailbridge Local Signing";
 
 /**
  * Runs after the app is assembled and before it is signed: removes Electron's own demo app, which
@@ -56,9 +58,37 @@ function buildIcns(sourcePng: string, targetIcns: string): void {
   NodeFS.rmSync(iconset, { recursive: true, force: true });
 }
 
+function hasSigningIdentity(name: string): boolean {
+  const result = NodeChildProcess.spawnSync("security", ["find-identity", "-p", "codesigning"], {
+    encoding: "utf8",
+  });
+  return result.status === 0 && result.stdout.includes(`"${name}"`);
+}
+
 /**
- * Builds a local `Mailbridge.app` under `release/`, signed ad hoc rather than with a developer
- * identity so macOS keys its permissions to Mailbridge itself: builds every app, stages the
+ * Signs the app with the local signing certificate when the keychain has one. macOS ties Full
+ * Disk Access and Automation grants to an app's signature: an ad hoc signature changes with every
+ * build, so each build would need its grants again, while a certificate keeps them.
+ */
+function signWithLocalIdentity(appPath: string): void {
+  if (!hasSigningIdentity(LOCAL_SIGNING_IDENTITY)) {
+    console.log(
+      `[build:desktop] No "${LOCAL_SIGNING_IDENTITY}" certificate in the keychain; the app stays signed ad hoc.`,
+    );
+    return;
+  }
+  run(`sign with "${LOCAL_SIGNING_IDENTITY}"`, "codesign", [
+    "--force",
+    "--deep",
+    "--sign",
+    LOCAL_SIGNING_IDENTITY,
+    appPath,
+  ]);
+}
+
+/**
+ * Builds a local `Mailbridge.app` under `release/`, signed ad hoc by electron-builder and then
+ * with the local signing certificate when there is one: builds every app, stages the
  * Electron main and preload with the bundled server and web build as resources, and packages them
  * with electron-builder against the Electron runtime already in `node_modules`.
  */
@@ -130,6 +160,7 @@ function main(): void {
     .find((candidate) => NodeFS.existsSync(candidate));
   NodeFS.rmSync(stageDirectory, { recursive: true, force: true });
   if (appPath === undefined) throw new Error("electron-builder did not produce Mailbridge.app.");
+  signWithLocalIdentity(appPath);
   console.log(`[build:desktop] Built ${appPath}`);
 }
 
