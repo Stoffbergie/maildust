@@ -4,9 +4,14 @@ import { openExternalUrl, parseExternalUrl } from "./externalLinks.ts";
 import { isHiddenVerification } from "./hiddenVerification.ts";
 import { restoreWindowState, trackWindowState } from "./windowState.ts";
 
-/** Matches `--toolbar-height` in the web app, so the traffic lights sit in its toolbar row. */
-const TOOLBAR_HEIGHT = 52;
-const TRAFFIC_LIGHT_RADIUS = 7;
+/**
+ * Everything on the window's top line is centred this far from the top, the window buttons
+ * included. macOS draws each button as a 14 pt circle filling its frame, and the position Electron
+ * takes is the frame's top-left corner.
+ */
+const TOP_LINE_CENTER = 34;
+const WINDOW_BUTTON_SIZE = 14;
+const WINDOW_BUTTONS_LEFT = 18;
 const DEFAULT_SIZE = { width: 1280, height: 820 };
 const MINIMUM_SIZE = { width: 880, height: 520 };
 
@@ -127,7 +132,7 @@ function createMainWindow(windowOptions: MainWindowOptions, show: boolean): Elec
     title: "Mailbridge",
     backgroundColor: dark ? "#1b1b1d" : "#ffffff",
     titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 18, y: TOOLBAR_HEIGHT / 2 - TRAFFIC_LIGHT_RADIUS },
+    trafficLightPosition: { x: WINDOW_BUTTONS_LEFT, y: TOP_LINE_CENTER - WINDOW_BUTTON_SIZE / 2 },
     webPreferences: {
       preload: windowOptions.preloadPath,
       contextIsolation: true,
