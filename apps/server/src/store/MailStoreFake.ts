@@ -87,6 +87,13 @@ function isInPlace(
   );
 }
 
+function showsOwnMail(state: FakeMailState, scope: ListScope): boolean {
+  if (scope._tag === "place") return scope.role === "sent" || scope.role === "drafts";
+  if (scope._tag !== "mailbox") return false;
+  const mailbox = state.mailboxes.find((candidate) => candidate.id === scope.mailboxId);
+  return mailbox?.role === "sent" || mailbox?.role === "drafts";
+}
+
 function inScope(state: FakeMailState, scope: ListScope, message: FakeMessage): boolean {
   switch (scope._tag) {
     case "unifiedInbox":
@@ -300,7 +307,15 @@ const make = Effect.gen(function* () {
       const matching = [...state.messages.values()].filter((message) =>
         inScope(state, input.scope, message),
       );
-      return yield* conversationPage(matching, input.cursor, input.limit);
+      const result = yield* conversationPage(matching, input.cursor, input.limit);
+      if (!showsOwnMail(state, input.scope)) return result;
+      return {
+        ...result,
+        conversations: result.conversations.map((conversation) => ({
+          ...conversation,
+          recipients: (state.messages.get(conversation.latest.id)?.to ?? []).slice(0, 4),
+        })),
+      };
     }),
     searchConversations: Effect.fn("MailStoreFake.searchConversations")(function* (input) {
       const state = yield* data.read;

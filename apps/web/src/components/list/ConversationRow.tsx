@@ -15,9 +15,21 @@ import { MARKER_ICON } from "../ui/icons";
 export const ROW_SLOT_HEIGHT = 90;
 
 function participantsLabel(row: ConversationSummary): string {
+  const recipients = row.recipients;
+  if (recipients !== undefined) {
+    const first = recipients[0];
+    if (first === undefined) return "No recipients";
+    if (recipients.length === 1) return displayName(first);
+    return recipients.map(shortName).join(", ");
+  }
   const people = row.participants;
   if (people.length <= 1) return displayName(row.latest.from);
   return people.map(shortName).join(", ");
+}
+
+/** Whose icon leads the row: the first recipient in Sent and Drafts, else the sender. */
+function leadingAddress(row: ConversationSummary) {
+  return row.recipients?.[0] ?? row.latest.from;
 }
 
 function choose(event: React.PointerEvent, row: ConversationSummary) {
@@ -82,7 +94,7 @@ export const ConversationRow = memo(function ConversationRow({
         )}
       >
         <div className="flex items-center gap-2">
-          {picked ? <PickedMark /> : <SenderAvatar address={row.latest.from} size={20} />}
+          {picked ? <PickedMark /> : <SenderAvatar address={leadingAddress(row)} size={20} />}
           <span className="flex min-w-0 flex-1 items-baseline overflow-hidden whitespace-nowrap">
             <span className={cn("truncate", unread ? "font-medium text-fg" : "text-fg-read")}>
               {participantsLabel(row)}

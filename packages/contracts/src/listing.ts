@@ -116,6 +116,8 @@ export const ConversationSummary = Schema.Struct({
   participants: Schema.Array(Address),
   /** The messages in scope, newest first, at most `MAX_CONVERSATION_MEMBERS`. */
   members: Schema.Array(ConversationMember),
+  /** Who the newest message went to, at most four. Set only in Sent and Drafts. */
+  recipients: Schema.optionalKey(Schema.Array(Address)),
 });
 export type ConversationSummary = typeof ConversationSummary.Type;
 

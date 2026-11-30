@@ -24,6 +24,7 @@ import {
   MEMBER_COLUMNS,
   MEMBER_JOINS,
   numberColumn,
+  textColumn,
   SUMMARY_COLUMNS,
   SUMMARY_JOINS,
   toMember,
@@ -616,6 +617,32 @@ function conversationPage(
   };
 }
 
+const RECIPIENTS_SQL = `SELECT a.address AS address, a.comment AS name
+  FROM recipients r JOIN addresses a ON a.ROWID = r.address
+  WHERE r.message = ? AND r.type = 0
+  ORDER BY r.position
+  LIMIT ${MAX_PARTICIPANTS}`;
+
+/** Whether a list shows mail the user wrote, where a row names its recipients. */
+function showsOwnMail(catalog: MailboxCatalog, scope: ListScope): boolean {
+  if (scope._tag === "place") return scope.role === "sent" || scope.role === "drafts";
+  if (scope._tag !== "mailbox") return false;
+  const mailbox = catalog.mailboxes.find((candidate) => candidate.id === scope.mailboxId);
+  return mailbox?.role === "sent" || mailbox?.role === "drafts";
+}
+
+function recipientsOf(store: OpenMailStore, messageRowId: number): ReadonlyArray<Address> {
+  return store
+    .statement(RECIPIENTS_SQL)
+    .all(messageRowId)
+    .flatMap((row) => {
+      const address = textColumn(row, "address");
+      if (address === null || address === "") return [];
+      const name = textColumn(row, "name");
+      return [{ address, name: name === null || name.trim() === "" ? null : name }];
+    });
+}
+
 export function listConversationPage(
   store: OpenMailStore,
   catalog: MailboxCatalog,
@@ -623,13 +650,21 @@ export function listConversationPage(
   page: PageRequest,
 ): ConversationPage {
   const plan = scopePlan(catalog, scope);
-  return conversationPage(
+  const result = conversationPage(
     store,
     catalog,
     plan,
     { filters: plan.filters, matches: () => true },
     page,
   );
+  if (!showsOwnMail(catalog, scope)) return result;
+  return {
+    ...result,
+    conversations: result.conversations.map((conversation) => ({
+      ...conversation,
+      recipients: recipientsOf(store, Number(conversation.latest.id)),
+    })),
+  };
 }
 
 export function searchConversationPage(
