@@ -1,9 +1,13 @@
+import {
+  SENDER_ICON_ADDRESS_PARAM,
+  SENDER_ICON_PATH,
+  SENDER_ICON_SIZE_PARAM,
+} from "@mailbridge/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { resolveServerUrl } from "../rpc/connection";
 
-const SENDER_ICON_PATH = "/sender-icon";
 const MAX_LOADING = 6;
 
 /** The sizes a sender icon is drawn at: in the list and chips, an earlier message, the open one. */
@@ -41,8 +45,8 @@ function pump() {
     const request = queue.shift();
     if (request === undefined) return;
     const source = resolveServerUrl(SENDER_ICON_PATH, {
-      address: request.address,
-      size: String(request.pixels),
+      [SENDER_ICON_ADDRESS_PARAM]: request.address,
+      [SENDER_ICON_SIZE_PARAM]: String(request.pixels),
     });
     if (source === null) {
       settle(request.key, null);
