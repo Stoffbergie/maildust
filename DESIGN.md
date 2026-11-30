@@ -159,7 +159,7 @@ Amber is the only colour. Everything else is one ground, two fills, two hairline
 
 ## Typography
 
-**Family:** Hanken Grotesk, variable, self-hosted from `@fontsource-variable/hanken-grotesk`. Message bodies written by hand are set in it too, inside the message frame. A designed message is re-set in the theme: its page becomes the ground, its panels the soft fills, its grey text the text steps and its stock fonts this family, while brand colours, buttons, pictures and chosen fonts stay the sender's. "Show original colours" shows it as sent, on paper.
+**Family:** Hanken Grotesk, variable, self-hosted from `@fontsource-variable/hanken-grotesk`. Mail a person wrote and notices that are mostly text are set in it too, inside the message frame; a designed message keeps its sender's type. See "Message bodies" under Components.
 
 Times and counts use tabular numerals (`tabular`). Nothing is smaller than 13px except monograms.
 
@@ -212,6 +212,26 @@ Three lines: icon, sender (or first names and a quiet count), then attachment, f
 ### Reader
 
 Subject, then earlier messages one line each (28px icon, name or "You", first words, day), a hairline under the last, then the open message: 36px icon, name at 500, "to you, at Personal" beneath, date and time at the right; the body; attachments 26px below as quiet chips where saving appears on hover in place of the size. Nothing at the bottom.
+
+### Message bodies
+
+How a message's HTML is shown is decided from the message itself, the same way every time (`packages/shared/src/messageLook.ts`), from what the sender wrote and not from a message they quoted:
+
+- **Written**: mail a person wrote. It carries a mail program's marks (Gmail, Outlook, Apple Mail and others) and no more than one sign of a design, or it has no sign of a design and at most one table. It is set in the app's theme: Hanken at 15/25, the text steps, the ground; every font but a fixed-width one becomes Hanken.
+- **Notice**: a notification that is mostly text in a simple layout, with one sign of a design at most, and that one only a fixed-width column or a few small pictures. It is set in the app's theme too.
+- **Designed**: everything else, which is anything with a brand or dark background, a background picture, a large picture, a downloaded font or a filled button, or two signs together. It is shown as sent.
+
+In the theme, the sender's paper becomes the ground, panels the soft fills, grey text the text steps and rules the hairlines; coloured text keeps its hue at a readable lightness, and a dark logo on a clear background is flipped so it does not vanish. As sent, the message sits on its own paper, its page colour or white, full width with the reader's 8px radius and a hairline edge, 22px under the sender line and 26px over the attachments, in its own type and spacing. A design with its own dark variant is shown in it when the app is dark, on the soft fill where it paints no page of its own; anything else stays light, so the sender's dark text never lands on the app's dark ground.
+
+"Show as sent" and "Match my theme" in the More menu flip the open conversation the other way, whichever way the message was shown. The signature preview is always written mail; the quoted message in a reply follows the same rule as the reader.
+
+### Ready when shown
+
+A conversation appears in its final state. The reader prepares it out of sight and shows it once every message frame in it has settled: its style sheets loaded, the fonts its text uses loaded, and the pictures and picture backgrounds of its first screen decoded, with the space of every other picture kept. The app's own typeface is handed to each frame ready to use. The conversation on screen stays until then, for at most 1.5 seconds from the request, after which the new one is shown as it is. Once the open conversation has settled, the one above and the one below it in the list are prepared the same way, so moving with J and K lands on a finished message at once. At most four conversations are kept prepared.
+
+### Conversation order
+
+A conversation follows Mail's own setting for its order ("Show most recent message at the top"). Newest first: the newest message is open right under the subject, and the earlier ones follow as one-line rows, next newest first, unread ones open. An open message followed by anything ends in a hairline, and a run of earlier rows followed by an open message ends in one. Oldest first: earlier rows come first and the newest is open at the bottom, scrolled to the first unread. When Mail's setting cannot be read, newest first.
 
 ### Composer
 
