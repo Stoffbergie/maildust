@@ -7,13 +7,22 @@ import * as Electron from "electron";
 export const APP_SCHEME = "mailbridge";
 export const APP_URL = `${APP_SCHEME}://app/`;
 
+/**
+ * Message frames are `srcdoc` documents and inherit this policy on top of their own, so images
+ * from the web are allowed here and each frame narrows it: a frame only lets them load when the
+ * user asked for that message's images.
+ */
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  "img-src 'self' data: https: http:",
+  "font-src 'self' data:",
   "connect-src 'self' ws://127.0.0.1:*",
   "frame-src 'self' about:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
 ].join("; ");
 
 /** Must run before the app is ready. */
