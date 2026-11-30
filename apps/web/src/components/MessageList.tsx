@@ -2,9 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { MessageSummary } from "@mailbridge/contracts";
 import { InboxIcon, SearchXIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type * as React from "react";
 
+import { registerListReveal } from "~/lib/listReveal";
 import { mailboxName } from "~/lib/mailboxOrder";
 import { cn, pluralize } from "~/lib/utils";
 import { loadMore, refreshList, visibleListFamily } from "~/state/lists";
@@ -53,7 +54,7 @@ function useScopeTitle(scopeKey: ScopeKey) {
   const counts = countsLabel(mailbox.totalCount, mailbox.unreadCount);
   return {
     title: mailboxName(mailbox),
-    detail: account === undefined ? counts : `${account.name} · ${counts}`,
+    detail: [account?.name, counts].filter((part) => part !== undefined && part !== "").join(" · "),
   };
 }
 
@@ -154,14 +155,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
   const showAccount =
     multipleAccounts &&
     (source._tag === "search" || mailboxIdFromScopeKey(source.scopeKey) === null);
-  const listRef = useRef<LegendListRef | null>(null);
   const [atTop, setAtTop] = useState(true);
-  const focusIndex = resolved.listKey === listKey ? resolved.focusIndex : -1;
-
-  useEffect(() => {
-    if (focusIndex < 0) return;
-    void listRef.current?.scrollIndexIntoView({ index: focusIndex, animated: false });
-  }, [focusIndex]);
 
   if (list.messages.length === 0) {
     if (list.status === "loading") return <SkeletonRows />;
@@ -192,13 +186,16 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
     <div
       className="relative min-h-0 flex-1 outline-none"
       role="listbox"
-      tabIndex={-1}
       aria-multiselectable="true"
       aria-label="Messages"
       data-list-key={listKey}
     >
       <LegendList<MessageSummary>
-        ref={listRef}
+        ref={(list: LegendListRef | null) => {
+          if (list === null) return;
+          registerListReveal((index) => void list.scrollIndexIntoView({ index, animated: false }));
+          return () => registerListReveal(null);
+        }}
         className="h-full"
         data={list.messages}
         keyExtractor={(message) => message.id}

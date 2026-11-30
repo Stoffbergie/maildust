@@ -2,6 +2,7 @@ import type { MessageSummary } from "@mailbridge/contracts";
 import { FlagIcon, PaperclipIcon } from "lucide-react";
 
 import { displayName } from "~/lib/addresses";
+import { blurActiveElement } from "~/lib/focus";
 import { cn, formatListDate, isMac } from "~/lib/utils";
 import { prefetchMessage } from "~/state/reader";
 import { extendSelectionTo, selectOnly, toggleInSelection } from "~/state/selection";
@@ -49,8 +50,7 @@ export function MessageRow({
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();
-        const list = event.currentTarget.closest<HTMLElement>("[role=listbox]");
-        list?.focus({ preventScroll: true });
+        blurActiveElement();
         choose(event, message);
       }}
       onPointerEnter={() => {

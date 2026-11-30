@@ -1,9 +1,10 @@
 import { commandById, moveScope } from "./commands";
+import { revealListRow } from "./lib/listReveal";
 import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { openDraftIdAtom } from "./state/compose";
 import { endSearch, searchAtom } from "./state/search";
-import { clearSelection, moveFocus, selectionAtom } from "./state/selection";
+import { clearSelection, moveFocus, resolvedSelectionAtom, selectionAtom } from "./state/selection";
 import { focusRegionAtom, paletteAtom, setFocusRegion, shortcutsOpenAtom } from "./state/ui";
 
 export function isEditableTarget(target: EventTarget | null): boolean {
@@ -22,11 +23,16 @@ function overlayOpen(): boolean {
   );
 }
 
+function revealFocusedRow() {
+  revealListRow(appAtomRegistry.get(resolvedSelectionAtom).focusIndex);
+}
+
 function run(event: KeyboardEvent, commandId: string) {
   const command = commandById(commandId);
   if (command === undefined) return;
   event.preventDefault();
   command.run();
+  revealFocusedRow();
 }
 
 const PLAIN_KEYS: Record<string, string> = {
@@ -81,6 +87,7 @@ function handleArrows(event: KeyboardEvent): boolean {
   }
   setFocusRegion("list");
   moveFocus(delta, event.shiftKey);
+  revealFocusedRow();
   return true;
 }
 
