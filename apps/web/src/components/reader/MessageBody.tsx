@@ -73,6 +73,8 @@ p:first-child{margin-top:0}
  *
  * The document is written into the frame and measured before the browser paints, so the message
  * appears at its full size in one frame. A frame loaded from `srcdoc` would paint empty first.
+ * A document's policy can only be tightened, never loosened, so allowing remote images replaces
+ * the frame with a new one.
  */
 export function HtmlFrame({
   html,
@@ -133,6 +135,7 @@ export function HtmlFrame({
       data-designed={designed || undefined}
     >
       <iframe
+        key={remoteImages ? "remote-images-allowed" : "remote-images-blocked"}
         ref={frameRef}
         title="Message"
         sandbox="allow-same-origin"
