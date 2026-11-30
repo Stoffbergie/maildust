@@ -169,6 +169,7 @@ export function meetingLabel(invite: CalendarInvite, url: string): string {
   }
 }
 
+/** In characters, not UTF-16 units, so no letter is cut in half. */
 const MAX_FILE_NAME_LENGTH = 60;
 
 /**
@@ -176,11 +177,10 @@ const MAX_FILE_NAME_LENGTH = 60;
  * "Design sync.ics", or "invite.ics" when nothing is left.
  */
 export function inviteFileName(invite: CalendarInvite): string {
-  const base = invite.title
+  const cleaned = invite.title
     .replace(/[^\p{L}\p{N} -]+/gu, " ")
     .replace(/ +/g, " ")
-    .trim()
-    .slice(0, MAX_FILE_NAME_LENGTH)
     .trim();
+  const base = Array.from(cleaned).slice(0, MAX_FILE_NAME_LENGTH).join("").trim();
   return `${base === "" ? "invite" : base}.ics`;
 }
