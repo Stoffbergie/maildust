@@ -4,12 +4,10 @@ import * as Cause from "effect/Cause";
 import { LockKeyholeIcon, MailQuestionIcon, ServerOffIcon } from "lucide-react";
 import type * as React from "react";
 
+import { isDesktop, openSystemSettings, relaunchApp } from "~/lib/desktop";
 import { engineStatusAtom } from "~/state/mail";
 
 import { Button } from "./ui/button";
-
-const FULL_DISK_ACCESS_URL =
-  "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
 
 function GateScreen({
   icon,
@@ -34,6 +32,14 @@ function GateScreen({
 }
 
 function FullDiskAccessSteps() {
+  const desktop = isDesktop();
+  const steps = [
+    "Open System Settings, then Privacy & Security, then Full Disk Access.",
+    desktop
+      ? "Turn on Mailbridge. If it isn't in the list, add it with the + button: it is in your Applications folder."
+      : "Turn on the app this page runs in, such as your browser or terminal.",
+    "Come back here. Mailbridge checks every few seconds and opens your mail on its own.",
+  ];
   return (
     <GateScreen icon={<LockKeyholeIcon />} title="Mailbridge needs Full Disk Access">
       <p className="text-[13px] text-muted-foreground leading-relaxed">
@@ -41,12 +47,7 @@ function FullDiskAccessSteps() {
         so it needs your permission once. Nothing is uploaded and you never sign in.
       </p>
       <ol className="flex flex-col gap-2.5 text-[13px] leading-snug">
-        {[
-          "Open System Settings, then Privacy & Security.",
-          "Choose Full Disk Access.",
-          "Turn on Mailbridge. If it is not listed, add it with the + button.",
-          "Quit and reopen Mailbridge.",
-        ].map((step, index) => (
+        {steps.map((step, index) => (
           <li key={step} className="flex gap-3">
             <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/12 font-semibold text-2xs text-primary tabular-nums">
               {index + 1}
@@ -55,9 +56,22 @@ function FullDiskAccessSteps() {
           </li>
         ))}
       </ol>
-      <Button variant="default" render={<a href={FULL_DISK_ACCESS_URL} />}>
-        Open Full Disk Access settings
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="default" onClick={() => openSystemSettings("fullDiskAccess")}>
+          Open Full Disk Access settings
+        </Button>
+        {desktop ? (
+          <Button onClick={relaunchApp} data-relaunch="">
+            Quit and reopen Mailbridge
+          </Button>
+        ) : null}
+      </div>
+      {desktop ? (
+        <p className="text-muted-foreground text-xs leading-relaxed">
+          If macOS says Mailbridge must quit before the change applies, or nothing happens a few
+          seconds after you turn it on, quit and reopen it with the button above.
+        </p>
+      ) : null}
     </GateScreen>
   );
 }

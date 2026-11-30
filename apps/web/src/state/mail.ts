@@ -7,7 +7,7 @@ import { Atom } from "effect/reactivity";
 import * as MailClient from "../rpc/client";
 import { mailRuntime } from "../rpc/runtime";
 import { refreshListsForChange } from "./lists";
-import { accounts, mailboxes } from "./mailData";
+import { accounts, mailboxes, scopeCounts } from "./mailData";
 import { applyPendingToMailboxes, pendingActionsAtom } from "./pending";
 import { refreshReaderForChange } from "./reader";
 
@@ -36,6 +36,7 @@ function handleChange(change: MailChange, isFirstSync: boolean) {
   if (change._tag === "synced" && isFirstSync) return;
   const changed = change._tag === "changed" ? change : null;
   void mailboxes.refresh();
+  void scopeCounts.refresh();
   if (changed === null || changed.accountsChanged) void accounts.refresh();
   refreshListsForChange(changed);
   refreshReaderForChange(changed);

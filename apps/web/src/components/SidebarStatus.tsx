@@ -21,12 +21,19 @@ export function SidebarStatus() {
   } else if (!status.value.mail.running) {
     tone = "warn";
     label = "Mail isn't running";
-  } else if (controllerProblem === "automationDenied") {
+  } else if (controllerProblem === "automationDenied" || status.value.automation === "denied") {
     tone = "warn";
     label = "Can't control Mail";
   } else if (!status.value.mail.syncing) {
     tone = "warn";
     label = "Mail isn't syncing";
+  } else if (status.value.mode === "readOnly") {
+    tone = "warn";
+    label = "Read-only: nothing is changed or sent";
+  } else if (status.value.searchIndex.state === "building") {
+    const { indexed, total } = status.value.searchIndex;
+    const percent = total === 0 ? 0 : Math.floor((indexed / total) * 100);
+    label = `Indexing message text for search · ${percent}%`;
   }
   return (
     <footer

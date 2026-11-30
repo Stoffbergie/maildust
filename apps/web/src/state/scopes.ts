@@ -4,6 +4,7 @@ import {
   type MessageRef,
   type MessageSummary,
 } from "@mailbridge/contracts";
+import { Atom } from "effect/reactivity";
 
 const MAILBOX_PREFIX = "mailbox:";
 
@@ -13,6 +14,9 @@ export type ScopeKey = string;
 export const UNIFIED_INBOX_KEY: ScopeKey = "inbox";
 export const FLAGGED_KEY: ScopeKey = "flagged";
 export const UNREAD_KEY: ScopeKey = "unread";
+
+/** The scope the sidebar has selected. */
+export const currentScopeAtom = Atom.make<ScopeKey>(UNIFIED_INBOX_KEY).pipe(Atom.keepAlive);
 
 export function mailboxScopeKey(mailboxId: MailboxId): ScopeKey {
   return `${MAILBOX_PREFIX}${mailboxId}`;
@@ -62,6 +66,18 @@ export type MessageRefKey = string;
 
 export function refOf(message: MessageSummary): MessageRef {
   return { id: message.id, key: message.key, mailboxId: message.mailboxId };
+}
+
+/**
+ * A message's ref as seen from a list. In a Gmail label such as Inbox the message is stored in
+ * All Mail; naming the label tells the server which label an action should take away.
+ */
+export function refInScope(message: MessageSummary, scopeKey: ScopeKey): MessageRef {
+  const mailboxId = mailboxIdFromScopeKey(scopeKey);
+  if (mailboxId !== null && message.labels.includes(mailboxId)) {
+    return { id: message.id, key: message.key, mailboxId };
+  }
+  return refOf(message);
 }
 
 export function messageRefKey(ref: MessageRef): MessageRefKey {

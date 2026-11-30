@@ -20,7 +20,7 @@ import { mailboxName, mailboxRows } from "~/lib/mailboxOrder";
 import { cn, formatCount } from "~/lib/utils";
 import { startNewMessage } from "~/state/compose";
 import { visibleMailboxesAtom } from "~/state/mail";
-import { accounts } from "~/state/mailData";
+import { accounts, scopeCounts } from "~/state/mailData";
 import {
   FLAGGED_KEY,
   type ScopeKey,
@@ -177,6 +177,7 @@ function SidebarSkeleton() {
 
 export function Sidebar() {
   const loadedAccounts = useAtomValue(accounts.atom);
+  const counts = useAtomValue(scopeCounts.atom).value;
   const loadedMailboxes = useAtomValue(visibleMailboxesAtom);
   const allMailboxes = loadedMailboxes.value ?? [];
   const inboxUnread = allMailboxes
@@ -225,8 +226,18 @@ export function Sidebar() {
             count={inboxUnread}
             emphasised
           />
-          <ScopeRow scopeKey={FLAGGED_KEY} label="Flagged" icon={FlagIcon} />
-          <ScopeRow scopeKey={UNREAD_KEY} label="Unread" icon={MailIcon} />
+          <ScopeRow
+            scopeKey={FLAGGED_KEY}
+            label="Flagged"
+            icon={FlagIcon}
+            {...(counts === null ? {} : { count: counts.flagged })}
+          />
+          <ScopeRow
+            scopeKey={UNREAD_KEY}
+            label="Unread"
+            icon={MailIcon}
+            {...(counts === null ? {} : { count: counts.unread })}
+          />
         </div>
         {loadedAccounts.value === null ? (
           <SidebarSkeleton />

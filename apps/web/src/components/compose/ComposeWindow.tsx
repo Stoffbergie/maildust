@@ -23,6 +23,7 @@ import { useRef, useState } from "react";
 import type * as React from "react";
 
 import { MOD } from "~/commands";
+import { formatAddress } from "~/lib/addresses";
 import { formatFileSize, isMac } from "~/lib/utils";
 import {
   type ComposeDraft,
@@ -31,6 +32,7 @@ import {
   discardDraft,
   draftProblem,
   draftsAtom,
+  editAsNewDraft,
   openDraftIdAtom,
   removeAttachment,
   sendDraft,
@@ -58,6 +60,11 @@ function isSendShortcut(event: KeyboardEvent | React.KeyboardEvent) {
   return mod && event.key === "Enter";
 }
 
+function senderLabel(option: { readonly account: Account; readonly address: string }): string {
+  const from = formatAddress({ name: option.account.fullName, address: option.address });
+  return `${option.account.name} — ${from}`;
+}
+
 function FromPicker({ draft }: { readonly draft: ComposeDraft }) {
   const allAccounts = useAtomValue(accounts.atom).value ?? [];
   const options = allAccounts.flatMap((account: Account) =>
@@ -75,9 +82,7 @@ function FromPicker({ draft }: { readonly draft: ComposeDraft }) {
           data-from-picker=""
         >
           <span className="truncate">
-            {current === undefined
-              ? "Choose an account"
-              : `${current.account.name} — ${current.address}`}
+            {current === undefined ? "Choose an account" : senderLabel(current)}
           </span>
           <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
         </MenuTrigger>
@@ -91,7 +96,9 @@ function FromPicker({ draft }: { readonly draft: ComposeDraft }) {
             >
               <span className="flex min-w-0 flex-col py-0.5 leading-tight">
                 <span className="truncate">{option.account.name}</span>
-                <span className="truncate text-2xs opacity-75">{option.address}</span>
+                <span className="truncate text-2xs opacity-75">
+                  {formatAddress({ name: option.account.fullName, address: option.address })}
+                </span>
               </span>
             </MenuItem>
           ))}
@@ -254,7 +261,11 @@ function ComposeBody({ draft }: { readonly draft: ComposeDraft }) {
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const problem = draftProblem(draft);
-  const failure = draft.status._tag === "failed" ? draft.status.message : null;
+  const mayHaveSent = draft.status._tag === "uncertain";
+  let failure: string | null = null;
+  if (draft.status._tag === "failed" || draft.status._tag === "uncertain") {
+    failure = draft.status.message;
+  }
   const shownProblem = failure ?? (attempted ? problem : null);
 
   function send() {
@@ -425,27 +436,38 @@ function ComposeBody({ draft }: { readonly draft: ComposeDraft }) {
             <Trash2Icon />
           </Button>
         </Tooltip>
-        <Tooltip
-          label="Send"
-          side="top"
-          shortcut={
-            <KbdGroup>
-              <Kbd>{MOD}</Kbd>
-              <Kbd>↩</Kbd>
-            </KbdGroup>
-          }
-        >
+        {mayHaveSent ? (
           <Button
             variant="default"
             size="lg"
-            onClick={send}
-            disabled={draft.status._tag === "submitting"}
-            data-send-button=""
+            onClick={() => editAsNewDraft(draft.id)}
+            data-edit-as-new=""
           >
-            <SendIcon className="size-3.5" />
-            {failure === null ? "Send" : "Try again"}
+            Edit as new message
           </Button>
-        </Tooltip>
+        ) : (
+          <Tooltip
+            label="Send"
+            side="top"
+            shortcut={
+              <KbdGroup>
+                <Kbd>{MOD}</Kbd>
+                <Kbd>↩</Kbd>
+              </KbdGroup>
+            }
+          >
+            <Button
+              variant="default"
+              size="lg"
+              onClick={send}
+              disabled={draft.status._tag === "submitting"}
+              data-send-button=""
+            >
+              <SendIcon className="size-3.5" />
+              {failure === null ? "Send" : "Try again"}
+            </Button>
+          </Tooltip>
+        )}
       </footer>
       {dragging ? (
         <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border-2 border-primary/60 border-dashed bg-primary/8 font-medium text-[13px] text-primary">

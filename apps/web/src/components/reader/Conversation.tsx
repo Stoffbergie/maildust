@@ -3,11 +3,17 @@ import type { Address, MessageDetail, MessageSummary } from "@mailbridge/contrac
 import { FlagIcon, PaperclipIcon, ReplyAllIcon, ReplyIcon } from "lucide-react";
 import { useState } from "react";
 
-import { avatarHue, displayName, formatAddress, initials } from "~/lib/addresses";
+import { avatarHue, displayName, formatAddress, hasAddress, initials } from "~/lib/addresses";
 import { cn, formatListDate, formatLongDate, pluralize } from "~/lib/utils";
 import { startReply } from "~/state/compose";
 import { applyPendingToSummary, pendingActionsAtom } from "~/state/pending";
-import { conversationFamily, detailAtomFor } from "~/state/reader";
+import {
+  allowRemoteImages,
+  conversationFamily,
+  detailAtomFor,
+  remoteImagesAllowedAtom,
+  remoteImagesKey,
+} from "~/state/reader";
 import { refOf } from "~/state/scopes";
 
 import { Button } from "../ui/button";
@@ -84,7 +90,10 @@ function ExpandedMessage({
   readonly onCollapse: () => void;
   readonly collapsible: boolean;
 }) {
-  const detail = useAtomValue(detailAtomFor(summary));
+  const remoteAllowed = useAtomValue(remoteImagesAllowedAtom).has(remoteImagesKey(summary));
+  const blockedDetail = useAtomValue(detailAtomFor(summary));
+  const remoteDetail = useAtomValue(detailAtomFor(summary, remoteAllowed));
+  const detail = remoteAllowed && remoteDetail._tag !== "Success" ? blockedDetail : remoteDetail;
   const loaded = detail._tag === "Success" ? detail.value : null;
   return (
     <article className="px-6 py-5" data-message-card="expanded" data-message-id={summary.id}>
@@ -98,9 +107,11 @@ function ExpandedMessage({
             <span className="min-w-0 truncate font-semibold text-[13px]">
               {displayName(summary.from)}
             </span>
-            <span className="hidden min-w-0 truncate text-muted-foreground text-xs sm:inline">
-              {summary.from.address}
-            </span>
+            {hasAddress(summary.from) ? (
+              <span className="hidden min-w-0 truncate text-muted-foreground text-xs sm:inline">
+                {summary.from.address}
+              </span>
+            ) : null}
             <span className="ml-auto shrink-0 text-muted-foreground text-xs tabular-nums">
               {formatLongDate(loaded?.sentAt ?? summary.receivedAt)}
             </span>
@@ -142,7 +153,7 @@ function ExpandedMessage({
           <div className="min-h-16" />
         ) : (
           <>
-            <MessageBody body={loaded.body} />
+            <MessageBody body={loaded.body} onLoadRemoteImages={() => allowRemoteImages(summary)} />
             <Attachments message={refOf(loaded.summary)} attachments={loaded.attachments} />
           </>
         )}

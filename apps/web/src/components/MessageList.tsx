@@ -10,7 +10,7 @@ import { mailboxName } from "~/lib/mailboxOrder";
 import { cn, pluralize } from "~/lib/utils";
 import { loadMore, refreshList, visibleListFamily } from "~/state/lists";
 import { visibleMailboxesAtom } from "~/state/mail";
-import { accounts } from "~/state/mailData";
+import { accounts, scopeCounts } from "~/state/mailData";
 import {
   FLAGGED_KEY,
   type ListKey,
@@ -39,14 +39,21 @@ function countsLabel(total: number, unread: number): string {
 function useScopeTitle(scopeKey: ScopeKey) {
   const loadedMailboxes = useAtomValue(visibleMailboxesAtom).value ?? [];
   const loadedAccounts = useAtomValue(accounts.atom).value ?? [];
+  const scopeTotals = useAtomValue(scopeCounts.atom).value;
   const inboxes = loadedMailboxes.filter((mailbox) => mailbox.role === "inbox");
   if (scopeKey === UNIFIED_INBOX_KEY) {
     const unread = inboxes.reduce((total, mailbox) => total + mailbox.unreadCount, 0);
     const total = inboxes.reduce((sum, mailbox) => sum + mailbox.totalCount, 0);
     return { title: "All Inboxes", detail: countsLabel(total, unread) };
   }
-  if (scopeKey === FLAGGED_KEY) return { title: "Flagged", detail: "Across all accounts" };
-  if (scopeKey === UNREAD_KEY) return { title: "Unread", detail: "Across all accounts" };
+  if (scopeKey === FLAGGED_KEY) {
+    const total = scopeTotals === null ? "" : `${pluralize(scopeTotals.flagged, "message")} · `;
+    return { title: "Flagged", detail: `${total}Across all accounts` };
+  }
+  if (scopeKey === UNREAD_KEY) {
+    const total = scopeTotals === null ? "" : `${pluralize(scopeTotals.unread, "message")} · `;
+    return { title: "Unread", detail: `${total}Across all accounts` };
+  }
   const mailboxId = mailboxIdFromScopeKey(scopeKey);
   const mailbox = loadedMailboxes.find((candidate) => candidate.id === mailboxId);
   if (mailbox === undefined) return { title: "", detail: "" };

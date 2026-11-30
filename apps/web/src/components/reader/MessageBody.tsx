@@ -1,23 +1,59 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { MessageBody as MessageBodyContent } from "@mailbridge/contracts";
+import { CloudDownloadIcon, ImageOffIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import type * as React from "react";
 
+import { isWebLink, openWebLink } from "~/lib/links";
 import { cn } from "~/lib/utils";
+import { startMessageFromLink } from "~/state/compose";
 import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
 
+import { Button } from "../ui/button";
+
+/** Nothing runs and nothing loads from the network. */
 const FRAME_POLICY =
   "default-src 'none'; img-src data: cid:; media-src data:; font-src data:; style-src 'unsafe-inline'";
+/** The same, except images, and only images, may load from the web: for one message, on request. */
+const FRAME_POLICY_WITH_REMOTE_IMAGES =
+  "default-src 'none'; img-src data: cid: https: http:; media-src data:; font-src data:; style-src 'unsafe-inline'";
 const DESIGNED_MARKERS = /bgcolor\s*=|background(-color)?\s*:|[^-]color\s*:/i;
 const MIN_FRAME_HEIGHT = 24;
 
-function frameDocument(html: string, scheme: ColorScheme, designed: boolean): string {
+/**
+ * The link an event in the message frame landed on. The frame's nodes belong to its own window,
+ * so `instanceof Element` against this window would never match them.
+ */
+function linkAt(target: EventTarget | null): Element | null {
+  if (target === null || !("closest" in target) || typeof target.closest !== "function") {
+    return null;
+  }
+  const link: unknown = target.closest("a");
+  return link === null ? null : (link as Element);
+}
+
+/** Follows a link from a message: `mailto:` starts a new message, web links open outside the app. */
+export function followMessageLink(href: string) {
+  if (/^mailto:/i.test(href)) {
+    startMessageFromLink(href);
+    return;
+  }
+  if (isWebLink(href)) openWebLink(href);
+}
+
+function frameDocument(
+  html: string,
+  scheme: ColorScheme,
+  designed: boolean,
+  remoteImages: boolean,
+): string {
   const themed = scheme === "dark" && !designed;
   const text = themed ? "#e6e6e9" : "#1d1d1f";
   const link = themed ? "#6cb2ff" : "#0a66d6";
   const quote = themed ? "#a1a1aa" : "#6e6e73";
   const rule = themed ? "rgba(255,255,255,.18)" : "rgba(0,0,0,.14)";
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><base target="_blank"><style>
+  const policy = remoteImages ? FRAME_POLICY_WITH_REMOTE_IMAGES : FRAME_POLICY;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>
 :root{color-scheme:${themed ? "dark" : "light"}}
 html,body{margin:0;padding:0;background:transparent}
 body{font:14px/1.55 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;color:${text};overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
@@ -32,9 +68,16 @@ p:first-child{margin-top:0}
 
 /**
  * Renders a message's HTML in a frame that cannot run scripts or load anything from the network,
- * grown to its content so the reader scrolls as one page.
+ * except images when `remoteImages` is set, grown to its content so the reader scrolls as one
+ * page. Links never navigate the frame or the app.
  */
-export function HtmlFrame({ html }: { readonly html: string }) {
+export function HtmlFrame({
+  html,
+  remoteImages = false,
+}: {
+  readonly html: string;
+  readonly remoteImages?: boolean;
+}) {
   const scheme = useAtomValue(colorSchemeAtom);
   const designed = DESIGNED_MARKERS.test(html);
   const [height, setHeight] = useState(MIN_FRAME_HEIGHT);
@@ -44,25 +87,33 @@ export function HtmlFrame({ html }: { readonly html: string }) {
     cleanup.current?.();
     const document = frame.contentDocument;
     if (document === null) return;
+    let frameRequest = 0;
     const measure = () => {
       const next = Math.max(MIN_FRAME_HEIGHT, Math.ceil(document.documentElement.scrollHeight));
       setHeight((current) => (current === next ? current : next));
     };
-    const observer = new ResizeObserver(measure);
+    const measureNextFrame = () => {
+      cancelAnimationFrame(frameRequest);
+      frameRequest = requestAnimationFrame(measure);
+    };
+    const observer = new ResizeObserver(measureNextFrame);
     observer.observe(document.documentElement);
     if (document.body !== null) observer.observe(document.body);
     const openLink = (event: MouseEvent) => {
-      const target = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      const target = linkAt(event.target);
       if (target === null) return;
       event.preventDefault();
-      const href = target.getAttribute("href") ?? "";
-      if (/^(https?:|mailto:)/i.test(href)) window.open(href, "_blank", "noopener,noreferrer");
+      if (event.type === "auxclick" && event.button !== 1) return;
+      followMessageLink(target.getAttribute("href") ?? "");
     };
     document.addEventListener("click", openLink);
+    document.addEventListener("auxclick", openLink);
     measure();
     cleanup.current = () => {
+      cancelAnimationFrame(frameRequest);
       observer.disconnect();
       document.removeEventListener("click", openLink);
+      document.removeEventListener("auxclick", openLink);
     };
   }
 
@@ -76,7 +127,7 @@ export function HtmlFrame({ html }: { readonly html: string }) {
         title="Message"
         sandbox="allow-same-origin"
         referrerPolicy="no-referrer"
-        srcDoc={frameDocument(html, scheme, designed)}
+        srcDoc={frameDocument(html, scheme, designed, remoteImages)}
         onLoad={(event) => attach(event.currentTarget)}
         className="block w-full border-0"
         style={{ height }}
@@ -101,6 +152,10 @@ function linkify(line: string): React.ReactNode[] {
         target="_blank"
         rel="noopener noreferrer"
         className="text-primary underline"
+        onClick={(event) => {
+          event.preventDefault();
+          followMessageLink(href);
+        }}
       >
         {href}
       </a>,
@@ -157,8 +212,47 @@ function PlainText({ text }: { readonly text: string }) {
   );
 }
 
-export function MessageBody({ body }: { readonly body: MessageBodyContent }) {
-  if (body.html !== null && body.html.trim() !== "") return <HtmlFrame html={body.html} />;
+function RemoteImagesBar({ onLoad }: { readonly onLoad: () => void }) {
+  return (
+    <div
+      className="mb-3 flex items-center gap-2.5 rounded-lg border border-border bg-muted/60 py-1.5 pr-1.5 pl-3 text-xs text-muted-foreground"
+      data-remote-images="blocked"
+    >
+      <ImageOffIcon className="size-3.5 shrink-0" />
+      <span className="min-w-0 flex-1">Remote images are hidden to protect your privacy.</span>
+      <Button size="sm" variant="ghost" onClick={onLoad} data-load-remote-images="">
+        Load images
+      </Button>
+    </div>
+  );
+}
+
+export function MessageBody({
+  body,
+  onLoadRemoteImages,
+}: {
+  readonly body: MessageBodyContent;
+  readonly onLoadRemoteImages: () => void;
+}) {
+  if (!body.isDownloaded) {
+    return (
+      <p
+        className="flex items-center gap-2 text-[13px] text-muted-foreground"
+        data-body="not-downloaded"
+      >
+        <CloudDownloadIcon className="size-4 shrink-0" />
+        Apple Mail hasn't downloaded this message yet. It appears here as soon as Mail has it.
+      </p>
+    );
+  }
+  if (body.html !== null && body.html.trim() !== "") {
+    return (
+      <>
+        {body.remoteImages === "blocked" ? <RemoteImagesBar onLoad={onLoadRemoteImages} /> : null}
+        <HtmlFrame html={body.html} remoteImages={body.remoteImages === "allowed"} />
+      </>
+    );
+  }
   if (body.text !== null && body.text.trim() !== "") return <PlainText text={body.text} />;
   return <p className="text-[13px] text-muted-foreground italic">This message has no text.</p>;
 }

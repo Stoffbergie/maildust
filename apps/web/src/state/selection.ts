@@ -5,11 +5,12 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { actOnMessages } from "./actions";
 import { isMoveAction } from "./pending";
 import { prefetchMessage } from "./reader";
-import { type ListKey, type ScopeKey, UNIFIED_INBOX_KEY, listKeyFor } from "./scopes";
+import { type ListKey, type ScopeKey, currentScopeAtom, listKeyFor } from "./scopes";
 import { endSearch, searchAtom } from "./search";
+import { engineStatusAtom } from "./mail";
 import { visibleListFamily } from "./lists";
 
-export const currentScopeAtom = Atom.make<ScopeKey>(UNIFIED_INBOX_KEY).pipe(Atom.keepAlive);
+export { currentScopeAtom };
 
 export const currentListKeyAtom = Atom.make((get): ListKey => {
   const search = get(searchAtom);
@@ -98,14 +99,21 @@ function prefetchNeighbours(messages: ReadonlyArray<MessageSummary>, index: numb
   if (previous !== undefined) prefetchMessage(previous);
 }
 
-/** Shows a message in the reader, marking it read the way Mail does. */
+function isReadOnly(): boolean {
+  const status = appAtomRegistry.get(engineStatusAtom);
+  return status._tag === "Success" && status.value.mode === "readOnly";
+}
+
+/** Shows a message in the reader, marking it read the way Mail does unless nothing may change. */
 function open(message: MessageSummary, ids: ReadonlySet<MessageId>, anchorId: MessageId | null) {
   const { listKey, messages } = readResolved();
   appAtomRegistry.set(selectionAtom, { listKey, ids, anchorId, focus: message });
   prefetchMessage(message);
   const index = messages.findIndex((candidate) => candidate.id === message.id);
   if (index !== -1) prefetchNeighbours(messages, index);
-  if (!message.isRead && ids.size <= 1) void actOnMessages({ _tag: "markRead" }, [message]);
+  if (!message.isRead && ids.size <= 1 && !isReadOnly()) {
+    void actOnMessages({ _tag: "markRead" }, [message]);
+  }
 }
 
 export function selectOnly(message: MessageSummary) {

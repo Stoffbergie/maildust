@@ -4,6 +4,7 @@ import {
   MAX_DRAFT_ATTACHMENT_BYTES,
   MailControllerUnavailableError,
   SendId,
+  SendNotFoundError,
   type Account,
   type AccountId,
   type Address,
@@ -12,6 +13,7 @@ import {
   type ReplyKind,
   type SendFailureReason,
   type SendState,
+  type SendStatus,
 } from "@mailbridge/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -27,6 +29,7 @@ import {
   sameAddress,
 } from "../lib/addresses";
 import { escapeHtml, htmlToText, quoteText, textToHtml } from "../lib/html";
+import { parseMailtoLink } from "../lib/links";
 import { showToast } from "../lib/toasts";
 import { formatLongDate, randomId } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -52,11 +55,18 @@ export interface QuotedOriginal {
   readonly text: string;
 }
 
+/**
+ * Where a draft is. `sent` means Mail accepted it and only the confirmation from its Sent mailbox
+ * is outstanding. `failed` means it definitely did not go out, so a retry is safe. `uncertain`
+ * means it may have gone out, so it is never sent again from here.
+ */
 export type DraftStatus =
   | { readonly _tag: "editing" }
-  | { readonly _tag: "submitting" }
-  | { readonly _tag: "sending"; readonly state: SendState }
-  | { readonly _tag: "failed"; readonly message: string };
+  | { readonly _tag: "submitting"; readonly sendId: SendId }
+  | { readonly _tag: "sending"; readonly sendId: SendId; readonly state: SendState }
+  | { readonly _tag: "sent"; readonly sendId: SendId }
+  | { readonly _tag: "failed"; readonly message: string }
+  | { readonly _tag: "uncertain"; readonly message: string };
 
 export interface ComposeDraft {
   readonly id: string;
@@ -85,6 +95,10 @@ export const openDraftIdAtom = Atom.make<string | null>(null).pipe(Atom.keepAliv
 
 const isDraftInvalid = Schema.is(DraftInvalidError);
 const isControllerUnavailable = Schema.is(MailControllerUnavailableError);
+const isSendNotFound = Schema.is(SendNotFoundError);
+
+const FOLLOW_ATTEMPTS = 5;
+const FOLLOW_RETRY_MILLIS = 1_000;
 
 const SEND_FAILURE_MESSAGES: Record<SendFailureReason, string> = {
   mailNotRunning: "Apple Mail is not running. Open Mail and try again.",
@@ -93,7 +107,12 @@ const SEND_FAILURE_MESSAGES: Record<SendFailureReason, string> = {
   importFailed: "Mail could not take the message.",
   rejectedByMail: "Mail refused to send the message.",
   timedOut: "Mail did not respond in time.",
+  readOnly: "Mailbridge is running read-only, so it does not send.",
+  lostTrack: "Mailbridge lost track of this message while sending.",
 };
+
+const MAY_HAVE_SENT_MESSAGE =
+  "This message may already have gone out. Check Sent in Mail before writing it again.";
 
 function readDraft(id: string): ComposeDraft | undefined {
   return appAtomRegistry.get(draftsAtom).find((draft) => draft.id === id);
@@ -147,6 +166,23 @@ function blankDraft(): ComposeDraft {
 function openDraft(draft: ComposeDraft) {
   appAtomRegistry.update(draftsAtom, (current) => [...current, draft]);
   appAtomRegistry.set(openDraftIdAtom, draft.id);
+}
+
+/** Starts a message from a `mailto:` link, such as one clicked in an email. */
+export function startMessageFromLink(href: string) {
+  const prefill = parseMailtoLink(href);
+  if (prefill === null) return;
+  openDraft({
+    ...blankDraft(),
+    to: prefill.to,
+    cc: prefill.cc,
+    bcc: prefill.bcc,
+    showCcBcc: prefill.cc.length + prefill.bcc.length > 0,
+    subject: prefill.subject,
+    initialHtml: prefill.body === "" ? "" : textToHtml(prefill.body),
+    html: prefill.body === "" ? "" : textToHtml(prefill.body),
+    text: prefill.body,
+  });
 }
 
 export function startNewMessage() {
@@ -266,7 +302,9 @@ export function startReply(kind: ReplyKind, detail: MessageDetail) {
   const { summary } = detail;
   const sender = sendingAccountFor(detail);
   const own = ownAddresses();
-  const replyTargets = detail.replyTo.length > 0 ? detail.replyTo : [summary.from];
+  const replyTargets = (detail.replyTo.length > 0 ? detail.replyTo : [summary.from]).filter(
+    (address) => isValidAddress(address.address),
+  );
   let to: ReadonlyArray<Address> = [];
   let cc: ReadonlyArray<Address> = [];
   if (kind === "reply") to = replyTargets;
@@ -407,11 +445,35 @@ function failDraft(id: string, message: string) {
   updateDraft(id, { status: { _tag: "failed", message } });
 }
 
+function announceSent(draft: ComposeDraft) {
+  showToast({ title: "Message sent", description: draft.subject });
+}
+
+function finishAccepted(draftId: string, sendId: SendId) {
+  const draft = readDraft(draftId);
+  if (draft === undefined || draft.status._tag === "sent") return;
+  updateDraft(draftId, { status: { _tag: "sent", sendId } });
+  announceSent(draft);
+}
+
 function finishDelivered(draftId: string) {
   const draft = readDraft(draftId);
   if (draft === undefined) return;
   removeDraft(draftId);
-  showToast({ title: "Message sent", description: draft.subject });
+  if (draft.status._tag !== "sent") announceSent(draft);
+}
+
+function finishUnconfirmed(draftId: string) {
+  const draft = readDraft(draftId);
+  if (draft === undefined) return;
+  removeDraft(draftId);
+  if (draft.status._tag !== "sent") announceSent(draft);
+  showToast({
+    title: "Sent, but not in Sent yet",
+    description:
+      "Mail took the message, but its copy has not reached Sent. If it doesn't arrive, look in Mail's Outbox.",
+    timeout: 0,
+  });
 }
 
 function finishFailed(draftId: string, message: string) {
@@ -425,43 +487,96 @@ function finishFailed(draftId: string, message: string) {
   });
 }
 
-/** Follows a send to delivered or failed; either one settles the draft as soon as it arrives. */
+function finishUncertain(draftId: string, reason: string) {
+  updateDraft(draftId, { status: { _tag: "uncertain", message: MAY_HAVE_SENT_MESSAGE } });
+  showToast({
+    title: "Message may have been sent",
+    description: `${reason} ${MAY_HAVE_SENT_MESSAGE}`,
+    tone: "error",
+    timeout: 0,
+    action: { label: "Open draft", run: () => reopenDraft(draftId) },
+  });
+}
+
+function applySendStatus(draftId: string, status: SendStatus) {
+  const state = status.state;
+  switch (state._tag) {
+    case "queued":
+    case "building":
+    case "handingToMail":
+    case "sending":
+      updateDraft(draftId, { status: { _tag: "sending", sendId: status.sendId, state } });
+      return;
+    case "accepted":
+      finishAccepted(draftId, status.sendId);
+      return;
+    case "delivered":
+      finishDelivered(draftId);
+      return;
+    case "unconfirmed":
+      finishUnconfirmed(draftId);
+      return;
+    case "failed":
+      finishFailed(draftId, SEND_FAILURE_MESSAGES[state.reason]);
+      return;
+    case "uncertain":
+      finishUncertain(draftId, SEND_FAILURE_MESSAGES[state.reason]);
+      return;
+  }
+}
+
+function isSettled(draftId: string): boolean {
+  const draft = readDraft(draftId);
+  if (draft === undefined) return true;
+  const tag = draft.status._tag;
+  return tag === "editing" || tag === "failed" || tag === "uncertain";
+}
+
+function waitMillis(millis: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, millis));
+}
+
+/**
+ * Follows a send until it finishes, resubscribing when the socket drops. A server that no longer
+ * knows the send restarted mid-way: what was accepted counts as sent, anything earlier may or may
+ * not have gone out.
+ */
 async function followSend(draftId: string, sendId: SendId) {
-  let settled = false;
-  const exit = await runMail(
-    Stream.runForEach(
-      Stream.unwrap(
-        MailClient.MailClient.useSync((client) =>
-          client[MAIL_METHODS.sendSubscribeStatus]({ sendId }),
+  for (let attempt = 0; attempt < FOLLOW_ATTEMPTS; attempt += 1) {
+    const exit = await runMail(
+      Stream.runForEach(
+        Stream.unwrap(
+          MailClient.MailClient.useSync((client) =>
+            client[MAIL_METHODS.sendSubscribeStatus]({ sendId }),
+          ),
         ),
+        (status) => Effect.sync(() => applySendStatus(draftId, status)),
       ),
-      (status) =>
-        Effect.sync(() => {
-          if (settled) return;
-          if (status.state._tag === "failed") {
-            settled = true;
-            finishFailed(draftId, SEND_FAILURE_MESSAGES[status.state.reason]);
-            return;
-          }
-          if (status.state._tag === "delivered") {
-            settled = true;
-            finishDelivered(draftId);
-            return;
-          }
-          updateDraft(draftId, { status: { _tag: "sending", state: status.state } });
-        }),
-    ),
-  );
-  if (settled || readDraft(draftId) === undefined || Exit.isSuccess(exit)) return;
-  finishFailed(
-    draftId,
-    "Lost track of this message while sending. Check your Sent mailbox before sending it again.",
-  );
+    );
+    if (readDraft(draftId) === undefined) return;
+    const draft = readDraft(draftId);
+    if (isSettled(draftId)) return;
+    if (Exit.isSuccess(exit)) break;
+    if (isSendNotFound(failureOf(exit))) {
+      if (draft?.status._tag === "sent") finishDelivered(draftId);
+      else finishUncertain(draftId, SEND_FAILURE_MESSAGES.lostTrack);
+      return;
+    }
+    await waitMillis(FOLLOW_RETRY_MILLIS);
+  }
+  if (isSettled(draftId)) return;
+  const draft = readDraft(draftId);
+  if (draft?.status._tag === "sent") {
+    finishDelivered(draftId);
+    return;
+  }
+  finishUncertain(draftId, SEND_FAILURE_MESSAGES.lostTrack);
 }
 
 /**
  * Hands the draft to the server and closes the compose window at once; progress follows in the
- * outbox. A draft that fails comes back with the reason, nothing lost.
+ * outbox. A draft that fails comes back with the reason, nothing lost. A draft that may have gone
+ * out is never sent again from here.
  */
 export async function sendDraft(draftId: string) {
   const draft = readDraft(draftId);
@@ -470,8 +585,13 @@ export async function sendDraft(draftId: string) {
   const built = buildDraft(draft);
   if (built === null) return;
   const sendId = SendId.make(randomId());
-  updateDraft(draftId, { status: { _tag: "submitting" } });
+  updateDraft(draftId, { status: { _tag: "submitting", sendId } });
   if (appAtomRegistry.get(openDraftIdAtom) === draftId) appAtomRegistry.set(openDraftIdAtom, null);
+  if ((await persistDrafts()) === "failed") {
+    failDraft(draftId, "Couldn't save the draft before sending, so it was not sent. Try again.");
+    appAtomRegistry.set(openDraftIdAtom, draftId);
+    return;
+  }
   const exit = await runMail(
     MailClient.MailClient.use((client) =>
       client[MAIL_METHODS.sendSubmit]({ sendId, draft: built }),
@@ -479,17 +599,54 @@ export async function sendDraft(draftId: string) {
   );
   if (Exit.isFailure(exit)) {
     const error = failureOf(exit);
-    if (isControllerUnavailable(error)) appAtomRegistry.set(controllerProblemAtom, error.reason);
-    const message =
-      isDraftInvalid(error) || isControllerUnavailable(error)
-        ? error.message
-        : "Could not reach Mailbridge's server. Try again in a moment.";
-    failDraft(draftId, message);
-    appAtomRegistry.set(openDraftIdAtom, draftId);
+    if (isDraftInvalid(error) || isControllerUnavailable(error)) {
+      if (isControllerUnavailable(error)) appAtomRegistry.set(controllerProblemAtom, error.reason);
+      failDraft(draftId, error.message);
+      appAtomRegistry.set(openDraftIdAtom, draftId);
+      return;
+    }
+    void followSend(draftId, sendId);
     return;
   }
-  updateDraft(draftId, { status: { _tag: "sending", state: exit.value.state } });
-  void followSend(draftId, sendId);
+  applySendStatus(draftId, exit.value);
+  if (!isSettled(draftId)) void followSend(draftId, sendId);
+}
+
+/** Copies a draft that may have gone out into a new one, after the user checked Sent. */
+export function editAsNewDraft(draftId: string) {
+  const draft = readDraft(draftId);
+  if (draft === undefined) return;
+  const copy: ComposeDraft = {
+    ...draft,
+    id: randomId(),
+    initialHtml: draft.html === "" ? draft.initialHtml : draft.html,
+    status: { _tag: "editing" },
+    createdAt: Date.now(),
+  };
+  removeDraft(draftId);
+  openDraft(copy);
+}
+
+type PersistResult = "saved" | "failed" | "unavailable";
+
+let persistDrafts: () => Promise<PersistResult> = () => Promise.resolve("unavailable");
+
+/**
+ * Lets draft storage write a send's id before the send leaves, so a crash in between can never
+ * bring the draft back as sendable. A failed write stops the send.
+ */
+export function setDraftPersister(persist: () => Promise<PersistResult>) {
+  persistDrafts = persist;
+}
+
+/** Picks up sends that were on their way when the window last closed, from the stored drafts. */
+export function resumeSends(stored: ReadonlyArray<ComposeDraft>) {
+  for (const draft of stored) {
+    const status = draft.status;
+    if (status._tag === "submitting" || status._tag === "sending" || status._tag === "sent") {
+      void followSend(draft.id, status.sendId);
+    }
+  }
 }
 
 export function draftTitle(draft: ComposeDraft): string {

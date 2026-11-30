@@ -3,6 +3,7 @@ import {
   MAX_ACTION_MESSAGES,
   MailControllerUnavailableError,
   type MailControllerUnavailableReason,
+  type MailboxId,
   type MessageAction,
   type MessageActionOutcome,
   type MessageSummary,
@@ -20,10 +21,10 @@ import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
 import { refreshAllLists } from "./lists";
 import { failureOf } from "./loadable";
-import { findMailboxByRole, mailboxes } from "./mailData";
+import { findMailboxByRole, mailboxes, scopeCounts } from "./mailData";
 import { isMoveAction, type PendingAction, pendingActionsAtom } from "./pending";
 import { refreshReaderForChange } from "./reader";
-import { refOf } from "./scopes";
+import { type ScopeKey, currentScopeAtom, refInScope } from "./scopes";
 
 const CONFIRMED_RETENTION_MILLIS = 60_000;
 const isControllerUnavailable = Schema.is(MailControllerUnavailableError);
@@ -91,7 +92,11 @@ function failureTitle(action: MessageAction, count: number): string {
   }
 }
 
-function sendInChunks(action: MessageAction, targets: ReadonlyArray<MessageSummary>) {
+function sendInChunks(
+  action: MessageAction,
+  targets: ReadonlyArray<MessageSummary>,
+  scopeKey: ScopeKey,
+) {
   const chunks: Array<ReadonlyArray<MessageSummary>> = [];
   for (let start = 0; start < targets.length; start += MAX_ACTION_MESSAGES) {
     chunks.push(targets.slice(start, start + MAX_ACTION_MESSAGES));
@@ -99,7 +104,10 @@ function sendInChunks(action: MessageAction, targets: ReadonlyArray<MessageSumma
   return runMail(
     Effect.forEach(chunks, (chunk) =>
       MailClient.MailClient.use((client) =>
-        client[MAIL_METHODS.messagesAct]({ action, messages: chunk.map(refOf) }),
+        client[MAIL_METHODS.messagesAct]({
+          action,
+          messages: chunk.map((message) => refInScope(message, scopeKey)),
+        }),
       ),
     ).pipe(Effect.map((results) => results.flatMap((result) => result.outcomes))),
   );
@@ -117,6 +125,20 @@ function reportFailure(action: MessageAction, count: number, error: unknown) {
   showToast({ title, description, tone: "error" });
 }
 
+/**
+ * Where Undo puts a message back: the mailbox it was acted on in. A Gmail message is stored in
+ * All Mail, so its home is the label it was seen in, or its Inbox label.
+ */
+function homeMailbox(message: MessageSummary, scopeKey: ScopeKey): MailboxId {
+  const fromScope = refInScope(message, scopeKey).mailboxId;
+  if (fromScope !== message.mailboxId) return fromScope;
+  const all = appAtomRegistry.get(mailboxes.atom).value ?? [];
+  const inboxLabel = message.labels.find(
+    (labelId) => all.find((mailbox) => mailbox.id === labelId)?.role === "inbox",
+  );
+  return inboxLabel ?? message.mailboxId;
+}
+
 function undoLabel(action: MessageAction, count: number): string {
   const messages = pluralize(count, "message");
   if (action._tag === "archive") return `Archived ${messages}`;
@@ -132,14 +154,16 @@ function offerUndo(
   action: MessageAction,
   targets: ReadonlyArray<MessageSummary>,
   outcomes: ReadonlyArray<MessageActionOutcome>,
+  scopeKey: ScopeKey,
 ) {
   if (!isMoveAction(action)) return;
-  const movedBack: Array<{ readonly original: MessageSummary; readonly now: MessageSummary }> = [];
+  const movedBack: Array<{ readonly home: MailboxId; readonly now: MessageSummary }> = [];
   outcomes.forEach((outcome, index) => {
     const original = targets[index];
     if (outcome._tag !== "applied" || outcome.message === null || original === undefined) return;
-    if (outcome.message.mailboxId === original.mailboxId) return;
-    movedBack.push({ original, now: outcome.message });
+    const home = homeMailbox(original, scopeKey);
+    if (outcome.message.mailboxId === home || outcome.message.labels.includes(home)) return;
+    movedBack.push({ home, now: outcome.message });
   });
   const label = undoLabel(action, targets.length);
   if (movedBack.length === 0) {
@@ -149,16 +173,14 @@ function offerUndo(
   }
   const run = () => {
     appAtomRegistry.set(lastUndoAtom, null);
-    const byHome = new Map<string, Array<MessageSummary>>();
+    const byHome = new Map<MailboxId, Array<MessageSummary>>();
     for (const entry of movedBack) {
-      const group = byHome.get(entry.original.mailboxId) ?? [];
+      const group = byHome.get(entry.home) ?? [];
       group.push(entry.now);
-      byHome.set(entry.original.mailboxId, group);
+      byHome.set(entry.home, group);
     }
     for (const [mailboxId, group] of byHome) {
-      const home = movedBack.find((entry) => entry.original.mailboxId === mailboxId)?.original;
-      if (home === undefined) continue;
-      void actOnMessages({ _tag: "move", mailboxId: home.mailboxId }, group, { quiet: true });
+      void actOnMessages({ _tag: "move", mailboxId }, group, { quiet: true });
     }
   };
   appAtomRegistry.set(lastUndoAtom, { label, run });
@@ -186,7 +208,8 @@ export async function actOnMessages(
     confirmedAt: null,
   };
   addPending(entry);
-  const exit = await sendInChunks(action, targets);
+  const scopeKey = appAtomRegistry.get(currentScopeAtom);
+  const exit = await sendInChunks(action, targets, scopeKey);
   if (Exit.isFailure(exit)) {
     replacePending(id, null);
     reportFailure(action, targets.length, failureOf(exit));
@@ -212,6 +235,7 @@ export async function actOnMessages(
     });
   }
   void mailboxes.refresh();
+  void scopeCounts.refresh();
   refreshAllLists();
   refreshReaderForChange({
     _tag: "changed",
@@ -231,7 +255,7 @@ export async function actOnMessages(
       tone: "error",
     });
   }
-  if (!options.quiet) offerUndo(action, targets, outcomes);
+  if (!options.quiet) offerUndo(action, targets, outcomes, scopeKey);
 }
 
 export function undoLastAction() {

@@ -2,6 +2,7 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { useEffect } from "react";
 
 import { handleGlobalKeyDown } from "~/keyboard";
+import { startDraftPersistence } from "~/state/draftPersistence";
 import { engineStatusAtom, mailChangesAtom } from "~/state/mail";
 import { paneWidthsAtom, setColorScheme } from "~/state/ui";
 
@@ -25,6 +26,12 @@ function useSystemTheme() {
     apply();
     query.addEventListener("change", apply);
     return () => query.removeEventListener("change", apply);
+  }, []);
+}
+
+function useDraftPersistence() {
+  useEffect(() => {
+    void startDraftPersistence();
   }, []);
 }
 
@@ -65,6 +72,7 @@ function Panes() {
 export function AppShell() {
   useSystemTheme();
   useGlobalKeyboard();
+  useDraftPersistence();
   useAtomMount(mailChangesAtom);
   useAtomMount(engineStatusAtom);
   return (

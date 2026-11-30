@@ -2,22 +2,28 @@ import { useAtomValue } from "@effect/atom-react";
 import { CircleAlertIcon, WifiOffIcon } from "lucide-react";
 import type * as React from "react";
 
+import { isDesktop, openSystemSettings } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { socketStateAtom } from "~/rpc/connectionState";
 import { controllerProblemAtom } from "~/state/actions";
+import { startMail, startingMailAtom } from "~/state/engine";
 import { engineStatusAtom } from "~/state/mail";
+
+import { Button } from "./ui/button";
 
 function Banner({
   tone,
   icon,
   title,
   children,
+  action,
   delayed = false,
 }: {
   readonly tone: "neutral" | "warning";
   readonly icon: React.ReactNode;
   readonly title: string;
   readonly children?: React.ReactNode;
+  readonly action?: React.ReactNode;
   readonly delayed?: boolean;
 }) {
   return (
@@ -43,6 +49,7 @@ function Banner({
         {children === undefined ? null : (
           <p className="text-muted-foreground leading-snug">{children}</p>
         )}
+        {action === undefined ? null : <div className="mt-1.5">{action}</div>}
       </div>
     </div>
   );
@@ -53,6 +60,7 @@ export function ListBanners() {
   const socket = useAtomValue(socketStateAtom);
   const status = useAtomValue(engineStatusAtom);
   const controllerProblem = useAtomValue(controllerProblemAtom);
+  const startingMail = useAtomValue(startingMailAtom);
   if (socket === "reconnecting") {
     return (
       <Banner tone="neutral" icon={<WifiOffIcon />} title="Reconnecting…" delayed>
@@ -60,17 +68,49 @@ export function ListBanners() {
       </Banner>
     );
   }
-  if (status._tag === "Success" && !status.value.mail.running) {
+  if (status._tag !== "Success") return null;
+  const engine = status.value;
+  if (!engine.mail.running) {
+    const canStart = engine.mode === "live";
     return (
-      <Banner tone="warning" icon={<CircleAlertIcon />} title="Apple Mail isn't running">
-        You can read and search. New mail, changes and sending wait until Mail is open.
+      <Banner
+        tone="warning"
+        icon={<CircleAlertIcon />}
+        title="Apple Mail isn't running"
+        action={
+          canStart ? (
+            <Button
+              size="sm"
+              onClick={() => void startMail()}
+              disabled={startingMail}
+              data-start-mail=""
+            >
+              {startingMail ? "Starting Mail…" : "Start Mail in the background"}
+            </Button>
+          ) : undefined
+        }
+      >
+        You can read and search. New mail, changes and sending wait until Mail runs. It starts
+        hidden and stays out of your way.
       </Banner>
     );
   }
-  if (controllerProblem === "automationDenied") {
+  if (engine.automation === "denied" || controllerProblem === "automationDenied") {
     return (
-      <Banner tone="warning" icon={<CircleAlertIcon />} title="Mailbridge can't control Mail">
-        Open System Settings, Privacy & Security, Automation, and turn on Mail under Mailbridge.
+      <Banner
+        tone="warning"
+        icon={<CircleAlertIcon />}
+        title="Mailbridge can't control Mail"
+        action={
+          isDesktop() ? (
+            <Button size="sm" onClick={() => openSystemSettings("automation")}>
+              Open Automation settings
+            </Button>
+          ) : undefined
+        }
+      >
+        In System Settings, Privacy & Security, Automation, turn on Mail under Mailbridge. Until
+        then you can read and search, but not change or send mail.
       </Banner>
     );
   }

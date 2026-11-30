@@ -50,8 +50,16 @@ export function parseAddressList(input: string): ReadonlyArray<Address> {
   return addresses;
 }
 
+const UNKNOWN_SENDER = "Unknown sender";
+
+/** Whether this is a real address. The store reports a sender it has no address for as a stand-in. */
+export function hasAddress(address: Address): boolean {
+  return address.address.includes("@");
+}
+
 export function displayName(address: Address): string {
   if (address.name !== null && address.name.trim() !== "") return address.name;
+  if (!hasAddress(address)) return UNKNOWN_SENDER;
   return address.address;
 }
 
@@ -62,6 +70,7 @@ export function shortName(address: Address): string {
 }
 
 export function formatAddress(address: Address): string {
+  if (!hasAddress(address)) return displayName(address);
   if (address.name === null || address.name === "") return address.address;
   return `${address.name} <${address.address}>`;
 }

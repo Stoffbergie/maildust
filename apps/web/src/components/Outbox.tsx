@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { SendState } from "@mailbridge/contracts";
-import { CircleAlertIcon, FileTextIcon, SendIcon, XIcon } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, FileTextIcon, SendIcon, XIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
 import {
@@ -17,8 +17,11 @@ const SEND_STEPS: Record<SendState["_tag"], { label: string; progress: number }>
   building: { label: "Preparing", progress: 0.35 },
   handingToMail: { label: "Handing to Mail", progress: 0.6 },
   sending: { label: "Sending", progress: 0.85 },
+  accepted: { label: "Sent", progress: 1 },
   delivered: { label: "Sent", progress: 1 },
-  failed: { label: "Failed", progress: 1 },
+  unconfirmed: { label: "Sent", progress: 1 },
+  failed: { label: "Not sent", progress: 1 },
+  uncertain: { label: "May have been sent", progress: 1 },
 };
 
 function statusLine(draft: ComposeDraft): {
@@ -33,8 +36,12 @@ function statusLine(draft: ComposeDraft): {
       const step = SEND_STEPS[draft.status.state._tag];
       return { label: step.label, progress: step.progress, failed: false };
     }
+    case "sent":
+      return { label: "Sent · confirming with Mail", progress: null, failed: false };
     case "failed":
       return { label: "Not sent", progress: null, failed: true };
+    case "uncertain":
+      return { label: "May have been sent · check Sent", progress: null, failed: true };
     case "editing":
       return { label: "Draft", progress: null, failed: false };
   }
@@ -42,12 +49,18 @@ function statusLine(draft: ComposeDraft): {
 
 function OutboxRow({ draft }: { readonly draft: ComposeDraft }) {
   const status = statusLine(draft);
-  const inFlight = draft.status._tag === "sending" || draft.status._tag === "submitting";
+  const inFlight =
+    draft.status._tag === "sending" ||
+    draft.status._tag === "submitting" ||
+    draft.status._tag === "sent";
   let Icon = FileTextIcon;
   let iconTone = "text-muted-foreground";
   if (status.failed) {
     Icon = CircleAlertIcon;
     iconTone = "text-destructive";
+  } else if (draft.status._tag === "sent") {
+    Icon = CheckIcon;
+    iconTone = "text-success";
   } else if (inFlight) {
     Icon = SendIcon;
     iconTone = "text-primary";

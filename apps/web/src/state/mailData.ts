@@ -11,6 +11,11 @@ export const mailboxes = makeLoadable(
   MailClient.MailClient.use((client) => client[MAIL_METHODS.mailboxesList]({})),
 );
 
+/** How many messages the Flagged and Unread lists hold. */
+export const scopeCounts = makeLoadable(
+  MailClient.MailClient.use((client) => client[MAIL_METHODS.messagesCounts]({})),
+);
+
 export function findMailboxByRole(
   allMailboxes: ReadonlyArray<Mailbox>,
   accountId: Account["id"],

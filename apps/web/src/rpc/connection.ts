@@ -34,7 +34,7 @@ function storeToken(token: string): void {
  */
 export function resolveSocketUrl(): string | null {
   const desktop = window.mailbridgeDesktop;
-  if (desktop !== undefined) return desktop.getServerConnection().socketUrl;
+  if (desktop !== undefined) return desktop.getServerConnection()?.socketUrl ?? null;
   const token = takeTokenFromLocation() ?? readStoredToken();
   if (token === null) return null;
   storeToken(token);

@@ -2,6 +2,7 @@ import type { AttachmentMeta, MessageRef } from "@mailbridge/contracts";
 import {
   CloudDownloadIcon,
   DownloadIcon,
+  EyeIcon,
   FileArchiveIcon,
   FileIcon,
   FileImageIcon,
@@ -10,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { deliverAttachment } from "~/lib/attachments";
+import { isDesktop } from "~/lib/desktop";
 import { cn, formatFileSize } from "~/lib/utils";
 
 import { Tooltip } from "../ui/tooltip";
@@ -69,6 +71,18 @@ function AttachmentChip({
           <span className="text-2xs text-muted-foreground">{formatFileSize(attachment.size)}</span>
         </span>
       </button>
+      {isDesktop() ? (
+        <Tooltip label="Quick Look">
+          <button
+            type="button"
+            onClick={() => void deliverAttachment(message, attachment, "quickLook")}
+            aria-label={`Quick Look ${attachment.fileName}`}
+            className="ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+          >
+            <EyeIcon className="size-3.5" />
+          </button>
+        </Tooltip>
+      ) : null}
       <Tooltip label="Save to Downloads">
         <button
           type="button"

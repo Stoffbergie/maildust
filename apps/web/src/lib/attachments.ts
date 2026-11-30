@@ -7,11 +7,14 @@ import { showToast } from "./toasts";
 
 const REVOKE_AFTER_MILLIS = 60_000;
 
-/** Fetches an attachment and either opens it in a new window or saves it to Downloads. */
+/**
+ * Fetches an attachment and opens it in its default app, previews it with Quick Look, or saves it
+ * to Downloads. Without the desktop shell, opening and previewing fall back to a new tab.
+ */
 export async function deliverAttachment(
   message: MessageRef,
   attachment: AttachmentMeta,
-  mode: "open" | "save",
+  mode: "open" | "quickLook" | "save",
 ): Promise<void> {
   const exit = await fetchAttachment(message, attachment.id);
   if (Exit.isFailure(exit)) {
@@ -21,6 +24,21 @@ export async function deliverAttachment(
     return;
   }
   const content = exit.value;
+  const desktop = window.mailbridgeDesktop;
+  if (desktop !== undefined && mode !== "save") {
+    const opened = await desktop.openAttachment(
+      { fileName: content.fileName, data: content.data },
+      mode,
+    );
+    if (!opened) {
+      showToast({
+        title: `Couldn't open ${attachment.fileName}`,
+        description: "macOS could not open the file.",
+        tone: "error",
+      });
+    }
+    return;
+  }
   const blob = new Blob([content.data.slice()], { type: content.mimeType });
   const url = URL.createObjectURL(blob);
   if (mode === "save") {
