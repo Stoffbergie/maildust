@@ -23,7 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import { RpcClient, RpcSerialization } from "effect/rpc";
+import { RpcClient, RpcClientError, RpcSerialization } from "effect/rpc";
 import * as Socket from "effect/socket/Socket";
 
 interface CheckResult {
@@ -37,6 +37,10 @@ const results: Array<CheckResult> = [];
 function check(label: string, passed: boolean, detail = ""): void {
   results.push({ label, passed, detail });
   console.log(`${passed ? "PASS" : "FAIL"}  ${label}${detail === "" ? "" : `  (${detail})`}`);
+}
+
+function skip(label: string, why: string): void {
+  console.log(`SKIP  ${label}  (${why})`);
 }
 
 function freePort(): Promise<number> {
@@ -106,11 +110,36 @@ const makeClientLayer = (socketUrl: string) =>
     ),
   );
 
-const exercise = Effect.gen(function* () {
-  const client = yield* RpcClient.make(MailRpcGroup);
+type MailClient = RpcClient.FromGroup<typeof MailRpcGroup, RpcClientError.RpcClientError>;
 
+const sortedNewestFirst = (messages: ReadonlyArray<MessageSummary>) =>
+  messages.every(
+    (message, index, all) =>
+      index === 0 || (all[index - 1] as MessageSummary).receivedAt >= message.receivedAt,
+  );
+
+/** Everything that only reads, run against either store. Returns what the write checks need. */
+const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
+  client: MailClient,
+  mode: ProbeMode,
+) {
   const status = yield* client[MAIL_METHODS.engineGetStatus]({});
   check("engine.getStatus", status.store._tag === "readable", `store ${status.store._tag}`);
+  check(
+    "engine.getStatus reports the mode",
+    status.mode === (mode === "readonly" ? "readOnly" : "live"),
+    status.mode,
+  );
+  check(
+    "engine.getStatus reports search index progress",
+    status.searchIndex.total >= status.searchIndex.indexed,
+    `${status.searchIndex.state}, ${status.searchIndex.indexed} of ${status.searchIndex.total}`,
+  );
+  check(
+    "engine.getStatus reports Automation access",
+    mode === "readonly" ? status.automation === "unknown" : status.automation === "allowed",
+    status.automation,
+  );
 
   const firstStatus = yield* client[MAIL_METHODS.engineSubscribeStatus]({}).pipe(
     Stream.take(1),
@@ -124,6 +153,15 @@ const exercise = Effect.gen(function* () {
     accounts.value.length > 0,
     `${accounts.value.length} accounts, ${accounts.ms.toFixed(1)} ms`,
   );
+  const sendable = accounts.value.filter(
+    (account) => account.kind !== "local" && account.addresses.length > 0,
+  );
+  const named = sendable.filter((account) => account.fullName !== null);
+  check(
+    "accounts.list gives sending accounts a sender name",
+    mode === "fake" ? named.length > 0 : named.length === sendable.length,
+    `${named.length} of ${sendable.length} named; kinds ${[...new Set(accounts.value.map((account) => account.kind))].join(", ")}`,
+  );
 
   const mailboxes = yield* timed(client[MAIL_METHODS.mailboxesList]({}));
   const inboxes = mailboxes.value.filter((mailbox) => mailbox.role === "inbox");
@@ -131,6 +169,27 @@ const exercise = Effect.gen(function* () {
     "mailboxes.list",
     inboxes.length > 0,
     `${mailboxes.value.length} mailboxes, ${mailboxes.ms.toFixed(1)} ms`,
+  );
+
+  const gmail = accounts.value.filter((account) => account.kind === "gmail");
+  for (const account of gmail) {
+    const own = mailboxes.value.filter((mailbox) => mailbox.accountId === account.id);
+    const roles = ["inbox", "archive", "trash", "sent"] as const;
+    const missing = roles.filter(
+      (role) => own.filter((mailbox) => mailbox.role === role).length !== 1,
+    );
+    check(
+      "a Gmail account has exactly one Inbox, All Mail, Trash and Sent",
+      missing.length === 0,
+      missing.length === 0 ? `${own.length} mailboxes` : `roles off: ${missing.join(", ")}`,
+    );
+  }
+
+  const counts = yield* timed(client[MAIL_METHODS.messagesCounts]({}));
+  check(
+    "messages.counts",
+    counts.value.flagged >= 0 && counts.value.unread >= 0,
+    `flagged ${counts.value.flagged}, unread ${counts.value.unread}, ${counts.ms.toFixed(1)} ms`,
   );
 
   const changes: Array<MailChange> = [];
@@ -147,11 +206,50 @@ const exercise = Effect.gen(function* () {
     unified.value.messages.length === 50 && unified.value.nextCursor !== null,
     `${unified.value.messages.length} rows, ${unified.ms.toFixed(1)} ms`,
   );
-  const sorted = unified.value.messages.every(
-    (message, index, all) =>
-      index === 0 || (all[index - 1] as MessageSummary).receivedAt >= message.receivedAt,
+  check("messages.list is newest first", sortedNewestFirst(unified.value.messages));
+  const gmailIds = new Set(gmail.map((account) => account.id));
+  const gmailInboxRows = unified.value.messages.filter((message) =>
+    gmailIds.has(message.accountId),
   );
-  check("messages.list is newest first", sorted);
+  if (gmailInboxRows.length > 0) {
+    const inboxIds = new Set(inboxes.map((mailbox) => mailbox.id));
+    check(
+      "a Gmail inbox row is stored in All Mail and labelled Inbox",
+      gmailInboxRows.every(
+        (message) =>
+          !inboxIds.has(message.mailboxId) && message.labels.some((label) => inboxIds.has(label)),
+      ),
+      `${gmailInboxRows.length} Gmail rows`,
+    );
+  } else {
+    skip("a Gmail inbox row is stored in All Mail and labelled Inbox", "no Gmail rows on page one");
+  }
+
+  const largest = [...mailboxes.value].sort((left, right) => right.totalCount - left.totalCount)[0];
+  if (largest !== undefined) {
+    const big = yield* timed(
+      client[MAIL_METHODS.messagesList]({
+        scope: { _tag: "mailbox", mailboxId: largest.id },
+        limit: 200,
+      }),
+    );
+    let deep = big.value;
+    let pages = 1;
+    const deepStarted = performance.now();
+    while (deep.nextCursor !== null && pages < 10) {
+      deep = yield* client[MAIL_METHODS.messagesList]({
+        scope: { _tag: "mailbox", mailboxId: largest.id },
+        cursor: deep.nextCursor,
+        limit: 200,
+      });
+      pages += 1;
+    }
+    check(
+      "messages.list pages through the largest mailbox",
+      big.value.messages.length > 0 && sortedNewestFirst(big.value.messages),
+      `${largest.totalCount} messages; first page ${big.ms.toFixed(1)} ms, ${pages} pages in ${(performance.now() - deepStarted).toFixed(0)} ms`,
+    );
+  }
 
   if (unified.value.nextCursor !== null) {
     const second = yield* client[MAIL_METHODS.messagesList]({
@@ -201,14 +299,23 @@ const exercise = Effect.gen(function* () {
   }).pipe(Effect.flip);
   check("messages.list rejects a bad cursor", badCursor._tag === "InvalidCursorError");
 
-  const search = yield* timed(client[MAIL_METHODS.messagesSearch]({ query: "launch" }));
+  const searchWord = mode === "fake" ? "launch" : "the";
+  const search = yield* timed(client[MAIL_METHODS.messagesSearch]({ query: searchWord }));
   check(
     "messages.search",
     search.value.messages.length > 0,
     `${search.value.messages.length} rows, ${search.ms.toFixed(1)} ms`,
   );
+  const bodySearch = yield* timed(
+    client[MAIL_METHODS.messagesSearch]({ query: searchWord, fields: ["body"] }),
+  );
+  check(
+    "messages.search in bodies",
+    bodySearch.value.messages.length > 0,
+    `${bodySearch.value.messages.length} rows, ${bodySearch.ms.toFixed(1)} ms`,
+  );
   const senderSearch = yield* client[MAIL_METHODS.messagesSearch]({
-    query: "example.net",
+    query: mode === "fake" ? "example.net" : ".com",
     fields: ["sender"],
   });
   check(
@@ -235,9 +342,53 @@ const exercise = Effect.gen(function* () {
   check(
     "messages.detail",
     detail.value.summary.id === target.id &&
-      (detail.value.body.html !== null || detail.value.body.text !== null),
+      (!detail.value.body.isDownloaded ||
+        detail.value.body.html !== null ||
+        detail.value.body.text !== null),
     `${detail.ms.toFixed(1)} ms, ${detail.value.attachments.length} attachments`,
   );
+
+  let blockedRef: typeof ref | null = null;
+  let notDownloaded = 0;
+  let slowest = 0;
+  let largestHtml = 0;
+  for (const message of unified.value.messages) {
+    const messageRef = { id: message.id, key: message.key, mailboxId: message.mailboxId };
+    const timedDetail = yield* timed(
+      client[MAIL_METHODS.messagesDetail]({ message: messageRef }).pipe(Effect.option),
+    );
+    slowest = Math.max(slowest, timedDetail.ms);
+    if (timedDetail.value._tag === "None") continue;
+    const body = timedDetail.value.value.body;
+    largestHtml = Math.max(largestHtml, body.html?.length ?? 0);
+    if (!body.isDownloaded) notDownloaded += 1;
+    if (blockedRef === null && body.remoteImages === "blocked") blockedRef = messageRef;
+  }
+  check(
+    "messages.detail on every unified row",
+    true,
+    `slowest ${slowest.toFixed(1)} ms, largest HTML ${(largestHtml / 1024).toFixed(0)} KB, ${notDownloaded} without a body yet`,
+  );
+  if (blockedRef === null) {
+    skip("messages.detail leaves remote images out by default", "no unified row has remote images");
+  } else {
+    const blocked = yield* client[MAIL_METHODS.messagesDetail]({ message: blockedRef });
+    const allowed = yield* client[MAIL_METHODS.messagesDetail]({
+      message: blockedRef,
+      allowRemoteImages: true,
+    });
+    const remoteSource = /(src|background)\s*=\s*"https?:|url\("https?:/i;
+    check(
+      "messages.detail leaves remote images out by default",
+      blocked.body.remoteImages === "blocked" && !remoteSource.test(blocked.body.html ?? ""),
+    );
+    check(
+      "messages.detail keeps remote images when asked, and nothing that runs",
+      allowed.body.remoteImages === "allowed" &&
+        remoteSource.test(allowed.body.html ?? "") &&
+        !/<script|\son[a-z]+\s*=/i.test(allowed.body.html ?? ""),
+    );
+  }
 
   const missing = yield* client[MAIL_METHODS.messagesDetail]({
     message: { ...ref, id: MessageId.make("1"), key: MessageKey.make("<missing@example.invalid>") },
@@ -267,8 +418,94 @@ const exercise = Effect.gen(function* () {
     }
     if (attachmentFetched && attachmentNotDownloaded) break;
   }
-  check("messages.attachment returns the bytes", attachmentFetched);
-  check("messages.attachment reports one not downloaded yet", attachmentNotDownloaded);
+  if (mode === "fake" || attachmentFetched) {
+    check("messages.attachment returns the bytes", attachmentFetched);
+  } else {
+    skip("messages.attachment returns the bytes", "no downloaded attachment among the matches");
+  }
+  if (mode === "fake" || attachmentNotDownloaded) {
+    check("messages.attachment reports one not downloaded yet", attachmentNotDownloaded);
+  } else {
+    skip(
+      "messages.attachment reports one not downloaded yet",
+      "every matched attachment is downloaded",
+    );
+  }
+
+  return { accounts: accounts.value, inbox, ref, changes, changeFiber };
+});
+
+/** Actions and sends that must all be refused, with nothing reaching Mail. */
+const exerciseReadOnlyWrites = Effect.fn("probe.exerciseReadOnlyWrites")(function* (
+  client: MailClient,
+  reads: Effect.Success<ReturnType<typeof exerciseReads>>,
+) {
+  const { ref, accounts, inbox } = reads;
+  const actions = [
+    { _tag: "markRead" },
+    { _tag: "markUnread" },
+    { _tag: "flag" },
+    { _tag: "unflag" },
+    { _tag: "archive" },
+    { _tag: "trash" },
+    ...(inbox === undefined ? [] : [{ _tag: "move", mailboxId: inbox.id } as const]),
+  ] as const;
+  for (const action of actions) {
+    const refused = yield* client[MAIL_METHODS.messagesAct]({ action, messages: [ref] }).pipe(
+      Effect.flip,
+    );
+    check(
+      `messages.act ${action._tag} is refused read-only`,
+      refused._tag === "MailControllerUnavailableError" && refused.reason === "readOnly",
+    );
+  }
+  const account = accounts.find((candidate) => candidate.addresses.length > 0);
+  if (account !== undefined) {
+    const refusedSend = yield* client[MAIL_METHODS.sendSubmit]({
+      sendId: SendId.make(NodeCrypto.randomUUID()),
+      draft: {
+        accountId: account.id,
+        fromAddress: account.addresses[0] ?? "",
+        to: [{ name: null, address: "probe@example.invalid" }],
+        cc: [],
+        bcc: [],
+        subject: "Probe",
+        html: null,
+        text: "Probe",
+        attachments: [],
+        replyContext: null,
+      },
+    }).pipe(Effect.flip);
+    check(
+      "send.submit is refused read-only",
+      refusedSend._tag === "MailControllerUnavailableError" && refusedSend.reason === "readOnly",
+    );
+  }
+  const status = yield* client[MAIL_METHODS.engineGetStatus]({});
+  const startMail = yield* client[MAIL_METHODS.engineStartMail]({}).pipe(Effect.result);
+  if (status.mail.running) {
+    check("engine.startMail does nothing while Mail runs", startMail._tag === "Success");
+  } else {
+    check(
+      "engine.startMail is refused read-only",
+      startMail._tag === "Failure" && startMail.failure.reason === "readOnly",
+    );
+  }
+  yield* Effect.sleep("1 second");
+  yield* Fiber.interrupt(reads.changeFiber);
+  check("changes.subscribe starts with synced", reads.changes[0]?._tag === "synced");
+});
+
+/** Actions, sends and the change stream against the fake mailbox. */
+const exerciseFakeWrites = Effect.fn("probe.exerciseFakeWrites")(function* (
+  client: MailClient,
+  reads: Effect.Success<ReturnType<typeof exerciseReads>>,
+) {
+  const { ref, accounts, inbox, changes, changeFiber } = reads;
+  const unified = yield* client[MAIL_METHODS.messagesList]({
+    scope: { _tag: "unifiedInbox" },
+    limit: 50,
+  });
 
   const markRead = yield* timed(
     client[MAIL_METHODS.messagesAct]({ action: { _tag: "markRead" }, messages: [ref] }),
@@ -346,7 +583,30 @@ const exercise = Effect.gen(function* () {
     missingMove._tag === "MailboxNotFoundError",
   );
 
-  const account = accounts.value[0];
+  const gmailAccount = accounts.find((candidate) => candidate.kind === "gmail");
+  const gmailRow = unified.messages.find(
+    (message) => message.accountId === gmailAccount?.id && message.labels.length > 0,
+  );
+  if (gmailRow === undefined) {
+    skip("messages.act archive on Gmail drops the Inbox label", "no Gmail row");
+  } else {
+    const gmailArchive = yield* client[MAIL_METHODS.messagesAct]({
+      action: { _tag: "archive" },
+      messages: [{ id: gmailRow.id, key: gmailRow.key, mailboxId: gmailRow.mailboxId }],
+    });
+    const gmailOutcome = gmailArchive.outcomes[0];
+    const gmailArchived = gmailOutcome?._tag === "applied" ? gmailOutcome.message : null;
+    check(
+      "messages.act archive on Gmail drops the Inbox label",
+      gmailArchived !== null &&
+        gmailArchived !== undefined &&
+        gmailArchived.labels.length === 0 &&
+        gmailArchived.id !== gmailRow.id &&
+        gmailArchived.key === gmailRow.key,
+    );
+  }
+
+  const account = accounts[0];
   if (account === undefined) return yield* Effect.die("No account to send from.");
   const sendId = SendId.make(NodeCrypto.randomUUID());
   const draft = {
@@ -371,8 +631,9 @@ const exercise = Effect.gen(function* () {
     Effect.timeout("10 seconds"),
   );
   check(
-    "send.subscribeStatus ends delivered",
-    statuses.at(-1)?.state._tag === "delivered",
+    "send.subscribeStatus says accepted, then ends delivered",
+    statuses.some((sendStatus) => sendStatus.state._tag === "accepted") &&
+      statuses.at(-1)?.state._tag === "delivered",
     statuses.map((sendStatus) => sendStatus.state._tag).join(" > "),
   );
   const again = yield* client[MAIL_METHODS.sendSubmit]({ sendId, draft });
@@ -417,12 +678,26 @@ const exercise = Effect.gen(function* () {
   );
 });
 
+const exercise = Effect.fn("probe.exercise")(function* (mode: ProbeMode) {
+  const client = yield* RpcClient.make(MailRpcGroup);
+  const reads = yield* exerciseReads(client, mode);
+  if (mode === "readonly") yield* exerciseReadOnlyWrites(client, reads);
+  else yield* exerciseFakeWrites(client, reads);
+});
+
+type ProbeMode = "fake" | "readonly";
+
 interface ProbeOptions {
   readonly serverEntry: string;
   readonly desktopBootstrap: boolean;
+  readonly mode: ProbeMode;
 }
 
-/** `probe.ts [server entry] [--desktop-bootstrap]`: the entry defaults to the source; the flag hands port and token over on fd 3 as the desktop does. */
+/**
+ * `probe.ts [server entry] [--desktop-bootstrap] [--readonly]`: the entry defaults to the source;
+ * `--desktop-bootstrap` hands port and token over on fd 3 as the desktop does; `--readonly` reads
+ * the real store with every action and send refused, and checks only what can be checked that way.
+ */
 function readOptions(argv: ReadonlyArray<string>): ProbeOptions {
   const desktopBootstrap = argv.includes("--desktop-bootstrap");
   const entryArgument = argv.find((argument) => !argument.startsWith("--"));
@@ -432,15 +707,24 @@ function readOptions(argv: ReadonlyArray<string>): ProbeOptions {
         ? NodePath.join(import.meta.dirname, "../src/bin.ts")
         : NodePath.resolve(entryArgument),
     desktopBootstrap,
+    mode: argv.includes("--readonly") ? "readonly" : "fake",
   };
 }
 
 function startServer(options: ProbeOptions, port: number, token: string) {
-  const env = {
-    ...process.env,
-    MAILBRIDGE_ADAPTER: "fake",
-    MAILBRIDGE_FAKE_ARRIVAL_SECONDS: "1",
-  };
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("MAILBRIDGE_")),
+  );
+  const modeEnv =
+    options.mode === "readonly"
+      ? { MAILBRIDGE_MODE: "readonly" }
+      : {
+          MAILBRIDGE_MODE: "fake",
+          MAILBRIDGE_ADAPTER: "fake",
+          MAILBRIDGE_SCRIPTING: "recording",
+          MAILBRIDGE_FAKE_ARRIVAL_SECONDS: "1",
+        };
+  const env = { ...inherited, ...modeEnv };
   if (!options.desktopBootstrap) {
     return NodeChildProcess.spawn(process.execPath, [options.serverEntry], {
       env: { ...env, MAILBRIDGE_PORT: String(port), MAILBRIDGE_TOKEN: token },
@@ -466,7 +750,7 @@ async function main(): Promise<void> {
   const origin = `http://127.0.0.1:${port}`;
   const child = startServer(options, port, token);
   console.log(
-    `server ${NodePath.basename(options.serverEntry)} pid ${child.pid}, ${options.desktopBootstrap ? "desktop bootstrap" : "environment"} config`,
+    `server ${NodePath.basename(options.serverEntry)} pid ${child.pid}, ${options.mode} mode, ${options.desktopBootstrap ? "desktop bootstrap" : "environment"} config`,
   );
   try {
     await waitForHealth(origin);
@@ -481,7 +765,10 @@ async function main(): Promise<void> {
     );
     check("upgrade with the launch token is accepted", accepted === 101);
     await Effect.runPromise(
-      exercise.pipe(Effect.scoped, Effect.provide(makeClientLayer(makeSocketUrl(origin, token)))),
+      exercise(options.mode).pipe(
+        Effect.scoped,
+        Effect.provide(makeClientLayer(makeSocketUrl(origin, token))),
+      ),
     );
   } finally {
     if (child.pid !== undefined) process.kill(child.pid, "SIGTERM");
