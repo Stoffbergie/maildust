@@ -165,7 +165,12 @@ function offerUndo(
     if (outcome.message.mailboxId === home || outcome.message.labels.includes(home)) return;
     movedBack.push({ home, now: outcome.message });
   });
-  const label = undoLabel(action, targets.length);
+  const appliedCount = outcomes.filter((outcome) => outcome._tag === "applied").length;
+  if (appliedCount === 0) {
+    appAtomRegistry.set(lastUndoAtom, null);
+    return;
+  }
+  const label = undoLabel(action, appliedCount);
   if (movedBack.length === 0) {
     appAtomRegistry.set(lastUndoAtom, null);
     showToast({ title: label });
