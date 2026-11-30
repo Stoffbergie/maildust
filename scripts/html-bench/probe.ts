@@ -6,6 +6,8 @@ export interface ProbeResult {
   readonly messageId: string | null;
   readonly look: string | null;
   readonly bodyKind: string | null;
+  readonly threadSize: number;
+  readonly newestOnTop: boolean;
   readonly pendingAtVisible: {
     readonly images: number;
     readonly imagesInView: number;
@@ -17,7 +19,11 @@ export interface ProbeResult {
     readonly at: number;
     readonly detail: string;
   }>;
-  readonly frameHeights: ReadonlyArray<{ readonly at: number; readonly height: number }>;
+  readonly frameHeights: ReadonlyArray<{
+    readonly at: number;
+    readonly height: number;
+    readonly frame: number;
+  }>;
   readonly shifts: ReadonlyArray<{
     readonly at: number;
     readonly value: number;
@@ -38,6 +44,8 @@ export function installProbe() {
     messageId: string | null;
     look: string | null;
     bodyKind: string | null;
+    threadSize: number;
+    newestOnTop: boolean;
     pendingAtVisible: {
       images: number;
       imagesInView: number;
@@ -45,11 +53,17 @@ export function installProbe() {
       stylesheets: number;
     };
     events: Array<{ kind: string; at: number; detail: string }>;
-    frameHeights: Array<{ at: number; height: number }>;
+    frameHeights: Array<{ at: number; height: number; frame: number }>;
+    frameCount: number;
     shifts: Array<{ at: number; value: number; where: string }>;
     cleanups: Array<() => void>;
   }
   const holder: { armed: Armed | null } = { armed: null };
+  const newestOf = (conversation: Element) => {
+    const open = [...conversation.querySelectorAll("article[data-message-card=open]")];
+    const byNumber = (article: Element) => Number(article.getAttribute("data-message-id") ?? 0);
+    return open.toSorted((left, right) => byNumber(right) - byNumber(left))[0];
+  };
   const since = (armed: Armed) => performance.now() - (armed.visibleAt ?? performance.now());
 
   const noteAsk = (event: Event) => {
@@ -93,15 +107,22 @@ export function installProbe() {
     const stylesheets = [
       ...frameDocument.querySelectorAll<HTMLLinkElement>("link[rel=stylesheet]"),
     ].filter((link) => link.sheet === null).length;
+    const pending = armed.pendingAtVisible;
     armed.pendingAtVisible = {
-      images: images.length,
-      imagesInView: inView.length,
-      fonts: loadingFonts,
-      stylesheets,
+      images: pending.images + images.length,
+      imagesInView: pending.imagesInView + inView.length,
+      fonts: [...pending.fonts, ...loadingFonts],
+      stylesheets: pending.stylesheets + stylesheets,
     };
-    armed.frameHeights.push({ at: 0, height: frame.getBoundingClientRect().height });
+    const frameIndex = armed.frameCount;
+    armed.frameCount += 1;
+    let lastHeight = frame.getBoundingClientRect().height;
+    armed.frameHeights.push({ at: 0, height: lastHeight, frame: frameIndex });
     const resize = new ResizeObserver(() => {
-      armed.frameHeights.push({ at: since(armed), height: frame.getBoundingClientRect().height });
+      const height = frame.getBoundingClientRect().height;
+      if (height === lastHeight) return;
+      lastHeight = height;
+      armed.frameHeights.push({ at: since(armed), height, frame: frameIndex });
     });
     resize.observe(frame);
     const onLoad = (event: Event) => {
@@ -168,16 +189,19 @@ export function installProbe() {
     );
     if (conversation === null) return;
     if (!conversation.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return;
-    const open = conversation.querySelectorAll("article[data-message-card=open]");
-    const newest = open[open.length - 1];
+    const newest = newestOf(conversation);
     const body = newest?.querySelector("[data-body]");
     if (newest === undefined || body === null || body === undefined) return;
     armed.messageId = newest.getAttribute("data-message-id");
+    armed.threadSize = conversation.querySelectorAll("[data-message-card]").length;
+    armed.newestOnTop = conversation.querySelector("[data-message-card]") === newest;
     armed.bodyKind = body.getAttribute("data-body");
     armed.look = body.getAttribute("data-look") ?? body.getAttribute("data-treatment");
     requestAnimationFrame(() => {
       armed.visibleAt = performance.now();
-      for (const frame of newest.querySelectorAll("iframe")) watchFrame(armed, frame);
+      for (const frame of conversation.querySelectorAll("article iframe")) {
+        watchFrame(armed, frame as HTMLIFrameElement);
+      }
       const signal = (window as unknown as { benchVisible?: () => void }).benchVisible;
       signal?.();
     });
@@ -207,9 +231,12 @@ export function installProbe() {
         messageId: null,
         look: null,
         bodyKind: null,
+        threadSize: 0,
+        newestOnTop: true,
         pendingAtVisible: { images: 0, imagesInView: 0, fonts: [], stylesheets: 0 },
         events: [],
         frameHeights: [],
+        frameCount: 0,
         shifts: [],
         cleanups: [],
       };
@@ -232,8 +259,7 @@ export function installProbe() {
         `[data-reader-scroll] [data-conversation="${CSS.escape(armed.conversationId)}"]`,
       );
       const scroller = conversation?.closest("[data-reader-scroll]") ?? null;
-      const open = conversation?.querySelectorAll("article[data-message-card=open]");
-      const newest = open?.[open.length - 1];
+      const newest = conversation === null ? undefined : newestOf(conversation);
       const pane = scroller?.getBoundingClientRect();
       if (newest === undefined || pane === undefined) return null;
       const frame = newest.querySelector("iframe");

@@ -43,6 +43,7 @@ export interface Measurement {
   readonly screenshotLagMillis: number | null;
   readonly changedPixels: number | null;
   readonly changedPixelsPane: number | null;
+  readonly changedArea?: Box | null;
   readonly heightChanges: number;
   readonly shiftScore: number;
   readonly probe: ProbeResult | null;
@@ -56,6 +57,7 @@ interface Options {
   readonly limit: number;
   readonly batch: number;
   readonly onlySender: string | null;
+  readonly colorScheme: "dark" | "light";
 }
 
 function readOptions(): Options {
@@ -70,6 +72,7 @@ function readOptions(): Options {
     limit: Number(value("limit") ?? "100000"),
     batch: Number(value("batch") ?? "15"),
     onlySender: value("sender") ?? null,
+    colorScheme: value("scheme") === "light" ? "light" : "dark",
   };
 }
 
@@ -133,6 +136,8 @@ async function saveThumbnail(cdp: CDPSession, clip: Box, path: string) {
 interface ChangedPixels {
   readonly body: number;
   readonly pane: number;
+  /** Where in the pane the changed pixels are, or null when none changed. */
+  readonly area: Box | null;
 }
 
 /**
@@ -146,7 +151,7 @@ async function countChanged(
   body: Box,
   holes: ReadonlyArray<Box>,
 ): Promise<ChangedPixels> {
-  if (first === second) return { body: 0, pane: 0 };
+  if (first === second) return { body: 0, pane: 0, area: null };
   return page.evaluate(
     async ({ first, second, body, holes, threshold }) => {
       const decode = async (data: string) => {
@@ -169,6 +174,10 @@ async function countChanged(
       const b = read(right);
       let pane = 0;
       let inBody = 0;
+      let minX = width;
+      let minY = height;
+      let maxX = -1;
+      let maxY = -1;
       const bodyTop = Math.floor(body.y);
       const bodyBottom = Math.ceil(body.y + body.height);
       const bodyLeft = Math.floor(body.x);
@@ -185,8 +194,14 @@ async function countChanged(
         const x = pixel % width;
         const y = Math.floor(pixel / width);
         if (x >= bodyLeft && x < bodyRight && y >= bodyTop && y < bodyBottom) inBody += 1;
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
       }
-      return { body: inBody, pane };
+      const area =
+        maxX < 0 ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+      return { body: inBody, pane, area };
     },
     { first, second, body, holes, threshold: PIXEL_THRESHOLD },
   );
@@ -241,6 +256,7 @@ async function measureOpen(
     repeat: context.repeat,
   };
   if (timedOut) {
+    await page.screenshot({ path: `${context.shotsFolder}/never-${conversationId}.png` });
     const probe = await page.evaluate(() =>
       (
         window as unknown as { mailbridgeBench: { result: () => ProbeResult | null } }
@@ -295,16 +311,15 @@ async function measureOpen(
   const changedPixelsPane = changed.pane;
   const messageId = probe?.messageId ?? null;
   if (messageId !== null && changedPixels > CHANGED_PIXELS) {
-    const firstShot = `${context.shotsFolder}/${messageId}-${context.mode}-first.png`;
-    NodeFs.writeFileSync(firstShot, Buffer.from(first, "base64"));
+    const shot = `${context.shotsFolder}/${messageId}-${context.mode}`;
+    NodeFs.writeFileSync(`${shot}-first.png`, Buffer.from(first, "base64"));
+    NodeFs.writeFileSync(`${shot}-settled.png`, Buffer.from(second, "base64"));
   }
   if (messageId !== null) {
     await saveThumbnail(cdp, clip, `${context.shotsFolder}/${messageId}-${context.mode}.jpg`);
   }
   const heights = probe?.frameHeights ?? [];
-  const heightChanges = heights.filter(
-    (entry, index) => index > 0 && entry.height !== heights[index - 1]?.height,
-  ).length;
+  const heightChanges = heights.filter((entry) => entry.at > 0).length;
   const shiftScore = (probe?.shifts ?? []).reduce((total, shift) => total + shift.value, 0);
   return {
     ...base,
@@ -317,17 +332,18 @@ async function measureOpen(
     screenshotLagMillis,
     changedPixels,
     changedPixelsPane,
+    changedArea: changed.area,
     heightChanges,
     shiftScore,
     probe,
   };
 }
 
-async function openApp(browser: Browser, appUrl: string) {
+async function openApp(browser: Browser, appUrl: string, colorScheme: "dark" | "light") {
   const context = await browser.newContext({
     viewport: VIEWPORT,
     deviceScaleFactor: 1,
-    colorScheme: "dark",
+    colorScheme,
   });
   const page = await context.newPage();
   await page.addInitScript(installProbe);
@@ -345,6 +361,7 @@ function rowCenter(page: Page, conversationId: string) {
   return page.$eval(
     `[data-list-pane] [data-conversation-row][data-conversation-id="${conversationId}"]`,
     (element) => {
+      element.scrollIntoView({ block: "center" });
       const box = element.getBoundingClientRect();
       return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
     },
@@ -379,8 +396,9 @@ async function runPass(
   output: number,
   shotsFolder: string,
   stopFile: string,
+  colorScheme: "dark" | "light",
 ) {
-  const { context, page, cdp } = await openApp(browser, appUrl);
+  const { context, page, cdp } = await openApp(browser, appUrl, colorScheme);
   const seen = new Set<string>();
   const write = (measurement: Measurement) => {
     NodeFs.writeSync(output, `${JSON.stringify(measurement)}\n`);
@@ -465,10 +483,19 @@ async function main() {
         const browser = await chromium.launch({
           executablePath: HEADLESS_SHELL,
           headless: true,
-          args: ["--blink-settings=preferredColorScheme=0"],
+          args: [`--blink-settings=preferredColorScheme=${options.colorScheme === "dark" ? 0 : 1}`],
         });
         try {
-          await runPass(browser, services.appUrl, batch, pass, output, shotsFolder, stopFile);
+          await runPass(
+            browser,
+            services.appUrl,
+            batch,
+            pass,
+            output,
+            shotsFolder,
+            stopFile,
+            options.colorScheme,
+          );
         } catch (error) {
           console.log(`  pass ${pass} failed: ${String(error).slice(0, 200)}`);
         } finally {
