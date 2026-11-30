@@ -187,6 +187,49 @@ function offerUndo(
   showToast({ title: label, action: { label: "Undo", run }, id: "undo" });
 }
 
+interface LeftBehind {
+  readonly home: MailboxId;
+  readonly now: MessageSummary;
+}
+
+/** Messages a failed action left somewhere other than where they were, such as Trash. */
+function leftBehindBy(
+  targets: ReadonlyArray<MessageSummary>,
+  outcomes: ReadonlyArray<MessageActionOutcome>,
+  scopeKey: ScopeKey,
+): ReadonlyArray<LeftBehind> {
+  const leftBehind: Array<LeftBehind> = [];
+  outcomes.forEach((outcome, index) => {
+    const original = targets[index];
+    if (outcome._tag !== "failed" || outcome.message === undefined || original === undefined) {
+      return;
+    }
+    leftBehind.push({ home: homeMailbox(original, scopeKey), now: outcome.message });
+  });
+  return leftBehind;
+}
+
+function leftBehindDescription(leftBehind: ReadonlyArray<LeftBehind>): string {
+  const all = appAtomRegistry.get(mailboxes.atom).value ?? [];
+  const firstMailboxId = leftBehind[0]?.now.mailboxId;
+  const where = all.find((mailbox) => mailbox.id === firstMailboxId);
+  const place = where === undefined ? "another mailbox" : mailboxName(where);
+  if (leftBehind.length === 1) return `The message was left in ${place}.`;
+  return `${pluralize(leftBehind.length, "message")} were left in ${place}.`;
+}
+
+function putBack(leftBehind: ReadonlyArray<LeftBehind>) {
+  const byHome = new Map<MailboxId, Array<MessageSummary>>();
+  for (const entry of leftBehind) {
+    const group = byHome.get(entry.home) ?? [];
+    group.push(entry.now);
+    byHome.set(entry.home, group);
+  }
+  for (const [mailboxId, group] of byHome) {
+    void actOnMessages({ _tag: "move", mailboxId }, group, { quiet: true });
+  }
+}
+
 /**
  * Applies an action to messages at once and sends it to Mail. Mail's answer replaces the
  * optimistic state; whatever Mail refused rolls back.
@@ -246,7 +289,15 @@ export async function actOnMessages(
     removedMessageIds: [],
     messageKeys: targets.map((target) => target.key),
   });
-  if (failedReasons.length > 0) {
+  const leftBehind = leftBehindBy(targets, outcomes, scopeKey);
+  if (leftBehind.length > 0) {
+    showToast({
+      title: failureTitle(action, failedReasons.length),
+      description: leftBehindDescription(leftBehind),
+      tone: "error",
+      action: { label: "Put back", run: () => putBack(leftBehind) },
+    });
+  } else if (failedReasons.length > 0) {
     showToast({
       title: failureTitle(action, failedReasons.length),
       description: failedReasons.includes("notFound")

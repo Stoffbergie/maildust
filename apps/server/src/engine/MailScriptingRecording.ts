@@ -50,6 +50,8 @@ const SCENARIOS = [
   "senderRejected",
   "sendReturnsFalse",
   "sentNeverAppears",
+  "archiveOutOfTrashFails",
+  "moveOutOfTrashFails",
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 
@@ -63,6 +65,7 @@ const encodeRecordedScript = Schema.encodeEffect(Schema.fromJsonString(RecordedS
 const LOCAL_ACCOUNT_ID = AccountId.make("on-my-mac");
 const LAUNCH_DELAY = "300 millis";
 const SENT_COPY_DELAY = "400 millis";
+const HANDLER_FAILED_ERROR = -10000;
 
 function isScenario(value: string): value is Scenario {
   return (SCENARIOS as ReadonlyArray<string>).includes(value);
@@ -198,6 +201,10 @@ const make = Effect.gen(function* () {
       .filter(isScenario),
   );
   const has = (scenario: Scenario) => scenarios.has(scenario);
+  const refusesMoveOutOfTrash = (source: FakeMailbox, destination: FakeMailbox) =>
+    source.role === "trash" &&
+    (has("moveOutOfTrashFails") ||
+      (has("archiveOutOfTrashFails") && destination.role === "archive"));
   const mailApp = yield* Ref.make({
     running: !has("mailStopped"),
     hidden: has("mailHidden"),
@@ -265,6 +272,9 @@ const make = Effect.gen(function* () {
           case "move": {
             const destination = destinationFor(state, intent, summary.accountId);
             if (destination === undefined) return String(AppleScriptErrorNumbers.noSuchObject);
+            if (refusesMoveOutOfTrash(sourceMailbox, destination)) {
+              return String(HANDLER_FAILED_ERROR);
+            }
             const moved: FakeMessage = {
               ...message,
               summary: {
