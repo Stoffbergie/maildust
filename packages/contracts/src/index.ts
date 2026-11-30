@@ -12,3 +12,4 @@ export * from "./identity.ts";
 export * from "./unsubscribeOffer.ts";
 export * from "./unsubscribe.ts";
 export * from "./senderIcon.ts";
+export * from "./senderName.ts";
