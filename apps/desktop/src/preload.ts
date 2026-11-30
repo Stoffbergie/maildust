@@ -14,6 +14,7 @@ import {
   OPEN_SYSTEM_SETTINGS_CHANNEL,
   RELAUNCH_CHANNEL,
 } from "./ipc/channels.ts";
+import { unsubscribePageBridge } from "./unsubscribe/unsubscribeBridge.ts";
 
 const bridge: DesktopBridge = {
   getServerConnection: () =>
@@ -24,6 +25,7 @@ const bridge: DesktopBridge = {
   openSystemSettings: (pane: DesktopSettingsPane) =>
     ipcRenderer.invoke(OPEN_SYSTEM_SETTINGS_CHANNEL, pane),
   relaunch: () => ipcRenderer.send(RELAUNCH_CHANNEL),
+  ...unsubscribePageBridge,
 };
 
 contextBridge.exposeInMainWorld("mailbridgeDesktop", bridge);

@@ -24,6 +24,7 @@ import {
   OPEN_SYSTEM_SETTINGS_CHANNEL,
   RELAUNCH_CHANNEL,
 } from "./ipc/channels.ts";
+import { handleUnsubscribePages } from "./unsubscribe/unsubscribePages.ts";
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL?.trim() || undefined;
 const appUrl = new URL(devServerUrl ?? APP_URL);
@@ -158,6 +159,7 @@ function handleBridge(window: Electron.BrowserWindow, connection: DesktopServerC
     Electron.app.relaunch();
     Electron.app.quit();
   });
+  handleUnsubscribePages((event) => fromAppWindow(window, event));
 }
 
 const createWindow = Effect.fn("desktop.createWindow")(function* (
