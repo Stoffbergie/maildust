@@ -9,6 +9,7 @@ Mailbridge is a fast desktop mail client for macOS that has no accounts of its o
 1. **Speed.** Lists, search and opening a message must feel instant. Reads come from the local store in single-digit milliseconds; keep that budget through the wire and into the UI. Send small payloads, virtualise every list, never block a click on a round trip.
 2. **Never interrupt the user.** Apple Mail must never appear, move, or take focus because of something Mailbridge did. See "Keeping Mail invisible".
 3. **Never damage mail.** The Mail store is opened read-only. Every write goes through Mail itself.
+4. **It just works, and it helps.** The owner's words: optimise for "it just works" over privacy and caution tooling, and the feeling should be "it helps me". Do the helpful thing by default: load remote images, fonts and styles in mail, pick the right sending address, move to the next conversation, finish a task end to end. No privacy banners, no opt-in bars, no settings that exist only to be cautious, and no confirmation for anything that can be undone. Safety is different from privacy and stays: scripts in mail never run, mail content cannot reach the app, and nothing is sent that the user did not ask to send.
 
 ## Architecture
 
