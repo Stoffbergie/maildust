@@ -272,10 +272,13 @@ function ComposeBody({ draft }: { readonly draft: ComposeDraft }) {
           link: { openOnClick: false, autolink: true },
         }),
         Placeholder.configure({
-          placeholder: draft.kind === "new" ? "Write your message" : "Write your reply",
+          placeholder:
+            draft.kind === "reply" || draft.kind === "replyAll"
+              ? "Write your reply"
+              : "Write your message",
         }),
       ],
-      content: draft.initialHtml,
+      content: draft.html === "" ? draft.initialHtml : draft.html,
       autofocus: draft.kind === "new" ? false : "start",
       editorProps: {
         attributes: {

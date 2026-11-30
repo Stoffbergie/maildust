@@ -407,7 +407,27 @@ function failDraft(id: string, message: string) {
   updateDraft(id, { status: { _tag: "failed", message } });
 }
 
+function finishDelivered(draftId: string) {
+  const draft = readDraft(draftId);
+  if (draft === undefined) return;
+  removeDraft(draftId);
+  showToast({ title: "Message sent", description: draft.subject });
+}
+
+function finishFailed(draftId: string, message: string) {
+  failDraft(draftId, message);
+  showToast({
+    title: "Message not sent",
+    description: message,
+    tone: "error",
+    timeout: 0,
+    action: { label: "Open draft", run: () => reopenDraft(draftId) },
+  });
+}
+
+/** Follows a send to delivered or failed; either one settles the draft as soon as it arrives. */
 async function followSend(draftId: string, sendId: SendId) {
+  let settled = false;
   const exit = await runMail(
     Stream.runForEach(
       Stream.unwrap(
@@ -417,41 +437,26 @@ async function followSend(draftId: string, sendId: SendId) {
       ),
       (status) =>
         Effect.sync(() => {
+          if (settled) return;
           if (status.state._tag === "failed") {
-            failDraft(draftId, SEND_FAILURE_MESSAGES[status.state.reason]);
+            settled = true;
+            finishFailed(draftId, SEND_FAILURE_MESSAGES[status.state.reason]);
+            return;
+          }
+          if (status.state._tag === "delivered") {
+            settled = true;
+            finishDelivered(draftId);
             return;
           }
           updateDraft(draftId, { status: { _tag: "sending", state: status.state } });
         }),
     ),
   );
-  const draft = readDraft(draftId);
-  if (draft === undefined) return;
-  if (draft.status._tag === "sending" && draft.status.state._tag === "delivered") {
-    removeDraft(draftId);
-    showToast({ title: "Message sent", description: draft.subject });
-    return;
-  }
-  if (draft.status._tag === "failed") {
-    showToast({
-      title: "Message not sent",
-      description: draft.status.message,
-      tone: "error",
-      timeout: 0,
-      action: { label: "Open draft", run: () => reopenDraft(draftId) },
-    });
-    return;
-  }
-  if (Exit.isFailure(exit)) {
-    failDraft(draftId, "Lost track of this message while sending. Check Sent before trying again.");
-    showToast({
-      title: "Lost track of a message",
-      description: "Check your Sent mailbox before sending it again.",
-      tone: "error",
-      timeout: 0,
-      action: { label: "Open draft", run: () => reopenDraft(draftId) },
-    });
-  }
+  if (settled || readDraft(draftId) === undefined || Exit.isSuccess(exit)) return;
+  finishFailed(
+    draftId,
+    "Lost track of this message while sending. Check your Sent mailbox before sending it again.",
+  );
 }
 
 /**
