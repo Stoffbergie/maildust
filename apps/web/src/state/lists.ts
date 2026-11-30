@@ -33,7 +33,6 @@ import {
 
 const HEAD_PAGE_SIZE = 100;
 const MORE_PAGE_SIZE = 200;
-const MAX_TAIL_REFRESHES = 20;
 const SCOPE_IDLE_TTL = "10 minutes";
 const SEARCH_IDLE_TTL = "1 minute";
 const HIDDEN_FROM_FLAGGED_AND_UNREAD = new Set<MailboxRole>(["trash", "junk", "sent", "drafts"]);
@@ -255,8 +254,7 @@ async function refreshTailRows(listKey: ListKey, change: Extract<MailChange, { _
   const changedIds = new Set(change.messageIds);
   const stale = state.messages
     .slice(HEAD_PAGE_SIZE)
-    .filter((message) => changedIds.has(message.id))
-    .slice(0, MAX_TAIL_REFRESHES);
+    .filter((message) => changedIds.has(message.id));
   if (stale.length === 0) return;
   const exit = await runMail(
     Effect.forEach(
