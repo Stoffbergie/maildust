@@ -44,6 +44,7 @@ import {
   UsuallyIncluded,
   UsuallyIncludedInput,
 } from "./people.ts";
+import { SignaturesResult } from "./signatures.ts";
 import { UnsubscribeInput, UnsubscribeOutcome, UnsubscribeReportPageInput } from "./unsubscribe.ts";
 
 export const MAIL_METHODS = {
@@ -68,6 +69,7 @@ export const MAIL_METHODS = {
   peopleSearch: "people.search",
   peopleUsuallyIncluded: "people.usuallyIncluded",
   peopleGreeting: "people.greeting",
+  signaturesList: "signatures.list",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -239,6 +241,12 @@ export const PeopleGreetingRpc = Rpc.make(MAIL_METHODS.peopleGreeting, {
   error: MailStoreUnavailableError,
 });
 
+/** The user's Mail signatures and the one each account puts on new messages. */
+export const SignaturesListRpc = Rpc.make(MAIL_METHODS.signaturesList, {
+  payload: Schema.Struct({}),
+  success: SignaturesResult,
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -261,4 +269,5 @@ export const MailRpcGroup = RpcGroup.make(
   PeopleSearchRpc,
   PeopleUsuallyIncludedRpc,
   PeopleGreetingRpc,
+  SignaturesListRpc,
 );

@@ -436,6 +436,18 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
 
   yield* exerciseIdentityHistory(client, accounts.value, unified.value.messages);
   yield* exercisePeople(client, accounts.value, unified.value.messages);
+  const signatures = yield* timed(client[MAIL_METHODS.signaturesList]({}));
+  const accountIds = new Set(accounts.value.map((account) => account.id));
+  const signatureIds = new Set(signatures.value.signatures.map((signature) => signature.id));
+  check(
+    "signatures.list maps Mail's signatures to known accounts",
+    signatures.value.accounts.every(
+      (entry) =>
+        accountIds.has(entry.accountId) &&
+        (entry.selectedId === null || signatureIds.has(entry.selectedId)),
+    ) && signatures.value.signatures.every((signature) => !/<script/i.test(signature.html)),
+    `${signatures.value.signatures.length} signatures, ${signatures.value.accounts.filter((entry) => entry.selectedId !== null).length} accounts with one, ${signatures.ms.toFixed(1)} ms`,
+  );
   yield* exerciseUnsubscribeOffers(client, unified.value.messages);
 
   return { accounts: accounts.value, inbox, ref, changes, changeFiber };

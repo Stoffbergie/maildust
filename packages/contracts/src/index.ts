@@ -15,3 +15,4 @@ export * from "./senderIcon.ts";
 export * from "./senderName.ts";
 export * from "./quickActions.ts";
 export * from "./people.ts";
+export * from "./signatures.ts";

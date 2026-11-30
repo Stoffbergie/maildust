@@ -13,6 +13,7 @@ import * as MailController from "./controller/MailController.ts";
 import * as MailEngine from "./engine/MailEngine.ts";
 import * as IdentityHistory from "./identity/IdentityHistory.ts";
 import { withQuickActions } from "./quickActions/quickActions.ts";
+import * as MailSignatures from "./signatures/MailSignatures.ts";
 import * as SendPipeline from "./send/SendPipeline.ts";
 import * as MailStore from "./store/MailStore.ts";
 import * as MailStoreWatcher from "./store/MailStoreWatcher.ts";
@@ -27,6 +28,7 @@ const layerHandlers = MailRpcGroup.toLayer(
     const engine = yield* MailEngine.MailEngine;
     const identities = yield* IdentityHistory.IdentityHistory;
     const unsubscriber = yield* Unsubscriber.Unsubscriber;
+    const signatures = yield* MailSignatures.MailSignatures;
     return MailRpcGroup.of({
       [MAIL_METHODS.engineGetStatus]: () => engine.status,
       [MAIL_METHODS.engineSubscribeStatus]: () => engine.statusChanges,
@@ -56,6 +58,7 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.peopleSearch]: (input) => identities.searchPeople(input),
       [MAIL_METHODS.peopleUsuallyIncluded]: (input) => identities.usuallyIncluded(input),
       [MAIL_METHODS.peopleGreeting]: (input) => identities.greeting(input),
+      [MAIL_METHODS.signaturesList]: () => signatures.list,
     });
   }),
 );
