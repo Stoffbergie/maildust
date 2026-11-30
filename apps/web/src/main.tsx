@@ -6,7 +6,9 @@ import "./index.css";
 
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 import { getRouter } from "./router";
+import { startPlaceMemory } from "./state/placeMemory";
 
+startPlaceMemory();
 const router = getRouter();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(

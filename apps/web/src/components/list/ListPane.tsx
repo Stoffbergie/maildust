@@ -11,6 +11,7 @@ import { mailboxName } from "~/lib/mailboxOrder";
 import { cn } from "~/lib/utils";
 import { startNewMessage } from "~/state/compose";
 import { loadMore, refreshList, visibleListFamily } from "~/state/lists";
+import { rememberScroll, rememberedScroll } from "~/state/placeMemory";
 import { visibleMailboxesAtom } from "~/state/mail";
 import { accountNamesAtom } from "~/state/places";
 import { type ListKey, PLACE_NAMES, listSourceFromKey, locationOf } from "~/state/scopes";
@@ -203,11 +204,13 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
   const focusedId = ownsSelection ? (resolved.focus?.conversationId ?? null) : null;
   const picked = ownsSelection ? resolved.picked : null;
   const showFocus = picked !== null && picked.size > 0;
-  const [atTop, setAtTop] = useState(true);
-  const [initialIndex] = useState(() => {
+  const [initialOffset] = useState(() => {
+    const remembered = rememberedScroll(listKey);
+    if (remembered !== undefined) return remembered;
     const index = ownsSelection ? resolved.focusIndex : -1;
-    return index > 6 ? index - 3 : 0;
+    return index > 6 ? (index - 3) * ROW_SLOT_HEIGHT : 0;
   });
+  const [atTop, setAtTop] = useState(initialOffset <= 4);
 
   if (list.rows.length === 0) {
     if (list.status === "loading") return <SkeletonRows />;
@@ -254,7 +257,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
         className="no-scrollbar h-full px-2.5"
         contentContainerStyle={{ paddingBottom: 16 }}
         data={list.rows}
-        initialScrollIndex={initialIndex}
+        initialScrollOffset={initialOffset}
         keyExtractor={(row) => row.conversationId}
         getFixedItemSize={() => ROW_SLOT_HEIGHT}
         estimatedItemSize={ROW_SLOT_HEIGHT}
@@ -262,7 +265,9 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
         recycleItems
         maintainVisibleContentPosition={{ data: !atTop, size: true }}
         onScroll={(event) => {
-          const nowAtTop = event.nativeEvent.contentOffset.y <= 4;
+          const offset = event.nativeEvent.contentOffset.y;
+          rememberScroll(listKey, offset);
+          const nowAtTop = offset <= 4;
           if (nowAtTop !== atTop) setAtTop(nowAtTop);
         }}
         onEndReached={() => void loadMore(listKey)}

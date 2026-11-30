@@ -1,6 +1,6 @@
 import { Atom } from "effect/reactivity";
 
-import { readStored, writeStored } from "../lib/storage";
+import { readUiState, writeUiState } from "../lib/uiState";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
 export type PaletteMode = "commands" | "move";
@@ -24,21 +24,17 @@ export function setShortcutsOpen(open: boolean) {
   appAtomRegistry.set(shortcutsOpenAtom, open);
 }
 
-const SIDEBAR_KEY = "mailbridge:sidebar-collapsed";
-
-function isBoolean(value: unknown): value is boolean {
-  return typeof value === "boolean";
-}
+const SIDEBAR_KEY = "sidebar.collapsed";
 
 /** Whether the sidebar is folded away. The choice is remembered across launches. */
-export const sidebarCollapsedAtom = Atom.make(readStored(SIDEBAR_KEY, false, isBoolean)).pipe(
+export const sidebarCollapsedAtom = Atom.make(readUiState(SIDEBAR_KEY) === true).pipe(
   Atom.keepAlive,
 );
 
 export function toggleSidebar() {
   const collapsed = !appAtomRegistry.get(sidebarCollapsedAtom);
   appAtomRegistry.set(sidebarCollapsedAtom, collapsed);
-  writeStored(SIDEBAR_KEY, collapsed);
+  writeUiState(SIDEBAR_KEY, collapsed);
 }
 
 /** Whether every account is listed in the sidebar, not only the first few. */
