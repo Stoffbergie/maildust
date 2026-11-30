@@ -40,7 +40,7 @@ export type InviteAttendee = typeof InviteAttendee.Type;
 export const CalendarInvite = Schema.Struct({
   /** The calendar part Calendar opens. */
   attachmentId: AttachmentId,
-  /** Every part carrying this event, which the invite stands in for among the files. */
+  /** That part and its copies, which the invite stands in for among the files. */
   attachmentIds: Schema.Array(AttachmentId),
   method: InviteMethod,
   status: Schema.NullOr(InviteStatus),

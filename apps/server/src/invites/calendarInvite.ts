@@ -397,30 +397,30 @@ export function readInvite(text: string): InviteReading {
 
 const decoder = new TextDecoder("utf-8");
 
+/** The text with its line endings made alike, so a part re-encoded on its way is still a copy. */
+function withPlainLineEnds(text: string): string {
+  return text.replace(/\r\n?/g, "\n").trimEnd();
+}
+
 /**
  * The invite a message's calendar parts carry: the first part that reads cleanly, and every part
- * carrying the same event, so the card can stand in for all of them. Null when none reads.
+ * holding the same text, differing at most in line endings, so the card can stand in for those.
+ * Null when none reads.
  */
 export function inviteFromParts(parts: ReadonlyArray<CalendarPart>): CalendarInvite | null {
-  const readings = parts.map((part) => ({
-    id: part.id,
-    reading: readInvite(decoder.decode(part.bytes)),
-  }));
-  let chosen: { readonly id: AttachmentId; readonly event: InviteEvent } | null = null;
-  for (const entry of readings) {
-    if (entry.reading._tag === "parsed") {
-      chosen = { id: entry.id, event: entry.reading.event };
-      break;
-    }
+  const texts = parts.map((part) => ({ id: part.id, text: decoder.decode(part.bytes) }));
+  for (const part of texts) {
+    const reading = readInvite(part.text);
+    if (reading._tag !== "parsed") continue;
+    const plainText = withPlainLineEnds(part.text);
+    const copies = texts.filter((other) => withPlainLineEnds(other.text) === plainText);
+    return {
+      attachmentId: part.id,
+      attachmentIds: copies.map((copy) => copy.id),
+      ...reading.event,
+    };
   }
-  if (chosen === null) return null;
-  const { id, event } = chosen;
-  const sameEvent = readings.flatMap((entry) => {
-    if (entry.reading._tag !== "parsed") return [];
-    if (entry.id !== id && entry.reading.event.uid !== event.uid) return [];
-    return [entry.id];
-  });
-  return { attachmentId: id, attachmentIds: sameEvent, ...event };
+  return null;
 }
 
 function markOwner<A extends InvitePerson>(person: A, own: ReadonlySet<string>): A {
