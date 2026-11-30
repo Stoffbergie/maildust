@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off -- Saves are gathered on a short timer outside any Effect runtime.
 import * as Electron from "electron";
 
 import { READ_UI_STATE_CHANNEL, WRITE_UI_STATE_CHANNEL } from "../ipc/channels.ts";

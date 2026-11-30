@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off -- Saves are gathered on a short timer outside any Effect runtime.
 import * as Electron from "electron";
 
 import { readJsonFile, userDataFile, writeJsonFile } from "./jsonFile.ts";

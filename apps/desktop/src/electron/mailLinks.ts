@@ -62,7 +62,7 @@ export function parseComposeLink(url: string): DesktopComposeLink | null {
         subject = value;
         break;
       case "body":
-        body = value;
+        body = value.replace(/\r\n?/g, "\n");
         break;
     }
   }

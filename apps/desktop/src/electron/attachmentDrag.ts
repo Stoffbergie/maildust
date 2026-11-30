@@ -19,7 +19,6 @@ import { safeFileName } from "./attachments.ts";
 import { isHiddenVerification } from "./hiddenVerification.ts";
 
 const FOLDER_NAME = "Mailbridge Drags";
-const DRAG_IMAGE_SIZE = { width: 64, height: 64 };
 
 type FetchAttachment = (
   message: MessageRef,
@@ -52,15 +51,6 @@ async function writeDragFile(content: AttachmentContent): Promise<string> {
   return path;
 }
 
-/** A thumbnail of the file where Quick Look can make one, else the file's Finder icon. */
-async function dragImage(path: string): Promise<Electron.NativeImage> {
-  try {
-    const thumbnail = await Electron.nativeImage.createThumbnailFromPath(path, DRAG_IMAGE_SIZE);
-    if (!thumbnail.isEmpty()) return thumbnail;
-  } catch {}
-  return Electron.app.getFileIcon(path, { size: "normal" });
-}
-
 async function preparedFile(
   fetchAttachment: FetchAttachment,
   message: MessageRef,
@@ -78,17 +68,19 @@ async function preparedFile(
 
 /**
  * Drags an attachment out to Finder or another app as a real file: fetched from the server,
- * written under its own name to a private temporary folder, and dragged with its thumbnail. The
- * folder is cleared at every start and quit; receiving apps copy the file before then.
+ * written under its own name to a private temporary folder, and dragged with its Finder icon,
+ * which is ready at once while the mouse is still down. The folder is cleared at every start and
+ * quit; receiving apps copy the file before then.
  */
 export const handleAttachmentDrag = Effect.fn("desktop.handleAttachmentDrag")(function* (
   isTrustedSender: IsTrustedSender,
 ) {
   const client = yield* DesktopMailClient;
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const fetchAttachment: FetchAttachment = (message, attachmentId) =>
-    Effect.runPromise(
+    runPromise(
       client[MAIL_METHODS.messagesAttachment]({ message, attachmentId }).pipe(
-        Effect.catch(() => Effect.succeed(null)),
+        Effect.orElseSucceed(() => null),
       ),
     );
   Electron.ipcMain.handle(
@@ -100,7 +92,7 @@ export const handleAttachmentDrag = Effect.fn("desktop.handleAttachmentDrag")(fu
       try {
         const path = await preparedFile(fetchAttachment, message, attachmentId);
         if (path === null) return false;
-        const icon = await dragImage(path);
+        const icon = await Electron.app.getFileIcon(path, { size: "normal" });
         if (!isHiddenVerification) event.sender.startDrag({ file: path, icon });
         return true;
       } catch {

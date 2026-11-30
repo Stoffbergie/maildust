@@ -48,18 +48,23 @@ export function deliverInbound(channel: InboundChannel, payload: unknown): void 
 
 /** The preload says when the UI starts and stops listening on a channel. Must run before ready. */
 export function handleInboundListening(): void {
-  Electron.ipcMain.on(INBOUND_LISTENING_CHANNEL, (event, channel: unknown, isListening: unknown) => {
-    if (!isFromAppMainFrame(event) || !isInboundChannel(channel)) return;
-    if (isListening !== true) {
-      listening.delete(channel);
-      return;
-    }
-    listening.add(channel);
-    flush(channel);
-  });
+  Electron.ipcMain.on(
+    INBOUND_LISTENING_CHANNEL,
+    (event, channel: unknown, isListening: unknown) => {
+      if (!isFromAppMainFrame(event) || !isInboundChannel(channel)) return;
+      if (isListening !== true) {
+        listening.delete(channel);
+        return;
+      }
+      listening.add(channel);
+      flush(channel);
+    },
+  );
   onMainWindowCreated((window) => {
     listening.clear();
-    window.webContents.on("did-navigate", () => listening.clear());
+    window.webContents.on("did-start-navigation", (navigation) => {
+      if (navigation.isMainFrame && !navigation.isSameDocument) listening.clear();
+    });
     window.on("closed", () => listening.clear());
   });
 }

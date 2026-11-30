@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off -- Finder hands over a drop one file at a time; a short timer gathers them.
 import type { DesktopOpenedFile } from "@mailbridge/contracts";
 import * as Electron from "electron";
 

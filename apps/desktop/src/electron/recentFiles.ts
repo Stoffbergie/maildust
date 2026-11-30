@@ -15,7 +15,16 @@ const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 /** macOS marks every screenshot it saves with this attribute, whatever the file is called. */
 const SCREENSHOT_ATTRIBUTE = "com.apple.metadata:kMDItemIsScreenCapture";
-const SCREENSHOT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".heic", ".tif", ".tiff", ".gif", ".pdf"]);
+const SCREENSHOT_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".heic",
+  ".tif",
+  ".tiff",
+  ".gif",
+  ".pdf",
+]);
 const MAX_SCREENSHOT_CANDIDATES = 25;
 const UNFINISHED_DOWNLOAD_EXTENSIONS = new Set([
   ".crdownload",
@@ -75,15 +84,19 @@ async function filesNewestFirst(
   } catch {
     return [];
   }
-  const entries: Array<FolderEntry> = [];
-  for (const name of names) {
-    if (name.startsWith(".") || !include(name)) continue;
-    const path = NodePath.join(folder, name);
-    try {
-      const stats = await NodeFS.stat(path);
-      if (stats.isFile()) entries.push({ path, createdAt: stats.birthtimeMs });
-    } catch {}
-  }
+  const visible = names.filter((name) => !name.startsWith(".") && include(name));
+  const found = await Promise.all(
+    visible.map(async (name) => {
+      const path = NodePath.join(folder, name);
+      try {
+        const stats = await NodeFS.stat(path);
+        return stats.isFile() ? { path, createdAt: stats.birthtimeMs } : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const entries = found.filter((entry) => entry !== null);
   return entries.sort((left, right) => right.createdAt - left.createdAt);
 }
 
