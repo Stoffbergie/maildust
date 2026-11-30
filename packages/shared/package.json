@@ -11,6 +11,10 @@
       "types": "./src/identityGuard.ts",
       "import": "./src/identityGuard.ts"
     },
+    "./messageLook": {
+      "types": "./src/messageLook.ts",
+      "import": "./src/messageLook.ts"
+    },
     "./preSendChecks": {
       "types": "./src/preSendChecks.ts",
       "import": "./src/preSendChecks.ts"
