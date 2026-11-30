@@ -13,6 +13,7 @@ import { startNewMessage } from "~/state/compose";
 import { conversationsWithDraftsAtom } from "~/state/draftMarkers";
 import { loadMore, refreshList, visibleListFamily } from "~/state/lists";
 import { rememberScroll, rememberedScroll } from "~/state/placeMemory";
+import { useSeenLine } from "~/state/seenLine";
 import { visibleMailboxesAtom } from "~/state/mail";
 import { accountNamesAtom } from "~/state/places";
 import { type ListKey, PLACE_NAMES, listSourceFromKey, locationOf } from "~/state/scopes";
@@ -189,6 +190,32 @@ function SkeletonRows() {
   );
 }
 
+const SEEN_LINE = { seenLine: true } as const;
+const SEEN_LINE_HEIGHT = 32;
+
+type ListItem = ConversationSummary | typeof SEEN_LINE;
+
+function isSeenLine(item: ListItem): item is typeof SEEN_LINE {
+  return item === SEEN_LINE;
+}
+
+/** The line between what arrived since the user last looked at this list and the rest. */
+function SeenLine() {
+  return (
+    <div className="flex h-8 items-center gap-3 px-3.5" data-seen-line="">
+      <span className="shrink-0 text-label text-secondary">Already seen</span>
+      <span className="h-px flex-1 bg-hairline-strong" />
+    </div>
+  );
+}
+
+/** Where the line goes: before the first row the user had already seen, when some are newer. */
+function seenLineIndex(rows: ReadonlyArray<ConversationSummary>, seenAt: number | null): number {
+  if (seenAt === null) return -1;
+  const index = rows.findIndex((row) => Date.parse(row.latest.receivedAt) <= seenAt);
+  return index > 0 ? index : -1;
+}
+
 function ListMessage({ children }: { readonly children: React.ReactNode }) {
   return (
     <div className="flex flex-col items-start gap-3 px-6 pt-3 text-secondary" data-list-message="">
@@ -202,6 +229,12 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
   const resolved = useAtomValue(resolvedSelectionAtom);
   const openId = useAtomValue(openConversationAtom)?.row.conversationId ?? null;
   const withDrafts = useAtomValue(conversationsWithDraftsAtom);
+  const seenAt = useSeenLine(listKey);
+  const lineIndex = seenLineIndex(list.rows, seenAt);
+  const items: ReadonlyArray<ListItem> =
+    lineIndex === -1
+      ? list.rows
+      : [...list.rows.slice(0, lineIndex), SEEN_LINE, ...list.rows.slice(lineIndex)];
   const ownsSelection = resolved.listKey === listKey;
   const focusedId = ownsSelection ? (resolved.focus?.conversationId ?? null) : null;
   const picked = ownsSelection ? resolved.picked : null;
@@ -243,13 +276,13 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
       aria-label="Conversations"
       data-list-key={listKey}
     >
-      <LegendList<ConversationSummary>
+      <LegendList<ListItem>
         ref={(legend: LegendListRef | null) => {
           if (legend === null) return;
           registerListReveal(
             (index) =>
               void legend.scrollIndexIntoView({
-                index,
+                index: lineIndex !== -1 && index >= lineIndex ? index + 1 : index,
                 animated: false,
                 viewportMargin: { start: ROW_SLOT_HEIGHT, end: ROW_SLOT_HEIGHT },
               }),
@@ -258,10 +291,11 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
         }}
         className="no-scrollbar h-full px-2.5"
         contentContainerStyle={{ paddingBottom: 16 }}
-        data={list.rows}
+        data={items}
         initialScrollOffset={initialOffset}
-        keyExtractor={(row) => row.conversationId}
-        getFixedItemSize={() => ROW_SLOT_HEIGHT}
+        keyExtractor={(item) => (isSeenLine(item) ? "seen-line" : item.conversationId)}
+        getItemType={(item) => (isSeenLine(item) ? "seen-line" : "row")}
+        getFixedItemSize={(item) => (isSeenLine(item) ? SEEN_LINE_HEIGHT : ROW_SLOT_HEIGHT)}
         estimatedItemSize={ROW_SLOT_HEIGHT}
         drawDistance={ROW_SLOT_HEIGHT * 8}
         recycleItems
@@ -275,15 +309,19 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
         onEndReached={() => void loadMore(listKey)}
         onEndReachedThreshold={2}
         extraData={[openId, focusedId, picked, withDrafts]}
-        renderItem={({ item }) => (
-          <ConversationRow
-            row={item}
-            open={item.conversationId === openId}
-            focused={showFocus && item.conversationId === focusedId}
-            picked={picked?.has(item.conversationId) ?? false}
-            hasDraft={withDrafts.has(item.conversationId)}
-          />
-        )}
+        renderItem={({ item }) =>
+          isSeenLine(item) ? (
+            <SeenLine />
+          ) : (
+            <ConversationRow
+              row={item}
+              open={item.conversationId === openId}
+              focused={showFocus && item.conversationId === focusedId}
+              picked={picked?.has(item.conversationId) ?? false}
+              hasDraft={withDrafts.has(item.conversationId)}
+            />
+          )
+        }
       />
     </div>
   );
