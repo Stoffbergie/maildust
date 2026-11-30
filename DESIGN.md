@@ -12,7 +12,7 @@ colors:
   text-body: "#D8D6D0"
   icon: "#A9ABAD"
   text-secondary: "#8C8F93"
-  text-muted: "#6E7175"
+  text-muted: "#7A7D81"
   amber: "#F2A93B"
   composer: "#131517"
   composer-border: "#26292C"
@@ -147,7 +147,7 @@ Amber is the only colour. Everything else is one ground, two fills, two hairline
 - **Soft fill** (`#17191B`): the open conversation, the active place, an attachment chip, a search chip.
 - **Faint fill** (`#131416`): hover on a row, and the keyboard's row while picking several.
 - **Hairline** (`#1B1D1F`) between panes and under the earlier-message line; **strong hairline** (`#24272A`) for quotes and inputs.
-- **Text ladder**: primary `#ECEAE4`, read sender and subject `#C9C7C1`, message body `#D8D6D0`, icons and secondary labels `#A9ABAD`, snippets, times and addresses `#8C8F93`, muted section label and quiet counts `#6E7175`.
+- **Text ladder**: primary `#ECEAE4`, read sender and subject `#C9C7C1`, message body `#D8D6D0`, icons and secondary labels `#A9ABAD`, snippets, times and addresses `#8C8F93`, muted section label and quiet counts `#7A7D81` (the drawn `#6E7175` lifted to clear 4.5:1 on the ground).
 - **Surfaces over the app**: the composer, command palette and shortcuts window are `#131517` with a `#26292C` border; field dividers `#1F2225`; chips and the active format `#1D2023`; the Send button `#26292D`; the From list, menus, tooltips and toasts `#191B1E` with a `#2C2F33` border and `#23262A` for the chosen row.
 - **Danger** (`#E8806F` dark, `#B2382A` light): only for an address that is not valid and for words saying why a message cannot go. It is not decoration.
 
