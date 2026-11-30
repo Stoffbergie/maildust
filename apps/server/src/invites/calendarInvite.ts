@@ -515,23 +515,38 @@ export function readInvite(text: string): InviteReading {
 
 const decoder = new TextDecoder("utf-8");
 
-/** The text with its line endings made alike, so a part re-encoded on its way is still a copy. */
-function withPlainLineEnds(text: string): string {
-  return text.replace(/\r\n?/g, "\n").trimEnd();
+/** The bytes with each CRLF made LF, so a part re-encoded with other line endings is a copy. */
+function withLineFeeds(bytes: Uint8Array): Uint8Array {
+  const result = new Uint8Array(bytes.length);
+  let length = 0;
+  for (let index = 0; index < bytes.length; index += 1) {
+    const isCarriageReturnBeforeLineFeed = bytes[index] === 13 && bytes[index + 1] === 10;
+    if (isCarriageReturnBeforeLineFeed) continue;
+    result[length] = bytes[index] ?? 0;
+    length += 1;
+  }
+  return result.subarray(0, length);
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
 }
 
 /**
  * The invite a message's calendar parts carry: the first part that reads cleanly, and every part
- * holding the same text, differing at most in line endings, so the card can stand in for those.
- * Null when none reads.
+ * with the same bytes once CRLF is read as LF, so the card can stand in for those. Null when none
+ * reads.
  */
 export function inviteFromParts(parts: ReadonlyArray<CalendarPart>): CalendarInvite | null {
-  const texts = parts.map((part) => ({ id: part.id, text: decoder.decode(part.bytes) }));
-  for (const part of texts) {
-    const reading = readInvite(part.text);
+  for (const part of parts) {
+    const reading = readInvite(decoder.decode(part.bytes));
     if (reading._tag !== "parsed") continue;
-    const plainText = withPlainLineEnds(part.text);
-    const copies = texts.filter((other) => withPlainLineEnds(other.text) === plainText);
+    const plainBytes = withLineFeeds(part.bytes);
+    const copies = parts.filter((other) => sameBytes(withLineFeeds(other.bytes), plainBytes));
     return {
       attachmentId: part.id,
       attachmentIds: copies.map((copy) => copy.id),
