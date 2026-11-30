@@ -177,13 +177,13 @@ function SkeletonRows() {
       data-list-loading=""
     >
       {[62, 48, 70, 54, 66, 44].map((width) => (
-        <div key={width} className="mx-2.5 flex h-row-slot flex-col gap-2.5 px-3.5 py-4">
+        <div key={width} className="mx-2.5 flex h-row-slot flex-col gap-1 px-3.5 pt-1.5">
           <span className="flex items-center gap-2">
             <span className="size-5 rounded-full bg-soft" />
             <span className="h-2.5 w-28 rounded bg-soft" />
           </span>
           <span className="h-2.5 rounded bg-soft" style={{ width: `${width}%` }} />
-          <span className="h-2.5 w-4/5 rounded bg-faint" />
+          <span className="mt-1 h-2.5 w-4/5 rounded bg-faint" />
         </div>
       ))}
     </div>

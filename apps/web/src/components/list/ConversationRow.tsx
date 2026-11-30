@@ -13,7 +13,7 @@ import { SenderAvatar } from "../SenderAvatar";
 import { MARKER_ICON } from "../ui/icons";
 
 /** A row's height plus the gap below it, which is what the list lays out. */
-export const ROW_SLOT_HEIGHT = 90;
+export const ROW_SLOT_HEIGHT = 70;
 
 function participantsLabel(row: ConversationSummary): string {
   const recipients = row.recipients;
@@ -91,13 +91,13 @@ export const ConversationRow = memo(function ConversationRow({
           choose(event, row);
         }}
         className={cn(
-          "flex h-row flex-col gap-0.5 rounded-row px-3.5 py-3 outline-none",
+          "flex h-row flex-col rounded-row px-3.5 py-1.5 text-row outline-none",
           filled && "bg-soft",
           !filled && focused && "bg-faint",
           !filled && !focused && "hover:bg-faint",
         )}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex h-5 items-center gap-2">
           {picked ? <PickedMark /> : <SenderAvatar address={leadingAddress(row)} size={20} />}
           <span className="flex min-w-0 flex-1 items-baseline overflow-hidden whitespace-nowrap">
             <span className={cn("truncate", unread ? "font-medium text-fg" : "text-fg-read")}>

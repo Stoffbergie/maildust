@@ -4,7 +4,18 @@ import { extendTailwindMerge } from "tailwind-merge";
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      text: ["title", "subject", "body", "ui", "meta", "label", "mono-20", "mono-28", "mono-36"],
+      text: [
+        "title",
+        "subject",
+        "body",
+        "ui",
+        "row",
+        "meta",
+        "label",
+        "mono-20",
+        "mono-28",
+        "mono-36",
+      ],
     },
   },
 });
