@@ -12,7 +12,7 @@ import { cn, formatLongDate, formatReaderDate, formatShortDay } from "~/lib/util
 import { accounts } from "~/state/mailData";
 import { accountNamesAtom, ownAddressesAtom } from "~/state/places";
 import { applyPendingToSummary, pendingActionsAtom } from "~/state/pending";
-import { conversationFamily, detailAtomFor } from "~/state/reader";
+import { bodySizedAtomFor, conversationFamily, detailAtomFor } from "~/state/reader";
 import { originalDesignAtom, plainReadingAtom } from "~/state/messageView";
 import { linkedMessageAtom } from "~/state/messageLinks";
 import { messageRefKey, refOf } from "~/state/scopes";
@@ -109,10 +109,11 @@ function OpenMessage({
   readonly separated: boolean;
 }) {
   const detail = useAtomValue(detailAtomFor(summary));
+  const bodySized = useAtomValue(bodySizedAtomFor(summary));
   const plain = useAtomValue(plainReadingAtom).ids.has(summary.conversationId);
   const showOriginal = useAtomValue(originalDesignAtom).ids.has(summary.conversationId);
   const own = useAtomValue(ownAddressesAtom);
-  const loaded = detail._tag === "Success" ? detail.value : null;
+  const loaded = detail._tag === "Success" && bodySized ? detail.value : null;
   return (
     <article
       className={cn(separated && "border-b border-hairline pb-6")}

@@ -113,16 +113,14 @@ export function sizePictures(html: string | null): Promise<void> {
 }
 
 /**
- * Keeps a picture's space with its ratio. A picture the sender gave no size at all also gets its
- * own width, so it is laid out at full size from the start; any size the sender gave is left as
- * it is and the ratio fills in the other side.
+ * Keeps a picture's space with its ratio. A width or a styled height the sender gave is left as
+ * it is and the ratio fills in the other side. A picture with neither gets its own width, so it
+ * is laid out at full size from the start; that includes one with only a `height` attribute,
+ * which the frame's `height: auto` overrides, so it has always been drawn at its own size.
  */
 function reserve(image: HTMLImageElement, size: PictureSize) {
   const senderSized =
-    image.hasAttribute("width") ||
-    image.hasAttribute("height") ||
-    image.style.width !== "" ||
-    image.style.height !== "";
+    image.hasAttribute("width") || image.style.width !== "" || image.style.height !== "";
   if (!senderSized) image.setAttribute("width", String(size.width));
   image.style.aspectRatio = `${size.width} / ${size.height}`;
 }

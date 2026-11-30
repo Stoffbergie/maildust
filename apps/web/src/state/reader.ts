@@ -28,16 +28,22 @@ const liveDetails = new Set<DetailKey>();
 const liveConversations = new Set<ConversationId>();
 
 /**
- * The messages whose pictures have been sized, or have had their short wait, so the reader can
- * lay each out once. A message is ready to read before this; only showing it waits.
+ * The message bodies whose pictures have been sized, or have had their short wait, so the reader
+ * can lay each out once. A message is ready to use before this; only showing its body waits.
  */
-const sizedDetailsAtom = Atom.make<ReadonlySet<DetailKey>>(new Set<DetailKey>()).pipe(
-  Atom.keepAlive,
-);
+const sizedBodiesAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(Atom.keepAlive);
 
-function markSized(key: DetailKey) {
-  appAtomRegistry.update(sizedDetailsAtom, (current) =>
-    current.has(key) ? current : new Set(current).add(key),
+/**
+ * Names one body of one message. A message whose body arrives later, once Mail has downloaded
+ * it, is a different body and is sized again.
+ */
+function bodyMark(key: DetailKey, html: string | null): string {
+  return `${key}|${html === null ? "none" : html.length}`;
+}
+
+function markSized(mark: string) {
+  appAtomRegistry.update(sizedBodiesAtom, (current) =>
+    current.has(mark) ? current : new Set(current).add(mark),
   );
 }
 
@@ -56,7 +62,8 @@ export const messageDetailFamily = Atom.family((key: DetailKey) =>
         ),
         Effect.tap((detail) =>
           Effect.sync(() => {
-            void sizePictures(detail.body.html).then(() => markSized(key));
+            const mark = bodyMark(key, detail.body.html);
+            void sizePictures(detail.body.html).then(() => markSized(mark));
           }),
         ),
       );
@@ -124,6 +131,19 @@ export function fetchAttachment(
   );
 }
 
+/** Whether the body a message has now can be laid out once: its pictures are sized. */
+const bodySizedFamily = Atom.family((key: DetailKey) =>
+  Atom.make((get) => {
+    const detail = get(messageDetailFamily(key));
+    if (detail._tag !== "Success") return detail._tag === "Failure";
+    return get(sizedBodiesAtom).has(bodyMark(key, detail.value.body.html));
+  }),
+);
+
+export function bodySizedAtomFor(message: Pick<MessageSummary, "id" | "key" | "mailboxId">) {
+  return bodySizedFamily(messageRefKey(refOf(message)));
+}
+
 const alwaysReadyAtom = Atom.make(true);
 
 const readinessFamily = Atom.family((key: string) => {
@@ -135,7 +155,7 @@ const readinessFamily = Atom.family((key: string) => {
     const conversation = get(conversationFamily(conversationId));
     const detail = get(messageDetailFamily(ref));
     if (conversation._tag === "Initial" || detail._tag === "Initial") return false;
-    return detail._tag !== "Success" || get(sizedDetailsAtom).has(ref);
+    return get(bodySizedFamily(ref));
   });
 });
 
