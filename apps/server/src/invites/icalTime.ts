@@ -73,10 +73,21 @@ export function fieldsAsUtc(fields: LocalFields): number {
 const MAX_REMEMBERED_ZONES = 64;
 const namedZones = new Map<string, DateTime.TimeZone | null>();
 
+/** The name the system's zone data gives a spelling such as `europe/berlin`, or null. */
+function canonicalZoneName(name: string): string | null {
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: name }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+}
+
+/** A zone by name. Effect keeps every name it is given, so it is only given canonical ones. */
 function namedZone(name: string): DateTime.TimeZone | null {
   const cached = namedZones.get(name);
   if (cached !== undefined) return cached;
-  const zone = Option.getOrNull(DateTime.zoneMakeNamed(name));
+  const canonical = canonicalZoneName(name);
+  const zone = canonical === null ? null : Option.getOrNull(DateTime.zoneMakeNamed(canonical));
   if (namedZones.size >= MAX_REMEMBERED_ZONES) {
     const oldest = namedZones.keys().next();
     if (oldest.done !== true) namedZones.delete(oldest.value);
