@@ -28,9 +28,20 @@ const liveDetails = new Set<DetailKey>();
 const liveConversations = new Set<ConversationId>();
 
 /**
- * A message's full detail, with the sizes of its pictures found out before it counts as loaded,
- * so the message can be laid out once. Kept warm for a few minutes after it leaves the screen.
+ * The messages whose pictures have been sized, or have had their short wait, so the reader can
+ * lay each out once. A message is ready to read before this; only showing it waits.
  */
+const sizedDetailsAtom = Atom.make<ReadonlySet<DetailKey>>(new Set<DetailKey>()).pipe(
+  Atom.keepAlive,
+);
+
+function markSized(key: DetailKey) {
+  appAtomRegistry.update(sizedDetailsAtom, (current) =>
+    current.has(key) ? current : new Set(current).add(key),
+  );
+}
+
+/** A message's full detail. Kept warm for a few minutes after it leaves the screen. */
 export const messageDetailFamily = Atom.family((key: DetailKey) =>
   mailRuntime
     .atom((get) => {
@@ -43,7 +54,11 @@ export const messageDetailFamily = Atom.family((key: DetailKey) =>
         Effect.tap((detail) =>
           Effect.sync(() => rememberAddresses([...detail.to, ...detail.cc, ...detail.replyTo])),
         ),
-        Effect.tap((detail) => Effect.promise(() => sizePictures(detail.body.html))),
+        Effect.tap((detail) =>
+          Effect.sync(() => {
+            void sizePictures(detail.body.html).then(() => markSized(key));
+          }),
+        ),
       );
     })
     .pipe(Atom.setIdleTTL(WARM_TTL)),
@@ -119,11 +134,15 @@ const readinessFamily = Atom.family((key: string) => {
   return Atom.make((get) => {
     const conversation = get(conversationFamily(conversationId));
     const detail = get(messageDetailFamily(ref));
-    return conversation._tag !== "Initial" && detail._tag !== "Initial";
+    if (conversation._tag === "Initial" || detail._tag === "Initial") return false;
+    return detail._tag !== "Success" || get(sizedDetailsAtom).has(ref);
   });
 });
 
-/** Whether a conversation and its newest message have arrived, so it can be drawn whole. */
+/**
+ * Whether a conversation and its newest message have arrived, with that message's pictures sized,
+ * so it can be drawn whole and stay where it is drawn.
+ */
 export function conversationReadyAtom(row: ConversationSummary | null) {
   if (row === null) return alwaysReadyAtom;
   return readinessFamily(

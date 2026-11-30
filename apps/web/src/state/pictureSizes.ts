@@ -3,85 +3,128 @@ interface PictureSize {
   readonly height: number;
 }
 
+interface Picture {
+  /** What the picture is remembered under: its address, or a short fingerprint of an inline one. */
+  readonly key: string;
+  readonly source: string;
+}
+
+interface Flight {
+  readonly landed: Promise<void>;
+  readonly startedAt: number;
+}
+
 /** How long a message waits for the sizes of its pictures before it is shown without them. */
 const SIZE_WAIT_MILLIS = 250;
 const SIZE_POLL_MILLIS = 20;
 const SIZE_GIVE_UP_MILLIS = 10_000;
 const MAX_PICTURES_PER_MESSAGE = 24;
-const IMAGE_TAG = /<img\b[^>]*>/gi;
+const MAX_REMEMBERED = 4_000;
+const FINGERPRINT_EDGE = 80;
 
 const sizes = new Map<string, PictureSize>();
 /** Pictures already asked about, whatever came of it, so one without a size is not waited for twice. */
 const answered = new Set<string>();
-const asking = new Map<string, Promise<void>>();
+const flights = new Map<string, Flight>();
 
-function attributeOf(tag: string, name: string): string | null {
-  const match = new RegExp(`\\s${name}\\s*=\\s*"([^"]*)"`, "i").exec(tag);
-  return match === null ? null : (match[1] ?? "").replace(/&amp;/g, "&");
+/** A picture sent inside the message is megabytes of text, so it is known by its length and ends. */
+function keyOf(source: string): string {
+  if (!source.startsWith("data:")) return source;
+  return `${source.length}:${source.slice(0, FINGERPRINT_EDGE)}:${source.slice(-FINGERPRINT_EDGE)}`;
 }
 
-/** The pictures a message does not give both a width and a height for, by their address. */
-function picturesWithoutSize(html: string): ReadonlyArray<string> {
-  const sources = new Set<string>();
-  for (const [tag] of html.matchAll(IMAGE_TAG)) {
-    const source = attributeOf(tag, "src");
-    const isSized = attributeOf(tag, "width") !== null && attributeOf(tag, "height") !== null;
-    if (source !== null && source !== "" && !isSized) sources.add(source);
+function forgetOldest(remembered: Map<string, unknown> | Set<string>) {
+  const oldest = remembered.keys().next();
+  if (remembered.size > MAX_REMEMBERED && oldest.done !== true) remembered.delete(oldest.value);
+}
+
+function remember(key: string, width: number, height: number) {
+  answered.add(key);
+  forgetOldest(answered);
+  if (width <= 0 || height <= 0) return;
+  sizes.set(key, { width, height });
+  forgetOldest(sizes);
+}
+
+/** The pictures a message does not give both a width and a height for. Parsing loads nothing. */
+function picturesWithoutSize(html: string): ReadonlyArray<Picture> {
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  const found = new Map<string, Picture>();
+  for (const image of parsed.images) {
+    const source = image.getAttribute("src") ?? "";
+    const isSized = image.hasAttribute("width") && image.hasAttribute("height");
+    if (source !== "" && !isSized) found.set(keyOf(source), { key: keyOf(source), source });
   }
-  return [...sources].slice(0, MAX_PICTURES_PER_MESSAGE);
-}
-
-function remember(source: string, width: number, height: number) {
-  if (width > 0 && height > 0) sizes.set(source, { width, height });
+  return [...found.values()].slice(0, MAX_PICTURES_PER_MESSAGE);
 }
 
 /**
  * Asks for a picture and notes its size as soon as the browser knows it, which is when the first
  * of its bytes arrive and long before it has loaded.
  */
-function askSize(source: string): Promise<void> {
-  const started = asking.get(source);
-  if (started !== undefined) return started;
-  const asked = new Promise<void>((resolve) => {
-    const picture = new Image();
-    const startedAt = Date.now();
+function ask(picture: Picture): Flight {
+  const inFlight = flights.get(picture.key);
+  if (inFlight !== undefined) return inFlight;
+  const startedAt = Date.now();
+  const landed = new Promise<void>((resolve) => {
+    const image = new Image();
     const finish = () => {
       clearInterval(poll);
-      remember(source, picture.naturalWidth, picture.naturalHeight);
-      answered.add(source);
-      asking.delete(source);
+      image.removeEventListener("load", finish);
+      image.removeEventListener("error", finish);
+      remember(picture.key, image.naturalWidth, image.naturalHeight);
+      flights.delete(picture.key);
       resolve();
     };
     const poll = setInterval(() => {
-      const gaveUp = Date.now() - startedAt > SIZE_GIVE_UP_MILLIS;
-      if (picture.naturalWidth > 0 || gaveUp) finish();
+      if (image.naturalWidth > 0) {
+        finish();
+        return;
+      }
+      if (Date.now() - startedAt <= SIZE_GIVE_UP_MILLIS) return;
+      image.src = "";
+      finish();
     }, SIZE_POLL_MILLIS);
-    picture.addEventListener("load", finish);
-    picture.addEventListener("error", finish);
-    picture.src = source;
+    image.addEventListener("load", finish);
+    image.addEventListener("error", finish);
+    image.src = picture.source;
   });
-  asking.set(source, asked);
-  return asked;
+  const flight = { landed, startedAt };
+  flights.set(picture.key, flight);
+  return flight;
 }
 
 /**
  * Finds out how large a message's pictures are before it is shown, so the space for each can be
- * kept and nothing moves as they load. Resolves once every size is known, or after a short wait
- * for a slow picture, whichever is first. A message whose sizes are known resolves at once.
+ * kept and nothing moves as they load. Resolves once every size is known, or once the slowest
+ * picture has had its short wait, counted from when it was first asked for. A message whose sizes
+ * are known resolves at once.
  */
 export function sizePictures(html: string | null): Promise<void> {
   if (html === null) return Promise.resolve();
-  const unknown = picturesWithoutSize(html).filter((source) => !answered.has(source));
+  const unknown = picturesWithoutSize(html).filter((picture) => !answered.has(picture.key));
   if (unknown.length === 0) return Promise.resolve();
-  const allSized = Promise.all(unknown.map(askSize));
-  const waitedEnough = new Promise<void>((resolve) => setTimeout(resolve, SIZE_WAIT_MILLIS));
+  const asked = unknown.map(ask);
+  const lastStart = Math.max(...asked.map((flight) => flight.startedAt));
+  const stillToWait = Math.max(0, lastStart + SIZE_WAIT_MILLIS - Date.now());
+  const allSized = Promise.all(asked.map((flight) => flight.landed));
+  const waitedEnough = new Promise<void>((resolve) => setTimeout(resolve, stillToWait));
   return Promise.race([allSized, waitedEnough]).then(() => undefined);
 }
 
-function reserve(picture: HTMLImageElement, size: PictureSize) {
-  const givesWidth = picture.hasAttribute("width") || picture.style.width !== "";
-  if (!givesWidth) picture.setAttribute("width", String(size.width));
-  picture.style.aspectRatio = `${size.width} / ${size.height}`;
+/**
+ * Keeps a picture's space with its ratio. A picture the sender gave no size at all also gets its
+ * own width, so it is laid out at full size from the start; any size the sender gave is left as
+ * it is and the ratio fills in the other side.
+ */
+function reserve(image: HTMLImageElement, size: PictureSize) {
+  const senderSized =
+    image.hasAttribute("width") ||
+    image.hasAttribute("height") ||
+    image.style.width !== "" ||
+    image.style.height !== "";
+  if (!senderSized) image.setAttribute("width", String(size.width));
+  image.style.aspectRatio = `${size.width} / ${size.height}`;
 }
 
 /**
@@ -89,19 +132,19 @@ function reserve(picture: HTMLImageElement, size: PictureSize) {
  * written into, and notes the size of every other picture when it loads, for next time.
  */
 export function reservePictureSpace(document: Document): void {
-  for (const picture of document.images) {
-    const source = picture.getAttribute("src") ?? "";
-    const size = sizes.get(source);
-    const isSized = picture.hasAttribute("width") && picture.hasAttribute("height");
-    if (size !== undefined && !isSized) reserve(picture, size);
+  for (const image of document.images) {
+    const size = sizes.get(keyOf(image.getAttribute("src") ?? ""));
+    const isSized = image.hasAttribute("width") && image.hasAttribute("height");
+    if (size !== undefined && !isSized) reserve(image, size);
   }
   document.addEventListener(
     "load",
     (event) => {
       const target = event.target;
       if (target === null || !("naturalWidth" in target)) return;
-      const picture = target as HTMLImageElement;
-      remember(picture.getAttribute("src") ?? "", picture.naturalWidth, picture.naturalHeight);
+      const image = target as HTMLImageElement;
+      const source = image.getAttribute("src") ?? "";
+      if (source !== "") remember(keyOf(source), image.naturalWidth, image.naturalHeight);
     },
     true,
   );
