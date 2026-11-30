@@ -95,23 +95,31 @@ function sameAddress(left: InvitePerson, right: InvitePerson): boolean {
   return left.address.toLowerCase() === right.address.toLowerCase();
 }
 
-/** "Priya Natarajan invited you and 3 others", "You invited 4 people", "12 people invited". */
+/**
+ * "Priya Natarajan invited you and 3 others", "Christine Chang invited Team Cloud", "You invited 4
+ * people", "12 people invited".
+ */
 export function invitedInWords(invite: CalendarInvite): string | null {
   const organizer = invite.organizer;
   const invitees = invite.attendees.filter(
     (attendee) => organizer === null || !sameAddress(attendee, organizer),
   );
+  const inviteeCount = invitees.length + invite.moreAttendees;
   const includesOwner = invitees.some((attendee) => attendee.isOwner);
-  const others = invitees.length - (includesOwner ? 1 : 0);
+  const others = inviteeCount - (includesOwner ? 1 : 0);
   if (organizer === null) {
-    if (invitees.length === 0) return null;
-    return `${people(invitees.length)} invited`;
+    if (inviteeCount === 0) return null;
+    return `${people(inviteeCount)} invited`;
   }
   const inviter = personName(organizer);
   if (includesOwner && others === 0) return `${inviter} invited you`;
   if (includesOwner) return `${inviter} invited you and ${plural(others, "other")}`;
-  if (invitees.length === 0) return `From ${inviter}`;
-  return `${inviter} invited ${people(invitees.length)}`;
+  if (inviteeCount === 0) return `From ${inviter}`;
+  const onlyInvitee = invitees[0];
+  if (inviteeCount === 1 && onlyInvitee !== undefined) {
+    return `${inviter} invited ${personName(onlyInvitee)}`;
+  }
+  return `${inviter} invited ${people(inviteeCount)}`;
 }
 
 const RESPONSE_WORDS: Readonly<Record<InviteAttendee["response"], string>> = {
