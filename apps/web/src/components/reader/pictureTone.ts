@@ -107,9 +107,10 @@ function couldBeClear(source: string): boolean {
  * A logo drawn in black on a clear background disappears when its white page turns dark, and a
  * white one disappears on a light page. Each small picture whose ground changed sides is looked
  * at once, through the local server, and flipped when it is made of the tone that vanished. A
- * picture already looked at is flipped at once.
+ * picture already looked at is flipped at once. Resolves once every picture has been decided.
  */
-export function fitPicturesToGround(pictures: ReadonlyArray<PictureOnNewGround>): void {
+export function fitPicturesToGround(pictures: ReadonlyArray<PictureOnNewGround>): Promise<void> {
+  const decisions: Array<Promise<void>> = [];
   for (const { image, groundIsDark } of pictures.slice(0, MAX_PICTURES_PER_MESSAGE)) {
     const source = image.currentSrc === "" ? image.src : image.currentSrc;
     if (!couldBeClear(source) || image.offsetHeight > MAX_PICTURE_HEIGHT) continue;
@@ -118,7 +119,8 @@ export function fitPicturesToGround(pictures: ReadonlyArray<PictureOnNewGround>)
       if (tone === vanishes) image.style.setProperty("filter", FLIPPED, "important");
     };
     const known = tones.get(source);
-    if (known === undefined) void toneOf(source).then(flipIfNeeded);
+    if (known === undefined) decisions.push(toneOf(source).then(flipIfNeeded));
     else flipIfNeeded(known);
   }
+  return Promise.all(decisions).then(() => undefined);
 }

@@ -15,7 +15,7 @@ export function SignaturePreview({ accountId }: { readonly accountId: AccountId 
   if (signature === null || signature.html.trim() === "") return null;
   return (
     <div className="pointer-events-none select-none opacity-80" data-signature="">
-      <HtmlFrame html={signature.html} foldQuotes={false} />
+      <HtmlFrame html={signature.html} foldQuotes={false} kind="written" />
     </div>
   );
 }

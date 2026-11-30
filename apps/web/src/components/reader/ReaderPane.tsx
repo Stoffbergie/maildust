@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ConversationSummary } from "@mailbridge/contracts";
+import type { ConversationId, ConversationSummary } from "@mailbridge/contracts";
 import {
   ArchiveIcon,
   EllipsisIcon,
@@ -11,13 +11,13 @@ import {
   ReplyIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { commandById, replyToFocused } from "~/commands";
 import { displayName } from "~/lib/addresses";
 import { isDesktop } from "~/lib/desktop";
-import { isDesignedHtml } from "~/lib/html";
-import { originalDesignAtom, plainReadingAtom } from "~/state/messageView";
+import { cn } from "~/lib/utils";
+import { openMessageShownAsSent, plainReadingAtom, switchedLookAtom } from "~/state/messageView";
 import { openLatestDetailAtom } from "~/state/openMessage";
 import { visibleListFamily } from "~/state/lists";
 import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
@@ -39,6 +39,7 @@ import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
 import { Conversation } from "./Conversation";
+import { type FrameSettlement, FrameSettlementContext } from "./frameSettlement";
 import { LinkStatus } from "./LinkStatus";
 
 function MoreMenu({
@@ -55,7 +56,8 @@ function MoreMenu({
   const picked = useAtomValue(resolvedSelectionAtom).picked.size;
   const single = detail !== null && picked <= 1;
   const plainIds = useAtomValue(plainReadingAtom).ids;
-  const originalIds = useAtomValue(originalDesignAtom).ids;
+  useAtomValue(switchedLookAtom);
+  const shownAsSent = detail === null ? null : openMessageShownAsSent();
   return (
     <Menu>
       <Tooltip label="More">
@@ -91,11 +93,9 @@ function MoreMenu({
               : "Read as plain text"}
           </MenuItem>
         ) : null}
-        {single && detail.body.html !== null && isDesignedHtml(detail.body.html) ? (
-          <MenuItem onClick={run("original-design")}>
-            {originalIds.has(detail.summary.conversationId)
-              ? "Match my theme"
-              : "Show original colours"}
+        {single && shownAsSent !== null ? (
+          <MenuItem onClick={run("switch-look")}>
+            {shownAsSent ? "Match my theme" : "Show as sent"}
           </MenuItem>
         ) : null}
         {single && isDesktop() ? (
@@ -235,22 +235,159 @@ function EmptyPlace({ listKey }: { readonly listKey: ListKey }) {
   );
 }
 
+/** How long a conversation opened cold may take to settle before it is shown as it is. */
+const SETTLE_LIMIT_MILLIS = 1_500;
+/** The keyboard's neighbours of the open conversation, prepared in full before they are asked for. */
+const NEIGHBOUR_OFFSETS = [1, -1];
+
 /**
- * The message pane. A newly opened conversation replaces the shown one only once it can be drawn
- * whole, so moving on never shows a half-built page. The pane is empty only when the list it
- * belongs to is ready and has nothing in it.
+ * One conversation in the message pane: the one on screen, or one being prepared out of sight.
+ * It says it has settled once its data has arrived and every message frame in it has its fonts,
+ * style sheets and first pictures.
+ */
+function ConversationLayer({
+  row,
+  visible,
+  onSettled,
+}: {
+  readonly row: ConversationSummary;
+  readonly visible: boolean;
+  readonly onSettled: (conversationId: ConversationId) => void;
+}) {
+  const ready = useAtomValue(conversationReadyAtom(row));
+  const settling = useRef(0);
+  const reported = useRef(false);
+  const programmaticScrollAt = useRef(0);
+  const [, setSettledCount] = useState(0);
+  const settlement = useMemo<FrameSettlement>(
+    () => ({
+      begin: () => {
+        settling.current += 1;
+        let ended = false;
+        return () => {
+          if (ended) return;
+          ended = true;
+          settling.current -= 1;
+          setSettledCount((count) => count + 1);
+        };
+      },
+    }),
+    [],
+  );
+  useEffect(() => {
+    if (!ready || reported.current || settling.current > 0) return;
+    reported.current = true;
+    onSettled(row.conversationId);
+  });
+  return (
+    <div
+      className={cn(
+        "absolute inset-0 overflow-y-auto px-reader pt-2.5 pb-6",
+        !visible && "pointer-events-none invisible",
+      )}
+      inert={!visible}
+      aria-hidden={!visible}
+      data-reader-scroll=""
+      data-staged={visible ? undefined : ""}
+      onScroll={() => {
+        if (!visible || performance.now() - programmaticScrollAt.current < 150) return;
+        acknowledgeOpenConversation();
+      }}
+    >
+      {ready ? (
+        <FrameSettlementContext value={settlement}>
+          <Conversation
+            row={row}
+            onProgrammaticScroll={() => {
+              programmaticScrollAt.current = performance.now();
+            }}
+          />
+        </FrameSettlementContext>
+      ) : null}
+    </div>
+  );
+}
+
+/** The conversations to keep mounted, in the order they were first mounted, so none is moved. */
+function nextLayerIds(
+  current: ReadonlyArray<ConversationId>,
+  wanted: ReadonlyArray<ConversationId>,
+): ReadonlyArray<ConversationId> {
+  const kept = current.filter((id) => wanted.includes(id));
+  const added = wanted.filter((id, index) => !kept.includes(id) && wanted.indexOf(id) === index);
+  const next = [...kept, ...added];
+  const unchanged =
+    next.length === current.length && next.every((id, index) => id === current[index]);
+  return unchanged ? current : next;
+}
+
+function neighboursOf(
+  rows: ReadonlyArray<ConversationSummary>,
+  row: ConversationSummary,
+): ReadonlyArray<ConversationSummary> {
+  const index = rows.findIndex((candidate) => candidate.conversationId === row.conversationId);
+  if (index === -1) return [];
+  return NEIGHBOUR_OFFSETS.map((offset) => rows[index + offset]).filter(
+    (neighbour) => neighbour !== undefined,
+  );
+}
+
+/**
+ * The message pane. A newly opened conversation is prepared out of sight and replaces the shown
+ * one only once it has settled, or after a short limit, so it appears in its final state. Once
+ * the shown one has settled, its neighbours in the list are prepared the same way, so moving to
+ * one shows it at once. The pane is empty only when the list it belongs to is ready and has
+ * nothing in it.
  */
 export function ReaderPane() {
   const requested = useAtomValue(openConversationAtom)?.row ?? null;
   const listKey = useAtomValue(currentListKeyAtom);
   const list = useAtomValue(visibleListFamily(listKey));
+  const rows = useAtomValue(resolvedSelectionAtom).rows;
   const ready = useAtomValue(conversationReadyAtom(requested));
-  const [shown, setShown] = useState<ConversationSummary | null>(requested);
-  const programmaticScrollAt = useRef(0);
-  if (requested !== null && ready && shown !== requested) setShown(requested);
+  const [shown, setShown] = useState<ConversationSummary | null>(null);
+  const [settledIds, setSettledIds] = useState<ReadonlySet<ConversationId>>(new Set());
+  const [overdueId, setOverdueId] = useState<ConversationId | null>(null);
+  const [layerIds, setLayerIds] = useState<ReadonlyArray<ConversationId>>([]);
+  const requestedId = requested?.conversationId ?? null;
+  const isSameConversation = shown !== null && shown.conversationId === requestedId;
+  if (requested !== null && ready && shown !== requested) {
+    const hasSettled = settledIds.has(requested.conversationId) || overdueId === requestedId;
+    if (isSameConversation || hasSettled) setShown(requested);
+  }
+
+  useEffect(() => {
+    if (requestedId === null) return;
+    const timer = setTimeout(() => setOverdueId(requestedId), SETTLE_LIMIT_MILLIS);
+    return () => clearTimeout(timer);
+  }, [requestedId]);
+
   const listIsEmpty = list.status === "ready" && list.rows.length === 0;
   const empty = requested === null && listIsEmpty;
   const showing = empty ? null : shown;
+  const shownHasSettled = showing !== null && settledIds.has(showing.conversationId);
+  const neighbours =
+    requested !== null && shownHasSettled && showing?.conversationId === requestedId
+      ? neighboursOf(rows, requested)
+      : [];
+  const wanted = [showing, requested, ...neighbours].filter((row) => row !== null);
+  const nextIds = nextLayerIds(
+    layerIds,
+    wanted.map((row) => row.conversationId),
+  );
+  if (nextIds !== layerIds) {
+    setLayerIds(nextIds);
+    const stillMounted = [...settledIds].filter((id) => nextIds.includes(id));
+    if (stillMounted.length !== settledIds.size) setSettledIds(new Set(stillMounted));
+  }
+  const rowFor = (id: ConversationId) => wanted.find((row) => row.conversationId === id) ?? null;
+  const markSettled = useCallback((conversationId: ConversationId) => {
+    setSettledIds((current) => {
+      if (current.has(conversationId)) return current;
+      return new Set(current).add(conversationId);
+    });
+  }, []);
+
   return (
     <section
       aria-label="Message"
@@ -258,25 +395,24 @@ export function ReaderPane() {
       data-reader={empty ? "empty" : "open"}
     >
       <Actions row={showing} settling={requested !== null && shown !== requested} />
-      <div
-        key={showing?.conversationId ?? "empty"}
-        className="min-h-0 flex-1 overflow-y-auto px-reader pt-2.5 pb-6"
-        data-reader-scroll=""
-        onScroll={() => {
-          if (performance.now() - programmaticScrollAt.current < 150) return;
-          acknowledgeOpenConversation();
-        }}
-      >
-        {empty ? <EmptyPlace listKey={listKey} /> : null}
-        {showing === null ? null : (
-          <Conversation
-            key={showing.conversationId}
-            row={showing}
-            onProgrammaticScroll={() => {
-              programmaticScrollAt.current = performance.now();
-            }}
-          />
-        )}
+      <div className="relative min-h-0 flex-1">
+        {empty ? (
+          <div className="px-reader pt-2.5">
+            <EmptyPlace listKey={listKey} />
+          </div>
+        ) : null}
+        {layerIds.map((id) => {
+          const row = rowFor(id);
+          if (row === null) return null;
+          return (
+            <ConversationLayer
+              key={id}
+              row={row}
+              visible={showing !== null && showing.conversationId === id}
+              onSettled={markSettled}
+            />
+          );
+        })}
       </div>
       <LinkStatus />
     </section>

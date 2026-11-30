@@ -34,8 +34,8 @@ import {
 } from "./state/desktopSettings";
 import {
   openMessageHasHtml,
-  showsOriginalDesign,
-  toggleOriginalDesign,
+  openMessageShownAsSent,
+  toggleSwitchedLook,
   togglePlainReading,
 } from "./state/messageView";
 import { sweepOpenSender } from "./state/sweep";
@@ -50,7 +50,6 @@ import {
   moveFocus,
   moveFocusToEdge,
   openFocused,
-  openRowId,
   resolvedSelectionAtom,
   selectAll,
   targetRows,
@@ -352,14 +351,18 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     run: togglePlainReading,
   },
   {
-    id: "original-design",
-    title: "Show the email's original colours",
+    id: "switch-look",
+    title: "Show as sent or in my theme",
     group: "Conversations",
     keys: [],
     needsConversation: true,
-    available: () => openRowId() !== null,
-    state: () => (showsOriginalDesign() ? "On" : null),
-    run: toggleOriginalDesign,
+    available: () => openMessageShownAsSent() !== null,
+    state: () => {
+      const asSent = openMessageShownAsSent();
+      if (asSent === null) return null;
+      return asSent ? "As sent" : "My theme";
+    },
+    run: toggleSwitchedLook,
   },
   {
     id: "copy-link",
