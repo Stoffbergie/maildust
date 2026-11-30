@@ -11,13 +11,14 @@ import {
   ReplyIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { commandById, replyToFocused } from "~/commands";
 import { visibleListFamily } from "~/state/lists";
 import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
 import { conversationReadyAtom } from "~/state/reader";
 import {
+  acknowledgeOpenConversation,
   actOnRows,
   currentListKeyAtom,
   openConversationAtom,
@@ -165,6 +166,7 @@ export function ReaderPane() {
   const list = useAtomValue(visibleListFamily(listKey));
   const ready = useAtomValue(conversationReadyAtom(requested));
   const [shown, setShown] = useState<ConversationSummary | null>(requested);
+  const programmaticScrollAt = useRef(0);
   if (requested !== null && ready && shown !== requested) setShown(requested);
   const listIsEmpty = list.status === "ready" && list.rows.length === 0;
   const empty = requested === null && listIsEmpty;
@@ -180,9 +182,21 @@ export function ReaderPane() {
         key={showing?.conversationId ?? "empty"}
         className="min-h-0 flex-1 overflow-y-auto px-reader pt-2.5 pb-6"
         data-reader-scroll=""
+        onScroll={() => {
+          if (performance.now() - programmaticScrollAt.current < 150) return;
+          acknowledgeOpenConversation();
+        }}
       >
         {empty ? <EmptyPlace listKey={listKey} /> : null}
-        {showing === null ? null : <Conversation key={showing.conversationId} row={showing} />}
+        {showing === null ? null : (
+          <Conversation
+            key={showing.conversationId}
+            row={showing}
+            onProgrammaticScroll={() => {
+              programmaticScrollAt.current = performance.now();
+            }}
+          />
+        )}
       </div>
     </section>
   );

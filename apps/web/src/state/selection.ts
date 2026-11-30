@@ -2,6 +2,7 @@ import type {
   ConversationId,
   ConversationSummary,
   MessageAction,
+  MessageId,
   MessageSummary,
 } from "@mailbridge/contracts";
 import { Atom } from "effect/reactivity";
@@ -55,7 +56,17 @@ export const selectionAtom = Atom.make<Selection>({
 export interface OpenConversation {
   readonly row: ConversationSummary;
   readonly listKey: ListKey;
+  /**
+   * True while the app opened it on its own and the user has not acted on it yet. It stays
+   * unread until the user selects it, scrolls it, replies or acts on it.
+   */
+  readonly awaitingUser: boolean;
+  /** The messages that were unread when it opened, so they stay open once read. */
+  readonly unreadAtOpen: ReadonlySet<MessageId>;
 }
+
+/** Who opened a conversation: the user, deliberately, or the app keeping a message open. */
+export type OpenReason = "user" | "app";
 
 /**
  * The open conversation. A message is always open: choosing a place or finishing a search opens
@@ -141,12 +152,43 @@ function markOpened(row: ConversationSummary) {
   );
 }
 
-/** Opens a conversation in the message pane and marks it read, the way Mail does. */
-export function openConversation(row: ConversationSummary) {
+function unreadMembers(row: ConversationSummary): ReadonlySet<MessageId> {
+  return new Set(row.members.filter((member) => !member.isRead).map((member) => member.id));
+}
+
+/**
+ * Opens a conversation in the message pane. One the user moved to is marked read, the way Mail
+ * does; one the app opened on its own stays unread until the user acts on it.
+ */
+export function openConversation(row: ConversationSummary, reason: OpenReason = "user") {
   focusRow(row);
   const { listKey } = readResolved();
-  appAtomRegistry.set(openConversationAtom, { row, listKey });
-  markOpened(row);
+  const previous = appAtomRegistry.get(openConversationAtom);
+  const sameAsOpen = previous !== null && previous.row.conversationId === row.conversationId;
+  const unreadAtOpen = sameAsOpen ? previous.unreadAtOpen : unreadMembers(row);
+  const awaitingUser = reason === "app" && (!sameAsOpen || previous.awaitingUser);
+  appAtomRegistry.set(openConversationAtom, { row, listKey, awaitingUser, unreadAtOpen });
+  if (!awaitingUser) markOpened(row);
+}
+
+/**
+ * The user acted on the conversation the app opened for them: scrolled it, replied or chose it.
+ * It is marked read now.
+ */
+export function acknowledgeOpenConversation() {
+  const open = appAtomRegistry.get(openConversationAtom);
+  if (open === null || !open.awaitingUser) return;
+  appAtomRegistry.set(openConversationAtom, { ...open, awaitingUser: false });
+  const { rows } = readResolved();
+  const current = rows.find((row) => row.conversationId === open.row.conversationId);
+  markOpened(current ?? open.row);
+}
+
+function settleAwaitingFor(rows: ReadonlyArray<ConversationSummary>) {
+  const open = appAtomRegistry.get(openConversationAtom);
+  if (open === null || !open.awaitingUser) return;
+  if (!rows.some((row) => row.conversationId === open.row.conversationId)) return;
+  appAtomRegistry.set(openConversationAtom, { ...open, awaitingUser: false });
 }
 
 /** Opens the row the keyboard is on, when it is not already the open one. */
@@ -267,14 +309,14 @@ export function leaveSearch() {
   const stillThere = rows.find((row) => row.conversationId === open.row.conversationId);
   if (stillThere === undefined) return;
   setFocus(listKey, stillThere.conversationId);
-  appAtomRegistry.set(openConversationAtom, { row: open.row, listKey });
+  appAtomRegistry.set(openConversationAtom, { ...open, listKey });
 }
 
 /** Finishes a search by opening its first result. */
 export function finishSearch() {
   const { rows } = readResolved();
   const first = rows[0];
-  if (first !== undefined) openConversation(first);
+  if (first !== undefined) openConversation(first, "app");
 }
 
 /**
@@ -289,7 +331,7 @@ export function startKeepingConversationOpen(): () => void {
     const open = appAtomRegistry.get(openConversationAtom);
     if (open !== null && open.listKey === resolved.listKey) return;
     if (resolved.focus !== null) {
-      openConversation(resolved.focus);
+      openConversation(resolved.focus, "app");
       return;
     }
     const list = appAtomRegistry.get(visibleListFamily(resolved.listKey));
@@ -373,6 +415,7 @@ export function actOnRows(
   const rows = explicitRows ?? targetRows();
   const targets = messagesFor(action, rows);
   if (targets.length === 0) return;
+  settleAwaitingFor(rows);
   if (isMoveAction(action)) {
     const { rows: listRows, listKey } = readResolved();
     const removedIds = new Set(rows.map((row) => row.conversationId));

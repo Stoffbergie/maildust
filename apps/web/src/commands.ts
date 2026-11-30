@@ -13,6 +13,7 @@ import { detailAtomFor } from "./state/reader";
 import { PLACE_NAMES } from "./state/scopes";
 import { startSearch } from "./state/search";
 import {
+  acknowledgeOpenConversation,
   actOnRows,
   clearPicked,
   extendPickedTo,
@@ -68,6 +69,7 @@ export function replyToFocused(kind: ReplyKind) {
     takeTypeAhead();
     return;
   }
+  acknowledgeOpenConversation();
   void latestDetail(row).then((detail) => {
     if (detail === null) {
       takeTypeAhead();

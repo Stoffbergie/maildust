@@ -14,9 +14,11 @@ import { accountNamesAtom, ownAddressesAtom } from "~/state/places";
 import { applyPendingToSummary, pendingActionsAtom } from "~/state/pending";
 import { conversationFamily, detailAtomFor } from "~/state/reader";
 import { refOf } from "~/state/scopes";
+import { openConversationAtom } from "~/state/selection";
 
 import { SenderAvatar } from "../SenderAvatar";
 import { Attachments } from "./Attachments";
+import { useOpenAtFirstUnread } from "./firstUnread";
 import { MessageBody } from "./MessageBody";
 
 function isOwn(address: Address, own: ReadonlySet<string>): boolean {
@@ -187,8 +189,17 @@ function sameMessage(left: MessageSummary, right: MessageSummary): boolean {
  * A conversation, oldest first. Earlier messages are one line each and open in place when
  * clicked; the newest and any unread are open. Nothing follows the last message.
  */
-export function Conversation({ row }: { readonly row: ConversationSummary }) {
+export function Conversation({
+  row,
+  onProgrammaticScroll,
+}: {
+  readonly row: ConversationSummary;
+  readonly onProgrammaticScroll: () => void;
+}) {
   const conversation = useAtomValue(conversationFamily(row.conversationId));
+  const open = useAtomValue(openConversationAtom);
+  const unreadAtOpen =
+    open !== null && open.row.conversationId === row.conversationId ? open.unreadAtOpen : null;
   const pending = useAtomValue(pendingActionsAtom);
   const everyAccount = useAtomValue(accounts.atom).value ?? [];
   const names = useAtomValue(accountNamesAtom);
@@ -204,18 +215,30 @@ export function Conversation({ row }: { readonly row: ConversationSummary }) {
   const newest = messages.at(-1) ?? focus;
   const accountName = everyAccount.length > 1 ? (names.get(focus.accountId) ?? null) : null;
 
+  function wasUnread(message: MessageSummary): boolean {
+    return !message.isRead || (unreadAtOpen?.has(message.id) ?? false);
+  }
+
   function isOpen(message: MessageSummary): boolean {
     const choice = toggled.get(message.id);
     if (choice !== undefined) return choice;
-    return message.id === newest.id || !message.isRead;
+    return message.id === newest.id || wasUnread(message);
   }
+
+  const firstUnread = messages.find(wasUnread) ?? null;
+  const anchor = useOpenAtFirstUnread({
+    firstUnreadId:
+      firstUnread === null || firstUnread.id === messages[0]?.id ? null : firstUnread.id,
+    ready: conversation._tag === "Success",
+    onScroll: onProgrammaticScroll,
+  });
 
   function toggle(id: string, open: boolean) {
     setToggled((previous) => new Map(previous).set(id, open));
   }
 
   return (
-    <div className="flex flex-col" data-conversation={row.conversationId}>
+    <div ref={anchor} className="flex flex-col" data-conversation={row.conversationId}>
       <h2 className="select-text text-balance text-subject text-fg" data-reader-subject="">
         {focus.subject === "" ? "(No subject)" : focus.subject}
       </h2>
