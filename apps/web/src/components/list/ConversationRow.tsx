@@ -1,5 +1,5 @@
 import type { ConversationSummary } from "@mailbridge/contracts";
-import { CheckIcon, FlagIcon, PaperclipIcon } from "lucide-react";
+import { CheckIcon, FlagIcon, PaperclipIcon, SquarePenIcon } from "lucide-react";
 import { memo } from "react";
 import type * as React from "react";
 
@@ -60,11 +60,14 @@ export const ConversationRow = memo(function ConversationRow({
   open,
   focused,
   picked,
+  hasDraft,
 }: {
   readonly row: ConversationSummary;
   readonly open: boolean;
   readonly focused: boolean;
   readonly picked: boolean;
+  /** A reply to it is being written and not sent yet. */
+  readonly hasDraft: boolean;
 }) {
   const unread = row.unreadCount > 0;
   const subject = row.latest.subject === "" ? "(No subject)" : row.latest.subject;
@@ -103,6 +106,14 @@ export const ConversationRow = memo(function ConversationRow({
               <span className="tabular shrink-0 pl-1 text-secondary">{row.messageCount}</span>
             ) : null}
           </span>
+          {hasDraft ? (
+            <SquarePenIcon
+              {...MARKER_ICON}
+              aria-label="Unsent draft"
+              className="shrink-0 text-secondary"
+              data-draft-marker=""
+            />
+          ) : null}
           {row.hasAttachments ? (
             <PaperclipIcon
               {...MARKER_ICON}

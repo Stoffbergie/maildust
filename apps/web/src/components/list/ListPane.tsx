@@ -10,6 +10,7 @@ import { registerListReveal } from "~/lib/listReveal";
 import { mailboxName } from "~/lib/mailboxOrder";
 import { cn } from "~/lib/utils";
 import { startNewMessage } from "~/state/compose";
+import { conversationsWithDraftsAtom } from "~/state/draftMarkers";
 import { loadMore, refreshList, visibleListFamily } from "~/state/lists";
 import { rememberScroll, rememberedScroll } from "~/state/placeMemory";
 import { visibleMailboxesAtom } from "~/state/mail";
@@ -200,6 +201,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
   const list = useAtomValue(visibleListFamily(listKey));
   const resolved = useAtomValue(resolvedSelectionAtom);
   const openId = useAtomValue(openConversationAtom)?.row.conversationId ?? null;
+  const withDrafts = useAtomValue(conversationsWithDraftsAtom);
   const ownsSelection = resolved.listKey === listKey;
   const focusedId = ownsSelection ? (resolved.focus?.conversationId ?? null) : null;
   const picked = ownsSelection ? resolved.picked : null;
@@ -272,13 +274,14 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
         }}
         onEndReached={() => void loadMore(listKey)}
         onEndReachedThreshold={2}
-        extraData={[openId, focusedId, picked]}
+        extraData={[openId, focusedId, picked, withDrafts]}
         renderItem={({ item }) => (
           <ConversationRow
             row={item}
             open={item.conversationId === openId}
             focused={showFocus && item.conversationId === focusedId}
             picked={picked?.has(item.conversationId) ?? false}
+            hasDraft={withDrafts.has(item.conversationId)}
           />
         )}
       />
