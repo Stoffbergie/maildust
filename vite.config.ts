@@ -2,6 +2,8 @@ import { defineConfig } from "vite-plus";
 
 const GENERATED_AND_OUTPUT = [
   ".repos/**",
+  ".claude/**",
+  ".agents/**",
   "dist",
   "dist-electron",
   "node_modules",
