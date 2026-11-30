@@ -1,8 +1,8 @@
 import { createContext } from "react";
 
 /**
- * Lets a message frame say that it is still settling: loading the fonts, style sheets and first
- * pictures that change how it looks. `begin` returns the call that says it has settled.
+ * Lets an open message say that it is still settling: loading its body, or the fonts, style sheets
+ * and first pictures that change how its frame looks. `begin` returns the call that says it has.
  */
 export interface FrameSettlement {
   readonly begin: () => () => void;

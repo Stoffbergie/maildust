@@ -5,7 +5,7 @@ import type {
   MessageDetail,
   MessageSummary,
 } from "@mailbridge/contracts";
-import { useState } from "react";
+import { useContext, useLayoutEffect, useState } from "react";
 
 import { displayName, formatAddress } from "~/lib/addresses";
 import { cn, formatLongDate, formatReaderDate, formatShortDay } from "~/lib/utils";
@@ -23,6 +23,7 @@ import { ExactTime } from "../ExactTime";
 import { SenderAvatar } from "../SenderAvatar";
 import { Attachments } from "./Attachments";
 import { useOpenAtFirstUnread } from "./firstUnread";
+import { FrameSettlementContext } from "./frameSettlement";
 import { QuickActionChips } from "./QuickActionChips";
 import { MessageBody } from "./MessageBody";
 
@@ -115,6 +116,9 @@ function OpenMessage({
   const switched = useAtomValue(switchedLookAtom).ids.has(summary.conversationId);
   const own = useAtomValue(ownAddressesAtom);
   const loaded = detail._tag === "Success" && bodySized ? detail.value : null;
+  const isWaiting = loaded === null && detail._tag !== "Failure";
+  const settlement = useContext(FrameSettlementContext);
+  useLayoutEffect(() => (isWaiting ? settlement.begin() : undefined), [isWaiting, settlement]);
   return (
     <article
       className={cn(separated && "border-b border-hairline pb-6")}
