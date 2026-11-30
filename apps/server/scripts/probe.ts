@@ -489,16 +489,32 @@ const exerciseUnsubscribeOffers = Effect.fn("probe.exerciseUnsubscribeOffers")(f
   const preferred = new Map<string, number>();
   let offered = 0;
   let wellFormed = true;
+  let withQuickActions = 0;
+  let quickActionsWellFormed = true;
   for (const message of messages) {
     const detail = yield* client[MAIL_METHODS.messagesDetail]({
       message: { id: message.id, key: message.key, mailboxId: message.mailboxId },
     }).pipe(Effect.option);
-    if (detail._tag === "None" || detail.value.unsubscribe === undefined) continue;
+    if (detail._tag === "None") continue;
+    const quick = detail.value.quickActions;
+    if (quick !== undefined) {
+      withQuickActions += 1;
+      quickActionsWellFormed &&=
+        (quick.code !== null || quick.action !== null) &&
+        (quick.code === null || /^[A-Z0-9-]{4,9}$/.test(quick.code.value)) &&
+        (quick.action === null || /^https?:\/\//.test(quick.action.url));
+    }
+    if (detail.value.unsubscribe === undefined) continue;
     const offer = detail.value.unsubscribe;
     offered += 1;
     preferred.set(offer.preferred, (preferred.get(offer.preferred) ?? 0) + 1);
     wellFormed &&= offer.methods[0]?._tag === offer.preferred && offer.listKey !== "";
   }
+  check(
+    "messages.detail adds codes and main actions only when well formed",
+    quickActionsWellFormed,
+    `${withQuickActions} of ${messages.length} unified rows`,
+  );
   check(
     "messages.detail exposes unsubscribe offers",
     offered > 0 && wellFormed,

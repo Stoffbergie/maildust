@@ -12,6 +12,7 @@ import {
   MessageKey,
   NonNegativeInt,
 } from "./baseSchemas.ts";
+import { QuickActions } from "./quickActions.ts";
 import { UnsubscribeOffer } from "./unsubscribeOffer.ts";
 
 export const AccountKind = Schema.Literals([
@@ -136,6 +137,8 @@ export const MessageDetail = Schema.Struct({
   attachments: Schema.Array(AttachmentMeta),
   /** Present when the message offers a way to unsubscribe from its list. */
   unsubscribe: Schema.optionalKey(UnsubscribeOffer),
+  /** Present when the message has an unmistakable code to copy or one main button. */
+  quickActions: Schema.optionalKey(QuickActions),
 });
 export type MessageDetail = typeof MessageDetail.Type;
 

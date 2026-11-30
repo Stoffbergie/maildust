@@ -12,6 +12,7 @@ import * as ServerConfig from "./config.ts";
 import * as MailController from "./controller/MailController.ts";
 import * as MailEngine from "./engine/MailEngine.ts";
 import * as IdentityHistory from "./identity/IdentityHistory.ts";
+import { withQuickActions } from "./quickActions/quickActions.ts";
 import * as SendPipeline from "./send/SendPipeline.ts";
 import * as MailStore from "./store/MailStore.ts";
 import * as MailStoreWatcher from "./store/MailStoreWatcher.ts";
@@ -42,7 +43,7 @@ const layerHandlers = MailRpcGroup.toLayer(
           .getMessageDetail(input.message, {
             allowRemoteImages: input.allowRemoteImages === true,
           })
-          .pipe(Effect.flatMap(unsubscriber.annotate)),
+          .pipe(Effect.flatMap(unsubscriber.annotate), Effect.map(withQuickActions)),
       [MAIL_METHODS.messagesAttachment]: (input) =>
         store.getAttachment(input.message, input.attachmentId),
       [MAIL_METHODS.messagesAct]: (input) => controller.apply(input),
