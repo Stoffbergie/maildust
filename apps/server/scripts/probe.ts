@@ -14,6 +14,7 @@ import {
   MessageId,
   MessageKey,
   SendId,
+  SENDER_ICON_PATH,
   type MailChange,
   type MessageSummary,
   type SendStatus,
@@ -935,6 +936,43 @@ function startServer(options: ProbeOptions, port: number, token: string) {
   return child;
 }
 
+/** The sender icon route: refused without the token, an image or 204 with it. */
+async function checkSenderIcons(origin: string, token: string, mode: ProbeMode): Promise<void> {
+  const iconUrl = (address: string, withToken: boolean, size = 56) =>
+    `${origin}${SENDER_ICON_PATH}?address=${encodeURIComponent(address)}&size=${size}${withToken ? `&token=${token}` : ""}`;
+  const refused = await fetch(iconUrl("orders@juniper.example", false));
+  check("sender-icon without the token is refused", refused.status === 401);
+  const badSize = await fetch(iconUrl("orders@juniper.example", true, 4000));
+  check("sender-icon refuses a size out of range", badSize.status === 400);
+  if (mode === "fake") {
+    const started = performance.now();
+    const found = await fetch(iconUrl("orders@juniper.example", true));
+    const body = new Uint8Array(await found.arrayBuffer());
+    check(
+      "sender-icon answers with an image script cannot run in",
+      found.status === 200 &&
+        found.headers.get("content-type") === "image/svg+xml" &&
+        (found.headers.get("content-security-policy") ?? "").includes("default-src 'none'") &&
+        body.byteLength > 0,
+      `${(performance.now() - started).toFixed(0)} ms`,
+    );
+    const missing = await fetch(iconUrl("someone@nowhere.example", true));
+    check(
+      "sender-icon answers 204 with no body when there is no icon",
+      missing.status === 204 && (await missing.arrayBuffer()).byteLength === 0,
+    );
+    return;
+  }
+  const started = performance.now();
+  const answered = await fetch(iconUrl("notifications@github.com", true));
+  const type = answered.headers.get("content-type") ?? "";
+  check(
+    "sender-icon answers with an image or 204",
+    (answered.status === 200 && type.startsWith("image/")) || answered.status === 204,
+    `${answered.status} ${type}, ${(performance.now() - started).toFixed(0)} ms`,
+  );
+}
+
 async function main(): Promise<void> {
   const options = readOptions(process.argv.slice(2));
   const port = await freePort();
@@ -956,6 +994,7 @@ async function main(): Promise<void> {
       new URL(makeSocketUrl(origin, token)).pathname + new URL(makeSocketUrl(origin, token)).search,
     );
     check("upgrade with the launch token is accepted", accepted === 101);
+    await checkSenderIcons(origin, token, options.mode);
     await Effect.runPromise(
       exercise(options.mode).pipe(
         Effect.scoped,

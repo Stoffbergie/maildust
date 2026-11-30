@@ -222,6 +222,9 @@ catalogs:
     sanitize-html:
       specifier: 2.18.2
       version: 2.18.2
+    tldts:
+      specifier: 7.5.4
+      version: 7.5.4
 
 overrides:
   '@effect/atom-react': 4.1.6
@@ -301,6 +304,9 @@ importers:
       sanitize-html:
         specifier: 'catalog:'
         version: 2.18.2
+      tldts:
+        specifier: 'catalog:'
+        version: 7.5.4
     devDependencies:
       '@types/mailparser':
         specifier: 'catalog:'
@@ -3241,6 +3247,13 @@ packages:
 
   tlds@1.261.0:
     resolution: {integrity: sha512-QXqwfEl9ddlGBaRFXIvNKK6OhipSiLXuRuLJX5DErz0o0Q0rYxulWLdFryTkV5PkdZct5iMInwYEGe/eR++1AA==}
+    hasBin: true
+
+  tldts-core@7.5.4:
+    resolution: {integrity: sha512-9+4zWtKEDZ3V3FoZ1B97rv+5z5oqp7yeXGVze3CxgQ+CJro9do9DCPD00wxstYZDXDMXsurkBerFfiB6GYtPbA==}
+
+  tldts@7.5.4:
+    resolution: {integrity: sha512-Rn2ABgjHZrA+jzqom5zhxA0hLohzYrIgfCPyhpTUxqsUrcsBYuab49LseR9waB9Jr8/MxdodvMHA91oRiGLO3Q==}
     hasBin: true
 
   tmp-promise@3.0.3:
@@ -6217,6 +6230,12 @@ snapshots:
   tinyrainbow@3.2.0: {}
 
   tlds@1.261.0: {}
+
+  tldts-core@7.5.4: {}
+
+  tldts@7.5.4:
+    dependencies:
+      tldts-core: 7.5.4
 
   tmp-promise@3.0.3:
     dependencies:

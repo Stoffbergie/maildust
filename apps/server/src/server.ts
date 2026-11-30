@@ -12,6 +12,8 @@ import * as ControllerLayer from "./controller/ControllerLayer.ts";
 import * as EngineLayer from "./engine/EngineLayer.ts";
 import { layerHealth } from "./http.ts";
 import * as SendLayer from "./send/SendLayer.ts";
+import * as SenderIconLayer from "./senderIcon/SenderIconLayer.ts";
+import * as SenderIconRoute from "./senderIcon/senderIconRoute.ts";
 import * as StoreLayer from "./store/StoreLayer.ts";
 import * as UnsubscribeLayer from "./unsubscribe/UnsubscribeLayer.ts";
 import * as Ws from "./ws.ts";
@@ -22,7 +24,9 @@ const layerMailServices = Layer.mergeAll(
   EngineLayer.layer,
 ).pipe(Layer.provideMerge(StoreLayer.layer));
 
-const layerFeatureServices = UnsubscribeLayer.layer.pipe(Layer.provideMerge(layerMailServices));
+const layerFeatureServices = Layer.mergeAll(UnsubscribeLayer.layer, SenderIconLayer.layer).pipe(
+  Layer.provideMerge(layerMailServices),
+);
 
 const layerHttpServer = Layer.unwrap(
   Effect.gen(function* () {
@@ -35,7 +39,7 @@ const layerHttpServer = Layer.unwrap(
 );
 
 /** The request logger is off because socket URLs carry the launch token. */
-const layerRoutes = HttpRouter.serve(Layer.mergeAll(Ws.layer, layerHealth), {
+const layerRoutes = HttpRouter.serve(Layer.mergeAll(Ws.layer, layerHealth, SenderIconRoute.layer), {
   disableLogger: true,
 });
 

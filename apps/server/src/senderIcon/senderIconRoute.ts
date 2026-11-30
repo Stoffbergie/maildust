@@ -1,0 +1,60 @@
+import {
+  SENDER_ICON_ADDRESS_PARAM,
+  SENDER_ICON_MAX_SIZE,
+  SENDER_ICON_MIN_SIZE,
+  SENDER_ICON_PATH,
+  SENDER_ICON_SIZE_PARAM,
+} from "@mailbridge/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+
+import { hasLaunchToken } from "../auth/launchToken.ts";
+import * as ServerConfig from "../config.ts";
+import * as SenderIcons from "./SenderIcons.ts";
+
+const ADDRESS_PATTERN = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+const ICON_HEADERS = {
+  "cache-control": "private, max-age=86400",
+  "x-content-type-options": "nosniff",
+  "content-security-policy":
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+};
+const NO_ICON_HEADERS = { "cache-control": "private, max-age=3600" };
+
+function noIcon() {
+  return HttpServerResponse.empty({ status: 204, headers: NO_ICON_HEADERS });
+}
+
+function isWantedSize(value: string | null): boolean {
+  if (value === null) return true;
+  const size = Number(value);
+  return Number.isInteger(size) && size >= SENDER_ICON_MIN_SIZE && size <= SENDER_ICON_MAX_SIZE;
+}
+
+/** The sender icon route, behind the launch token like the socket. */
+export const layer = HttpRouter.add(
+  "GET",
+  SENDER_ICON_PATH,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const icons = yield* SenderIcons.SenderIcons;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const url = HttpServerRequest.toURL(request);
+    if (Option.isNone(url) || !hasLaunchToken(url.value, Redacted.value(config.token))) {
+      return HttpServerResponse.empty({ status: 401 });
+    }
+    const address = url.value.searchParams.get(SENDER_ICON_ADDRESS_PARAM)?.trim() ?? "";
+    if (!isWantedSize(url.value.searchParams.get(SENDER_ICON_SIZE_PARAM))) {
+      return HttpServerResponse.empty({ status: 400 });
+    }
+    if (!ADDRESS_PATTERN.test(address)) return noIcon();
+    const icon = yield* icons.iconFor(address);
+    if (Option.isNone(icon)) return noIcon();
+    return HttpServerResponse.uint8Array(icon.value.bytes, {
+      contentType: icon.value.contentType,
+      headers: ICON_HEADERS,
+    });
+  }),
+);
