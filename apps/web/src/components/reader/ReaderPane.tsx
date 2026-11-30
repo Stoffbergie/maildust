@@ -359,7 +359,10 @@ export function ReaderPane() {
   useEffect(() => {
     if (requestedId === null) return;
     const timer = setTimeout(() => setOverdueId(requestedId), SETTLE_LIMIT_MILLIS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      setOverdueId(null);
+    };
   }, [requestedId]);
 
   const listIsEmpty = list.status === "ready" && list.rows.length === 0;
