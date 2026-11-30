@@ -14,6 +14,7 @@ import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
 
 import { ICON } from "../ui/icons";
 import { linkParcels, splitByParcels } from "./parcelLinks";
+import { watchPlainTextSelection, watchQuoteSelection } from "./quoteSelection";
 
 /**
  * Nothing runs, and nothing but images, fonts, media and stylesheets loads: a message looks the way
@@ -101,14 +102,37 @@ blockquote{margin:16px 0;padding-left:14px;border-left:2px solid ${rule};color:$
  */
 const NO_PARCELS: ReadonlyArray<ParcelTracking> = [];
 
+/**
+ * Keys pressed inside a message frame belong to the app: after selecting text in a message, R
+ * still replies and J still moves on.
+ */
+function forwardKeys(event: KeyboardEvent) {
+  const forwarded = new KeyboardEvent("keydown", {
+    key: event.key,
+    code: event.code,
+    shiftKey: event.shiftKey,
+    metaKey: event.metaKey,
+    ctrlKey: event.ctrlKey,
+    altKey: event.altKey,
+    repeat: event.repeat,
+    bubbles: true,
+    cancelable: true,
+  });
+  window.dispatchEvent(forwarded);
+  if (forwarded.defaultPrevented) event.preventDefault();
+}
+
 export function HtmlFrame({
   html,
   foldQuotes = true,
   parcels = NO_PARCELS,
+  inReader = false,
 }: {
   readonly html: string;
   readonly foldQuotes?: boolean;
   readonly parcels?: ReadonlyArray<ParcelTracking>;
+  /** A message in the reader: its selection can be quoted and its keys reach the app. */
+  readonly inReader?: boolean;
 }) {
   const scheme = useAtomValue(colorSchemeAtom);
   const designed = DESIGNED_MARKERS.test(html);
@@ -156,14 +180,18 @@ export function HtmlFrame({
     };
     frameDocumentNode.addEventListener("click", openLink);
     frameDocumentNode.addEventListener("auxclick", openLink);
+    const stopWatching = inReader ? watchQuoteSelection(frameDocumentNode) : () => undefined;
+    if (inReader) frameDocumentNode.addEventListener("keydown", forwardKeys);
     measure();
     return () => {
+      stopWatching();
+      frameDocumentNode.removeEventListener("keydown", forwardKeys);
       cancelAnimationFrame(frameRequest);
       observer.disconnect();
       frameDocumentNode.removeEventListener("click", openLink);
       frameDocumentNode.removeEventListener("auxclick", openLink);
     };
-  }, [content, frameRef, quotesShownNow, parcels]);
+  }, [content, frameRef, quotesShownNow, parcels, inReader]);
 
   useLayoutEffect(() => {
     quotesShownNow.current = quotesShown;
@@ -335,8 +363,14 @@ function PlainText({
 }) {
   const { own, quoted } = splitQuoted(text);
   const [shown, setShown] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (container.current === null) return;
+    return watchPlainTextSelection(container.current);
+  }, [container]);
   return (
     <div
+      ref={container}
       className="select-text whitespace-pre-wrap break-words text-body text-fg-body"
       data-body="text"
     >
@@ -367,7 +401,7 @@ export function MessageBody({
     );
   }
   if (body.html !== null && body.html.trim() !== "") {
-    return <HtmlFrame html={body.html} parcels={parcels} />;
+    return <HtmlFrame html={body.html} parcels={parcels} inReader />;
   }
   if (body.text !== null && body.text.trim() !== "") {
     return <PlainText text={body.text} parcels={parcels} />;
