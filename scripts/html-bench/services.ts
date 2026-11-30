@@ -1,0 +1,133 @@
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalFetch:off globalTimers:off -- A development script that owns its child processes.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodePath from "node:path";
+
+const repoRoot = NodePath.join(import.meta.dirname, "../..");
+/** Ports apart from the running app and from other development servers on this Mac. */
+export const SERVER_PORT = 4793;
+export const WEB_PORT = 5793;
+
+export interface Services {
+  /** The app's address, carrying the launch token the way the dev runner's link does. */
+  readonly appUrl: string;
+  readonly stop: () => Promise<void>;
+}
+
+function spawnGroup(
+  command: string,
+  args: ReadonlyArray<string>,
+  cwd: string,
+  env: Record<string, string>,
+  logPrefix: string,
+) {
+  const child = NodeChildProcess.spawn(command, args, {
+    cwd,
+    env: { ...process.env, ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
+  });
+  const forward = (chunk: Buffer) => {
+    const text = chunk.toString().trim();
+    if (/error|fail/i.test(text)) console.log(`[${logPrefix}] ${text.slice(0, 300)}`);
+  };
+  child.stdout?.on("data", forward);
+  child.stderr?.on("data", forward);
+  return child;
+}
+
+function stopGroup(child: NodeChildProcess.ChildProcess): Promise<void> {
+  return new Promise((resolve) => {
+    const pid = child.pid;
+    if (pid === undefined || child.exitCode !== null) {
+      resolve();
+      return;
+    }
+    child.once("exit", () => resolve());
+    try {
+      process.kill(-pid, "SIGTERM");
+    } catch {
+      resolve();
+    }
+    setTimeout(() => {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {}
+      resolve();
+    }, 3_000).unref();
+  });
+}
+
+async function waitFor(url: string, label: string) {
+  for (let attempt = 0; attempt < 150; attempt += 1) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) return;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error(`${label} did not start.`);
+}
+
+/**
+ * Starts the server on the real store in read-only mode, which refuses every action and send, and
+ * serves a production build of the web app in front of it.
+ */
+export async function startServices(buildDirectory: string): Promise<Services> {
+  const token = NodeCrypto.randomBytes(24).toString("base64url");
+  const server = spawnGroup(
+    process.execPath,
+    ["src/bin.ts"],
+    NodePath.join(repoRoot, "apps/server"),
+    {
+      MAILBRIDGE_PORT: String(SERVER_PORT),
+      MAILBRIDGE_TOKEN: token,
+      MAILBRIDGE_MODE: "readonly",
+    },
+    "server",
+  );
+  const web = spawnGroup(
+    "pnpm",
+    [
+      "exec",
+      "vp",
+      "preview",
+      "--outDir",
+      buildDirectory,
+      "--port",
+      String(WEB_PORT),
+      "--strictPort",
+    ],
+    NodePath.join(repoRoot, "apps/web"),
+    { MAILBRIDGE_PORT: String(SERVER_PORT), PORT: String(WEB_PORT) },
+    "web",
+  );
+  const stop = async () => {
+    await Promise.all([stopGroup(web), stopGroup(server)]);
+  };
+  try {
+    await waitFor(`http://127.0.0.1:${SERVER_PORT}/health`, "The server");
+    await waitFor(`http://localhost:${WEB_PORT}/`, "The web app");
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return { appUrl: `http://localhost:${WEB_PORT}/#token=${token}`, stop };
+}
+
+/** Builds the web app into a folder of its own, so a run keeps the code it started with. */
+export function buildWeb(outDirectory: string) {
+  const result = NodeChildProcess.spawnSync(
+    "pnpm",
+    ["exec", "vp", "build", "--outDir", outDirectory, "--emptyOutDir"],
+    { cwd: NodePath.join(repoRoot, "apps/web"), stdio: "ignore" },
+  );
+  if (result.status !== 0) throw new Error("The web build failed.");
+}
+
+/** The share of memory the system reports free, from `memory_pressure`. */
+export function freeMemoryShare(): number {
+  const output = NodeChildProcess.execFileSync("memory_pressure", { encoding: "utf8" });
+  const match = /free percentage:\s*(\d+)%/.exec(output);
+  return match === null ? 0 : Number(match[1]) / 100;
+}
