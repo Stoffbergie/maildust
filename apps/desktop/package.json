@@ -1,0 +1,23 @@
+{
+  "name": "@mailbridge/desktop",
+  "private": true,
+  "type": "module",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "ensure:electron": "node node_modules/electron/install.js"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@mailbridge/contracts": "workspace:*",
+    "@mailbridge/shared": "workspace:*",
+    "effect": "catalog:",
+    "electron": "44.10.1"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "productName": "Mailbridge"
+}

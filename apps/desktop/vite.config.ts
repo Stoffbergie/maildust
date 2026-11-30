@@ -1,0 +1,47 @@
+import { defineConfig } from "vite-plus";
+
+const isMainProcessExternal = (id: string) => id === "electron" || id.startsWith("electron/");
+
+export default defineConfig({
+  run: {
+    tasks: {
+      build: {
+        command: "vp pack",
+        dependsOn: ["@mailbridge/server#build", "@mailbridge/web#build"],
+        cache: false,
+      },
+    },
+  },
+  pack: [
+    {
+      entry: ["src/main.ts"],
+      format: "cjs",
+      platform: "node",
+      outDir: "dist-electron",
+      outExtensions: () => ({ js: ".cjs" }),
+      dts: false,
+      sourcemap: true,
+      clean: true,
+      outputOptions: { codeSplitting: false },
+      deps: {
+        alwaysBundle: (id: string) => !id.startsWith("node:") && !isMainProcessExternal(id),
+        neverBundle: isMainProcessExternal,
+        onlyBundle: false,
+      },
+    },
+    {
+      entry: ["src/preload.ts"],
+      format: "cjs",
+      platform: "node",
+      outDir: "dist-electron",
+      outExtensions: () => ({ js: ".cjs" }),
+      dts: false,
+      sourcemap: true,
+      clean: false,
+      deps: {
+        neverBundle: isMainProcessExternal,
+        onlyBundle: false,
+      },
+    },
+  ],
+});
