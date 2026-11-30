@@ -4,7 +4,10 @@ dist-electron
 .repos
 .DS_Store
 *.log
+*.tsbuildinfo
 .env*
 .t3
+.tanstack
+.vite-plus
 out
 release
