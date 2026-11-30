@@ -83,6 +83,7 @@ export function InviteCard({ detail }: { readonly detail: MessageDetail }) {
   const headline = isReply ? replyInWords(invite, displayName(detail.summary.from)) : title;
   const invited = isReply || cancelled ? null : invitedInWords(invite);
   const actionLabel = isReply || cancelled ? "Open in Calendar" : "Add to Calendar";
+  const when = whenInWords(invite);
   return (
     <section
       className="mb-5.5 flex max-w-2xl items-start gap-3 rounded-row bg-soft py-3 pr-3 pl-3.5"
@@ -100,9 +101,11 @@ export function InviteCard({ detail }: { readonly detail: MessageDetail }) {
             {cancelledInWords(invite)}
           </p>
         ) : null}
-        <p className="select-text text-fg-body" data-invite-when="">
-          {whenInWords(invite)}
-        </p>
+        {when === null ? null : (
+          <p className="select-text text-fg-body" data-invite-when="">
+            {when}
+          </p>
+        )}
         {invite.repeat === null ? null : <p className="text-secondary">{invite.repeat}</p>}
         <Where invite={invite} />
         {invited === null ? null : <p className="text-secondary">{invited}</p>}

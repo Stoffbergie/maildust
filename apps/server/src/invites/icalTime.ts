@@ -58,7 +58,7 @@ export function parseLocalFields(value: string): LocalFields | null {
   };
 }
 
-function fieldsAsUtc(fields: LocalFields): number {
+export function fieldsAsUtc(fields: LocalFields): number {
   return Date.UTC(
     fields.year,
     fields.month - 1,
@@ -134,7 +134,7 @@ function nthWeekdayOfMonth(year: number, month: number, byDay: string): number |
   return day >= 1 ? day : null;
 }
 
-function ruleParts(value: string): ReadonlyMap<string, string> {
+export function ruleParts(value: string): ReadonlyMap<string, string> {
   const parts = new Map<string, string>();
   for (const piece of value.split(";")) {
     const equals = piece.indexOf("=");
@@ -287,11 +287,11 @@ function ianaCandidates(tzid: string): ReadonlyArray<string> {
   return candidates;
 }
 
+/** Places a wall-clock time as an instant in UTC millis, or null when it cannot. */
+type Placer = (fields: LocalFields) => number | null;
+
 /** The zone named by a TZID: an IANA zone when the name is one, else the file's own VTIMEZONE. */
-function resolveZone(
-  tzid: string,
-  calendar: ReadonlyArray<CalendarComponent>,
-): ((fields: LocalFields) => number | null) | null {
+function resolveZone(tzid: string, calendar: ReadonlyArray<CalendarComponent>): Placer | null {
   for (const candidate of ianaCandidates(tzid)) {
     const zone = namedZone(candidate);
     if (zone !== null) return (fields) => instantInZone(fields, zone);
@@ -319,24 +319,44 @@ export function readTime(
   const isDate =
     line.params.get("VALUE")?.toUpperCase() === "DATE" || DATE_PATTERN.test(line.value.trim());
   if (isDate) return { _tag: "ok", time: { _tag: "date", fields } };
-  if (line.value.trim().endsWith("Z")) {
-    return { _tag: "ok", time: { _tag: "instant", utcMillis: fieldsAsUtc(fields), fields } };
-  }
-  const tzid = line.params.get("TZID");
-  let utcMillis: number | null;
-  if (tzid === undefined) {
-    utcMillis = instantInZone(fields, DateTime.zoneMakeLocal());
-  } else {
-    const zone = resolveZone(tzid, calendar);
-    if (zone === null) return { _tag: "failed", reason: `unknown time zone ${tzid}` };
-    utcMillis = zone(fields);
-  }
+  const place = placerFor(line, calendar);
+  if (typeof place === "string") return { _tag: "failed", reason: place };
+  const utcMillis = place(fields);
   if (utcMillis === null) return { _tag: "failed", reason: `unplaceable ${line.name}` };
   return { _tag: "ok", time: { _tag: "instant", utcMillis, fields } };
 }
 
-/** `P1D`, `PT1H30M`, `-PT15M` or `P2W` in milliseconds. */
-export function parseDuration(value: string): number | null {
+/** How the times on a line are placed: in UTC, in its TZID's zone, or in this Mac's zone. */
+function placerFor(line: ContentLine, calendar: ReadonlyArray<CalendarComponent>): Placer | string {
+  if (line.value.trim().endsWith("Z")) return fieldsAsUtc;
+  const tzid = line.params.get("TZID");
+  if (tzid === undefined) {
+    const local = DateTime.zoneMakeLocal();
+    return (fields) => instantInZone(fields, local);
+  }
+  return resolveZone(tzid, calendar) ?? `unknown time zone ${tzid}`;
+}
+
+/** The instant `days` calendar days after `fields`, at the same wall-clock time in `line`'s zone. */
+export function instantDaysLater(
+  line: ContentLine,
+  calendar: ReadonlyArray<CalendarComponent>,
+  fields: LocalFields,
+  days: number,
+): number | null {
+  const place = placerFor(line, calendar);
+  if (typeof place === "string") return null;
+  return place(shiftDays(fields, days));
+}
+
+/** A `DURATION`: whole days and weeks, which follow the calendar, then time that elapses. */
+export interface CalendarDuration {
+  readonly days: number;
+  readonly millis: number;
+}
+
+/** `P1D`, `PT1H30M`, `-PT15M` or `P2W`. */
+export function parseDuration(value: string): CalendarDuration | null {
   const match = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(
     value.trim().toUpperCase(),
   );
@@ -344,7 +364,7 @@ export function parseDuration(value: string): number | null {
   const sign = match[1] === "-" ? -1 : 1;
   const days = Number(match[2] ?? 0) * 7 + Number(match[3] ?? 0);
   const seconds = Number(match[4] ?? 0) * 3600 + Number(match[5] ?? 0) * 60 + Number(match[6] ?? 0);
-  return sign * (days * DAY_MILLIS + seconds * 1000);
+  return { days: sign * days, millis: sign * seconds * 1000 };
 }
 
 export function isoDate(fields: LocalFields): string {
@@ -353,9 +373,28 @@ export function isoDate(fields: LocalFields): string {
   return `${String(fields.year).padStart(4, "0")}-${month}-${day}`;
 }
 
-export function addDays(fields: LocalFields, days: number): LocalFields {
+function shiftDays(fields: LocalFields, days: number): LocalFields {
   const moved = DateTime.toPartsUtc(DateTime.makeUnsafe(fieldsAsUtc(fields) + days * DAY_MILLIS));
-  return { year: moved.year, month: moved.month, day: moved.day, hour: 0, minute: 0, second: 0 };
+  return { ...fields, year: moved.year, month: moved.month, day: moved.day };
+}
+
+export function addDays(fields: LocalFields, days: number): LocalFields {
+  return { ...shiftDays(fields, days), hour: 0, minute: 0, second: 0 };
+}
+
+/** The wall-clock time on this Mac, which is the owner's, at an instant. */
+export function localFieldsAt(utcMillis: number): LocalFields {
+  const parts = DateTime.toParts(
+    DateTime.makeZonedUnsafe(utcMillis, { timeZone: DateTime.zoneMakeLocal() }),
+  );
+  return {
+    year: parts.year,
+    month: parts.month,
+    day: parts.day,
+    hour: parts.hour,
+    minute: parts.minute,
+    second: parts.second,
+  };
 }
 
 /** A UTC ISO date-time for epoch milliseconds. */

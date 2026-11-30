@@ -21,13 +21,19 @@ import {
   unescapeText,
 } from "./icalendar.ts";
 import {
+  type CalendarDuration,
   type CalendarTime,
   type LocalFields,
   addDays,
+  fieldsAsUtc,
+  instantDaysLater,
   isoDate,
   isoInstant,
+  localFieldsAt,
   parseDuration,
+  parseLocalFields,
   readTime,
+  ruleParts,
 } from "./icalTime.ts";
 
 /** A calendar part's bytes, as read from the message or from where Mail saved it. */
@@ -79,6 +85,9 @@ const RESPONSES: Readonly<Record<string, InviteResponse>> = {
 
 const NOT_PEOPLE = new Set(["ROOM", "RESOURCE"]);
 
+/** More than any card shows; attendees past these are only counted. */
+const MAX_LISTED_ATTENDEES = 100;
+
 /** Parameter values escape with `^` (RFC 6868): `^n` a line break, `^'` a double quote. */
 function unescapeParam(value: string): string {
   return value.replace(/\^([n'^])/g, (_match, escaped: string) => {
@@ -101,6 +110,11 @@ function personOf(line: ContentLine): InvitePerson {
   const rawName = line.params.get("CN");
   const name = rawName === undefined ? "" : unescapeParam(rawName).trim();
   return { name: name === "" ? null : name, address, isOwner: false };
+}
+
+function isSamePerson(person: InvitePerson, other: InvitePerson | null): boolean {
+  if (other === null || person.address === null || other.address === null) return false;
+  return person.address.toLowerCase() === other.address.toLowerCase();
 }
 
 function attendeeOf(line: ContentLine): InviteAttendee {
@@ -138,6 +152,25 @@ const RULE_PARTS_IN_WORDS = new Set([
   "WKST",
 ]);
 
+const WEEKDAY_CODES = ["MO", "TU", "WE", "TH", "FR"];
+
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+const DAY_MILLIS = 24 * 60 * 60_000;
+
 function listInWords(items: ReadonlyArray<string>): string {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
@@ -148,88 +181,139 @@ function everyUnit(interval: number, unit: string): string {
 }
 
 function dayOfMonthInWords(value: string): string | null {
+  if (value === "-1") return "the last day";
+  if (!/^[1-9]\d?$/.test(value)) return null;
   const day = Number(value);
-  if (!Number.isInteger(day)) return null;
-  if (day === -1) return "the last day";
-  if (day < 1 || day > 31) return null;
-  const tens = day % 100;
-  const units = day % 10;
+  if (day > 31) return null;
   let suffix = "th";
-  if (units === 1 && tens !== 11) suffix = "st";
-  if (units === 2 && tens !== 12) suffix = "nd";
-  if (units === 3 && tens !== 13) suffix = "rd";
+  if (day % 10 === 1 && day !== 11) suffix = "st";
+  if (day % 10 === 2 && day !== 12) suffix = "nd";
+  if (day % 10 === 3 && day !== 13) suffix = "rd";
   return `the ${day}${suffix}`;
 }
 
-function monthlyInWords(unit: string, parts: ReadonlyMap<string, string>): string {
+/** Plain weekday codes such as `MO,WE`, in week order, or null when any carries an ordinal. */
+function weekdayCodes(byDay: string): ReadonlyArray<string> | null {
+  const codes = byDay.split(",");
+  if (codes.some((code) => DAY_NAMES[code] === undefined)) return null;
+  return Object.keys(DAY_NAMES).filter((code) => codes.includes(code));
+}
+
+function onDaysInWords(unit: string, codes: ReadonlyArray<string>): string {
+  const isWeekdays =
+    codes.length === WEEKDAY_CODES.length && WEEKDAY_CODES.every((code) => codes.includes(code));
+  if (isWeekdays && unit === "Every week") return "Every weekday";
+  return `${unit} on ${listInWords(codes.map((code) => DAY_NAMES[code] ?? ""))}`;
+}
+
+function dailyInWords(interval: number, parts: ReadonlyMap<string, string>): string | null {
+  if (parts.has("BYMONTH") || parts.has("BYMONTHDAY")) return null;
+  const byDay = parts.get("BYDAY");
+  if (byDay === undefined) return everyUnit(interval, "day");
+  if (interval !== 1) return null;
+  const codes = weekdayCodes(byDay);
+  return codes === null ? null : onDaysInWords("Every week", codes);
+}
+
+function weeklyInWords(interval: number, parts: ReadonlyMap<string, string>): string | null {
+  if (parts.has("BYMONTH") || parts.has("BYMONTHDAY")) return null;
+  const unit = everyUnit(interval, "week");
+  const byDay = parts.get("BYDAY");
+  if (byDay === undefined) return unit;
+  const codes = weekdayCodes(byDay);
+  if (codes === null) return null;
+  const weekStartMatters = interval > 1 && codes.length > 1;
+  if (weekStartMatters && (parts.get("WKST") ?? "MO") !== "MO") return null;
+  return onDaysInWords(unit, codes);
+}
+
+function monthlyInWords(interval: number, parts: ReadonlyMap<string, string>): string | null {
+  if (parts.has("BYMONTH")) return null;
+  const unit = everyUnit(interval, "month");
   const byDay = parts.get("BYDAY");
   const byMonthDay = parts.get("BYMONTHDAY");
-  if (byDay !== undefined && !byDay.includes(",")) {
+  if (byDay !== undefined && byMonthDay !== undefined) return null;
+  if (byDay !== undefined) {
     const match = /^([+-]?\d)(MO|TU|WE|TH|FR|SA|SU)$/.exec(byDay);
     const ordinal = ORDINAL_WORDS[match?.[1]?.replace("+", "") ?? ""];
     const dayName = DAY_NAMES[match?.[2] ?? ""];
-    if (ordinal !== undefined && dayName !== undefined)
-      return `${unit} on the ${ordinal} ${dayName}`;
+    if (ordinal === undefined || dayName === undefined) return null;
+    return `${unit} on the ${ordinal} ${dayName}`;
   }
-  if (byMonthDay !== undefined && !byMonthDay.includes(",")) {
+  if (byMonthDay !== undefined) {
     const day = dayOfMonthInWords(byMonthDay);
-    if (day !== null) return `${unit} on ${day}`;
+    return day === null ? null : `${unit} on ${day}`;
   }
   return unit;
 }
 
-function weeklyInWords(interval: number, parts: ReadonlyMap<string, string>): string {
-  const unit = everyUnit(interval, "week");
-  const codes = (parts.get("BYDAY") ?? "").split(",").filter((code) => code !== "");
-  const names = codes.map((code) => DAY_NAMES[code]);
-  if (codes.length === 0 || names.some((name) => name === undefined)) return unit;
-  const weekdays = ["MO", "TU", "WE", "TH", "FR"];
-  const isWeekdays = codes.length === 5 && weekdays.every((code) => codes.includes(code));
-  if (isWeekdays && interval === 1) return "Every weekday";
-  const ordered = Object.keys(DAY_NAMES).filter((code) => codes.includes(code));
-  return `${unit} on ${listInWords(ordered.map((code) => DAY_NAMES[code] ?? ""))}`;
+function yearlyInWords(interval: number, parts: ReadonlyMap<string, string>): string | null {
+  if (parts.has("BYDAY") || parts.has("BYMONTH") || parts.has("BYMONTHDAY")) return null;
+  return everyUnit(interval, "year");
 }
 
-/** A simple `RRULE` in words, "Repeats" for one too intricate to say briefly. */
-export function repeatInWords(rule: string): string | null {
-  const parts = new Map<string, string>();
-  for (const piece of rule.split(";")) {
-    const equals = piece.indexOf("=");
-    if (equals > 0) {
-      parts.set(
-        piece.slice(0, equals).trim().toUpperCase(),
-        piece
-          .slice(equals + 1)
-          .trim()
-          .toUpperCase(),
-      );
-    }
+function secondOfDay(fields: LocalFields): number {
+  return fields.hour * 3600 + fields.minute * 60 + fields.second;
+}
+
+/**
+ * The last day a rule's `UNTIL` lets the event happen on, in the owner's time: "12 March", with
+ * the year when it is not the year the event starts.
+ */
+function untilInWords(value: string, start: CalendarTime | null): string | null {
+  const fields = parseLocalFields(value);
+  if (fields === null) return null;
+  const until = value.endsWith("Z") ? localFieldsAt(fieldsAsUtc(fields)) : fields;
+  let lastDay = until;
+  let startYear: number | null = null;
+  if (start !== null && start._tag === "instant") {
+    const startHere = localFieldsAt(start.utcMillis);
+    startYear = startHere.year;
+    const untilIsTime = value.includes("T");
+    if (untilIsTime && secondOfDay(until) < secondOfDay(startHere)) lastDay = addDays(until, -1);
   }
+  if (start !== null && start._tag === "date") startYear = start.fields.year;
+  const dayAndMonth = `${lastDay.day} ${MONTH_NAMES[lastDay.month - 1]}`;
+  if (lastDay.year === startYear) return dayAndMonth;
+  return `${dayAndMonth} ${lastDay.year}`;
+}
+
+/** How a rule ends: "" when it does not, ", 5 times", " until 12 March", or null when unclear. */
+function endInWords(parts: ReadonlyMap<string, string>, start: CalendarTime | null): string | null {
+  const count = parts.get("COUNT");
+  const until = parts.get("UNTIL");
+  if (count !== undefined && until !== undefined) return null;
+  if (count !== undefined) {
+    if (!/^[1-9]\d{0,3}$/.test(count)) return null;
+    return count === "1" ? ", once" : `, ${count} times`;
+  }
+  if (until !== undefined) {
+    const day = untilInWords(until, start);
+    return day === null ? null : ` until ${day}`;
+  }
+  return "";
+}
+
+/**
+ * An `RRULE` in words when every part of it can be said plainly, such as "Every weekday" or
+ * "Every week on Monday until 12 March"; otherwise just "Repeats".
+ */
+export function repeatInWords(rule: string, start: CalendarTime | null): string | null {
+  const parts = ruleParts(rule);
   const frequency = parts.get("FREQ");
   if (frequency === undefined) return null;
   if ([...parts.keys()].some((key) => !RULE_PARTS_IN_WORDS.has(key))) return "Repeats";
-  const parsedInterval = Number(parts.get("INTERVAL") ?? "1");
-  const interval = Number.isInteger(parsedInterval) && parsedInterval > 0 ? parsedInterval : 1;
-  let words: string;
-  switch (frequency) {
-    case "DAILY":
-      words = everyUnit(interval, "day");
-      break;
-    case "WEEKLY":
-      words = weeklyInWords(interval, parts);
-      break;
-    case "MONTHLY":
-      words = monthlyInWords(everyUnit(interval, "month"), parts);
-      break;
-    case "YEARLY":
-      words = everyUnit(interval, "year");
-      break;
-    default:
-      return "Repeats";
-  }
-  const count = Number(parts.get("COUNT"));
-  if (Number.isInteger(count) && count > 0) words += `, ${count} times`;
-  return words;
+  const intervalValue = parts.get("INTERVAL") ?? "1";
+  if (!/^[1-9]\d{0,2}$/.test(intervalValue)) return "Repeats";
+  const interval = Number(intervalValue);
+  let words: string | null = null;
+  if (frequency === "DAILY") words = dailyInWords(interval, parts);
+  if (frequency === "WEEKLY") words = weeklyInWords(interval, parts);
+  if (frequency === "MONTHLY") words = monthlyInWords(interval, parts);
+  if (frequency === "YEARLY") words = yearlyInWords(interval, parts);
+  const end = endInWords(parts, start);
+  if (words === null || end === null) return "Repeats";
+  return words + end;
 }
 
 const MEETING_HOSTS: ReadonlyArray<RegExp> = [
@@ -289,9 +373,14 @@ function isMidnight(fields: LocalFields): boolean {
 }
 
 interface EventTimes {
-  readonly start: string;
+  readonly start: string | null;
   readonly end: string | null;
   readonly allDay: boolean;
+}
+
+interface ReadTimes {
+  readonly times: EventTimes;
+  readonly start: CalendarTime | null;
 }
 
 /** Outlook marks some all-day events only with this flag, on midnight times in a zone. */
@@ -299,12 +388,33 @@ function flaggedAllDay(event: CalendarComponent): boolean {
   return firstLine(event, "X-MICROSOFT-CDO-ALLDAYEVENT")?.value.trim().toUpperCase() === "TRUE";
 }
 
+/** The end a `DURATION` gives: its days on the calendar in the start's zone, then its time. */
+function endAfterDuration(
+  startLine: ContentLine,
+  calendar: ReadonlyArray<CalendarComponent>,
+  start: { readonly utcMillis: number; readonly fields: LocalFields },
+  duration: CalendarDuration,
+): number | null {
+  if (duration.days === 0) return start.utcMillis + duration.millis;
+  const afterDays = instantDaysLater(startLine, calendar, start.fields, duration.days);
+  return afterDays === null ? null : afterDays + duration.millis;
+}
+
+/** A cancellation or a reply names its event by UID, so it may leave the time out. */
+function mayOmitStart(method: InviteMethod): boolean {
+  return method === "cancel" || method === "reply";
+}
+
 function timesOf(
   event: CalendarComponent,
   calendar: ReadonlyArray<CalendarComponent>,
-): EventTimes | string {
+  method: InviteMethod,
+): ReadTimes | string {
   const startLine = firstLine(event, "DTSTART");
-  if (startLine === undefined) return "no DTSTART";
+  if (startLine === undefined) {
+    if (!mayOmitStart(method)) return "no DTSTART";
+    return { times: { start: null, end: null, allDay: false }, start: null };
+  }
   const startRead = readTime(startLine, calendar);
   if (startRead._tag === "failed") return startRead.reason;
   const start = startRead.time;
@@ -323,24 +433,29 @@ function timesOf(
   if (allDay) {
     let endFields: LocalFields | null = end === null ? null : end.fields;
     if (endFields === null && duration !== null) {
-      endFields = addDays(start.fields, Math.max(1, Math.round(duration / 86_400_000)));
+      const days = duration.days + Math.round(duration.millis / DAY_MILLIS);
+      endFields = addDays(start.fields, Math.max(1, days));
     }
-    return {
+    const times = {
       start: isoDate(start.fields),
       end: endFields === null ? null : isoDate(endFields),
       allDay: true,
     };
+    return { times, start };
   }
-  const startMillis = start._tag === "instant" ? start.utcMillis : 0;
+  if (start._tag !== "instant") return "unplaceable DTSTART";
   let endMillis: number | null = null;
   if (end !== null && end._tag === "instant") endMillis = end.utcMillis;
-  if (end === null && duration !== null) endMillis = startMillis + duration;
-  if (endMillis !== null && endMillis < startMillis) endMillis = null;
-  return {
-    start: isoInstant(startMillis),
+  if (end === null && duration !== null) {
+    endMillis = endAfterDuration(startLine, calendar, start, duration);
+  }
+  if (endMillis !== null && endMillis < start.utcMillis) endMillis = null;
+  const times = {
+    start: isoInstant(start.utcMillis),
     end: endMillis === null ? null : isoInstant(endMillis),
     allDay: false,
   };
+  return { times, start };
 }
 
 /** Exchange writes the answer into a reply's or cancellation's title; the card says it already. */
@@ -357,31 +472,34 @@ function readEvent(calendar: ReadonlyArray<CalendarComponent>): InviteReading {
   if (vcalendar === undefined) return { _tag: "failed", reason: "no VCALENDAR" };
   const event = findComponents([vcalendar], "VEVENT")[0];
   if (event === undefined) return { _tag: "failed", reason: "no VEVENT" };
-  const times = timesOf(event, calendar);
-  if (typeof times === "string") return { _tag: "failed", reason: times };
   const methodName = firstLine(vcalendar, "METHOD")?.value.trim().toUpperCase() ?? "PUBLISH";
+  const method = METHODS[methodName] ?? "other";
+  const read = timesOf(event, calendar, method);
+  if (typeof read === "string") return { _tag: "failed", reason: read };
   const statusName = firstLine(event, "STATUS")?.value.trim().toUpperCase() ?? "";
   const sequence = Number(firstLine(event, "SEQUENCE")?.value.trim() ?? "0");
   const organizerLine = firstLine(event, "ORGANIZER");
-  const attendees = allLines(event, "ATTENDEE")
+  const organizer = organizerLine === undefined ? null : personOf(organizerLine);
+  const people = allLines(event, "ATTENDEE")
     .filter((line) => !NOT_PEOPLE.has(line.params.get("CUTYPE")?.toUpperCase() ?? ""))
     .map(attendeeOf);
+  const unlisted = people.slice(MAX_LISTED_ATTENDEES);
   const rule = firstLine(event, "RRULE");
-  const method = METHODS[methodName] ?? "other";
   return {
     _tag: "parsed",
     event: {
       method,
       status: STATUSES[statusName] ?? null,
-      sequence: Number.isInteger(sequence) && sequence >= 0 ? sequence : 0,
+      sequence: Number.isSafeInteger(sequence) && sequence >= 0 ? sequence : 0,
       uid: firstLine(event, "UID")?.value.trim() ?? null,
       title: titleOf(event, method),
-      ...times,
+      ...read.times,
       location: textOf(event, "LOCATION"),
       meetingUrl: meetingLinkOf(event),
-      organizer: organizerLine === undefined ? null : personOf(organizerLine),
-      attendees,
-      repeat: rule === undefined ? null : repeatInWords(rule.value),
+      organizer,
+      attendees: people.slice(0, MAX_LISTED_ATTENDEES),
+      moreAttendees: unlisted.filter((attendee) => !isSamePerson(attendee, organizer)).length,
+      repeat: rule === undefined ? null : repeatInWords(rule.value, read.start),
     },
   };
 }

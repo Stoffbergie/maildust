@@ -35,7 +35,8 @@ export type InviteAttendee = typeof InviteAttendee.Type;
 
 /**
  * The first event of a message's calendar part. Times are UTC ISO date-times; for an all-day event
- * they are plain ISO dates (`2026-12-04`) and the end date is exclusive, as calendars write it.
+ * they are plain ISO dates (`2026-12-04`) and the end date is exclusive, as calendars write it. A
+ * cancellation or a reply may name its event without a time, and then has no start.
  */
 export const CalendarInvite = Schema.Struct({
   /** The calendar part Calendar opens. */
@@ -47,15 +48,17 @@ export const CalendarInvite = Schema.Struct({
   sequence: NonNegativeInt,
   uid: Schema.NullOr(Schema.String),
   title: Schema.String,
-  start: Schema.String,
+  start: Schema.NullOr(Schema.String),
   end: Schema.NullOr(Schema.String),
   allDay: Schema.Boolean,
   location: Schema.NullOr(Schema.String),
   /** A Teams, Zoom, Meet or Webex link found in the event, if one is plain to see. */
   meetingUrl: Schema.NullOr(Schema.String),
   organizer: Schema.NullOr(InvitePerson),
-  /** People invited, without rooms and other resources. */
+  /** People invited, without rooms and other resources; the first hundred of them. */
   attendees: Schema.Array(InviteAttendee),
+  /** People invited beyond those listed, not counting the organiser. */
+  moreAttendees: NonNegativeInt,
   /** A simple repeat rule in words, such as "Every week on Monday". */
   repeat: Schema.NullOr(Schema.String),
 });

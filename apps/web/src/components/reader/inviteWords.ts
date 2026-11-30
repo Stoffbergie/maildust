@@ -53,9 +53,9 @@ export function durationInWords(millis: number): string {
   return `${plural(hours, "hour")} ${rest} min`;
 }
 
-function allDayInWords(invite: CalendarInvite, now: Date): string {
-  const first = localDate(invite.start);
-  const endExclusive = invite.end === null ? null : localDate(invite.end);
+function allDayInWords(startDate: string, endDate: string | null, now: Date): string {
+  const first = localDate(startDate);
+  const endExclusive = endDate === null ? null : localDate(endDate);
   const days =
     endExclusive === null
       ? 1
@@ -69,8 +69,9 @@ function allDayInWords(invite: CalendarInvite, now: Date): string {
  * When the event is, in the owner's local time with the day spelled out: "Thursday, 10 December,
  * 10:00 – 11:30 · 1 hour 30 min", or the day and "All day".
  */
-export function whenInWords(invite: CalendarInvite, now: Date = new Date()): string {
-  if (invite.allDay) return allDayInWords(invite, now);
+export function whenInWords(invite: CalendarInvite, now: Date = new Date()): string | null {
+  if (invite.start === null) return null;
+  if (invite.allDay) return allDayInWords(invite.start, invite.end, now);
   const start = new Date(invite.start);
   const startWords = `${dayInWords(start, now)}, ${TIME_FORMAT.format(start)}`;
   if (invite.end === null) return startWords;

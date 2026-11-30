@@ -766,9 +766,13 @@ const exerciseInvites = Effect.fn("probe.exerciseInvites")(function* (
     read += 1;
     methods.add(invite.method);
     ownerMarked ||= invite.attendees.some((attendee) => attendee.isOwner);
-    const startIsTime = invite.allDay
-      ? /^\d{4}-\d{2}-\d{2}$/.test(invite.start)
-      : !Number.isNaN(Date.parse(invite.start));
+    let startIsTime = invite.method === "cancel" || invite.method === "reply";
+    if (invite.start !== null && invite.allDay) {
+      startIsTime = /^\d{4}-\d{2}-\d{2}$/.test(invite.start);
+    }
+    if (invite.start !== null && !invite.allDay) {
+      startIsTime = !Number.isNaN(Date.parse(invite.start));
+    }
     wellFormed &&= startIsTime && invite.attachmentIds.includes(invite.attachmentId);
     const part = yield* client[MAIL_METHODS.messagesAttachment]({
       message: messageRef,
