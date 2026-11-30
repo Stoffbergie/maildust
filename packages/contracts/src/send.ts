@@ -50,18 +50,43 @@ export const SendFailureReason = Schema.Literals([
   "importFailed",
   "rejectedByMail",
   "timedOut",
+  "readOnly",
+  "lostTrack",
 ]);
 export type SendFailureReason = typeof SendFailureReason.Type;
 
+/**
+ * Where a send is. `accepted` means Mail took the message and is sending it; clients can call it
+ * sent. `delivered` follows once its copy appears in the account's Sent mailbox, and
+ * `unconfirmed` once Mail accepted it but that copy did not appear in time.
+ *
+ * The two failures differ in what a retry risks: after `failed` the message definitely did not
+ * go out, after `uncertain` it may have, so a retry could send it twice.
+ */
 export const SendState = Schema.TaggedUnion({
   queued: {},
   building: {},
   handingToMail: {},
   sending: {},
+  accepted: { acceptedAt: IsoDateTime },
   delivered: { deliveredAt: IsoDateTime },
+  unconfirmed: { acceptedAt: IsoDateTime },
   failed: { reason: SendFailureReason },
+  uncertain: { reason: SendFailureReason },
 });
 export type SendState = typeof SendState.Type;
+
+const FINISHED_SEND_STATES: ReadonlySet<SendState["_tag"]> = new Set([
+  "delivered",
+  "unconfirmed",
+  "failed",
+  "uncertain",
+]);
+
+/** Whether a send has reached a state it never leaves. */
+export function isFinishedSendState(state: SendState): boolean {
+  return FINISHED_SEND_STATES.has(state._tag);
+}
 
 export const SendStatus = Schema.Struct({
   sendId: SendId,

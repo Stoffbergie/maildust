@@ -23,17 +23,27 @@ import {
   ConversationInput,
   ListMessagesInput,
   MessagePage,
+  ScopeCounts,
   SearchMessagesInput,
 } from "./listing.ts";
-import { Account, AttachmentContent, Mailbox, MessageDetail, MessageRef } from "./mail.ts";
+import {
+  Account,
+  AttachmentContent,
+  Mailbox,
+  MessageDetail,
+  MessageDetailInput,
+  MessageRef,
+} from "./mail.ts";
 import { SendMessageInput, SendStatus, SubscribeSendStatusInput } from "./send.ts";
 
 export const MAIL_METHODS = {
   engineGetStatus: "engine.getStatus",
   engineSubscribeStatus: "engine.subscribeStatus",
+  engineStartMail: "engine.startMail",
   accountsList: "accounts.list",
   mailboxesList: "mailboxes.list",
   messagesList: "messages.list",
+  messagesCounts: "messages.counts",
   messagesSearch: "messages.search",
   messagesConversation: "messages.conversation",
   messagesDetail: "messages.detail",
@@ -54,6 +64,13 @@ export const EngineSubscribeStatusRpc = Rpc.make(MAIL_METHODS.engineSubscribeSta
   payload: Schema.Struct({}),
   success: EngineStatus,
   stream: true,
+});
+
+/** Starts Mail hidden and in the background when it is not running. Never shows or activates it. */
+export const EngineStartMailRpc = Rpc.make(MAIL_METHODS.engineStartMail, {
+  payload: Schema.Struct({}),
+  success: EngineStatus,
+  error: MailControllerUnavailableError,
 });
 
 export const AccountsListRpc = Rpc.make(MAIL_METHODS.accountsList, {
@@ -79,6 +96,12 @@ export const MessagesListRpc = Rpc.make(MAIL_METHODS.messagesList, {
   ]),
 });
 
+export const MessagesCountsRpc = Rpc.make(MAIL_METHODS.messagesCounts, {
+  payload: Schema.Struct({}),
+  success: ScopeCounts,
+  error: MailStoreUnavailableError,
+});
+
 export const MessagesSearchRpc = Rpc.make(MAIL_METHODS.messagesSearch, {
   payload: SearchMessagesInput,
   success: MessagePage,
@@ -97,7 +120,7 @@ export const MessagesConversationRpc = Rpc.make(MAIL_METHODS.messagesConversatio
 });
 
 export const MessagesDetailRpc = Rpc.make(MAIL_METHODS.messagesDetail, {
-  payload: Schema.Struct({ message: MessageRef }),
+  payload: MessageDetailInput,
   success: MessageDetail,
   error: Schema.Union([MailStoreUnavailableError, MessageNotFoundError]),
 });
@@ -130,7 +153,7 @@ export const SendSubmitRpc = Rpc.make(MAIL_METHODS.sendSubmit, {
   error: Schema.Union([DraftInvalidError, MailControllerUnavailableError]),
 });
 
-/** Emits the current status, then each change, and ends after `delivered` or `failed`. */
+/** Emits the current status, then each change, and ends once the send reaches a finished state. */
 export const SendSubscribeStatusRpc = Rpc.make(MAIL_METHODS.sendSubscribeStatus, {
   payload: SubscribeSendStatusInput,
   success: SendStatus,
@@ -147,9 +170,11 @@ export const ChangesSubscribeRpc = Rpc.make(MAIL_METHODS.changesSubscribe, {
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
+  EngineStartMailRpc,
   AccountsListRpc,
   MailboxesListRpc,
   MessagesListRpc,
+  MessagesCountsRpc,
   MessagesSearchRpc,
   MessagesConversationRpc,
   MessagesDetailRpc,

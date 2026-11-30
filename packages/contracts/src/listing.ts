@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { AccountId, ConversationId, MailboxId, MessageCursor } from "./baseSchemas.ts";
+import {
+  AccountId,
+  ConversationId,
+  MailboxId,
+  MessageCursor,
+  NonNegativeInt,
+} from "./baseSchemas.ts";
 import { MessageSummary } from "./mail.ts";
 
 export const MAX_PAGE_SIZE = 200;
@@ -56,3 +62,10 @@ export const Conversation = Schema.Struct({
   messages: Schema.Array(MessageSummary),
 });
 export type Conversation = typeof Conversation.Type;
+
+/** How many messages the Flagged and Unread lists hold, counted the way those lists filter. */
+export const ScopeCounts = Schema.Struct({
+  flagged: NonNegativeInt,
+  unread: NonNegativeInt,
+});
+export type ScopeCounts = typeof ScopeCounts.Type;
