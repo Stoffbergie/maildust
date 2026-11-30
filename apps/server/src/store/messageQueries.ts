@@ -288,9 +288,7 @@ export function inboxUnreadCount(store: OpenMailStore, catalog: MailboxCatalog):
   }
   if (sources.length === 0) return { conversations: 0 };
   const row = store
-    .statement(
-      `SELECT count(DISTINCT conversation) AS n FROM (${sources.join(" UNION ALL ")})`,
-    )
+    .statement(`SELECT count(DISTINCT conversation) AS n FROM (${sources.join(" UNION ALL ")})`)
     .get();
   return { conversations: row === undefined ? 0 : numberColumn(row, "n") };
 }
