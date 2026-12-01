@@ -368,18 +368,19 @@ export function HtmlFrame({
     let fittedWidth = -1;
     const fitWidth = () => {
       fittedWidth = frameDocumentNode.documentElement.clientWidth;
-      const scale = fitToWidth(frameDocumentNode, treatment === "theme");
-      frameDocumentNode.documentElement.dataset.scale = String(scale);
+      fitToWidth(frameDocumentNode, treatment === "theme");
     };
     const measure = () => {
-      if (fittedWidth !== -1 && frameDocumentNode.documentElement.clientWidth !== fittedWidth) {
-        fitWidth();
-      }
+      const root = frameDocumentNode.documentElement;
+      const widthChanged = fittedWidth !== -1 && root.clientWidth !== fittedWidth;
+      const grewWider = fittedWidth !== -1 && root.scrollWidth > root.clientWidth + 1;
+      if (widthChanged || grewWider) fitWidth();
       const body = frameDocumentNode.body;
+      const scale = Number(root.dataset.scale ?? "1");
       const contentHeight =
         body === null
-          ? frameDocumentNode.documentElement.scrollHeight
-          : body.getBoundingClientRect().height;
+          ? root.scrollHeight
+          : Math.max(body.getBoundingClientRect().height, body.scrollHeight * scale);
       const next = Math.max(MIN_FRAME_HEIGHT, Math.ceil(contentHeight));
       setHeight((current) => (current === next ? current : next));
     };
@@ -427,7 +428,10 @@ export function HtmlFrame({
           isCurrent ? prepare() : undefined,
         );
     void prepared.then(() => {
-      if (isCurrent) measure();
+      if (isCurrent) {
+        fitWidth();
+        measure();
+      }
       settled();
     });
     const openLink = (event: MouseEvent) => {
@@ -493,8 +497,12 @@ export function HtmlFrame({
 
   useLayoutEffect(() => {
     quotesShownNow.current = quotesShown;
-    frameRef.current?.contentDocument?.body?.classList.toggle(SHOW_QUOTES_CLASS, quotesShown);
-  }, [quotesShown, quotesShownNow, frameRef]);
+    const frameDocumentNode = frameRef.current?.contentDocument;
+    frameDocumentNode?.body?.classList.toggle(SHOW_QUOTES_CLASS, quotesShown);
+    if (frameDocumentNode?.documentElement.dataset.prepared !== undefined) {
+      fitToWidth(frameDocumentNode, treatment === "theme");
+    }
+  }, [quotesShown, quotesShownNow, frameRef, treatment]);
 
   const asSent = treatment === "asSent";
   return (
