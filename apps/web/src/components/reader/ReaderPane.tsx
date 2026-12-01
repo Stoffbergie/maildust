@@ -134,6 +134,7 @@ function Actions({
   return (
     <div
       className="app-drag flex h-topline shrink-0 items-center gap-0.5 px-actions pt-topline-pad"
+      inert={settling}
       data-reader-actions=""
     >
       <IconButton
@@ -235,34 +236,47 @@ function EmptyPlace({ listKey }: { readonly listKey: ListKey }) {
   );
 }
 
-/** How long a conversation opened cold may take to settle before it is shown as it is. */
+/** How long a conversation opened cold may take to settle before it is shown as far as it got. */
 const SETTLE_LIMIT_MILLIS = 2_500;
+/** How long a handoff lasts before the conversation still on screen shows it is on its way out. */
+const OUTGOING_DIM_MILLIS = 150;
 /** The keyboard's neighbours of the open conversation, prepared in full before they are asked for. */
 const NEIGHBOUR_OFFSETS = [1, -1];
 
+/** What a conversation in the pane is doing: being prepared, on screen, or on its way out. */
+type LayerRole = "staged" | "shown" | "outgoing" | "fading";
+
 /**
  * One conversation in the message pane: the one on screen, or one being prepared out of sight.
- * It says it has settled once its data has arrived and every message frame in it has its fonts,
- * style sheets and first pictures.
+ * It says it has settled once its data has arrived and every open message in it has its body,
+ * fonts, style sheets and first pictures, and takes that back while any of them starts again.
+ * A conversation shown before it settled, because the limit passed, is drawn as far as it got.
  */
 function ConversationLayer({
   row,
-  visible,
-  onSettled,
+  role,
+  onSettledChange,
 }: {
   readonly row: ConversationSummary;
-  readonly visible: boolean;
-  readonly onSettled: (conversationId: ConversationId) => void;
+  readonly role: LayerRole;
+  readonly onSettledChange: (conversationId: ConversationId, settled: boolean) => void;
 }) {
   const ready = useAtomValue(conversationReadyAtom(row));
   const settling = useRef(0);
   const reported = useRef(false);
   const programmaticScrollAt = useRef(0);
   const [, setSettledCount] = useState(0);
+  const [isSettled, setIsSettled] = useState(false);
+  const { conversationId } = row;
   const settlement = useMemo<FrameSettlement>(
     () => ({
       begin: () => {
         settling.current += 1;
+        if (reported.current) {
+          reported.current = false;
+          setIsSettled(false);
+          onSettledChange(conversationId, false);
+        }
         let ended = false;
         return () => {
           if (ended) return;
@@ -272,29 +286,35 @@ function ConversationLayer({
         };
       },
     }),
-    [],
+    [conversationId, onSettledChange],
   );
   useEffect(() => {
     if (!ready || reported.current || settling.current > 0) return;
     reported.current = true;
-    onSettled(row.conversationId);
+    setIsSettled(true);
+    onSettledChange(conversationId, true);
   });
+  const visible = role !== "staged";
+  const interactive = role === "shown";
   return (
     <div
       className={cn(
         "absolute inset-0 overflow-y-auto px-reader pt-2.5 pb-6",
         !visible && "pointer-events-none invisible",
+        role === "fading" && "opacity-55",
       )}
-      inert={!visible}
+      inert={!interactive}
       aria-hidden={!visible}
       data-reader-scroll=""
       data-staged={visible ? undefined : ""}
+      data-settled={isSettled ? "" : undefined}
+      data-role={role}
       onScroll={() => {
-        if (!visible || performance.now() - programmaticScrollAt.current < 150) return;
-        acknowledgeOpenConversation();
+        if (!interactive || performance.now() - programmaticScrollAt.current < 150) return;
+        acknowledgeOpenConversation(conversationId);
       }}
     >
-      {ready ? (
+      {ready || visible ? (
         <FrameSettlementContext value={settlement}>
           <Conversation
             row={row}
@@ -334,10 +354,12 @@ function neighboursOf(
 
 /**
  * The message pane. A newly opened conversation is prepared out of sight and replaces the shown
- * one only once it has settled, or after a short limit, so it appears in its final state. Once
- * the shown one has settled, its neighbours in the list are prepared the same way, so moving to
- * one shows it at once. The pane is empty only when the list it belongs to is ready and has
- * nothing in it.
+ * one once it has settled, or once the limit has passed, when it is shown as far as it got. While
+ * it is prepared, the one still on screen takes no clicks, and after a moment it dims, so the pane
+ * never seems to show the conversation the keyboard and the commands now act on. Once the shown
+ * one has settled or passed the limit, its neighbours in the list are prepared the same way, so
+ * moving to one shows it at once. The pane is empty only when the list it belongs to is ready and
+ * has nothing in it.
  */
 export function ReaderPane() {
   const requested = useAtomValue(openConversationAtom)?.row ?? null;
@@ -348,31 +370,36 @@ export function ReaderPane() {
   const [shown, setShown] = useState<ConversationSummary | null>(null);
   const [settledIds, setSettledIds] = useState<ReadonlySet<ConversationId>>(new Set());
   const [overdueId, setOverdueId] = useState<ConversationId | null>(null);
+  const [dimmedId, setDimmedId] = useState<ConversationId | null>(null);
   const [layerIds, setLayerIds] = useState<ReadonlyArray<ConversationId>>([]);
   const requestedId = requested?.conversationId ?? null;
+  const listIsEmpty = list.status === "ready" && list.rows.length === 0;
+  const empty = requested === null && listIsEmpty;
+  if (empty && shown !== null) setShown(null);
   const isSameConversation = shown !== null && shown.conversationId === requestedId;
-  if (requested !== null && ready && shown !== requested) {
-    const hasSettled = settledIds.has(requested.conversationId) || overdueId === requestedId;
-    if (isSameConversation || hasSettled) setShown(requested);
+  const isOverdue = requestedId !== null && overdueId === requestedId;
+  if (requested !== null && shown !== requested) {
+    const hasSettled = ready && settledIds.has(requested.conversationId);
+    if ((isSameConversation && ready) || hasSettled || isOverdue) setShown(requested);
   }
 
   useEffect(() => {
     if (requestedId === null) return;
-    const timer = setTimeout(() => setOverdueId(requestedId), SETTLE_LIMIT_MILLIS);
+    const overdue = setTimeout(() => setOverdueId(requestedId), SETTLE_LIMIT_MILLIS);
+    const dim = setTimeout(() => setDimmedId(requestedId), OUTGOING_DIM_MILLIS);
     return () => {
-      clearTimeout(timer);
+      clearTimeout(overdue);
+      clearTimeout(dim);
       setOverdueId(null);
+      setDimmedId(null);
     };
   }, [requestedId]);
 
-  const listIsEmpty = list.status === "ready" && list.rows.length === 0;
-  const empty = requested === null && listIsEmpty;
   const showing = empty ? null : shown;
-  const shownHasSettled = showing !== null && settledIds.has(showing.conversationId);
-  const neighbours =
-    requested !== null && shownHasSettled && showing?.conversationId === requestedId
-      ? neighboursOf(rows, requested)
-      : [];
+  const handingOff = requested !== null && showing?.conversationId !== requestedId;
+  const isShownRequested = showing !== null && showing.conversationId === requestedId;
+  const shownIsDone = isShownRequested && (settledIds.has(showing.conversationId) || isOverdue);
+  const neighbours = requested !== null && shownIsDone ? neighboursOf(rows, requested) : [];
   const wanted = [showing, requested, ...neighbours].filter((row) => row !== null);
   const nextIds = nextLayerIds(
     layerIds,
@@ -384,10 +411,18 @@ export function ReaderPane() {
     if (stillMounted.length !== settledIds.size) setSettledIds(new Set(stillMounted));
   }
   const rowFor = (id: ConversationId) => wanted.find((row) => row.conversationId === id) ?? null;
-  const markSettled = useCallback((conversationId: ConversationId) => {
+  const roleOf = (id: ConversationId): LayerRole => {
+    if (showing === null || showing.conversationId !== id) return "staged";
+    if (!handingOff) return "shown";
+    return dimmedId === requestedId ? "fading" : "outgoing";
+  };
+  const markSettled = useCallback((conversationId: ConversationId, settled: boolean) => {
     setSettledIds((current) => {
-      if (current.has(conversationId)) return current;
-      return new Set(current).add(conversationId);
+      if (current.has(conversationId) === settled) return current;
+      const next = new Set(current);
+      if (settled) next.add(conversationId);
+      else next.delete(conversationId);
+      return next;
     });
   }, []);
 
@@ -397,7 +432,7 @@ export function ReaderPane() {
       className="relative flex h-full min-w-0 flex-1 flex-col"
       data-reader={empty ? "empty" : "open"}
     >
-      <Actions row={showing} settling={requested !== null && shown !== requested} />
+      <Actions row={showing} settling={handingOff} />
       <div className="relative min-h-0 flex-1">
         {empty ? (
           <div className="px-reader pt-2.5">
@@ -408,12 +443,7 @@ export function ReaderPane() {
           const row = rowFor(id);
           if (row === null) return null;
           return (
-            <ConversationLayer
-              key={id}
-              row={row}
-              visible={showing !== null && showing.conversationId === id}
-              onSettled={markSettled}
-            />
+            <ConversationLayer key={id} row={row} role={roleOf(id)} onSettledChange={markSettled} />
           );
         })}
       </div>
