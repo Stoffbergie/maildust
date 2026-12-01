@@ -288,8 +288,18 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     return yield* failure(script, reasonForErrorNumber(reply.number), reply.number);
   });
 
-  const run = (script: MailScript, options?: { readonly timeoutMillis?: number }) =>
-    lock.withPermits(1)(runLocked(script, options?.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS));
+  const run = (
+    script: MailScript,
+    options?: { readonly timeoutMillis?: number; readonly when?: Effect.Effect<boolean> },
+  ) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        if (options?.when !== undefined && !(yield* options.when)) {
+          return yield* failure(script, "skipped", null);
+        }
+        return yield* runLocked(script, options?.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS);
+      }),
+    );
 
   const launchHidden = lock.withPermits(1)(
     Effect.gen(function* () {

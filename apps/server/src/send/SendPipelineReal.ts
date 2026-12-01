@@ -73,6 +73,7 @@ function sendFailureFor(error: MailScriptError): SendFailureReason {
     case "workerFailed":
       return "timedOut";
     case "scriptFailed":
+    case "skipped":
       return "rejectedByMail";
     case "readOnly":
       return "readOnly";
@@ -88,6 +89,7 @@ function sendScriptMayHaveSent(error: MailScriptError): boolean {
   switch (error.reason) {
     case "automationDenied":
     case "readOnly":
+    case "skipped":
       return false;
     case "mailNotRunning":
       return error.errorNumber !== null;

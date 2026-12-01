@@ -53,6 +53,7 @@ export const MailScriptFailureReason = Schema.Literals([
   "scriptFailed",
   "workerFailed",
   "readOnly",
+  "skipped",
 ]);
 export type MailScriptFailureReason = typeof MailScriptFailureReason.Type;
 
@@ -92,10 +93,14 @@ export interface MailProcessState {
 export class MailScripting extends Context.Service<
   MailScripting,
   {
-    /** Runs one script, serialised with every other script, and returns its text result. */
+    /**
+     * Runs one script, serialised with every other script, and returns its text result. `when`
+     * is checked once the script's turn has come, just before it runs; when it answers false
+     * the script does not run and fails as `skipped`.
+     */
     readonly run: (
       script: MailScript,
-      options?: { readonly timeoutMillis?: number },
+      options?: { readonly timeoutMillis?: number; readonly when?: Effect.Effect<boolean> },
     ) => Effect.Effect<string, MailScriptError>;
     /** Whether Mail runs and is hidden, from Launch Services. Never an Apple event. */
     readonly processState: Effect.Effect<MailProcessState>;
@@ -168,6 +173,7 @@ function controllerReasonFor(reason: MailScriptFailureReason): MailControllerUna
       return "timedOut";
     case "scriptFailed":
     case "workerFailed":
+    case "skipped":
       return "failed";
     case "readOnly":
       return "readOnly";

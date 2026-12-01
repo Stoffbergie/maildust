@@ -119,6 +119,7 @@ const make = Effect.gen(function* () {
 
   const apply = Effect.fn("MailControllerFake.apply")(function* (
     input: Parameters<MailController.MailController["Service"]["apply"]>[0],
+    options?: { readonly stillWanted?: Effect.Effect<boolean> },
   ) {
     const action = input.action;
     if (config.scripting === "readonly") {
@@ -131,6 +132,14 @@ const make = Effect.gen(function* () {
       }
     }
     yield* Effect.sleep(SCRIPTING_LATENCY);
+    if (options?.stillWanted !== undefined && !(yield* options.stillWanted)) {
+      const skipped = input.messages.map((ref): MessageActionOutcome => ({
+        _tag: "failed",
+        ref,
+        reason: "notFound",
+      }));
+      return { outcomes: skipped };
+    }
     const outcomes = yield* data.modify((state) => {
       const [result, next, touched] = applyAction(state, input);
       const changed = touched.messageKeys.length > 0;

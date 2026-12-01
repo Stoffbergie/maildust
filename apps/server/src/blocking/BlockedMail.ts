@@ -1,6 +1,7 @@
 import type {
   ConversationPage,
   ListConversationsInput,
+  MailboxId,
   MailChange,
   MessageKey,
   MessageRef,
@@ -9,6 +10,7 @@ import type {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import * as MailController from "../controller/MailController.ts";
@@ -25,7 +27,9 @@ const MAX_REMEMBERED = 5000;
 /**
  * Keeps mail from blocked senders out of the inbox. New mail from a blocked address that reaches
  * an inbox after it was blocked is moved to Trash through the controller, the same path and lock
- * a delete takes, and is left out of inbox lists while that happens.
+ * a delete takes, one message at a time. Once Mail's turn has come the message is checked again,
+ * and it is left alone when its sender was unblocked or it is no longer in an inbox. It is left out
+ * of inbox lists while that happens.
  */
 export class BlockedMail extends Context.Service<
   BlockedMail,
@@ -67,16 +71,69 @@ const make = Effect.gen(function* () {
     return next;
   };
 
+  const inboxIdsNow = Effect.map(
+    store.listMailboxes,
+    (mailboxes) =>
+      new Set(mailboxes.filter((mailbox) => mailbox.role === "inbox").map((mailbox) => mailbox.id)),
+  );
+
+  /** Whether the message is still from a blocked sender and still in an inbox, read now. */
+  const stillDue = Effect.fn("BlockedMail.stillDue")(
+    function* (message: MessageSummary) {
+      if (!isBlockedArrival(message, yield* blockList.blockedSince)) return false;
+      const [found] = yield* store.resolveMessages([
+        { id: message.id, key: message.key, mailboxId: message.mailboxId },
+      ]);
+      if (found === undefined || Option.isNone(found)) return false;
+      const inboxIds = yield* inboxIdsNow;
+      const now = found.value;
+      return inboxIds.has(now.mailboxId) || now.labels.some((label) => inboxIds.has(label));
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
+  const moveToTrash = Effect.fn("BlockedMail.moveToTrash")(function* (
+    message: MessageSummary,
+    inboxIds: ReadonlySet<MailboxId>,
+  ) {
+    const ref: MessageRef = {
+      id: message.id,
+      key: message.key,
+      mailboxId: message.labels.find((label) => inboxIds.has(label)) ?? message.mailboxId,
+    };
+    const result = yield* controller
+      .apply({ action: { _tag: "trash" }, messages: [ref] }, { stillWanted: stillDue(message) })
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Mail from a blocked sender could not be moved to Trash.", error).pipe(
+            Effect.as(null),
+          ),
+        ),
+      );
+    const outcome = result?.outcomes[0];
+    if (outcome?._tag === "applied") {
+      yield* Effect.logDebug("Moved mail from a blocked sender to Trash.");
+      return;
+    }
+    if (outcome?._tag === "failed" && outcome.reason === "notFound") {
+      yield* Effect.logDebug("Mail from a blocked sender was no longer due; it was left alone.");
+      return;
+    }
+    failed = remember([message.key], failed);
+    if (outcome !== undefined) {
+      yield* Effect.logWarning("Mail from a blocked sender was left where it is.", {
+        reason: outcome._tag === "failed" ? outcome.reason : "unknown",
+      });
+    }
+  });
+
   const pass = Effect.gen(function* () {
     const blocked = yield* blockList.blockedSince;
     if (blocked.size === 0) return;
-    const [page, mailboxes] = yield* Effect.all([
+    const [page, inboxIds] = yield* Effect.all([
       store.listMessages({ scope: { _tag: "unifiedInbox" }, limit: INBOX_READ_LIMIT }),
-      store.listMailboxes,
+      inboxIdsNow,
     ]);
-    const inboxIds = new Set(
-      mailboxes.filter((mailbox) => mailbox.role === "inbox").map((mailbox) => mailbox.id),
-    );
     const due = page.messages
       .filter((message) => isBlockedArrival(message, blocked) && !attempted.has(message.key))
       .slice(0, PASS_LIMIT);
@@ -85,40 +142,7 @@ const make = Effect.gen(function* () {
       due.map((message) => message.key),
       attempted,
     );
-    const refs: ReadonlyArray<MessageRef> = due.map((message) => ({
-      id: message.id,
-      key: message.key,
-      mailboxId: message.labels.find((label) => inboxIds.has(label)) ?? message.mailboxId,
-    }));
-    const result = yield* controller
-      .apply({ action: { _tag: "trash" }, messages: refs })
-      .pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Mail from a blocked sender could not be moved to Trash.", error).pipe(
-            Effect.as(null),
-          ),
-        ),
-      );
-    if (result === null) {
-      failed = remember(
-        due.map((message) => message.key),
-        failed,
-      );
-      return;
-    }
-    const refused = result.outcomes.filter((outcome) => outcome._tag === "failed");
-    if (refused.length > 0) {
-      failed = remember(
-        refused.map((outcome) => outcome.ref.key),
-        failed,
-      );
-      yield* Effect.logWarning("Mail from a blocked sender was left where it is.", {
-        refused: refused.length,
-        moved: result.outcomes.length - refused.length,
-      });
-      return;
-    }
-    yield* Effect.logDebug("Moved mail from blocked senders to Trash.", { moved: refs.length });
+    for (const message of due) yield* moveToTrash(message, inboxIds);
   });
 
   yield* watcher.changes.pipe(

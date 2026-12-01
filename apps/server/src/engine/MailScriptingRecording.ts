@@ -474,7 +474,13 @@ const make = Effect.gen(function* () {
     return ["1", { ...app, viewerMinimised: true }] as const;
   });
 
-  const run = Effect.fn("MailScriptingRecording.run")(function* (script: MailScript) {
+  const run = Effect.fn("MailScriptingRecording.run")(function* (
+    script: MailScript,
+    options?: { readonly when?: Effect.Effect<boolean> },
+  ) {
+    if (options?.when !== undefined && !(yield* options.when)) {
+      return yield* scriptFailure(script, "skipped", null);
+    }
     yield* record(script.name, script.source);
     const app = yield* Ref.get(mailApp);
     if (!app.running) return yield* scriptFailure(script, "mailNotRunning", null);
