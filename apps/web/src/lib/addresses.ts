@@ -97,7 +97,7 @@ const NOT_GIVEN_NAMES = new Set([
   "oy",
   "pty",
 ]);
-const GIVEN_NAME = /^\p{L}[\p{L}'’-]*$/u;
+const GIVEN_NAME = /^\p{L}[\p{L}\p{M}'’-]*$/u;
 
 function firstWord(text: string): string {
   return text.trim().split(/\s+/)[0] ?? "";
