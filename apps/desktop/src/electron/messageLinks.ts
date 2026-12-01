@@ -16,7 +16,8 @@ const MAX_TITLE_LENGTH = 500;
 
 type IsTrustedSender = (event: Electron.IpcMainInvokeEvent) => boolean;
 
-function toTarget(link: string): DesktopMessageLinkTarget | null {
+/** The message a message link points at, or null for anything that is not one. */
+export function messageLinkTarget(link: string): DesktopMessageLinkTarget | null {
   const fields = parseMessageLink(link);
   if (fields === null) return null;
   return {
@@ -31,7 +32,7 @@ function toTarget(link: string): DesktopMessageLinkTarget | null {
 
 /** Opens the message a message link points at. False for anything that is not one. */
 export function routeMessageLink(url: string): boolean {
-  const target = toTarget(url);
+  const target = messageLinkTarget(url);
   if (target === null) return false;
   deliverInbound(MESSAGE_LINK_CHANNEL, target);
   return true;

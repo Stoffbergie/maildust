@@ -3,10 +3,11 @@ import * as NodePath from "node:path";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type {
-  DesktopAttachmentMode,
-  DesktopServerConnection,
-  DesktopSettingsPane,
+import {
+  MAIL_METHODS,
+  type DesktopAttachmentMode,
+  type DesktopServerConnection,
+  type DesktopSettingsPane,
 } from "@mailbridge/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -47,6 +48,8 @@ import {
   OPEN_SYSTEM_SETTINGS_CHANNEL,
   RELAUNCH_CHANNEL,
 } from "./ipc/channels.ts";
+import { keepNewMailNotifications } from "./notifications/newMailNotifications.ts";
+import { handleNotificationSetup } from "./notifications/notificationSetup.ts";
 import { handleUnsubscribePages } from "./unsubscribe/unsubscribePages.ts";
 
 applyHiddenVerification();
@@ -57,6 +60,8 @@ const appUrl = new URL(devServerUrl ?? APP_URL);
 const SETTINGS_URLS: Record<DesktopSettingsPane, string> = {
   fullDiskAccess: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
   automation: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
+  mailNotifications:
+    "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.apple.mail",
 };
 
 function resourcePath(...segments: ReadonlyArray<string>): string {
@@ -70,7 +75,7 @@ const serverEntryPath = Electron.app.isPackaged
 const webDirectory = Electron.app.isPackaged ? resourcePath("web") : resourcePath("web", "dist");
 
 function isPane(value: unknown): value is DesktopSettingsPane {
-  return value === "fullDiskAccess" || value === "automation";
+  return value === "fullDiskAccess" || value === "automation" || value === "mailNotifications";
 }
 
 function isAttachmentMode(value: unknown): value is DesktopAttachmentMode {
@@ -135,6 +140,18 @@ Electron.app.on("open-url", (event, url) => {
 Electron.app.on("window-all-closed", () => undefined);
 Electron.app.on("activate", () => presentMainWindow());
 
+const handleNotificationSettings = Effect.gen(function* () {
+  const client = yield* DesktopMailClient.DesktopMailClient;
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  handleNotificationSetup(isFromAppMainFrame, (appBundleId) =>
+    runPromise(
+      client[MAIL_METHODS.notificationsSettings]({ appBundleId }).pipe(
+        Effect.orElseSucceed(() => ({ app: "unknown", mail: "unknown" }) as const),
+      ),
+    ),
+  );
+});
+
 const untilQuit = Effect.callback<void>((resume) => {
   Electron.app.once("before-quit", () => resume(Effect.void));
 });
@@ -148,6 +165,7 @@ const program = Effect.gen(function* () {
     handleAppProtocol(webDirectory, serverOriginOf(backend.connection.socketUrl));
   }
   handleBridge(backend.connection);
+  yield* handleNotificationSettings;
   yield* handleAttachmentDrag(isFromAppMainFrame);
   openMainWindow(
     { appUrl, preloadPath: NodePath.join(__dirname, "preload.cjs"), routeAppLink },
@@ -155,6 +173,7 @@ const program = Effect.gen(function* () {
   );
   yield* Effect.forkScoped(keepInboxBadge);
   yield* Effect.forkScoped(startMailIfStopped);
+  yield* Effect.forkScoped(keepNewMailNotifications);
   yield* untilQuit;
 });
 

@@ -1,8 +1,9 @@
 import * as Schema from "effect/Schema";
 
-import type { AccountId, AttachmentId } from "./baseSchemas.ts";
+import type { AccountId, AttachmentId, ConversationId } from "./baseSchemas.ts";
 import { NonEmptyString } from "./baseSchemas.ts";
 import type { MessageRef } from "./mail.ts";
+import type { NotificationAllowance } from "./notifications.ts";
 import type { UnsubscribePageResult } from "./unsubscribe.ts";
 
 /** What the desktop shell hands its server on file descriptor 3 at launch. */
@@ -17,7 +18,7 @@ export interface DesktopServerConnection {
 }
 
 /** The System Settings panes Mailbridge points people to. */
-export type DesktopSettingsPane = "fullDiskAccess" | "automation";
+export type DesktopSettingsPane = "fullDiskAccess" | "automation" | "mailNotifications";
 
 /** How an attachment leaves the app: in its default app, or in Quick Look. */
 export type DesktopAttachmentMode = "open" | "quickLook";
@@ -92,6 +93,13 @@ export interface DesktopLaunchAtLogin {
   readonly needsApproval: boolean;
   /** False in development builds, where the login item would start Electron itself. */
   readonly canChange: boolean;
+}
+
+/** Whether Mailbridge may post new-mail notifications, and whether Apple Mail still posts its own. */
+export interface DesktopNotificationSetup {
+  readonly permission: NotificationAllowance;
+  /** `unknown` when macOS's notification settings could not be read. */
+  readonly mail: NotificationAllowance;
 }
 
 /** Stops a listener added with one of the bridge's `on...` calls. */
@@ -173,4 +181,15 @@ export interface DesktopBridge {
   readonly showUnsubscribePage: (pageId: string) => Promise<boolean>;
   /** Closes a kept page. */
   readonly closeUnsubscribePage: (pageId: string) => void;
+
+  readonly getNotificationSetup: () => Promise<DesktopNotificationSetup>;
+  /**
+   * Lets Mailbridge post new-mail notifications. The first time, macOS asks the user. Only on the
+   * user's say-so; never call it unprompted.
+   */
+  readonly allowNotifications: () => Promise<DesktopNotificationSetup>;
+  /** Says which conversation is open, so new mail in it does not notify while it is in front. */
+  readonly reportOpenConversation: (conversationId: ConversationId | null) => void;
+  /** A notification for several new emails was clicked. Clicks before the first listener are held. */
+  readonly onOpenInbox: (listener: () => void) => DesktopUnsubscribe;
 }
