@@ -157,10 +157,30 @@ function oldestPaged(page: ConversationPage): ConversationSummary | undefined {
   }, undefined);
 }
 
+/** Whether a row leads the inbox only because it is flagged or back from a snooze. */
+function isLeadingRow(row: ConversationSummary): boolean {
+  return isPinned(row) || row.snooze?._tag === "returned";
+}
+
+/** The row as an ordinary one: neither flagged nor marked as back from a snooze. */
+function asOrdinary(row: ConversationSummary): ConversationSummary {
+  const { snooze: _mark, ...unmarked } = row;
+  return {
+    ...unmarked,
+    isFlagged: false,
+    latest: row.latest.isFlagged ? { ...row.latest, isFlagged: false } : row.latest,
+    members: row.members.map((member) =>
+      member.isFlagged ? { ...member, isFlagged: false } : member,
+    ),
+  };
+}
+
 /**
  * Lays a fresh first page over what is already loaded. Rows older than the fresh page stay, so a
  * list scrolled deep keeps its rows and position when something new arrives at the top. A
- * conversation that moved to the top is dropped from below.
+ * conversation that moved to the top is dropped from below. A row that led the inbox, flagged or
+ * back from a snooze, and is not on the fresh page no longer leads it: it stays as an ordinary row
+ * where its time falls among the loaded rows, and goes when that part of the list is not loaded.
  */
 function mergeHead(
   previous: ListState,
@@ -172,9 +192,22 @@ function mergeHead(
     return { rows: page.conversations, nextCursor: page.nextCursor };
   }
   const headIds = new Set(page.conversations.map((row) => row.conversationId));
-  const tail = previous.rows.filter(
-    (row) => !headIds.has(row.conversationId) && isNewer(oldest.latest, row.latest),
-  );
+  const oldestLoaded = previous.rows
+    .filter((row) => !isLeadingRow(row))
+    .reduce<ConversationSummary | undefined>((found, row) => {
+      if (found === undefined) return row;
+      return isNewer(found.latest, row.latest) ? row : found;
+    }, undefined);
+  const tail: Array<ConversationSummary> = [];
+  for (const row of previous.rows) {
+    if (headIds.has(row.conversationId) || !isNewer(oldest.latest, row.latest)) continue;
+    if (!isLeadingRow(row)) {
+      tail.push(row);
+      continue;
+    }
+    const withinLoaded = oldestLoaded !== undefined && !isNewer(oldestLoaded.latest, row.latest);
+    if (withinLoaded) tail.push(asOrdinary(row));
+  }
   return { rows: [...page.conversations, ...tail], nextCursor: previous.nextCursor };
 }
 
