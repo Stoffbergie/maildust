@@ -672,6 +672,30 @@ function offsiteCancellation(nowMillis: number): string {
   ]);
 }
 
+function standupCancellation(nowMillis: number): string {
+  const day = calendarDay(nowMillis, daysUntil(nowMillis, 3));
+  return calendarText([
+    "BEGIN:VCALENDAR",
+    "METHOD:CANCEL",
+    "PRODID:Microsoft Exchange Server 2010",
+    "VERSION:2.0",
+    ...LONDON_ZONE,
+    "BEGIN:VEVENT",
+    "ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;CN=Alex Rivera:mailto:alex.rivera@example.com",
+    "RRULE:FREQ=WEEKLY;BYDAY=WE",
+    "UID:fake-platform-standup@example.net",
+    "SUMMARY;LANGUAGE=en-GB:Platform standup",
+    `DTSTART;TZID=Europe/London:${day}T093000`,
+    `DTEND;TZID=Europe/London:${day}T094500`,
+    "LOCATION:Microsoft Teams Meeting",
+    "X-MICROSOFT-SKYPETEAMSMEETINGURL:https://teams.microsoft.com/l/meetup-join/19%3ameeting_standup%40thread.v2/0",
+    "SEQUENCE:3",
+    "STATUS:CANCELLED",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ]);
+}
+
 function tripPlanningReply(nowMillis: number): string {
   const day = calendarDay(nowMillis, daysUntil(nowMillis, 2));
   return calendarText([
@@ -732,6 +756,18 @@ const FEATURED: ReadonlyArray<FeaturedConversation> = [
         isRead: true,
         invite: tripPlanningReply,
         paragraphs: ["Hannah Okafor has accepted this invitation."],
+      },
+    ],
+  },
+  {
+    subject: "Canceled: Platform standup",
+    messages: [
+      {
+        from: { name: "Marcus Lindqvist", address: "marcus.l@example.net" },
+        ago: 4 * HOUR + 10 * MINUTE,
+        isRead: true,
+        invite: standupCancellation,
+        paragraphs: ["The standup is off while the team is at the offsite."],
       },
     ],
   },
