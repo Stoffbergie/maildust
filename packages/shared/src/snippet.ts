@@ -7,6 +7,8 @@ const MAX_REPEATED_OPENING_WORDS = 12;
 const MIN_REPEATED_OPENING_CHARACTERS = 10;
 const MAX_ALT_TEXT_NAME_WORDS = 4;
 const MIN_SUBJECT_CHARACTERS = 4;
+/** Far longer than any real subject; a longer one is not looked for in the snippet. */
+const MAX_SUBJECT_CHARACTERS = 400;
 
 const INVISIBLE_CHARACTERS = new RegExp(
   "\\u034f|\\u17b4|\\u17b5|[\\u00ad\\u061c\\u115f\\u1160\\u180e\\u200b\\u200c\\u200e\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufeff\\uffa0]",
@@ -20,15 +22,15 @@ const MARKDOWN_EMPHASIS = /(\*\*|__)(\S[^*_]*?\S|\S)\1/g;
 const HTML_COMMENT = /<!--[\s\S]*?(-->|$)/g;
 const ALT_TEXT_OPENING = /^(avatar|profile picture|profile photo|photo|picture) of\s+/i;
 const STRAY_INITIALS = /^\p{Lu}\p{Ll}?\p{Lu}?\s+/u;
-const GITHUB_FOOTER = /\s*—\s*reply to this email directly, view it on github[\s\S]*$/i;
+const GITHUB_FOOTER = /—\s*reply to this email directly, view it on github[\s\S]*$/i;
 const CALENDAR_FILE = /\.ics$/i;
 const SEPARATORS_AFTER_SUBJECT = new RegExp(
-  "^(?:[\\s\\p{M}:|·•–—]|\\u200d|\\ufe0f|[-.,](?=\\s|$|\\p{L}))*",
+  "^(?:[\\s\\p{M}:|·•–—]|\\u200d|[-.,](?=\\s|$|\\p{L}))*",
   "u",
 );
-const LONE_MARKS = new RegExp("^(?:\\p{M}|\\u200d|\\ufe0f)+", "u");
+const LONE_MARKS = new RegExp("^(?:\\p{M}|\\u200d)+", "u");
 const WORD_CHARACTER = /[\p{L}\p{N}]/u;
-const PART_OF_PREVIOUS_CHARACTER = new RegExp("^(?:\\p{M}|\\u200d|\\ufe0f)", "u");
+const PART_OF_PREVIOUS_CHARACTER = new RegExp("^(?:\\p{M}|\\u200d)", "u");
 const LOWERCASE_LETTER = /\p{Ll}/u;
 const UPPERCASE_LETTER = /\p{Lu}/u;
 const SENTENCE_END = /[.!?]/;
@@ -89,7 +91,7 @@ const GREETING_WORDS = [
 
 const GREETING_NAME = "(?:[^\\s,.!:;?]{1,30}(?:\\s+[^\\s,.!:;?]{1,30}){0,3})?";
 const GREETING = new RegExp(
-  `^(?:${GREETING_WORDS.map((word) => word.replace(/ /g, "\\s+")).join("|")})(?:\\s*,?\\s+${GREETING_NAME})?\\s*(?:[,!:]|\\.(?=\\s)|\\n)\\s*`,
+  `^(?:${GREETING_WORDS.map((word) => word.replace(/ /g, "\\s+")).join("|")})(?:(?:\\s?,)?\\s+${GREETING_NAME})?\\s*(?:[,!:]|\\.(?=\\s)|\\n)\\s*`,
   "i",
 );
 const PLEASANTRY =
@@ -202,6 +204,7 @@ function continuesSentence(text: string): boolean {
  * subject that opens a longer sentence stays, so the snippet never starts mid-sentence.
  */
 function withoutSubject(snippet: string, subject: string): string {
+  if (subject.length > MAX_SUBJECT_CHARACTERS) return snippet;
   const whole = subject.replace(SPACES, " ").trim();
   const candidates = [whole, baseSubject(whole)].filter((candidate) => candidate !== "");
   if (candidates.some((candidate) => comparable(candidate) === comparable(snippet))) return "";
