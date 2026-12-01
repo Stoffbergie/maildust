@@ -487,8 +487,9 @@ async function main() {
     .filter((entry) => options.onlySender === null || entry.sender === options.onlySender)
     .slice(0, options.limit);
   const services = await startServices(`${BENCH_ROOT}/builds/${options.build}`);
-  const output = NodeFs.openSync(`${runFolder}/results.jsonl`, "a");
+  let output: number | null = null;
   try {
+    output = NodeFs.openSync(`${runFolder}/results.jsonl`, "a");
     for (let start = 0; start < senders.length; start += options.batch) {
       if (NodeFs.existsSync(stopFile)) {
         console.log("Stopping: asked to stop.");
@@ -528,7 +529,7 @@ async function main() {
       }
     }
   } finally {
-    NodeFs.closeSync(output);
+    if (output !== null) NodeFs.closeSync(output);
     await services.stop();
   }
 }

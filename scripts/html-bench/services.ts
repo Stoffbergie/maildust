@@ -14,6 +14,40 @@ export interface Services {
   readonly stop: () => Promise<void>;
 }
 
+/** Every process group this script started and has not stopped yet. */
+const runningGroups = new Set<number>();
+let cleanupInstalled = false;
+const SIGNAL_NUMBERS: ReadonlyArray<readonly [NodeJS.Signals, number]> = [
+  ["SIGHUP", 1],
+  ["SIGINT", 2],
+  ["SIGTERM", 15],
+];
+
+function killRunningGroups() {
+  for (const pid of runningGroups) {
+    try {
+      process.kill(-pid, "SIGTERM");
+    } catch {}
+  }
+  runningGroups.clear();
+}
+
+/**
+ * Stops every started process group when this script ends in any way: finished, interrupted or
+ * stopped. Installed before the first child is started, so no child can outlive the script.
+ */
+function installCleanup() {
+  if (cleanupInstalled) return;
+  cleanupInstalled = true;
+  process.on("exit", killRunningGroups);
+  for (const [signal, number] of SIGNAL_NUMBERS) {
+    process.on(signal, () => {
+      killRunningGroups();
+      process.exit(128 + number);
+    });
+  }
+}
+
 function spawnGroup(
   command: string,
   args: ReadonlyArray<string>,
@@ -21,11 +55,17 @@ function spawnGroup(
   env: Record<string, string>,
   logPrefix: string,
 ) {
+  installCleanup();
   const child = NodeChildProcess.spawn(command, args, {
     cwd,
     env: { ...process.env, ...env },
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,
+  });
+  const pid = child.pid;
+  if (pid !== undefined) runningGroups.add(pid);
+  child.once("exit", () => {
+    if (pid !== undefined) runningGroups.delete(pid);
   });
   const forward = (chunk: Buffer) => {
     const text = chunk.toString().trim();
@@ -70,10 +110,13 @@ async function waitFor(url: string, label: string) {
 }
 
 /**
- * Starts the server on the real store in read-only mode, which refuses every action and send, and
- * serves a production build of the web app in front of it.
+ * Starts the server on the real store in read-only mode, which refuses every action and send, or
+ * on the made-up mailbox, which can act, and serves a production build of the web app in front.
  */
-export async function startServices(buildDirectory: string): Promise<Services> {
+export async function startServices(
+  buildDirectory: string,
+  mode: "readonly" | "fake" = "readonly",
+): Promise<Services> {
   const token = NodeCrypto.randomBytes(24).toString("base64url");
   const server = spawnGroup(
     process.execPath,
@@ -82,7 +125,8 @@ export async function startServices(buildDirectory: string): Promise<Services> {
     {
       MAILBRIDGE_PORT: String(SERVER_PORT),
       MAILBRIDGE_TOKEN: token,
-      MAILBRIDGE_MODE: "readonly",
+      MAILBRIDGE_MODE: mode,
+      MAILBRIDGE_FAKE_ARRIVAL_SECONDS: "0",
     },
     "server",
   );
