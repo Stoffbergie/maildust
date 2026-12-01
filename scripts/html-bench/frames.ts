@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- A development script that reports to its terminal.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalTimers:off -- A development script that reports to its terminal.
 import * as NodeOs from "node:os";
 
 import { chromium, type Page } from "playwright-core";
