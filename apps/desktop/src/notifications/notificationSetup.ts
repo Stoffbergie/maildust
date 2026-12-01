@@ -33,19 +33,25 @@ function readAsked(): boolean {
   );
 }
 
-let asked = readAsked();
+let askedCache: boolean | null = null;
 let openConversation: ConversationId | null = null;
 const askedListeners: Array<() => void> = [];
 
+/** Read on first use, after the verification run has moved the data folder. */
+function isAsked(): boolean {
+  if (askedCache === null) askedCache = readAsked();
+  return askedCache;
+}
+
 /** Resolves once the user has let Mailbridge ask to notify, now or on an earlier run. */
 export function whenNotificationsAsked(): Promise<void> {
-  if (asked) return Promise.resolve();
+  if (isAsked()) return Promise.resolve();
   return new Promise((resolve) => askedListeners.push(resolve));
 }
 
 function markAsked(): void {
-  if (asked) return;
-  asked = true;
+  if (isAsked()) return;
+  askedCache = true;
   writeJsonFile(userDataFile(FILE_NAME), { asked: true });
   for (const listener of askedListeners.splice(0)) listener();
 }
@@ -81,7 +87,7 @@ export function handleNotificationSetup(
 
   const readSetup = async (): Promise<DesktopNotificationSetup> => {
     if (isHiddenVerification)
-      return { permission: asked ? "allowed" : "notAsked", mail: "unknown" };
+      return { permission: isAsked() ? "allowed" : "notAsked", mail: "unknown" };
     const settings = await readSettings(bundleId ?? MAIL_ONLY_BUNDLE_ID);
     return { permission: bundleId === null ? "unknown" : settings.app, mail: settings.mail };
   };
