@@ -1,5 +1,6 @@
 import type {
   Account,
+  AccountId,
   AccountNotFoundError,
   AttachmentContent,
   AttachmentId,
@@ -137,5 +138,7 @@ export class MailStore extends Context.Service<
     readonly resolveMessages: (
       messages: ReadonlyArray<MessageRef>,
     ) => Effect.Effect<ReadonlyArray<Option.Option<MessageSummary>>, MailStoreUnavailableError>;
+    /** The archive path the account's Mailbox Behaviours name, when they name one by path. */
+    readonly configuredArchivePath: (accountId: AccountId) => Effect.Effect<string | null>;
   }
 >()("@mailbridge/server/store/MailStore") {}

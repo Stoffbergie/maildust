@@ -197,7 +197,7 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
     "acct-side",
     "Side project",
     "alex@side.example",
-    [["INBOX"], ["Archive"], ["Kept"], ["Sent"], ["Drafts"], ["Trash"], ["Junk"]],
+    [["INBOX"], ["Kept"], ["kept"], ["Sent"], ["Drafts"], ["Trash"], ["Junk"]],
     [["archive", "Kept"]],
   ),
   {

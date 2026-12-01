@@ -137,6 +137,33 @@ const ROLE_BY_TOP_LEVEL_NAME: ReadonlyMap<string, MailboxRole> = new Map(
   ),
 );
 
+/**
+ * The names the app recognised before it read Mail's own records or other languages. A mailbox
+ * these name keeps its role, so a setup that worked keeps settling and deleting where it did.
+ */
+const LONG_KNOWN_NAMES: ReadonlySet<string> = new Set([
+  "inbox",
+  "sent",
+  "sent messages",
+  "sent items",
+  "sent mail",
+  "drafts",
+  "trash",
+  "bin",
+  "deleted messages",
+  "deleted items",
+  "junk",
+  "junk email",
+  "junk e-mail",
+  "spam",
+  "archive",
+]);
+
+/** The archive names in the case a person writes them, for looking an archive up in Mail. */
+export const ARCHIVE_NAMES: ReadonlyArray<string> = NAMES_BY_ROLE.archive.map(
+  (name) => `${name.charAt(0).toUpperCase()}${name.slice(1)}`,
+);
+
 /** Special-use tokens Mail writes at the end of a Mailbox Behaviours path, by the role they mean. */
 const ROLE_BY_TOKEN: ReadonlyMap<string, MailboxRole> = new Map([
   ["\\allmail", "archive"],
@@ -173,11 +200,17 @@ export function parseMailboxUrl(url: string) {
   };
 }
 
+interface NamedRole {
+  readonly role: MailboxRole;
+  /** True for a name the app recognised before it read Mail's records or other languages. */
+  readonly longKnown: boolean;
+}
+
 /**
  * A mailbox's role from its name. In a Gmail account only `INBOX` and the folders under the
  * `[Gmail]` root have roles; a label the user named "Archive" or "Sent" is just a label.
  */
-function roleByName(path: ReadonlyArray<string>, isGmail: boolean): MailboxRole {
+function roleByName(path: ReadonlyArray<string>, isGmail: boolean): NamedRole {
   const lowered = path.map(normalisedName);
   const [first, second] = lowered;
   if (
@@ -186,51 +219,64 @@ function roleByName(path: ReadonlyArray<string>, isGmail: boolean): MailboxRole 
     second !== undefined &&
     GMAIL_ROOTS.has(first)
   ) {
-    return ROLE_BY_GMAIL_NAME[second] ?? "other";
+    return { role: ROLE_BY_GMAIL_NAME[second] ?? "other", longKnown: true };
   }
-  if (lowered.length !== 1 || first === undefined) return "other";
-  if (isGmail) return first === "inbox" ? "inbox" : "other";
-  return ROLE_BY_TOP_LEVEL_NAME.get(first) ?? "other";
+  if (lowered.length !== 1 || first === undefined) return { role: "other", longKnown: true };
+  if (isGmail) return { role: first === "inbox" ? "inbox" : "other", longKnown: true };
+  return {
+    role: ROLE_BY_TOP_LEVEL_NAME.get(first) ?? "other",
+    longKnown: LONG_KNOWN_NAMES.has(first),
+  };
 }
 
-/** The role the account's Mailbox Behaviours give this path, by exact path or by token. */
-function roleByBehaviour(path: ReadonlyArray<string>, hints: RoleHints): MailboxRole | null {
-  const joined = normalisedName(path.join("/"));
-  for (const [role, value] of hints.behaviours) {
-    const segments = value.split("/");
-    const last = segments.at(-1) ?? "";
-    if (!last.startsWith("\\")) {
-      if (normalisedName(value) === joined) return role;
-      continue;
-    }
+type AccountMailbox = { readonly index: number; readonly path: ReadonlyArray<string> };
+
+/**
+ * The mailbox a Mailbox Behaviours setting names: the exact path, else the one mailbox whose
+ * path matches ignoring case, or for a token such as `[Gmail]/\AllMail` the mailbox under that
+ * parent carrying the matching special-use flag.
+ */
+function mailboxForBehaviour(
+  value: string,
+  mailboxes: ReadonlyArray<AccountMailbox>,
+  hints: RoleHints,
+): number | null {
+  const segments = value.split("/");
+  const last = segments.at(-1) ?? "";
+  if (last.startsWith("\\")) {
     const tokenRole = ROLE_BY_TOKEN.get(last.toLowerCase());
-    const parent = normalisedName(segments.slice(0, -1).join("/"));
-    const pathParent = normalisedName(path.slice(0, -1).join("/"));
-    if (tokenRole === role && parent === pathParent) {
-      if (hints.specialUse.get(path.join("/")) === tokenRole) return role;
-    }
+    const parent = segments.slice(0, -1).join("/");
+    const flagged = mailboxes.filter(
+      (mailbox) =>
+        mailbox.path.slice(0, -1).join("/") === parent &&
+        tokenRole !== undefined &&
+        hints.specialUse.get(mailbox.path.join("/")) === tokenRole,
+    );
+    return flagged.length === 1 ? (flagged[0]?.index ?? null) : null;
   }
-  return null;
+  const exact = mailboxes.find((mailbox) => mailbox.path.join("/") === value);
+  if (exact !== undefined) return exact.index;
+  const folded = mailboxes.filter(
+    (mailbox) => normalisedName(mailbox.path.join("/")) === normalisedName(value),
+  );
+  return folded.length === 1 ? (folded[0]?.index ?? null) : null;
 }
 
-interface RankedRole {
+/** How sure a role is: lower wins. */
+const RANK = { longKnownName: 0, behaviour: 1, specialUse: 2, addedName: 3 } as const;
+
+interface Candidate {
+  readonly index: number;
   readonly role: MailboxRole;
-  /** 0 from Mail's Mailbox Behaviours, 1 from a special-use flag, 2 from the name. */
   readonly rank: number;
 }
 
-function rankedRole(path: ReadonlyArray<string>, isGmail: boolean, hints: RoleHints): RankedRole {
-  const byBehaviour = roleByBehaviour(path, hints);
-  if (byBehaviour !== null) return { role: byBehaviour, rank: 0 };
-  const bySpecialUse = hints.specialUse.get(path.join("/"));
-  if (bySpecialUse !== undefined) return { role: bySpecialUse, rank: 1 };
-  return { role: roleByName(path, isGmail), rank: 2 };
-}
-
 /**
- * Each mailbox's role within its account: from Mail's Mailbox Behaviours first, then the IMAP
- * special-use flags Mail recorded, then the name. When better evidence names a mailbox for a
- * role, other mailboxes that only have the role's name are ordinary folders.
+ * Each mailbox's role within its account, one mailbox per role. The names the app always knew
+ * come first, so what settled or deleted into a mailbox before keeps doing so; Mail's Mailbox
+ * Behaviours, then the IMAP special-use flags Mail recorded, then names in other languages only
+ * fill a role no such name gave. A Gmail account always archives into All Mail. Between equals,
+ * Mail's own order decides.
  */
 export function assignRoles(
   mailboxes: ReadonlyArray<{ readonly accountId: string; readonly path: ReadonlyArray<string> }>,
@@ -239,20 +285,52 @@ export function assignRoles(
     readonly hints: (accountId: string) => RoleHints;
   },
 ): ReadonlyArray<MailboxRole> {
-  const ranked = mailboxes.map((mailbox) =>
-    rankedRole(mailbox.path, options.isGmail(mailbox.accountId), options.hints(mailbox.accountId)),
-  );
-  const bestRank = new Map<string, number>();
-  ranked.forEach((entry, index) => {
-    if (entry.role === "other") return;
-    const key = `${mailboxes[index]?.accountId}\u0000${entry.role}`;
-    bestRank.set(key, Math.min(bestRank.get(key) ?? entry.rank, entry.rank));
+  const byAccount = new Map<string, Array<AccountMailbox>>();
+  mailboxes.forEach((mailbox, index) => {
+    const list = byAccount.get(mailbox.accountId) ?? [];
+    list.push({ index, path: mailbox.path });
+    byAccount.set(mailbox.accountId, list);
   });
-  return ranked.map((entry, index) => {
-    if (entry.role === "other" || entry.role === "inbox") return entry.role;
-    const key = `${mailboxes[index]?.accountId}\u0000${entry.role}`;
-    return bestRank.get(key) === entry.rank ? entry.role : "other";
-  });
+  const roles: Array<MailboxRole> = mailboxes.map(() => "other");
+  for (const [accountId, accountMailboxes] of byAccount) {
+    const isGmail = options.isGmail(accountId);
+    const hints = options.hints(accountId);
+    const candidates: Array<Candidate> = [];
+    for (const mailbox of accountMailboxes) {
+      const named = roleByName(mailbox.path, isGmail);
+      if (named.role !== "other") {
+        const rank = named.longKnown ? RANK.longKnownName : RANK.addedName;
+        candidates.push({ index: mailbox.index, role: named.role, rank });
+      }
+      const flagged = hints.specialUse.get(mailbox.path.join("/"));
+      if (flagged !== undefined) {
+        candidates.push({ index: mailbox.index, role: flagged, rank: RANK.specialUse });
+      }
+    }
+    for (const [role, value] of hints.behaviours) {
+      if (isGmail && role === "archive") continue;
+      const index = mailboxForBehaviour(value, accountMailboxes, hints);
+      if (index !== null) candidates.push({ index, role, rank: RANK.behaviour });
+    }
+    const bestForMailbox = new Map<number, Candidate>();
+    for (const candidate of candidates) {
+      const known = bestForMailbox.get(candidate.index);
+      if (known === undefined || candidate.rank < known.rank) {
+        bestForMailbox.set(candidate.index, candidate);
+      }
+    }
+    const winnerForRole = new Map<MailboxRole, Candidate>();
+    for (const candidate of bestForMailbox.values()) {
+      const known = winnerForRole.get(candidate.role);
+      const better =
+        known === undefined ||
+        candidate.rank < known.rank ||
+        (candidate.rank === known.rank && candidate.index < known.index);
+      if (better) winnerForRole.set(candidate.role, candidate);
+    }
+    for (const [role, winner] of winnerForRole) roles[winner.index] = role;
+  }
+  return roles;
 }
 
 /**

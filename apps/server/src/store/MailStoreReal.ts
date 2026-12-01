@@ -27,6 +27,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import { readAppleAccounts, type AppleAccount } from "./appleAccounts.ts";
+import { readRoleHints } from "./mailboxRoleHints.ts";
 import {
   attachmentBytes,
   messageContent,
@@ -575,6 +576,17 @@ const make = Effect.gen(function* () {
         });
       },
     ),
+    configuredArchivePath: Effect.fn("MailStoreReal.configuredArchivePath")(function* (accountId) {
+      return yield* database
+        .use((store) => {
+          const value = readRoleHints(store.location.versionRoot, [accountId])
+            .get(accountId)
+            ?.behaviours.get("archive");
+          if (value === undefined || value.includes("\\")) return null;
+          return value;
+        })
+        .pipe(Effect.orElseSucceed(() => null));
+    }),
     resolveMessages: Effect.fn("MailStoreReal.resolveMessages")(function* (refs) {
       return yield* database.use((store) => {
         const catalog = readCatalog(store);

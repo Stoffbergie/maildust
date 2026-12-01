@@ -555,6 +555,9 @@ const make = Effect.gen(function* () {
         return imported === undefined ? Option.none() : Option.some(imported.path);
       },
     ),
+    configuredArchivePath: Effect.fn("MailStoreFake.configuredArchivePath")(function* () {
+      return yield* Effect.succeed(null);
+    }),
     resolveMessages: Effect.fn("MailStoreFake.resolveMessages")(function* (refs) {
       const state = yield* data.read;
       return refs.map((ref) =>
