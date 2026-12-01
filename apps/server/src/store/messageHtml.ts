@@ -126,14 +126,18 @@ const LINE_BEFORE_QUOTE = /<div>([^<>]*)<\/div>(?=<blockquote type="cite")/g;
  * time, and the address in angle brackets.
  */
 const MAILBRIDGE_ATTRIBUTION =
-  /^On [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4},? (?:at )?\d{1,2}:\d{2}(?:[ \u00a0\u202f]?[AP]M)?, [^<>&]+ &lt;[^\s<>&@]+@[^\s<>&]+&gt; wrote:$/;
+  /^On [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4},? (?:at )?\d{1,2}:\d{2}(?:[ \u00a0\u202f]?[AP]M)?, [^<>]+ <[^\s<>@]+@[^\s<>]+> wrote:$/;
 const MAX_ATTRIBUTION_LENGTH = 300;
 /** The class mail clients give that line, so it folds away with the quote. */
 const ATTRIBUTION_CLASS = "moz-cite-prefix";
 
-/** Whether a line is exactly the attribution Mailbridge wrote, as replies sent before carry it. */
-function isMailbridgeAttribution(line: string): boolean {
-  return line.length <= MAX_ATTRIBUTION_LENGTH && MAILBRIDGE_ATTRIBUTION.test(line);
+/**
+ * Whether a line is exactly the attribution Mailbridge wrote, as replies sent before carry it.
+ * The line's text is compared, not its markup, so a name the composer escaped still matches.
+ */
+function isMailbridgeAttribution(markup: string): boolean {
+  if (markup.length > MAX_ATTRIBUTION_LENGTH) return false;
+  return MAILBRIDGE_ATTRIBUTION.test(decodeEntities(markup));
 }
 
 function contentIdOf(url: string): string | null {
