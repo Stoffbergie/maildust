@@ -23,4 +23,4 @@ function renderApp() {
   );
 }
 
-void fontApplied.then(renderApp);
+void fontApplied.finally(renderApp);

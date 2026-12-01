@@ -110,51 +110,90 @@ export const interfaceFontAtom = Atom.make<LoadedInterfaceFont>({
   faces: "",
 }).pipe(Atom.keepAlive);
 
-function fontById(id: unknown): InterfaceFontChoice {
-  return INTERFACE_FONTS.find((font) => font.id === id) ?? DEFAULT_FONT;
+const SYSTEM_FONT: InterfaceFontChoice = INTERFACE_FONTS.find(
+  (font) => font.id === "system",
+) as InterfaceFontChoice;
+
+function fontById(id: unknown): InterfaceFontChoice | undefined {
+  return INTERFACE_FONTS.find((font) => font.id === id);
 }
 
 function fontFace(family: string, file: string, unicodeRange: string): string {
   return `@font-face{font-family:"${family}";font-style:normal;font-weight:100 900;font-display:block;src:url(${file}) format("woff2");unicode-range:${unicodeRange}}`;
 }
 
-async function loadFont(font: InterfaceFontChoice): Promise<LoadedInterfaceFont> {
+/** A font whose faces are loaded and waiting, in a style element of their own, to be shown. */
+interface PreparedFont {
+  readonly loaded: LoadedInterfaceFont;
+  readonly style: HTMLStyleElement | null;
+}
+
+async function prepareFont(font: InterfaceFontChoice): Promise<PreparedFont> {
   const files = await font.loadFiles();
   if (font.family === null || files === null) {
-    return { id: font.id, stack: SYSTEM_STACK, faces: "" };
+    return { loaded: { id: font.id, stack: SYSTEM_STACK, faces: "" }, style: null };
   }
   const faces =
     fontFace(font.family, files.latin, LATIN_RANGE) +
     fontFace(font.family, files.latinExtended, LATIN_EXTENDED_RANGE);
-  return { id: font.id, stack: `"${font.family}", ${SYSTEM_STACK}`, faces };
+  const style = document.createElement("style");
+  style.textContent = faces;
+  document.head.append(style);
+  try {
+    const ready = await document.fonts.load(`400 14px "${font.family}"`);
+    if (ready.length === 0) throw new Error(`${font.name} did not load`);
+  } catch (error) {
+    style.remove();
+    throw error;
+  }
+  return {
+    loaded: { id: font.id, stack: `"${font.family}", ${SYSTEM_STACK}`, faces },
+    style,
+  };
 }
 
-function styleElement(): HTMLStyleElement {
-  const existing = document.getElementById(STYLE_ELEMENT_ID);
-  if (existing instanceof HTMLStyleElement) return existing;
-  const created = document.createElement("style");
-  created.id = STYLE_ELEMENT_ID;
-  document.head.append(created);
-  return created;
+let latestRequest = 0;
+
+/**
+ * Loads a font and then shows it, unless a later request was made meanwhile. The faces, the stack
+ * and, when asked, the saved choice change together, so what is on screen is always one font.
+ */
+async function showFont(font: InterfaceFontChoice, remember: boolean): Promise<void> {
+  latestRequest += 1;
+  const request = latestRequest;
+  const prepared = await prepareFont(font);
+  if (request !== latestRequest) {
+    prepared.style?.remove();
+    return;
+  }
+  document.getElementById(STYLE_ELEMENT_ID)?.remove();
+  if (prepared.style !== null) prepared.style.id = STYLE_ELEMENT_ID;
+  document.documentElement.style.setProperty("--font-sans", prepared.loaded.stack);
+  appAtomRegistry.set(interfaceFontAtom, prepared.loaded);
+  if (remember) writeUiState(STORAGE_KEY, font.id);
 }
 
-async function applyFont(font: InterfaceFontChoice): Promise<void> {
-  const loaded = await loadFont(font);
-  styleElement().textContent = loaded.faces;
-  if (font.family !== null) await document.fonts.load(`400 14px "${font.family}"`);
-  document.documentElement.style.setProperty("--font-sans", loaded.stack);
-  appAtomRegistry.set(interfaceFontAtom, loaded);
+/**
+ * Sets the interface in the font chosen on an earlier run, before the app first paints. A font
+ * that fails falls back to the default and then to the Mac's own font, so this never fails.
+ */
+export async function applySavedInterfaceFont(): Promise<void> {
+  const saved = fontById(readUiState(STORAGE_KEY));
+  const candidates = new Set([saved ?? DEFAULT_FONT, DEFAULT_FONT, SYSTEM_FONT]);
+  for (const font of candidates) {
+    try {
+      await showFont(font, false);
+      return;
+    } catch (error) {
+      console.error(`The ${font.name} font could not be loaded`, error);
+    }
+  }
 }
 
-/** Sets the interface in the font chosen on an earlier run, before the app first paints. */
-export function applySavedInterfaceFont(): Promise<void> {
-  return applyFont(fontById(readUiState(STORAGE_KEY)));
-}
-
-/** Sets the interface in another font at once and remembers it for the next launch. */
+/** Sets the interface in another font once it has loaded, and remembers it for the next launch. */
 export async function chooseInterfaceFont(id: InterfaceFontId): Promise<void> {
-  writeUiState(STORAGE_KEY, id);
-  await applyFont(fontById(id));
+  const font = fontById(id);
+  if (font !== undefined) await showFont(font, true);
 }
 
 export function interfaceFontState(id: InterfaceFontId): string | null {
