@@ -247,7 +247,7 @@ const OUTGOING_DIM_MILLIS = 150;
 /**
  * How many conversations besides the one on screen are prepared in full, so opening one shows it
  * at once: the two neighbours, then the rows on screen nearest the open one. Each costs about
- * 5 MB and loads its pictures, so the set stops at what a screen of the list holds.
+ * 7 MB and loads its pictures, so the set stops at what a screen of the list holds.
  */
 const MAX_PREPARED = 16;
 /** The neighbours are prepared straight away; every further row waits for an idle moment. */

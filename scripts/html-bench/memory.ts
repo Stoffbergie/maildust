@@ -42,7 +42,7 @@ async function measure(build: string) {
     if (target !== undefined && target !== null) {
       await page.locator(`[data-conversation-row][data-conversation-id="${target}"]`).click();
     }
-    await page.waitForTimeout(12_000);
+    await page.waitForTimeout(20_000);
     const metrics = await cdp.send("Performance.getMetrics");
     const metric = (name: string) =>
       metrics.metrics.find((entry) => entry.name === name)?.value ?? 0;
