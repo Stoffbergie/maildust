@@ -23,7 +23,11 @@ const ICON_HEADERS = {
   "content-security-policy":
     "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
 };
-const NO_ICON_HEADERS = { "cache-control": "private, max-age=3600" };
+const NO_ICON_HEADERS = {
+  "cache-control": "private, max-age=3600",
+  "access-control-allow-origin": "*",
+};
+const REFUSED_HEADERS = { "access-control-allow-origin": "*" };
 const RETRY_AFTER_SECONDS = 120;
 const TRY_LATER_HEADERS = {
   "cache-control": "no-store",
@@ -52,11 +56,11 @@ export const layer = HttpRouter.add(
     const request = yield* HttpServerRequest.HttpServerRequest;
     const url = HttpServerRequest.toURL(request);
     if (Option.isNone(url) || !hasLaunchToken(url.value, Redacted.value(config.token))) {
-      return HttpServerResponse.empty({ status: 401 });
+      return HttpServerResponse.empty({ status: 401, headers: REFUSED_HEADERS });
     }
     const address = url.value.searchParams.get(SENDER_ICON_ADDRESS_PARAM)?.trim() ?? "";
     if (!isWantedSize(url.value.searchParams.get(SENDER_ICON_SIZE_PARAM))) {
-      return HttpServerResponse.empty({ status: 400 });
+      return HttpServerResponse.empty({ status: 400, headers: REFUSED_HEADERS });
     }
     if (!ADDRESS_PATTERN.test(address)) return noIcon();
     const answer = yield* icons.iconFor(address);
