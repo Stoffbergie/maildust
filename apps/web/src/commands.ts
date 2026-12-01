@@ -60,7 +60,13 @@ import {
   toggleReadOnRows,
 } from "./state/selection";
 import { holdTypeAhead, releaseTypeAhead, takeTypeAhead } from "./state/typeAhead";
-import { openPalette, setShortcutsOpen, toggleSidebar } from "./state/ui";
+import {
+  openPalette,
+  paletteAtom,
+  setShortcutsOpen,
+  shortcutsOpenAtom,
+  toggleSidebar,
+} from "./state/ui";
 
 export type CommandGroup = "Move around" | "Conversations" | "Write" | "Go to" | "App";
 
@@ -129,7 +135,8 @@ function commandTargetKey(): string {
 /**
  * The one reply waiting for the message it answers. It belongs to the command target as it was
  * when it was asked for, and is dropped, with the text typed for it, when that target changes in
- * any way, when a composer opens by another route, or when the reader's limit passes.
+ * any way, when a composer, the command palette or the shortcuts open by another route, or when
+ * the reader's limit passes.
  */
 let pendingReply: { readonly target: string; readonly drop: () => void } | null = null;
 
@@ -177,6 +184,12 @@ export function replyToFocused(kind: ReplyKind, how: "thoughtful" | "asAsked" = 
     appAtomRegistry.subscribe(openConversationAtom, dropIfTargetChanged),
     appAtomRegistry.subscribe(openDraftIdAtom, (draftId) => {
       if (draftId !== null) drop();
+    }),
+    appAtomRegistry.subscribe(paletteAtom, (palette) => {
+      if (palette.open) drop();
+    }),
+    appAtomRegistry.subscribe(shortcutsOpenAtom, (isOpen) => {
+      if (isOpen) drop();
     }),
   );
   pendingReply = { target, drop };
