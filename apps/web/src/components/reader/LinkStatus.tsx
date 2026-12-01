@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 
 import { linkDestination } from "~/lib/linkWrappers";
+import { cn } from "~/lib/utils";
 import { hoveredLinkAtom } from "~/state/messageView";
 
 /**
@@ -21,6 +22,27 @@ function readable(href: string): string {
   }
 }
 
+/** A link's real address in the small bar the app shows for a hovered link. */
+export function LinkAddressBar({
+  href,
+  className,
+}: {
+  readonly href: string;
+  readonly className: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "pointer-events-none absolute z-10 truncate rounded-button border border-popover-border bg-popover px-2 py-1 text-label text-secondary shadow-popover",
+        className,
+      )}
+      data-link-status=""
+    >
+      {readable(href)}
+    </div>
+  );
+}
+
 /**
  * Where a hovered link in the message goes, at the bottom corner of the pane, and nothing else: the
  * destination a wrapping service carries inside the link, which is also where a click goes.
@@ -29,11 +51,9 @@ export function LinkStatus() {
   const href = useAtomValue(hoveredLinkAtom);
   if (href === null) return null;
   return (
-    <div
-      className="pointer-events-none absolute bottom-3 left-reader z-10 max-w-[min(36rem,calc(100%-88px))] truncate rounded-button border border-popover-border bg-popover px-2 py-1 text-label text-secondary shadow-popover"
-      data-link-status=""
-    >
-      {readable(href)}
-    </div>
+    <LinkAddressBar
+      href={href}
+      className="bottom-3 left-reader max-w-[min(36rem,calc(100%-88px))]"
+    />
   );
 }

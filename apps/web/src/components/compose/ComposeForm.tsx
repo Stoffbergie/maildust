@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
+import type { EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { EllipsisIcon, XIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { formatFileSize, isMac } from "~/lib/utils";
@@ -27,12 +28,14 @@ import { takeTypeAhead } from "~/state/typeAhead";
 import { fromPickerAtom, setFromPicker } from "~/state/ui";
 
 import { FileTypeIcon } from "../reader/Attachments";
+import { LinkAddressBar } from "../reader/LinkStatus";
 import { HtmlFrame } from "../reader/MessageBody";
 import { AddressField } from "./AddressField";
 import { ComposerToolbar } from "./ComposerToolbar";
 import { DragSelectionPastEdge, pressBesideText } from "./dragSelectionPastEdge";
 import { FieldRow } from "./FieldRow";
 import { FromField } from "./FromField";
+import { LinkCard } from "./LinkCard";
 import { SignaturePreview } from "./SignaturePreview";
 import { pasteInSurroundingStyle } from "./smartPaste";
 import { UsualCompanions } from "./UsualCompanions";
@@ -82,6 +85,29 @@ function isSenderShortcut(event: React.KeyboardEvent) {
 function isLinkShortcut(event: KeyboardEvent) {
   const mod = isMac ? event.metaKey : event.ctrlKey;
   return mod && !event.shiftKey && event.key.toLowerCase() === "k";
+}
+
+interface LinkCardRequest {
+  readonly serial: number;
+  readonly focusAddress: boolean;
+}
+
+let linkCardSerial = 0;
+
+function openLinkCard(focusAddress: boolean): LinkCardRequest {
+  linkCardSerial += 1;
+  return { serial: linkCardSerial, focusAddress };
+}
+
+function isInLink(state: EditorState, position: number): boolean {
+  const linkType = state.schema.marks.link;
+  if (linkType === undefined) return false;
+  return linkType.isInSet(state.doc.resolve(position).marks()) !== undefined;
+}
+
+function linkUnder(target: EventTarget): string | null {
+  if (!(target instanceof Element)) return null;
+  return target.closest("a[href]")?.getAttribute("href") ?? null;
 }
 
 function quotedWords(kind: ComposeDraft["kind"], author: string, partial: boolean): string {
@@ -185,7 +211,8 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
   const [dragging, setDragging] = useState(false);
   const [showCc, setShowCc] = useState(draft.cc.length > 0 || draft.showCcBcc);
   const [showBcc, setShowBcc] = useState(draft.bcc.length > 0);
-  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkCard, setLinkCard] = useState<LinkCardRequest | null>(null);
+  const [hoveredLink, setHoveredLink] = useState<string | null>(null);
   const [concerns, setConcerns] = useState<ShownConcerns | null>(null);
   const [altHeld, setAltHeld] = useState(false);
   const toInput = useRef<HTMLInputElement>(null);
@@ -197,6 +224,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
   const focusRequest = useAtomValue(composerFocusAtom);
   const pickerOpen = useAtomValue(fromPickerAtom) === draft.id;
   const draftId = draft.id;
+  const closeLinkCard = useCallback(() => setLinkCard(null), []);
 
   async function send(options: { readonly archive: boolean } = { archive: false }) {
     setAttempted(true);
@@ -253,9 +281,15 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           }
           if (isLinkShortcut(event)) {
             event.preventDefault();
-            setLinkOpen(true);
+            setLinkCard(openLinkCard(true));
             return true;
           }
+          return false;
+        },
+        handleClick: (view, position, event) => {
+          const plainClick = event.button === 0 && !event.shiftKey && !event.metaKey;
+          if (!plainClick || !isInLink(view.state, position)) return false;
+          window.setTimeout(() => setLinkCard(openLinkCard(false)));
           return false;
         },
       },
@@ -399,30 +433,47 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           className="h-8 min-w-0 flex-1 select-text bg-transparent font-medium text-fg outline-none"
         />
       </FieldRow>
-      <div className="min-h-0 flex-1 overflow-y-auto" data-compose-body="">
-        <div
-          className="flex min-h-editor cursor-text flex-col gap-4 px-5 pt-5.5 pb-7"
-          onMouseDown={(event) => {
-            if (editor === null || event.button !== 0) return;
-            if (event.target !== event.currentTarget) return;
-            event.preventDefault();
-            pressBesideText(editor.view, event.nativeEvent);
-          }}
-        >
-          <EditorContent editor={editor} />
-          <SignaturePreview accountId={draft.accountId} />
-          <QuotedFold draft={draft} />
-          <ComposeAttachments draft={draft} />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 overflow-y-auto" data-compose-body="">
+          <div
+            className="flex min-h-editor cursor-text flex-col gap-4 px-5 pt-5.5 pb-7"
+            onMouseDown={(event) => {
+              if (editor === null || event.button !== 0) return;
+              if (event.target !== event.currentTarget) return;
+              event.preventDefault();
+              pressBesideText(editor.view, event.nativeEvent);
+            }}
+          >
+            <EditorContent
+              editor={editor}
+              onMouseOver={(event) => setHoveredLink(linkUnder(event.target))}
+              onMouseLeave={() => setHoveredLink(null)}
+            />
+            <SignaturePreview accountId={draft.accountId} />
+            <QuotedFold draft={draft} />
+            <ComposeAttachments draft={draft} />
+          </div>
         </div>
+        {hoveredLink === null || linkCard !== null ? null : (
+          <LinkAddressBar href={hoveredLink} className="bottom-3 left-5 max-w-[calc(100%-40px)]" />
+        )}
       </div>
+      {editor === null || linkCard === null ? null : (
+        <LinkCard
+          key={linkCard.serial}
+          editor={editor}
+          focusAddress={linkCard.focusAddress}
+          onClose={closeLinkCard}
+        />
+      )}
       {shownConcerns === null ? null : <ConcernsStrip concerns={shownConcerns} />}
       {editor === null ? null : (
         <ComposerToolbar
           draft={draft}
           editor={editor}
           attempted={attempted}
-          linkOpen={linkOpen}
-          onLinkOpenChange={setLinkOpen}
+          linkOpen={linkCard !== null}
+          onLinkOpenChange={(open) => setLinkCard(open ? openLinkCard(true) : null)}
           onSend={send}
           sendLabel={sendLabelFor(shownConcerns !== null, altHeld && answersConversation)}
         />

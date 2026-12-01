@@ -1,4 +1,3 @@
-import { Popover } from "@base-ui/react/popover";
 import { type Editor, useEditorState } from "@tiptap/react";
 import {
   BoldIcon,
@@ -11,7 +10,7 @@ import {
   Trash2Icon,
   UnderlineIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 
 import {
   type ComposeDraft,
@@ -27,95 +26,6 @@ import { ICON } from "../ui/icons";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
-
-function LinkPopover({
-  editor,
-  open,
-  onOpenChange,
-  active,
-}: {
-  readonly editor: Editor;
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly active: boolean;
-}) {
-  const anchor = useRef<HTMLSpanElement>(null);
-  const [href, setHref] = useState("");
-
-  function apply() {
-    const trimmed = href.trim();
-    const chain = editor.chain().focus().extendMarkRange("link");
-    if (trimmed === "") {
-      chain.unsetLink().run();
-    } else if (editor.state.selection.empty && !editor.isActive("link")) {
-      chain
-        .insertContent({
-          type: "text",
-          text: trimmed,
-          marks: [{ type: "link", attrs: { href: trimmed } }],
-        })
-        .run();
-    } else {
-      chain.setLink({ href: trimmed }).run();
-    }
-    onOpenChange(false);
-  }
-
-  return (
-    <Popover.Root
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setHref((editor.getAttributes("link").href as string | undefined) ?? "");
-        onOpenChange(next);
-        if (!next) editor.commands.focus();
-      }}
-    >
-      <span ref={anchor} className="flex">
-        <IconButton
-          label="Link"
-          tooltipSide="top"
-          active={active}
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => {
-            setHref((editor.getAttributes("link").href as string | undefined) ?? "");
-            onOpenChange(!open);
-          }}
-        >
-          <LinkIcon {...ICON} />
-        </IconButton>
-      </span>
-      <Popover.Portal>
-        <Popover.Positioner
-          anchor={anchor}
-          side="top"
-          align="start"
-          sideOffset={8}
-          className="z-[130]"
-        >
-          <Popover.Popup
-            className="app-no-drag w-80 rounded-popover border border-popover-border bg-popover p-1 shadow-popover outline-none transition-opacity duration-100 data-ending-style:opacity-0 data-starting-style:opacity-0"
-            finalFocus={false}
-          >
-            <input
-              autoFocus
-              value={href}
-              aria-label="Link address"
-              placeholder="Paste or type a link"
-              onChange={(event) => setHref(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  apply();
-                }
-              }}
-              className="h-option w-full select-text rounded-button bg-transparent px-3 text-fg outline-none"
-            />
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-}
 
 /**
  * Attaching: files from the Mac, and on the desktop the newest screenshot or download in one step.
@@ -229,12 +139,15 @@ export function ComposerToolbar({
       >
         <UnderlineIcon {...ICON} />
       </IconButton>
-      <LinkPopover
-        editor={editor}
-        open={linkOpen}
-        onOpenChange={onLinkOpenChange}
-        active={formats.link}
-      />
+      <IconButton
+        label="Link"
+        tooltipSide="top"
+        active={formats.link || linkOpen}
+        onPointerDown={keepFocus}
+        onClick={() => onLinkOpenChange(!linkOpen)}
+      >
+        <LinkIcon {...ICON} />
+      </IconButton>
       <IconButton
         label="Bulleted list"
         tooltipSide="top"
