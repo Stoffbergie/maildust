@@ -11,6 +11,7 @@ import { type QuoteSelection, selectedQuote } from "./components/reader/quoteSel
 import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { undoLastAction } from "./state/actions";
+import { showAppleMail } from "./state/engine";
 import { startNewMessage, startReply } from "./state/compose";
 import { visibleMailboxesAtom } from "./state/mail";
 import { findMailboxByRole } from "./state/mailData";
@@ -475,6 +476,13 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     available: hasDesktopSettings,
     state: loginState,
     run: () => void toggleLaunchAtLogin(),
+  },
+  {
+    id: "show-apple-mail",
+    title: "Show Apple Mail",
+    group: "App",
+    keys: [],
+    run: () => void showAppleMail(),
   },
   {
     id: "palette",

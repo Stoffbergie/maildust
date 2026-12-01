@@ -45,6 +45,19 @@ export function keepMailInvisibleScript(): MailScript {
   return { name: "keepMailInvisible", source, intent: { _tag: "keepMailInvisible" } };
 }
 
+/**
+ * Counts the messages open for writing in Mail, which its dictionary calls outgoing messages, to
+ * tell whether quitting Mail could lose a message being written. Reads only; shows nothing. Not
+ * yet run against Mail.
+ */
+export function countOpenComposeScript(): MailScript {
+  return {
+    name: "countOpenCompose",
+    source: 'tell application "Mail" to return (count of outgoing messages) as text',
+    intent: { _tag: "countOpenCompose" },
+  };
+}
+
 function recipientLines(kind: "to" | "cc" | "bcc", addresses: ReadonlyArray<string>) {
   return addresses.map(
     (address) =>

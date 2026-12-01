@@ -56,6 +56,7 @@ export const MAIL_METHODS = {
   engineGetStatus: "engine.getStatus",
   engineSubscribeStatus: "engine.subscribeStatus",
   engineStartMail: "engine.startMail",
+  engineShowMail: "engine.showMail",
   accountsList: "accounts.list",
   mailboxesList: "mailboxes.list",
   messagesList: "messages.list",
@@ -93,8 +94,18 @@ export const EngineSubscribeStatusRpc = Rpc.make(MAIL_METHODS.engineSubscribeSta
   stream: true,
 });
 
-/** Starts Mail hidden and in the background when it is not running. Never shows or activates it. */
+/**
+ * Starts Mail in the background with no Dock icon when it is not running, or moves a running Mail
+ * out of the Dock when nobody is using it. Never shows or activates it.
+ */
 export const EngineStartMailRpc = Rpc.make(MAIL_METHODS.engineStartMail, {
+  payload: Schema.Struct({}),
+  success: EngineStatus,
+  error: MailControllerUnavailableError,
+});
+
+/** Brings Mail back as a normal app, in front, with its Dock icon and window. */
+export const EngineShowMailRpc = Rpc.make(MAIL_METHODS.engineShowMail, {
   payload: Schema.Struct({}),
   success: EngineStatus,
   error: MailControllerUnavailableError,
@@ -298,6 +309,7 @@ export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
   EngineStartMailRpc,
+  EngineShowMailRpc,
   AccountsListRpc,
   MailboxesListRpc,
   MessagesListRpc,

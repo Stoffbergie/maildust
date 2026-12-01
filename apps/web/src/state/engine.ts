@@ -30,3 +30,17 @@ export async function startMail(): Promise<void> {
     tone: "error",
   });
 }
+
+/** Brings Apple Mail back as a normal app, in front, with its Dock icon and window. */
+export async function showAppleMail(): Promise<void> {
+  const exit = await runMail(
+    MailClient.MailClient.use((client) => client[MAIL_METHODS.engineShowMail]({})),
+  );
+  if (Exit.isSuccess(exit)) return;
+  const error = failureOf(exit);
+  showToast({
+    title: "Couldn't show Apple Mail",
+    description: isControllerUnavailable(error) ? error.message : "Try again in a moment.",
+    tone: "error",
+  });
+}
