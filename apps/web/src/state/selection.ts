@@ -356,21 +356,22 @@ export function finishSearch() {
 
 /**
  * Keeps a conversation open: whenever the list on screen is not a search and the open
- * conversation came from another list, the list's own conversation opens as soon as it has one,
- * and an empty list leaves the message pane empty.
+ * conversation came from another list, the list's own conversation opens as soon as it has one.
+ * A list that empties, here or because its mail was settled elsewhere, leaves the pane empty.
  */
 export function startKeepingConversationOpen(): () => void {
   const run = () => {
     if (isSearching(appAtomRegistry.get(searchAtom))) return;
     const resolved = readResolved();
     const open = appAtomRegistry.get(openConversationAtom);
-    if (open !== null && open.listKey === resolved.listKey) return;
-    if (resolved.focus !== null) {
-      openConversation(resolved.focus, "app");
+    const list = appAtomRegistry.get(visibleListFamily(resolved.listKey));
+    const listIsEmpty = list.status === "ready" && list.rows.length === 0;
+    if (listIsEmpty) {
+      if (open !== null) closeConversation();
       return;
     }
-    const list = appAtomRegistry.get(visibleListFamily(resolved.listKey));
-    if (list.status === "ready" && list.rows.length === 0 && open !== null) closeConversation();
+    if (open !== null && open.listKey === resolved.listKey) return;
+    if (resolved.focus !== null) openConversation(resolved.focus, "app");
   };
   const check = () => queueMicrotask(run);
   const unsubscribe = appAtomRegistry.subscribe(resolvedSelectionAtom, check);

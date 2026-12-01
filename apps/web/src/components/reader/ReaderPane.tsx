@@ -484,7 +484,11 @@ export function ReaderPane() {
       className="reader-ground relative flex h-full min-w-0 flex-1 flex-col"
       data-reader={empty ? "empty" : "open"}
     >
-      <Actions row={showing} settling={handingOff} />
+      {empty ? (
+        <div className="app-drag h-topline shrink-0" data-reader-actions="" />
+      ) : (
+        <Actions row={showing} settling={handingOff} />
+      )}
       <div className="relative min-h-0 flex-1">
         {empty ? (
           <div className="px-reader pt-2.5">
