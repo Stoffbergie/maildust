@@ -216,7 +216,9 @@ export const ALLOWED_ATTRIBUTES: Record<string, Array<string>> = {
  * content id are inlined from the message itself. The document's title is not shown, and its
  * body becomes a block that keeps the page's own colours.
  */
-export function sanitizeMessageHtml(html: string, options: SanitizeOptions): string {
+export function sanitizeMessageHtml(html: string, options: SanitizeOptions): string | null {
+  const repaired = repairedHtml(html);
+  if (repaired === null) return null;
   const { inlineImages } = options;
   const cleanStyle = (attributes: sanitizeHtml.Attributes) => {
     const { style, background, ...rest } = attributes;
@@ -227,7 +229,7 @@ export function sanitizeMessageHtml(html: string, options: SanitizeOptions): str
     if (backgroundSource !== null) cleaned.background = backgroundSource;
     return cleaned;
   };
-  const sanitized = sanitizeHtml(repairedHtml(html), {
+  const sanitized = sanitizeHtml(repaired, {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: ALLOWED_ATTRIBUTES,
     allowedSchemes: ["http", "https", "mailto", "tel"],
