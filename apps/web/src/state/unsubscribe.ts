@@ -192,7 +192,7 @@ export async function unsubscribeAndSettle(question: UnsubscribeQuestion) {
   for (const conversationId of conversationsEmptiedBy(new Set(others.map((ref) => ref.id)))) {
     leaving.add(conversationId);
   }
-  stepPastRows(leaving);
+  stepPastRows(leaving, "user", row.conversationId);
   const settling = Promise.all([
     actOnMessages({ _tag: "archive" }, conversation, {
       scopeKey: question.scopeKey,

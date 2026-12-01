@@ -192,7 +192,7 @@ export async function deleteAndBlock(question: DeleteQuestion) {
   for (const conversationId of conversationsEmptiedBy(new Set(others.map((ref) => ref.id)))) {
     leaving.add(conversationId);
   }
-  stepPastRows(leaving);
+  stepPastRows(leaving, "user", question.rows.at(-1)?.conversationId ?? null);
   const [trashBack, settleBack] = await Promise.all([
     actOnMessages({ _tag: "trash" }, trashed, { scopeKey: question.scopeKey, collectUndo: true }),
     actOnMessages({ _tag: "archive" }, others, { collectUndo: true }),
