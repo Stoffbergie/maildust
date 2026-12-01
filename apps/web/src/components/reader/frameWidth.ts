@@ -5,8 +5,7 @@ export const CONTAIN_WIDE_CLASS = "contain-wide";
 
 /** The rules a frame's own style sheet gets, which apply once the root has the class above. */
 export const CONTAIN_WIDE_RULES = [
-  `html.${CONTAIN_WIDE_CLASS} body *{overflow-wrap:anywhere;white-space:normal!important;max-width:100%!important;min-width:0!important}`,
-  `html.${CONTAIN_WIDE_CLASS} pre,html.${CONTAIN_WIDE_CLASS} pre *{white-space:pre-wrap!important}`,
+  `html.${CONTAIN_WIDE_CLASS} body *{overflow-wrap:anywhere;text-wrap-mode:wrap!important;max-width:100%!important;min-width:0!important}`,
   `html.${CONTAIN_WIDE_CLASS} table{table-layout:auto!important;width:auto!important}`,
   `html.${CONTAIN_WIDE_CLASS} td,html.${CONTAIN_WIDE_CLASS} th{width:auto!important}`,
 ].join("\n");
@@ -18,12 +17,19 @@ function isTooWide(root: HTMLElement): boolean {
 /**
  * Fits a frame's message to the frame's width, so it is never cut off and never scrolls sideways.
  * Mail set in the app's type wraps first: long strings, lines kept from wrapping and wide tables
- * give way. What is still wider, as a design laid out for a wider page is, is scaled down whole,
- * as Apple Mail does; below half size its wide parts wrap first, and it is then scaled to fit
- * whatever that leaves. Called before the message is shown; returns the scale used.
+ * give way, while the sender's own line breaks stay. What is still wider, as a design laid out
+ * for a wider page is, is scaled down whole, as Apple Mail does; below half size, or when scaling
+ * cannot make it fit because its width follows the frame's, its wide parts wrap first, and it is
+ * then scaled to fit whatever that leaves. Called before the message is shown; returns the scale,
+ * which it also leaves on the root as `data-scale`.
  */
 export function fitToWidth(document: Document, wrapsFirst: boolean): number {
-  const root = document.documentElement;
+  const scale = fittedScale(document.documentElement, wrapsFirst);
+  document.documentElement.dataset.scale = String(scale);
+  return scale;
+}
+
+function fittedScale(root: HTMLElement, wrapsFirst: boolean): number {
   root.style.removeProperty("zoom");
   root.classList.remove(CONTAIN_WIDE_CLASS);
   if (!isTooWide(root)) return 1;
@@ -31,13 +37,20 @@ export function fitToWidth(document: Document, wrapsFirst: boolean): number {
     root.classList.add(CONTAIN_WIDE_CLASS);
     if (!isTooWide(root)) return 1;
   }
-  let scale = root.clientWidth / root.scrollWidth;
-  if (scale < MIN_SCALE && !wrapsFirst) {
+  const contain = (): number | null => {
+    root.style.removeProperty("zoom");
     root.classList.add(CONTAIN_WIDE_CLASS);
-    if (!isTooWide(root)) return 1;
-    scale = root.clientWidth / root.scrollWidth;
-  }
-  const rounded = Math.floor(scale * 1000) / 1000;
-  root.style.setProperty("zoom", String(rounded));
-  return rounded;
+    return isTooWide(root) ? null : 1;
+  };
+  if (root.clientWidth / root.scrollWidth < MIN_SCALE && !wrapsFirst && contain() === 1) return 1;
+  const scaled = zoomToFit(root);
+  if (!isTooWide(root) || root.classList.contains(CONTAIN_WIDE_CLASS)) return scaled;
+  return contain() ?? zoomToFit(root);
+}
+
+/** Scales the root so its content fits its width, as far as scaling can do that. */
+function zoomToFit(root: HTMLElement): number {
+  const scale = Math.floor((root.clientWidth / root.scrollWidth) * 1000) / 1000;
+  root.style.setProperty("zoom", String(scale));
+  return scale;
 }
