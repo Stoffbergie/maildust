@@ -1,6 +1,6 @@
 import type { ConversationSummary, MessageDetail } from "@mailbridge/contracts";
 import * as Effect from "effect/Effect";
-import { AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { conversationFamily, detailAtomFor, newestMessage } from "./reader";
@@ -126,8 +126,27 @@ function warmAroundFocus() {
   for (const row of rows.slice(start, end)) warmConversation(row);
 }
 
+/** The conversations whose rows are on screen in the list now, top first. */
+export const rowsInViewAtom = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive);
+
+function noteRowsInView() {
+  const pane = document.querySelector("[data-list-pane]")?.getBoundingClientRect();
+  if (pane === undefined) return;
+  const inView: Array<string> = [];
+  for (const element of document.querySelectorAll("[data-list-pane] [data-conversation-row]")) {
+    const box = element.getBoundingClientRect();
+    const id = element.getAttribute("data-conversation-id");
+    if (id !== null && box.bottom > pane.top && box.top < pane.bottom) inView.push(id);
+  }
+  const current = appAtomRegistry.get(rowsInViewAtom);
+  const unchanged =
+    current.length === inView.length && current.every((id, index) => id === inView[index]);
+  if (!unchanged) appAtomRegistry.set(rowsInViewAtom, inView);
+}
+
 /** The list's rows on screen and just beyond it: the ones its virtual list has drawn, top first. */
 function warmDrawnRows() {
+  noteRowsInView();
   const { rows } = appAtomRegistry.get(resolvedSelectionAtom);
   const byId = new Map<string, ConversationSummary>(rows.map((row) => [row.conversationId, row]));
   for (const element of document.querySelectorAll("[data-list-pane] [data-conversation-row]")) {
@@ -168,8 +187,19 @@ export function startWarming(): () => void {
     });
   });
   drawnChanged.observe(document.body, { subtree: true, childList: true });
+  let scrollPending = false;
+  const onScroll = () => {
+    if (scrollPending) return;
+    scrollPending = true;
+    whenIdle(() => {
+      scrollPending = false;
+      warmDrawnRows();
+    });
+  };
+  window.addEventListener("scroll", onScroll, true);
   return () => {
     window.removeEventListener("pointerdown", onPointerDown, true);
+    window.removeEventListener("scroll", onScroll, true);
     stopWatching();
     drawnChanged.disconnect();
   };

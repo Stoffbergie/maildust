@@ -6,6 +6,8 @@ export interface ProbeResult {
   readonly messageId: string | null;
   readonly look: string | null;
   readonly bodyKind: string | null;
+  /** Whether the conversation was prepared out of sight when it was asked for. */
+  readonly preparedAtAsk?: string;
   readonly threadSize: number;
   readonly newestOnTop: boolean;
   readonly pendingAtVisible: {
@@ -44,6 +46,7 @@ export function installProbe() {
     messageId: string | null;
     look: string | null;
     bodyKind: string | null;
+    preparedAtAsk: string;
     threadSize: number;
     newestOnTop: boolean;
     pendingAtVisible: {
@@ -224,6 +227,15 @@ export function installProbe() {
   const bench = {
     arm(conversationId: string) {
       for (const cleanup of holder.armed?.cleanups ?? []) cleanup();
+      const preparedLayer = document
+        .querySelector(`[data-reader-scroll] [data-conversation="${CSS.escape(conversationId)}"]`)
+        ?.closest("[data-reader-scroll]");
+      const preparedAtAsk =
+        preparedLayer === null || preparedLayer === undefined
+          ? "none"
+          : preparedLayer.hasAttribute("data-settled")
+            ? "settled"
+            : "preparing";
       holder.armed = {
         conversationId,
         askAt: null,
@@ -231,6 +243,7 @@ export function installProbe() {
         messageId: null,
         look: null,
         bodyKind: null,
+        preparedAtAsk,
         threadSize: 0,
         newestOnTop: true,
         pendingAtVisible: { images: 0, imagesInView: 0, fonts: [], stylesheets: 0 },

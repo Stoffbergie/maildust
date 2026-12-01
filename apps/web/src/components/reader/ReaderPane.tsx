@@ -11,7 +11,7 @@ import {
   ReplyIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { commandById, replyToFocused } from "~/commands";
 import { displayName } from "~/lib/addresses";
@@ -20,6 +20,7 @@ import { cn } from "~/lib/utils";
 import { openMessageShownAsSent, plainReadingAtom, switchedLookAtom } from "~/state/messageView";
 import { openLatestDetailAtom } from "~/state/openMessage";
 import { visibleListFamily } from "~/state/lists";
+import { rowsInViewAtom } from "~/state/warming";
 import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
 import { conversationReadyAtom } from "~/state/reader";
 import {
@@ -244,11 +245,11 @@ function EmptyPlace({ listKey }: { readonly listKey: ListKey }) {
 const OUTGOING_DIM_MILLIS = 150;
 /** The keyboard's neighbours of the open conversation, prepared in full before they are asked for. */
 /**
- * The rows around the open one, nearest first, that are prepared in full so opening one shows it
- * at once: the two neighbours, then the rest of the screen. Each is added only once every nearer
- * one has settled, so they are prepared one at a time.
+ * How many conversations besides the one on screen are prepared in full, so opening one shows it
+ * at once: the two neighbours, then the rows on screen nearest the open one. Each costs about
+ * 5 MB and loads its pictures, so the set stops at what a screen of the list holds.
  */
-const PREPARED_OFFSETS = [1, -1, 2, -2, 3, 4, -3, 5, 6, -4, 7, 8];
+const MAX_PREPARED = 16;
 
 /** What a conversation in the pane is doing: being prepared, on screen, or on its way out. */
 type LayerRole = "staged" | "shown" | "outgoing" | "fading";
@@ -260,7 +261,7 @@ type LayerRole = "staged" | "shown" | "outgoing" | "fading";
  * when its data is being fetched again, or when it leaves the pane.
  * A conversation shown before it settled, because the limit passed, is drawn as far as it got.
  */
-function ConversationLayer({
+const ConversationLayer = memo(function ConversationLayer({
   row,
   role,
   onSettledChange,
@@ -346,7 +347,7 @@ function ConversationLayer({
       ) : null}
     </div>
   );
-}
+});
 
 /** The conversations to keep mounted, in the order they were first mounted, so none is moved. */
 function nextLayerIds(
@@ -361,17 +362,31 @@ function nextLayerIds(
   return unchanged ? current : next;
 }
 
+/**
+ * The conversations to prepare around the open one, nearest first: its two neighbours, then the
+ * rows on screen. Each is added only once every nearer one has settled, one at a time.
+ */
 function preparedAround(
   rows: ReadonlyArray<ConversationSummary>,
   row: ConversationSummary,
   settledIds: ReadonlySet<ConversationId>,
+  inView: ReadonlyArray<string>,
 ): ReadonlyArray<ConversationSummary> {
   const index = rows.findIndex((candidate) => candidate.conversationId === row.conversationId);
   if (index === -1) return [];
+  const distance = (candidate: number) => Math.abs(candidate - index);
+  const onScreen = rows
+    .map((candidate, at) => ({ candidate, at }))
+    .filter(({ candidate, at }) => at !== index && inView.includes(candidate.conversationId))
+    .toSorted((left, right) => distance(left.at) - distance(right.at))
+    .map(({ candidate }) => candidate);
+  const neighbours = [rows[index + 1], rows[index - 1]].filter((near) => near !== undefined);
+  const ordered = [
+    ...neighbours,
+    ...onScreen.filter((candidate) => !neighbours.includes(candidate)),
+  ];
   const prepared: Array<ConversationSummary> = [];
-  for (const offset of PREPARED_OFFSETS) {
-    const near = rows[index + offset];
-    if (near === undefined) continue;
+  for (const near of ordered.slice(0, MAX_PREPARED)) {
     prepared.push(near);
     if (!settledIds.has(near.conversationId)) break;
   }
@@ -392,6 +407,7 @@ export function ReaderPane() {
   const listKey = useAtomValue(currentListKeyAtom);
   const list = useAtomValue(visibleListFamily(listKey));
   const rows = useAtomValue(resolvedSelectionAtom).rows;
+  const rowsInView = useAtomValue(rowsInViewAtom);
   const ready = useAtomValue(conversationReadyAtom(requested));
   const [shown, setShown] = useState<ConversationSummary | null>(null);
   const [settledIds, setSettledIds] = useState<ReadonlySet<ConversationId>>(new Set());
@@ -426,7 +442,9 @@ export function ReaderPane() {
   const isShownRequested = showing !== null && showing.conversationId === requestedId;
   const shownIsDone = isShownRequested && (settledIds.has(showing.conversationId) || isOverdue);
   const neighbours =
-    requested !== null && shownIsDone ? preparedAround(rows, requested, settledIds) : [];
+    requested !== null && shownIsDone
+      ? preparedAround(rows, requested, settledIds, rowsInView)
+      : [];
   const wanted = [showing, requested, ...neighbours].filter((row) => row !== null);
   const nextIds = nextLayerIds(
     layerIds,
