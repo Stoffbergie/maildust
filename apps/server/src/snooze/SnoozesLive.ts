@@ -1,6 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   MAX_SNOOZE_KEYS,
+  SnoozeRefusedError,
+  type ConversationSummary,
   type MailChange,
   type MessageKey,
   type SnoozeInput,
@@ -19,6 +21,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import * as MailStore from "../store/MailStore.ts";
 import * as MailStoreWatcher from "../store/MailStoreWatcher.ts";
 import { resolveEntries } from "./snoozeRows.ts";
 import {
@@ -34,6 +37,9 @@ const MAX_ENTRIES = 5_000;
 /** The longest the waker sleeps before looking at the clock again, so a Mac asleep past a time wakes it soon after. */
 const LONGEST_SLEEP_MILLIS = 15_000;
 const RETURNED_KEPT_MILLIS = 30 * 24 * 3_600_000;
+/** A wake check that could not read the store or save is tried again after this, doubling to a minute. */
+const FIRST_RETRY_MILLIS = 1_000;
+const LONGEST_RETRY_MILLIS = 60_000;
 const UNIFIED_INBOX = { _tag: "unifiedInbox" } as const;
 
 const BookFile = Schema.Struct({ entries: Schema.Array(SnoozeEntrySchema) });
@@ -53,19 +59,23 @@ function keysOf(targets: ReadonlyArray<SnoozeTarget>): ReadonlySet<MessageKey> {
   return new Set(targets.flatMap((target) => target.keys));
 }
 
-/** What a command makes of the book, at `nowMillis`. */
+/**
+ * What a command makes of the book, at `nowMillis`. A snoozed target keeps `recordedKeys`: its
+ * inbox messages' keys at the moment it was snoozed.
+ */
 function applyCommand(
   entries: ReadonlyArray<SnoozeEntry>,
   input: SnoozeInput,
   nowMillis: number,
+  recordedKeys: ReadonlyArray<ReadonlyArray<MessageKey>>,
 ): ReadonlyArray<SnoozeEntry> {
   const touched = keysOf(input.targets);
   const command = input.command;
   switch (command._tag) {
     case "snooze": {
       const kept = entries.filter((entry) => !overlaps(entry, touched));
-      const added = input.targets.map((target): SnoozeEntry => ({
-        keys: [...new Set(target.keys)].slice(0, MAX_SNOOZE_KEYS),
+      const added = input.targets.map((target, index): SnoozeEntry => ({
+        keys: [...new Set(recordedKeys[index] ?? target.keys)].slice(0, MAX_SNOOZE_KEYS),
         conversationId: target.conversationId,
         state: "snoozed",
         wakeAt: command.wakeAt,
@@ -86,6 +96,13 @@ function applyCommand(
   }
 }
 
+/** How long to wait after the given number of failed wake checks in a row. */
+function retryDelay(failures: number): number {
+  return Math.min(LONGEST_RETRY_MILLIS, FIRST_RETRY_MILLIS * 2 ** Math.max(0, failures - 1));
+}
+
+const NOT_SAVED = new SnoozeRefusedError({ reason: "notSaved" });
+
 function needsReconcile(change: MailChange): boolean {
   if (change._tag === "resync") return true;
   if (change._tag !== "changed") return false;
@@ -96,39 +113,92 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const watcher = yield* MailStoreWatcher.MailStoreWatcher;
+  const store = yield* MailStore.MailStore;
   const home = yield* Config.String("HOME");
   const directory = `${home}/Library/Application Support/Mailbridge`;
   const fileName = config.adapters.store === "fake" ? SAMPLE_FILE_NAME : REAL_FILE_NAME;
   const path = `${directory}/${fileName}`;
 
-  const loaded = yield* fileSystem.readFileString(path).pipe(
-    Effect.flatMap((text) => decodeBook(text)),
-    Effect.map((file) => file.entries),
-    Effect.orElseSucceed((): ReadonlyArray<SnoozeEntry> => []),
-  );
+  const exists = yield* fileSystem.exists(path).pipe(Effect.orElseSucceed(() => false));
+  const read = exists
+    ? yield* fileSystem.readFileString(path).pipe(
+        Effect.flatMap((text) => decodeBook(text)),
+        Effect.map((file) => file.entries),
+        Effect.result,
+      )
+    : null;
+  let loaded: ReadonlyArray<SnoozeEntry> = [];
+  let writable = true;
+  if (read !== null && read._tag === "Success") loaded = read.success;
+  if (read !== null && read._tag === "Failure") {
+    const setAside = `${path}.unreadable-${yield* Clock.currentTimeMillis}`;
+    const moved = yield* fileSystem.rename(path, setAside).pipe(Effect.result);
+    if (moved._tag === "Success") {
+      yield* Effect.logWarning(
+        `The snooze book could not be read; it was set aside as ${setAside}.`,
+      );
+    } else {
+      writable = false;
+      yield* Effect.logError(
+        "The snooze book could not be read or set aside; snoozes will not be saved over it.",
+      );
+    }
+  }
   const book = yield* Ref.make<ReadonlyArray<SnoozeEntry>>(loaded);
   const changes = yield* Semaphore.make(1);
   const rescheduled = yield* Queue.sliding<void>(1);
 
-  const save = Effect.gen(function* () {
-    const text = yield* encodeBook({ entries: yield* Ref.get(book) });
-    yield* fileSystem.makeDirectory(directory, { recursive: true });
-    const temporary = `${path}.tmp`;
-    yield* fileSystem.writeFileString(temporary, text);
-    yield* fileSystem.rename(temporary, path);
-  }).pipe(Effect.catch(() => Effect.logWarning("The snooze book could not be saved.")));
+  const save = Effect.fn("Snoozes.save")(function* (entries: ReadonlyArray<SnoozeEntry>) {
+    if (!writable) return yield* NOT_SAVED;
+    yield* Effect.gen(function* () {
+      const text = yield* encodeBook({ entries });
+      yield* fileSystem.makeDirectory(directory, { recursive: true });
+      const temporary = `${path}.tmp`;
+      yield* fileSystem.writeFileString(temporary, text);
+      yield* fileSystem.rename(temporary, path);
+    }).pipe(
+      Effect.tapError(() => Effect.logWarning("The snooze book could not be saved.")),
+      Effect.mapError(() => NOT_SAVED),
+    );
+  });
 
-  /** Replaces the book, saves it and tells clients, when anything changed. */
+  /** Saves the next book, then puts it in place and tells clients; nothing changes when saving fails. */
   const commit = Effect.fn("Snoozes.commit")(function* (
     next: ReadonlyArray<SnoozeEntry>,
     touchedKeys: ReadonlyArray<MessageKey>,
   ) {
-    const previous = yield* Ref.get(book);
-    if (previous === next) return;
+    yield* save(next);
     yield* Ref.set(book, next);
-    yield* save;
     yield* watcher.announce([...new Set(touchedKeys)]);
     yield* Queue.offer(rescheduled, undefined);
+  });
+
+  /** Each target's inbox messages' keys now, newest first, or a refusal when one is in no inbox. */
+  const inboxKeysOf = Effect.fn("Snoozes.inboxKeysOf")(function* (
+    targets: ReadonlyArray<SnoozeTarget>,
+  ) {
+    const groups = yield* store.conversationIdsForKeys(targets.map((target) => target.keys));
+    const rows = yield* store.conversationsByIds(UNIFIED_INBOX, [...new Set(groups.flat())]).pipe(
+      Effect.catchTags({
+        AccountNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationSummary>>([]),
+        MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationSummary>>([]),
+        InvalidCursorError: () => Effect.succeed<ReadonlyArray<ConversationSummary>>([]),
+      }),
+    );
+    const byId = new Map(rows.map((row) => [row.conversationId, row]));
+    const recorded: Array<ReadonlyArray<MessageKey>> = [];
+    for (const [index, target] of targets.entries()) {
+      const found = (groups[index] ?? []).flatMap((conversationId) => {
+        const row = byId.get(conversationId);
+        return row === undefined ? [] : [row];
+      });
+      if (found.length === 0) return yield* new SnoozeRefusedError({ reason: "notInInbox" });
+      recorded.push([
+        ...found.flatMap((row) => row.members.map((member) => member.key)),
+        ...target.keys,
+      ]);
+    }
+    return recorded;
   });
 
   const wakeDue = Effect.gen(function* () {
@@ -185,13 +255,28 @@ const make = Effect.gen(function* () {
     const soonest = (yield* Ref.get(book))
       .filter((entry) => entry.state === "snoozed")
       .reduce((earliest, entry) => Math.min(earliest, Date.parse(entry.wakeAt)), Infinity);
-    const delay = Math.max(0, Math.min(soonest - now, LONGEST_SLEEP_MILLIS));
+    return Math.max(0, Math.min(soonest - now, LONGEST_SLEEP_MILLIS));
+  });
+
+  const failedWakes = yield* Ref.make(0);
+  const wakeAndWait = Effect.gen(function* () {
+    const woke = yield* wakeDue.pipe(
+      Effect.as(true),
+      Effect.catch(() =>
+        Effect.logWarning("A snooze wake check failed; it will be tried again.").pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
+    const failures = woke ? 0 : (yield* Ref.get(failedWakes)) + 1;
+    yield* Ref.set(failedWakes, failures);
+    const delay = failures === 0 ? yield* untilNextWake : retryDelay(failures);
     yield* Queue.take(rescheduled).pipe(
       Effect.timeoutOrElse({ duration: delay, orElse: () => Effect.void }),
     );
   });
 
-  yield* quietly(wakeDue).pipe(Effect.andThen(untilNextWake), Effect.forever, Effect.forkScoped);
+  yield* wakeAndWait.pipe(Effect.forever, Effect.forkScoped);
 
   yield* watcher.changes.pipe(
     Stream.filter(needsReconcile),
@@ -202,10 +287,11 @@ const make = Effect.gen(function* () {
   return Snoozes.of({
     entries: Ref.get(book),
     apply: Effect.fn("Snoozes.apply")(function* (input) {
+      const recorded = input.command._tag === "snooze" ? yield* inboxKeysOf(input.targets) : [];
       const now = yield* Clock.currentTimeMillis;
       const entries = yield* Ref.get(book);
       yield* commit(
-        applyCommand(entries, input, now),
+        applyCommand(entries, input, now, recorded),
         input.targets.flatMap((target) => target.keys),
       );
     }, changes.withPermits(1)),

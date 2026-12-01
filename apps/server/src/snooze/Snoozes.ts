@@ -6,6 +6,7 @@ import {
   type ConversationSummary,
   type MailStoreUnavailableError,
   type SnoozeInput,
+  type SnoozeRefusedError,
   type SnoozeMark,
 } from "@mailbridge/contracts";
 import * as Context from "effect/Context";
@@ -33,11 +34,14 @@ export function markOf(entry: SnoozeEntry): SnoozeMark {
 }
 
 /**
- * Whether the conversation got mail the entry has not seen: its newest message is not one the
- * owner snoozed and arrived after the snooze, or after it came back. That is ordinary new mail.
+ * Whether the conversation got mail the entry has not seen: a message of it in an inbox that was
+ * not one of its inbox messages when it was snoozed, however late Mail fetched it. When its newest
+ * message arrived after the snooze, or after it came back, that counts too.
  */
 export function hasNewMail(entry: SnoozeEntry, row: ConversationSummary): boolean {
-  if (entry.keys.includes(row.latest.key)) return false;
+  const known = new Set(entry.keys);
+  if (row.members.some((member) => !known.has(member.key))) return true;
+  if (known.has(row.latest.key)) return false;
   const since = entry.state === "snoozed" ? entry.snoozedAt : entry.wakeAt;
   return Date.parse(row.latest.receivedAt) > Date.parse(since);
 }
@@ -51,6 +55,12 @@ export class Snoozes extends Context.Service<
   {
     /** Every snoozed and returned conversation, as last saved. */
     readonly entries: Effect.Effect<ReadonlyArray<SnoozeEntry>>;
-    readonly apply: (input: SnoozeInput) => Effect.Effect<void, MailStoreUnavailableError>;
+    /**
+     * Applies a command once it is saved. A snooze is refused unless every target is in an inbox;
+     * nothing changes when the book cannot be saved.
+     */
+    readonly apply: (
+      input: SnoozeInput,
+    ) => Effect.Effect<void, MailStoreUnavailableError | SnoozeRefusedError>;
   }
 >()("@mailbridge/server/snooze/Snoozes") {}
