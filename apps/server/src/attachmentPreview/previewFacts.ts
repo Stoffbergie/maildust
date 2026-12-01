@@ -2,10 +2,10 @@
 import * as NodeCrypto from "node:crypto";
 
 import type { AttachmentMeta, AttachmentPreview } from "@mailbridge/contracts";
+import { declaredDelimiter } from "@mailbridge/shared/tableRecords";
 
 import { attachmentKindOf } from "./attachmentKind.ts";
 import { packagePicture } from "./packagePicture.ts";
-import { isPdfFile, pdfPageCount } from "./pdfPageCount.ts";
 import { MAX_PICTURE_SIDE, isKnownPicture, pictureSizeOf } from "./pictureSize.ts";
 import type { RandomAccess } from "./randomAccess.ts";
 import { FIRST_LINES_BYTES, firstLinesOf, firstRowsOf, looksLikeText } from "./textLines.ts";
@@ -15,6 +15,11 @@ const FINGERPRINT_BYTES = 64 * 1024;
 const SVG_HEAD_BYTES = 4096;
 const PICTURE_HEAD_BYTES = 256 * 1024;
 const PDF_HEAD_BYTES = 1024;
+
+/** Whether the file starts like a PDF, whatever its name says. */
+function isPdfFile(head: Uint8Array): boolean {
+  return Buffer.from(head).toString("latin1").includes("%PDF-");
+}
 
 const remembered = new Map<string, AttachmentPreview | null>();
 
@@ -95,7 +100,7 @@ function documentPicture(
 /**
  * What the app can show of an attachment, decided first from its name and type and then from
  * only the part of the file each kind needs: a picture's header, an SVG's opening tag, a PDF's
- * cross-reference chain and page-tree root, a text file's first 16 KiB, or a package's central
+ * header, a text file's first 16 KiB, or a package's central
  * directory. Nothing for a file the app cannot show, or one Mail has not downloaded.
  */
 export function previewFactsOf(
@@ -113,13 +118,17 @@ export function previewFactsOf(
     }
     case "pdf":
       if (!isPdfFile(access.read(0, PDF_HEAD_BYTES))) return null;
-      return rememberedOr(access, () => ({ _tag: "pdf", pageCount: pdfPageCount(access) }));
+      return { _tag: "pdf" };
     case "text": {
       const head = access.read(0, FIRST_LINES_BYTES);
       if (!looksLikeText(head)) return null;
       const firstLines = firstLinesOf(head);
       if (kind.format !== "table") return { _tag: "text", format: kind.format, firstLines };
-      const firstRows = firstRowsOf(head, access.size <= FIRST_LINES_BYTES);
+      const firstRows = firstRowsOf(
+        head,
+        access.size <= FIRST_LINES_BYTES,
+        declaredDelimiter(meta.fileName, meta.mimeType),
+      );
       return { _tag: "text", format: kind.format, firstLines, firstRows };
     }
     case "document": {

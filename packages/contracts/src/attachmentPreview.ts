@@ -9,10 +9,8 @@ export const PicturePreview = Schema.TaggedStruct("picture", {
 });
 export type PicturePreview = typeof PicturePreview.Type;
 
-/** A PDF, with its page count when it could be read. */
-export const PdfPreview = Schema.TaggedStruct("pdf", {
-  pageCount: Schema.NullOr(PositiveInt),
-});
+/** A PDF. Its pages are counted only in the preview, by the viewer that has it open. */
+export const PdfPreview = Schema.TaggedStruct("pdf", {});
 export type PdfPreview = typeof PdfPreview.Type;
 
 /** How a text file reads best: as prose, as fixed-width source or data, or as a table. */

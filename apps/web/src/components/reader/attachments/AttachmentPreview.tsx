@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { declaredDelimiter } from "@mailbridge/shared/tableRecords";
 import type { AttachmentMeta, MessageRef } from "@mailbridge/contracts";
 import {
   ArrowLeftIcon,
@@ -71,8 +72,6 @@ function staticDetail(attachment: AttachmentMeta): string {
     return `${preview.width.toLocaleString()} × ${preview.height.toLocaleString()}`;
   }
   if (preview?._tag === "document") return preview.label;
-  if (preview?._tag === "pdf" && preview.pageCount !== null)
-    return `Page 1 of ${preview.pageCount}`;
   return fileDescription(attachment);
 }
 
@@ -185,6 +184,7 @@ function PreviewContent({
           key={url}
           url={url}
           format={kind.format}
+          delimiter={declaredDelimiter(attachment.fileName, attachment.mimeType)}
           onDetail={onDetail}
           onFailed={onFailed}
         />

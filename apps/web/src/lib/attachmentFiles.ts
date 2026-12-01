@@ -78,17 +78,12 @@ export function fileTypeLabel(attachment: AttachmentMeta): string {
   return "FILE";
 }
 
-function pagesPhrase(pageCount: number): string {
-  return pageCount === 1 ? "1 page" : `${pageCount} pages`;
-}
-
 /** The quiet line under a file's name: what it is and how large, such as "PDF · 3 pages · 184 KB". */
 export function fileDescription(attachment: AttachmentMeta): string {
   const size = formatFileSize(attachment.size);
   const preview = attachment.preview;
   if (preview?._tag === "pdf") {
-    if (preview.pageCount === null) return `PDF · ${size}`;
-    return `PDF · ${pagesPhrase(preview.pageCount)} · ${size}`;
+    return `PDF · ${size}`;
   }
   if (preview?._tag === "document") return `${preview.label} · ${size}`;
   return size;
