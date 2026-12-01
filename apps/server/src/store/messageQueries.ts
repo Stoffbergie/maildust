@@ -17,6 +17,7 @@ import {
   type SearchFilters,
 } from "@mailbridge/contracts";
 
+import { headerDisplayText } from "@mailbridge/shared/encodedWords";
 import { messageCounts, oneCopyEach } from "@mailbridge/shared/messageCopies";
 
 import type { CatalogMailbox, MailboxCatalog } from "./mailboxCatalog.ts";
@@ -357,15 +358,58 @@ export function bodyMatchQuery(query: string): string | null {
   return words.map((word) => `"${word}"*`).join(" ");
 }
 
-function idsAsJson(
+function idsOf(rows: ReadonlyArray<SqlRow>): Array<number> {
+  return rows.map((row) => numberColumn(row, "id"));
+}
+
+function readsLike(text: string, needle: string): boolean {
+  return text.toLocaleLowerCase().includes(needle);
+}
+
+/**
+ * Subjects that match the query as Mail stored them or as the list shows them: a subject Mail
+ * left encoded matches by its decoded text.
+ */
+function matchingSubjectIds(store: OpenMailStore, query: string): ReadonlyArray<number> {
+  const stored = idsOf(
+    store
+      .statement("SELECT ROWID AS id FROM subjects WHERE subject LIKE ? ESCAPE '\\'")
+      .all(likePattern(query)),
+  );
+  const needle = query.toLocaleLowerCase();
+  const decoded = store
+    .statement("SELECT ROWID AS id, subject FROM subjects WHERE subject LIKE '%=?%'")
+    .all()
+    .filter((row) => readsLike(headerDisplayText(textColumn(row, "subject") ?? ""), needle));
+  return [...new Set([...stored, ...idsOf(decoded)])];
+}
+
+/**
+ * Addresses whose address or name matches the query, the name as Mail stored it or as the list
+ * shows it: decoded, or repaired when Mail half decoded it.
+ */
+function matchingSenderIds(
   store: OpenMailStore,
-  sql: string,
-  params: ReadonlyArray<SQLInputValue>,
-): string | null {
-  const statement = store.statement(sql);
-  const ids = statement.all(...params).map((row) => numberColumn(row, "id"));
-  if (ids.length === 0) return null;
-  return JSON.stringify(ids);
+  catalog: MailboxCatalog,
+  query: string,
+): ReadonlyArray<number> {
+  const stored = idsOf(
+    store
+      .statement(
+        "SELECT ROWID AS id FROM addresses WHERE address LIKE ?1 ESCAPE '\\' OR comment LIKE ?1 ESCAPE '\\'",
+      )
+      .all(likePattern(query)),
+  );
+  const needle = query.toLocaleLowerCase();
+  const decoded = store
+    .statement("SELECT ROWID AS id, address, comment FROM addresses WHERE comment LIKE '%=?%'")
+    .all()
+    .filter((row) => {
+      const address = textColumn(row, "address") ?? "";
+      const name = readableName(address, textColumn(row, "comment"), catalog.nameRepairs);
+      return name !== null && readsLike(name, needle);
+    });
+  return [...new Set([...stored, ...idsOf(decoded)])];
 }
 
 /** Filters that narrow a search in the store; each one given must hold. */
@@ -409,16 +453,12 @@ function searchPlan(
   catalog: MailboxCatalog,
   input: SearchRequest,
 ): Plan | null {
-  const pattern = likePattern(input.query);
   const matchers: Array<Filter> = [];
   const candidates: Array<Filter> = [];
   if (input.fields.includes("subject")) {
-    const subjectIds = idsAsJson(
-      store,
-      "SELECT ROWID AS id FROM subjects WHERE subject LIKE ? ESCAPE '\\'",
-      [pattern],
-    );
-    if (subjectIds !== null) {
+    const matching = matchingSubjectIds(store, input.query);
+    const subjectIds = JSON.stringify(matching);
+    if (matching.length > 0) {
       matchers.push({ sql: "m.subject IN (SELECT value FROM json_each(?))", params: [subjectIds] });
       candidates.push({
         sql: "SELECT ROWID AS id FROM messages WHERE subject IN (SELECT value FROM json_each(?))",
@@ -427,12 +467,9 @@ function searchPlan(
     }
   }
   if (input.fields.includes("sender")) {
-    const senderIds = idsAsJson(
-      store,
-      "SELECT ROWID AS id FROM addresses WHERE address LIKE ?1 ESCAPE '\\' OR comment LIKE ?1 ESCAPE '\\'",
-      [pattern],
-    );
-    if (senderIds !== null) {
+    const matching = matchingSenderIds(store, catalog, input.query);
+    const senderIds = JSON.stringify(matching);
+    if (matching.length > 0) {
       matchers.push({ sql: "m.sender IN (SELECT value FROM json_each(?))", params: [senderIds] });
       candidates.push({
         sql: "SELECT ROWID AS id FROM messages WHERE sender IN (SELECT value FROM json_each(?))",
@@ -490,17 +527,12 @@ function searchMembers(
   catalog: MailboxCatalog,
   input: SearchRequest,
 ): MemberSelection {
-  const pattern = likePattern(input.query);
   const empty = new Set<number>();
   const subjectIds = input.fields.includes("subject")
-    ? idSet(store, "SELECT ROWID AS id FROM subjects WHERE subject LIKE ? ESCAPE '\\'", [pattern])
+    ? new Set(matchingSubjectIds(store, input.query))
     : empty;
   const senderIds = input.fields.includes("sender")
-    ? idSet(
-        store,
-        "SELECT ROWID AS id FROM addresses WHERE address LIKE ?1 ESCAPE '\\' OR comment LIKE ?1 ESCAPE '\\'",
-        [pattern],
-      )
+    ? new Set(matchingSenderIds(store, catalog, input.query))
     : empty;
   const bodyQuery = input.fields.includes("body") ? bodyMatchQuery(input.query) : null;
   const bodyIds =
