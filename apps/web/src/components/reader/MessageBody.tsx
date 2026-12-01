@@ -108,6 +108,19 @@ function frameScheme(look: FrameLook, scheme: ColorScheme): ColorScheme {
 }
 
 /**
+ * How tall a frame's document is. The root's own box holds the margins of the body's first and
+ * last children, which collapse through the body and which `body.scrollHeight` leaves out; anything
+ * that still overflows the frame counts as well.
+ */
+function documentHeight(frameDocumentNode: Document): number {
+  const root = frameDocumentNode.documentElement;
+  const rootHeight = root.getBoundingClientRect().height;
+  const bodyHeight = frameDocumentNode.body?.scrollHeight ?? 0;
+  const overflowHeight = root.scrollHeight > root.clientHeight ? root.scrollHeight : 0;
+  return Math.ceil(Math.max(rootHeight, bodyHeight, overflowHeight));
+}
+
+/**
  * The frame's document. A themed message is written in the app's colours. A designed one is
  * written with the sender's defaults, to be re-set in the theme once it is laid out, or left as
  * sent on a paper ground.
@@ -131,7 +144,7 @@ function frameDocument(
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>
 ${fontFaces}
 :root{color-scheme:${colorScheme}}
-html{margin:0;padding:0;background:${ground}}
+html{margin:0;padding:0;background:${ground};scrollbar-width:none}
 body{margin:0;padding:0;background:transparent}
 ${hideQuotes}{display:none!important}
 body{font:15px/25px ${token("--font-sans")};color:${text};overflow-wrap:anywhere;-webkit-font-smoothing:antialiased;font-synthesis:none}
@@ -220,12 +233,7 @@ export function HtmlFrame({
     markQuotes();
     let frameRequest = 0;
     const measure = () => {
-      const next = Math.max(
-        MIN_FRAME_HEIGHT,
-        Math.ceil(
-          frameDocumentNode.body?.scrollHeight ?? frameDocumentNode.documentElement.scrollHeight,
-        ),
-      );
+      const next = Math.max(MIN_FRAME_HEIGHT, documentHeight(frameDocumentNode));
       setHeight((current) => (current === next ? current : next));
     };
     const measureNextFrame = () => {
@@ -235,6 +243,7 @@ export function HtmlFrame({
     const observer = new ResizeObserver(measureNextFrame);
     observer.observe(frameDocumentNode.documentElement);
     if (frameDocumentNode.body !== null) observer.observe(frameDocumentNode.body);
+    frameDocumentNode.fonts.addEventListener("loadingdone", measure);
     const openLink = (event: MouseEvent) => {
       const target = linkAt(event.target);
       if (target === null) return;
@@ -274,6 +283,7 @@ export function HtmlFrame({
       frameDocumentNode.removeEventListener("click", openImage);
       cancelAnimationFrame(frameRequest);
       observer.disconnect();
+      frameDocumentNode.fonts.removeEventListener("loadingdone", measure);
       frameDocumentNode.removeEventListener("click", openLink);
       frameDocumentNode.removeEventListener("auxclick", openLink);
     };
