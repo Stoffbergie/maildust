@@ -414,7 +414,10 @@ function textBlocks(text: string): ReadonlyArray<TextBlock> {
 
 const QUOTE_HEADER = /^(On .+ wrote:|-+ ?Original Message ?-+|From: .+)$/;
 
-/** Splits plain text at the first quoted block, so what follows can fold away. */
+/**
+ * Splits plain text at the first quoted block, so what follows can fold away. Text with nothing
+ * before its quote is not split: folding would hide all of it.
+ */
 function splitQuoted(text: string): { readonly own: string; readonly quoted: string } {
   const lines = text.split("\n");
   const start = lines.findIndex(
@@ -423,7 +426,9 @@ function splitQuoted(text: string): { readonly own: string; readonly quoted: str
       (QUOTE_HEADER.test(line.trim()) && (lines[index + 1] ?? "").startsWith(">")),
   );
   if (start <= 0) return { own: text, quoted: "" };
-  return { own: lines.slice(0, start).join("\n").trimEnd(), quoted: lines.slice(start).join("\n") };
+  const own = lines.slice(0, start).join("\n").trimEnd();
+  if (own.trim() === "") return { own: text, quoted: "" };
+  return { own, quoted: lines.slice(start).join("\n") };
 }
 
 function TextBlocks({

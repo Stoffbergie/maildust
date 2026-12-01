@@ -332,6 +332,8 @@ interface MessageDraft {
     readonly content?: string;
   }>;
   readonly cc?: ReadonlyArray<Address>;
+  /** A body that is only this plain text, with no HTML part. */
+  readonly plainText?: string;
 }
 
 /** Each fake newsletter offers a different mix, so every unsubscribe method has a message. */
@@ -427,14 +429,16 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
   const greeting = draft.to[0]?.name?.split(" ")[0] ?? "there";
   const signature = draft.from.name ?? draft.from.address;
   const paragraphs = draft.paragraphs ?? null;
-  const text =
+  const generatedText =
     paragraphs === null
       ? `Hi ${greeting},\n\n${draft.body}\n\nThanks,\n${signature}`
       : paragraphs.join("\n\n");
-  const html =
+  const text = draft.plainText ?? generatedText;
+  const generatedHtml =
     paragraphs === null
       ? `<p>Hi ${escapeHtml(greeting)},</p><p>${escapeHtml(draft.body)}</p><p>Thanks,<br>${escapeHtml(signature)}</p>${draft.extraHtml ?? ""}`
       : `${paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("")}${draft.extraHtml ?? ""}`;
+  const html = draft.plainText === undefined ? generatedHtml : "";
   const from: Address = {
     ...draft.from,
     name: readableName(draft.from.address, draft.from.name, new Map()),
@@ -1172,6 +1176,7 @@ interface OddMessage {
   readonly isRead: boolean;
   readonly conversation: string;
   readonly cc?: ReadonlyArray<Address>;
+  readonly plainText?: string;
 }
 
 /**
@@ -1217,6 +1222,29 @@ const ODD_MESSAGES: ReadonlyArray<OddMessage> = [
   {
     accountId: "acct-personal",
     role: "inbox",
+    from: LENA,
+    subject: "Fwd: Meter reading",
+    paragraphs: [],
+    plainText: "\n> The meter will be read on Friday morning.\n> Please leave the gate open.",
+    ago: 4 * DAY + 2 * HOUR + 46 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-plain-quote",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: NOAH,
+    subject: "Re: Rollout notes",
+    paragraphs: [],
+    extraHtml:
+      '<p>Notes from the rollout call are below.</p><div>On the 2026 rollout, at 9:30 our QA lead &lt;qa@example.com&gt; wrote:</div><blockquote type="cite"><div>Please check the staging build first.</div></blockquote>',
+    ago: 4 * DAY + 2 * HOUR + 47 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-rollout",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
     from: {
       name: "=?utf-8?Q?Support_=E2=80=AEmoc.lapyap=E2=80=AC?=",
       address: "support@lookalike.example",
@@ -1231,6 +1259,7 @@ const ODD_MESSAGES: ReadonlyArray<OddMessage> = [
     { name: "Jane Smith, Jr.", address: "jane.smith@harbour.example" },
     { name: "Acme, Inc.", address: "billing@acme.example" },
     { name: "Okafor, Hannah", address: "hannah.okafor@harbour.example" },
+    { name: "Sharma, प्रिया", address: "priya.sharma@harbour.example" },
   ].map((from, index) => ({
     accountId: "acct-personal",
     role: "inbox" as const,
@@ -1275,6 +1304,7 @@ function addOddMessages(
       body: odd.paragraphs[0] ?? "",
       paragraphs: odd.paragraphs,
       ...(odd.extraHtml === undefined ? {} : { extraHtml: odd.extraHtml }),
+      ...(odd.plainText === undefined ? {} : { plainText: odd.plainText }),
       receivedAtMillis: nowMillis - odd.ago,
       conversationKey: odd.conversation,
       inReplyTo: null,
