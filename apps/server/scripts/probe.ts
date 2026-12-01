@@ -1457,14 +1457,110 @@ const exerciseSnoozes = Effect.fn("probe.exerciseSnoozes")(function* (client: Ma
   );
 });
 
-const exercise = Effect.fn("probe.exercise")(function* (mode: ProbeMode) {
+function snoozeBookDirectory(home: string): string {
+  return NodePath.join(home, "Library", "Application Support", "Mailbridge");
+}
+
+function refusalOf(result: { readonly _tag: string; readonly failure?: unknown }): string | null {
+  if (result._tag !== "Failure") return null;
+  const failure = result.failure as { readonly _tag?: string; readonly reason?: string };
+  return failure._tag === "SnoozeRefusedError" ? (failure.reason ?? "") : (failure._tag ?? "other");
+}
+
+/** Snoozes that must be refused: mail in no inbox, and a book that cannot be saved. */
+const exerciseSnoozeRefusals = Effect.fn("probe.exerciseSnoozeRefusals")(function* (
+  client: MailClient,
+  home: string,
+) {
+  const sent = yield* client[MAIL_METHODS.conversationsList]({
+    scope: { _tag: "place", role: "sent" },
+    limit: 50,
+  });
+  const inboxIds = new Set(
+    (yield* client[MAIL_METHODS.conversationsSearch]({
+      query: "e",
+      fields: ["subject"],
+      scope: UNIFIED_INBOX,
+      limit: 200,
+    })).conversations.map((row) => row.conversationId),
+  );
+  const sentRow = sent.conversations.find(
+    (row) => !inboxIds.has(row.conversationId) && !row.conversationId.startsWith("conv-featured"),
+  );
+  if (sentRow !== undefined) {
+    const refused = yield* client[MAIL_METHODS.snoozeApply]({
+      command: { _tag: "snooze", wakeAt: isoIn(3_600_000), reason: { _tag: "time" } },
+      targets: [snoozeTarget(sentRow)],
+    }).pipe(Effect.result);
+    const snoozed = yield* readSnoozed(client);
+    check(
+      "snoozing mail in no inbox is refused and saves nothing",
+      refusalOf(refused) === "notInInbox" &&
+        !snoozed.some((row) => row.conversationId === sentRow.conversationId),
+      refusalOf(refused) ?? "accepted",
+    );
+  }
+  const row = (yield* readInbox(client)).find(
+    (candidate) => !candidate.isFlagged && candidate.snooze === undefined,
+  );
+  if (row === undefined) return;
+  const directory = snoozeBookDirectory(home);
+  const bookBefore = NodeFs.readFileSync(NodePath.join(directory, "snoozed-sample.json"), "utf8");
+  NodeFs.chmodSync(directory, 0o555);
+  const unsaved = yield* client[MAIL_METHODS.snoozeApply]({
+    command: { _tag: "snooze", wakeAt: isoIn(3_600_000), reason: { _tag: "time" } },
+    targets: [snoozeTarget(row)],
+  }).pipe(Effect.result);
+  NodeFs.chmodSync(directory, 0o755);
+  const stillInInbox = (yield* readInbox(client)).some(
+    (candidate) => candidate.conversationId === row.conversationId,
+  );
+  const bookAfter = NodeFs.readFileSync(NodePath.join(directory, "snoozed-sample.json"), "utf8");
+  check(
+    "a snooze that cannot be saved is refused, and the conversation stays in the inbox",
+    refusalOf(unsaved) === "notSaved" && stillInInbox && bookAfter === bookBefore,
+    refusalOf(unsaved) ?? "accepted",
+  );
+});
+
+const exercise = Effect.fn("probe.exercise")(function* (mode: ProbeMode, home: string | null) {
   const client = yield* RpcClient.make(MailRpcGroup);
   const reads = yield* exerciseReads(client, mode);
   if (mode === "readonly") yield* exerciseReadOnlyWrites(client, reads);
   else yield* exerciseFakeWrites(client, reads);
   yield* exerciseSenderSweep(client, mode);
   if (mode === "fake") yield* exerciseSnoozes(client);
+  if (mode === "fake" && home !== null) yield* exerciseSnoozeRefusals(client, home);
 });
+
+/** After the book was damaged: it is set aside, the server starts empty, and snoozes save again. */
+const checkDamagedBook = Effect.fn("probe.checkDamagedBook")(function* (home: string) {
+  const client = yield* RpcClient.make(MailRpcGroup);
+  const files = NodeFs.readdirSync(snoozeBookDirectory(home));
+  const setAside = files.filter((name) => name.startsWith("snoozed-sample.json.unreadable-"));
+  const snoozed = yield* readSnoozed(client);
+  const row = (yield* readInbox(client)).find(
+    (candidate) => !candidate.isFlagged && candidate.snooze === undefined,
+  );
+  const saved =
+    row === undefined
+      ? null
+      : yield* client[MAIL_METHODS.snoozeApply]({
+          command: { _tag: "snooze", wakeAt: isoIn(3_600_000), reason: { _tag: "time" } },
+          targets: [snoozeTarget(row)],
+        }).pipe(Effect.result);
+  const keptDamage =
+    setAside.length === 1 &&
+    NodeFs.readFileSync(NodePath.join(snoozeBookDirectory(home), setAside[0] ?? ""), "utf8") ===
+      DAMAGED_BOOK;
+  check(
+    "an unreadable snooze book is set aside, not overwritten, and the server starts empty",
+    keptDamage && snoozed.length === 0 && saved?._tag === "Success",
+    `${setAside.join(", ")}; ${snoozed.length} snoozed at start`,
+  );
+});
+
+const DAMAGED_BOOK = '{"entries":[{"keys":["<fake-1@mailb';
 
 /** Before a restart: one snooze far off, one about to run out, and one a reply will wake. */
 const snoozeBeforeRestart = Effect.fn("probe.snoozeBeforeRestart")(function* () {
@@ -1666,6 +1762,24 @@ async function checkSnoozeRestart(options: ProbeOptions, home: string): Promise<
   } finally {
     await stopServer(second);
   }
+  NodeFs.writeFileSync(
+    NodePath.join(snoozeBookDirectory(home), "snoozed-sample.json"),
+    DAMAGED_BOOK,
+  );
+  const thirdPort = await freePort();
+  const thirdOrigin = `http://127.0.0.1:${thirdPort}`;
+  const third = startServer(options, thirdPort, token, { HOME: home });
+  try {
+    await waitForHealth(thirdOrigin);
+    await Effect.runPromise(
+      checkDamagedBook(home).pipe(
+        Effect.scoped,
+        Effect.provide(makeClientLayer(makeSocketUrl(thirdOrigin, token))),
+      ),
+    );
+  } finally {
+    await stopServer(third);
+  }
 }
 
 async function main(): Promise<void> {
@@ -1695,7 +1809,7 @@ async function main(): Promise<void> {
     check("upgrade with the launch token is accepted", accepted === 101);
     await checkSenderIcons(origin, token, options.mode);
     await Effect.runPromise(
-      exercise(options.mode).pipe(
+      exercise(options.mode, home).pipe(
         Effect.scoped,
         Effect.provide(makeClientLayer(makeSocketUrl(origin, token))),
       ),
