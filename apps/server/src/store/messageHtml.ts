@@ -1,3 +1,4 @@
+import { parse, serialize } from "parse5";
 import sanitizeHtml from "sanitize-html";
 
 const ALLOWED_TAGS = [
@@ -194,6 +195,16 @@ function pageBlock(attributes: sanitizeHtml.Attributes): sanitizeHtml.Attributes
 }
 
 /**
+ * The message's HTML as a browser builds it. Mail is often malformed, such as closing a cell
+ * that is not open, and a browser repairs it by the HTML standard's rules; the sanitiser's own
+ * parser repairs it differently and can move part of a design out of the table that holds it.
+ * Parsing by the standard first gives the sanitiser well-formed markup with the browser's tree.
+ */
+function asBrowserBuildsIt(html: string): string {
+  return serialize(parse(html));
+}
+
+/**
  * Sanitises a message's HTML for display: no scripts and no event handlers. Remote images, fonts
  * and stylesheets stay, so a message looks the way its sender made it. Images referenced by
  * content id are inlined from the message itself. The document's title is not shown, and its
@@ -210,7 +221,7 @@ export function sanitizeMessageHtml(html: string, options: SanitizeOptions): str
     if (backgroundSource !== null) cleaned.background = backgroundSource;
     return cleaned;
   };
-  const sanitized = sanitizeHtml(html, {
+  const sanitized = sanitizeHtml(asBrowserBuildsIt(html), {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: {
       "*": SHARED_ATTRIBUTES,
