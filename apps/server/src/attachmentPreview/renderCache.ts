@@ -78,23 +78,35 @@ export const makeRenderCache = Effect.fn("RenderCache.make")(function* (
     return bytes;
   });
 
-  const publish = Effect.fn("RenderCache.publish")(function* (name: string, bytes: Uint8Array) {
+  /**
+   * Writes the picture under a temporary name, renames it into place and counts it, as one step
+   * that a cancelled request cannot cut short; the temporary file is removed whatever happens.
+   */
+  const publish = (name: string, bytes: Uint8Array) => {
     const temporary = `${directory}/${TEMPORARY_PREFIX}${NodeCrypto.randomBytes(8).toString("hex")}`;
-    return yield* fileSystem.writeFile(temporary, bytes, { mode: 0o600, flag: "wx" }).pipe(
-      Effect.andThen(fileSystem.rename(temporary, `${directory}/${name}`)),
-      Effect.as(true),
-      Effect.catch(() => fileSystem.remove(temporary).pipe(Effect.ignore, Effect.as(false))),
+    return Effect.gen(function* () {
+      const published = yield* fileSystem
+        .writeFile(temporary, bytes, { mode: 0o600, flag: "wx" })
+        .pipe(
+          Effect.andThen(fileSystem.rename(temporary, `${directory}/${name}`)),
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
+      if (!published) return;
+      files.set(name, { size: bytes.length, usedAt: yield* Clock.currentTimeMillis });
+      totalBytes += bytes.length;
+    }).pipe(
+      Effect.ensuring(fileSystem.remove(temporary).pipe(Effect.ignore)),
+      Effect.uninterruptible,
     );
-  });
+  };
 
   const admit = (name: string, bytes: Uint8Array) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
         if (files.has(name)) return;
         if (!(yield* makeRoom(bytes.length))) return;
-        if (!(yield* publish(name, bytes))) return;
-        files.set(name, { size: bytes.length, usedAt: yield* Clock.currentTimeMillis });
-        totalBytes += bytes.length;
+        yield* publish(name, bytes);
       }),
     );
 
