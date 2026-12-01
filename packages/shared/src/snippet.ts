@@ -9,9 +9,10 @@ const MAX_ALT_TEXT_NAME_WORDS = 4;
 const MIN_SUBJECT_CHARACTERS = 4;
 
 const INVISIBLE_CHARACTERS = new RegExp(
-  "\\u034f|\\u17b4|\\u17b5|[\\u00ad\\u061c\\u115f\\u1160\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufeff\\uffa0]",
+  "\\u034f|\\u17b4|\\u17b5|[\\u00ad\\u061c\\u115f\\u1160\\u180e\\u200b\\u200c\\u200e\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufeff\\uffa0]",
   "g",
 );
+const UNJOINED_JOINER = new RegExp("\\u200d(?![^\\s\\u200d])|(?<![^\\s\\u200d])\\u200d", "g");
 const SPACES = new RegExp("[\\s\\u00a0\\u2000-\\u200a\\u202f\\u205f\\u3000]+", "g");
 const MARKDOWN_HEADER = /^#{1,6}\s+/;
 const EMOJI_SHORTCODE = /(^|\s):[a-z0-9_+-]{2,30}:(?=\s|$)/g;
@@ -21,10 +22,16 @@ const ALT_TEXT_OPENING = /^(avatar|profile picture|profile photo|photo|picture) 
 const STRAY_INITIALS = /^\p{Lu}\p{Ll}?\p{Lu}?\s+/u;
 const GITHUB_FOOTER = /\s*—\s*reply to this email directly, view it on github[\s\S]*$/i;
 const CALENDAR_FILE = /\.ics$/i;
-const SEPARATOR_AFTER_SUBJECT = /^\s*(?:[:|·•–—\-.,](?=\s|$))?\s*/;
+const SEPARATORS_AFTER_SUBJECT = new RegExp(
+  "^(?:[\\s\\p{M}:|·•–—]|\\u200d|\\ufe0f|[-.,](?=\\s|$|\\p{L}))*",
+  "u",
+);
+const LONE_MARKS = new RegExp("^(?:\\p{M}|\\u200d|\\ufe0f)+", "u");
 const WORD_CHARACTER = /[\p{L}\p{N}]/u;
+const PART_OF_PREVIOUS_CHARACTER = new RegExp("^(?:\\p{M}|\\u200d|\\ufe0f)", "u");
 const LOWERCASE_LETTER = /\p{Ll}/u;
 const UPPERCASE_LETTER = /\p{Lu}/u;
+const SENTENCE_END = /[.!?]/;
 
 /**
  * Lines that are never what a message is about. Each pattern matches from the start of the text
@@ -114,19 +121,32 @@ function namesOnlyCalendarFiles(snippet: string): boolean {
   return snippet.split(",").every((name) => CALENDAR_FILE.test(name.trim()));
 }
 
-/**
- * Whether `opening` ends where a word does in `text` at `index`: before a space, punctuation or the
- * end, or where a glued heading runs on into a capital ("threadSimply").
- */
-function endsAtWordBoundary(text: string, index: number): boolean {
-  const next = text.charAt(index);
-  if (next === "" || !WORD_CHARACTER.test(next)) return true;
-  const previous = text.charAt(index - 1);
-  return LOWERCASE_LETTER.test(previous) && UPPERCASE_LETTER.test(next);
+/** Whether the character at `index` continues a word: a letter or digit, or an accent on one. */
+function continuesWord(text: string, index: number): boolean {
+  const next = text.slice(index, index + 2);
+  return WORD_CHARACTER.test(next.charAt(0)) || PART_OF_PREVIOUS_CHARACTER.test(next);
 }
 
+/**
+ * Whether a word ends in `text` at `index`: before a space, punctuation or the end, or where a glued
+ * heading runs on into a capital ("threadSimply", "Payment received.View receipt").
+ */
+function endsAtWordBoundary(text: string, index: number): boolean {
+  if (!continuesWord(text, index)) return true;
+  const previous = text.charAt(index - 1);
+  const next = text.charAt(index);
+  const gluedAfter = LOWERCASE_LETTER.test(previous) || SENTENCE_END.test(previous);
+  return gluedAfter && UPPERCASE_LETTER.test(next);
+}
+
+/** Lowercase for comparing, one character for one, so positions in the result match the text. */
 function comparable(text: string): string {
-  return text.toLowerCase().replace(/[‘’]/g, "'");
+  let result = "";
+  for (const character of text) {
+    const lowered = character.toLowerCase();
+    result += lowered.length === character.length ? lowered : character;
+  }
+  return result.replace(/[‘’]/g, "'");
 }
 
 function startsWithIgnoringCase(text: string, start: string): boolean {
@@ -188,9 +208,8 @@ function withoutSubject(snippet: string, subject: string): string {
   for (const candidate of candidates) {
     if (candidate.length < MIN_SUBJECT_CHARACTERS) continue;
     if (!startsWithIgnoringCase(snippet, candidate)) continue;
-    const next = snippet.charAt(candidate.length);
-    if (WORD_CHARACTER.test(next)) continue;
-    const rest = snippet.slice(candidate.length).replace(SEPARATOR_AFTER_SUBJECT, "");
+    if (continuesWord(snippet, candidate.length)) continue;
+    const rest = snippet.slice(candidate.length).replace(SEPARATORS_AFTER_SUBJECT, "");
     if (continuesSentence(rest)) return snippet;
     return rest;
   }
@@ -199,8 +218,9 @@ function withoutSubject(snippet: string, subject: string): string {
 
 function capitaliseFirst(text: string): string {
   const first = text.charAt(0);
-  if (first.toLowerCase() === first.toUpperCase()) return text;
-  return first.toUpperCase() + text.slice(1);
+  const upper = first.toUpperCase();
+  if (upper === first || upper.length !== first.length) return text;
+  return upper + text.slice(1);
 }
 
 /**
@@ -214,6 +234,7 @@ export function snippetText(text: string): string {
   const head = text
     .slice(0, HEAD_CHARACTERS)
     .replace(INVISIBLE_CHARACTERS, "")
+    .replace(UNJOINED_JOINER, "")
     .replace(HTML_COMMENT, " ");
   const lines = head
     .split(/\r?\n/)
@@ -240,5 +261,5 @@ export function snippetText(text: string): string {
 export function rowSnippet(text: string, subject: string): string {
   const snippet = snippetText(text);
   if (namesOnlyCalendarFiles(snippet)) return "";
-  return withoutSubject(snippet, subject);
+  return withoutSubject(snippet, subject).replace(LONE_MARKS, "");
 }
