@@ -5,20 +5,34 @@
  */
 let buffer: string | null = null;
 let abandonTimer: ReturnType<typeof setTimeout> | undefined;
+/** True while a reply is being opened: typed text is kept for as long as that takes. */
+let isHeld = false;
 
 const ABANDON_MILLIS = 2_000;
 
-export function beginTypeAhead(first: string) {
-  buffer = first;
+function abandonLater() {
   clearTimeout(abandonTimer);
+  if (isHeld) return;
   abandonTimer = setTimeout(() => {
     buffer = null;
   }, ABANDON_MILLIS);
 }
 
-/** Keeps the typed text for as long as the reply it is for is still being opened. */
+export function beginTypeAhead(first: string) {
+  buffer = first;
+  abandonLater();
+}
+
+/** Keeps typed text, however the typing started, for as long as a reply is being opened. */
 export function holdTypeAhead() {
+  isHeld = true;
   clearTimeout(abandonTimer);
+}
+
+/** The reply is open, or was given up: typed text is kept only a short while longer. */
+export function releaseTypeAhead() {
+  isHeld = false;
+  if (buffer !== null) abandonLater();
 }
 
 export function isTypingAhead(): boolean {
@@ -37,6 +51,7 @@ export function eraseFromTypeAhead() {
 export function takeTypeAhead(): string {
   const text = buffer ?? "";
   buffer = null;
+  isHeld = false;
   clearTimeout(abandonTimer);
   return text;
 }

@@ -1,5 +1,4 @@
 import type {
-  ConversationId,
   ConversationSummary,
   MessageDetail,
   MessageRef,
@@ -8,11 +7,12 @@ import type {
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 
+import { SETTLE_LIMIT_MILLIS } from "./components/reader/frameSettlement";
 import { type QuoteSelection, selectedQuote } from "./components/reader/quoteSelection";
 import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { undoLastAction } from "./state/actions";
-import { startNewMessage, startReply } from "./state/compose";
+import { openDraftIdAtom, startNewMessage, startReply } from "./state/compose";
 import { visibleMailboxesAtom } from "./state/mail";
 import { findMailboxByRole } from "./state/mailData";
 import { goToPlace, moveSplit } from "./state/places";
@@ -59,7 +59,7 @@ import {
   togglePicked,
   toggleReadOnRows,
 } from "./state/selection";
-import { holdTypeAhead, takeTypeAhead } from "./state/typeAhead";
+import { holdTypeAhead, releaseTypeAhead, takeTypeAhead } from "./state/typeAhead";
 import { openPalette, setShortcutsOpen, toggleSidebar } from "./state/ui";
 
 export type CommandGroup = "Move around" | "Conversations" | "Write" | "Go to" | "App";
@@ -98,9 +98,6 @@ async function messageDetail(message: MessageRef): Promise<MessageDetail | null>
   return result._tag === "Success" ? result.value : null;
 }
 
-/** How long a reply waits for the message it answers before it is given up. */
-const REPLY_WAIT_MILLIS = 15_000;
-
 /** True when the text was selected in one of this conversation's messages. */
 function isQuoteIn(row: ConversationSummary, selection: QuoteSelection): boolean {
   const messageId = messageRefFromKey(selection.message).id;
@@ -122,21 +119,24 @@ async function newestDetailOf(row: ConversationSummary): Promise<MessageDetail |
   return messageDetail(newestMessage(row.latest, fromServer));
 }
 
-function withinReplyWait(work: Promise<MessageDetail | null>): Promise<MessageDetail | null> {
-  const giveUp = new Promise<null>((resolve) => setTimeout(() => resolve(null), REPLY_WAIT_MILLIS));
-  return Promise.race([work, giveUp]);
+/** What the keyboard's commands act on now, as one key: the picked rows, or the open one. */
+function commandTargetKey(): string {
+  return targetRows()
+    .map((row) => row.conversationId)
+    .join(",");
 }
 
-/** The reply being opened, which a change of conversation calls off. */
-let pendingReply: { readonly conversationId: ConversationId; readonly cancel: () => void } | null =
-  null;
+/**
+ * The one reply waiting for the message it answers. It belongs to the command target as it was
+ * when it was asked for, and is dropped, with the text typed for it, when that target changes in
+ * any way, when a composer opens by another route, or when the reader's limit passes.
+ */
+let pendingReply: { readonly target: string; readonly drop: () => void } | null = null;
 
 /**
  * Opens the composer to answer the chosen conversation. A reply asked for from the keyboard goes
  * to everyone who was on the message; `asAsked` keeps a reply to the sender alone, for the Reply
- * button. Text selected in one of its messages is quoted alone, as a reply to that message. The
- * reply is bound to the conversation chosen when it was asked for: if another is chosen before
- * its message arrives, the reply and any text typed for it are dropped.
+ * button. Text selected in one of its messages is quoted alone, as a reply to that message.
  */
 export function replyToFocused(kind: ReplyKind, how: "thoughtful" | "asAsked" = "thoughtful") {
   const row = singleTarget();
@@ -144,39 +144,52 @@ export function replyToFocused(kind: ReplyKind, how: "thoughtful" | "asAsked" = 
     takeTypeAhead();
     return;
   }
-  if (pendingReply?.conversationId === row.conversationId) return;
-  pendingReply?.cancel();
+  const target = commandTargetKey();
+  if (pendingReply?.target === target) {
+    holdTypeAhead();
+    return;
+  }
+  pendingReply?.drop();
   acknowledgeOpenConversation(row.conversationId);
   const scopeKey = appAtomRegistry.get(currentScopeAtom);
   const selection = kind === "forward" ? null : selectedQuote();
   const quote = selection !== null && isQuoteIn(row, selection) ? selection : null;
   holdTypeAhead();
-  let isLive = true;
-  const stillChosen = () => singleTarget()?.conversationId === row.conversationId;
-  const finish = () => {
-    isLive = false;
-    stopWatching();
+  const watching: Array<() => void> = [];
+  let isPending = true;
+  const end = () => {
+    isPending = false;
+    clearTimeout(giveUp);
+    for (const stop of watching) stop();
     pendingReply = null;
   };
-  const cancel = () => {
-    if (!isLive) return;
-    finish();
+  const drop = () => {
+    if (!isPending) return;
+    end();
     takeTypeAhead();
   };
-  const stopWatching = appAtomRegistry.subscribe(openConversationAtom, () => {
-    if (!stillChosen()) cancel();
-  });
-  pendingReply = { conversationId: row.conversationId, cancel };
+  const giveUp = setTimeout(drop, SETTLE_LIMIT_MILLIS);
+  const dropIfTargetChanged = () => {
+    if (commandTargetKey() !== target) drop();
+  };
+  watching.push(
+    appAtomRegistry.subscribe(resolvedSelectionAtom, dropIfTargetChanged),
+    appAtomRegistry.subscribe(openConversationAtom, dropIfTargetChanged),
+    appAtomRegistry.subscribe(openDraftIdAtom, (draftId) => {
+      if (draftId !== null) drop();
+    }),
+  );
+  pendingReply = { target, drop };
   const answered =
     quote === null ? newestDetailOf(row) : messageDetail(messageRefFromKey(quote.message));
-  void withinReplyWait(answered).then((detail) => {
-    if (!isLive) return;
-    const belongs = detail !== null && detail.summary.conversationId === row.conversationId;
-    if (!belongs || !stillChosen()) {
-      cancel();
+  void answered.then((detail) => {
+    if (!isPending) return;
+    if (detail === null || detail.summary.conversationId !== row.conversationId) {
+      drop();
       return;
     }
-    finish();
+    end();
+    releaseTypeAhead();
     const replyKind = how === "asAsked" ? kind : thoughtfulReplyKind(kind, detail);
     startReply(replyKind, detail, row, {
       selection: quote === null ? null : quote.text,
