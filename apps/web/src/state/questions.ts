@@ -8,7 +8,12 @@ import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import type { ScopeKey } from "./scopes";
-import { openConversationAtom, resolvedSelectionAtom, targetRows } from "./selection";
+import {
+  currentListKeyAtom,
+  openConversationAtom,
+  resolvedSelectionAtom,
+  targetRows,
+} from "./selection";
 
 /** The one sender a delete can block, and how often the owner has written to them. */
 export interface BlockableSender {
@@ -42,13 +47,22 @@ export type Question = DeleteQuestion | UnsubscribeQuestion;
 
 export const questionAtom = Atom.make<Question | null>(null).pipe(Atom.keepAlive);
 
-/** What a question is about: the open conversation and the conversations it acts on. */
+/**
+ * What a question is about: the list on screen, the open conversation, and the exact messages of
+ * the conversations it acts on, so the same conversation seen from another place is another target.
+ */
 export function questionTarget(): string {
-  const open = appAtomRegistry.get(openConversationAtom)?.row.conversationId ?? "";
-  const rows = targetRows()
-    .map((row) => row.conversationId)
-    .join(",");
-  return `${open}|${rows}`;
+  const listKey = appAtomRegistry.get(currentListKeyAtom);
+  const open = appAtomRegistry.get(openConversationAtom);
+  const messages = targetRows().flatMap((row) =>
+    row.members.map((member) => `${member.id}@${member.mailboxId}`),
+  );
+  return JSON.stringify([
+    listKey,
+    open?.listKey ?? null,
+    open?.row.conversationId ?? null,
+    messages,
+  ]);
 }
 
 let stopWatching: () => void = () => undefined;
