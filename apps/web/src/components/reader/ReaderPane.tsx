@@ -432,12 +432,7 @@ export function ReaderPane() {
     layerIds,
     wanted.map((row) => row.conversationId),
   );
-  if (nextIds !== layerIds) {
-    setLayerIds(nextIds);
-    if ([...settledIds].some((id) => !nextIds.includes(id))) {
-      setSettledIds((current) => new Set([...current].filter((id) => nextIds.includes(id))));
-    }
-  }
+  if (nextIds !== layerIds) setLayerIds(nextIds);
   const rowFor = (id: ConversationId) => wanted.find((row) => row.conversationId === id) ?? null;
   const roleOf = (id: ConversationId): LayerRole => {
     if (showing === null || showing.conversationId !== id) return "staged";
