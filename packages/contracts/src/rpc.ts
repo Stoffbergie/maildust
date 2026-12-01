@@ -95,8 +95,8 @@ export const EngineSubscribeStatusRpc = Rpc.make(MAIL_METHODS.engineSubscribeSta
 });
 
 /**
- * Starts Mail in the background with no Dock icon when it is not running, or moves a running Mail
- * out of the Dock when nobody is using it. Never shows or activates it.
+ * Starts Mail in the background with no Dock icon when it is not running; a running Mail is left
+ * as it is. Never shows or activates it.
  */
 export const EngineStartMailRpc = Rpc.make(MAIL_METHODS.engineStartMail, {
   payload: Schema.Struct({}),

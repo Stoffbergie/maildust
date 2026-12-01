@@ -11,8 +11,8 @@ export class MailEngine extends Context.Service<
     /** The current status, then each change. */
     readonly statusChanges: Stream.Stream<EngineStatus>;
     /**
-     * Starts Mail in the background with no Dock icon when it is not running, or moves a running
-     * Mail out of the Dock when nobody is using it. Never shows or activates it.
+     * Starts Mail in the background with no Dock icon when it is not running; a running Mail is
+     * left as it is. Never shows or activates it.
      */
     readonly ensureMailRunning: Effect.Effect<void, MailControllerUnavailableError>;
     /** Brings Mail back as a normal app, in front, with its Dock icon and window. */

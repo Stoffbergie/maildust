@@ -16,7 +16,7 @@ import * as Electron from "electron";
 import * as DesktopBackend from "./backend/DesktopBackend.ts";
 import * as DesktopMailClient from "./backend/DesktopMailClient.ts";
 import { keepInboxBadge } from "./backend/inboxBadge.ts";
-import { keepMailInBackground } from "./backend/startMail.ts";
+import { startMailIfStopped } from "./backend/startMail.ts";
 import {
   APP_URL,
   handleAppProtocol,
@@ -154,7 +154,7 @@ const program = Effect.gen(function* () {
     !wasOpenedAtLogin(),
   );
   yield* Effect.forkScoped(keepInboxBadge);
-  yield* Effect.forkScoped(keepMailInBackground);
+  yield* Effect.forkScoped(startMailIfStopped);
   yield* untilQuit;
 });
 

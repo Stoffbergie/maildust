@@ -33,13 +33,9 @@ import {
   type MailScriptIntent,
   type ScriptMailbox,
 } from "./MailScripting.ts";
-import { MAIL_TARGET, quietLauncherCommandText, type QuietSwap } from "./quietMail.ts";
+import { MAIL_TARGET, quietLauncherCommandText } from "./quietMail.ts";
 import { MESSAGE_APPLIED } from "./scripts/messageActionScripts.ts";
-import {
-  FAILED_BEFORE_SEND_ERROR,
-  SENDER_REJECTED_ERROR,
-  countOpenComposeScript,
-} from "./scripts/sendScripts.ts";
+import { FAILED_BEFORE_SEND_ERROR, SENDER_REJECTED_ERROR } from "./scripts/sendScripts.ts";
 
 /**
  * Situations the recording backend can play out, chosen with `MAILBRIDGE_RECORDING_SCENARIO` as a
@@ -49,8 +45,7 @@ const SCENARIOS = [
   "mailStopped",
   "launchFails",
   "mailHidden",
-  "mailInDock",
-  "composeOpen",
+  "mailQuiet",
   "automationDenied",
   "importNeverAppears",
   "sendTimesOut",
@@ -215,7 +210,7 @@ const make = Effect.gen(function* () {
   const mailApp = yield* Ref.make({
     running: !has("mailStopped"),
     hidden: has("mailHidden"),
-    quiet: !has("mailInDock"),
+    quiet: has("mailQuiet"),
     viewerMinimised: false,
   });
   yield* Effect.logInfo(
@@ -491,8 +486,6 @@ const make = Effect.gen(function* () {
         return yield* importPackage(intent.packagePath);
       case "keepMailInvisible":
         return yield* keepMailInvisible;
-      case "countOpenCompose":
-        return has("composeOpen") ? "1" : "0";
       case "redirectAndSend":
         return yield* redirectAndSend(script, intent);
       case "deleteImported": {
@@ -520,17 +513,6 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const replaceWithQuiet = Effect.gen(function* () {
-    const app = yield* Ref.get(mailApp);
-    if (!app.running || app.quiet) return "notNeeded" satisfies QuietSwap;
-    const compose = countOpenComposeScript();
-    yield* record(compose.name, compose.source);
-    if (has("composeOpen")) return "leftAlone" satisfies QuietSwap;
-    yield* record("replaceWithQuiet", quietLauncherCommandText("quit", MAIL_TARGET));
-    yield* Ref.update(mailApp, (current) => ({ ...current, hidden: true, quiet: true }));
-    return "swapped" satisfies QuietSwap;
-  });
-
   const showMail = Effect.gen(function* () {
     yield* record("showMail", "open -b com.apple.mail");
     yield* Ref.update(mailApp, (app) => ({ ...app, running: true, hidden: false, quiet: false }));
@@ -545,7 +527,6 @@ const make = Effect.gen(function* () {
     run,
     processState,
     launchHidden,
-    replaceWithQuiet,
     showMail,
     automationAccess,
     readOnly: false,

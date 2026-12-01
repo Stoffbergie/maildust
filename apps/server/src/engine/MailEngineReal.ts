@@ -71,10 +71,7 @@ const make = Effect.gen(function* () {
 
   const ensureMailRunning = Effect.gen(function* () {
     const before = yield* scripting.processState;
-    if (before.running) {
-      yield* scripting.replaceWithQuiet;
-      return;
-    }
+    if (before.running) return;
     yield* Effect.logInfo("Mail is not running; starting it in the background.");
     yield* scripting.launchHidden.pipe(Effect.mapError(MailScripting.toControllerUnavailable));
     const started = yield* waitUntilRunning;

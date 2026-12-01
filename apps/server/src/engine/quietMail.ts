@@ -16,17 +16,14 @@ export interface QuietTarget {
 
 export const MAIL_TARGET: QuietTarget = { bundleId: "com.apple.mail", appPath: null };
 
-/**
- * What a request to move Mail out of the Dock came to. `fellBack` means Mail was quit but came
- * back with its Dock icon, so trying again would only restart it again.
- */
-export type QuietSwap = "notNeeded" | "leftAlone" | "swapped" | "fellBack";
-
 const LAUNCHER_TIMEOUT = "25 seconds";
+const SHOW_POLL_INTERVAL = "100 millis";
+const SHOW_POLL_ATTEMPTS = 50;
 
 /**
- * A JavaScript for Automation program that starts an app with no Dock icon, reads whether it is in
- * front and how many of its windows are on screen, and quits it. Run with
+ * A JavaScript for Automation program that starts an app with no Dock icon, hides a running app
+ * for its first seconds, and reads whether it is in front and how many of its windows are on
+ * screen. Run with
  * `<operation> <bundle id> [<app path>]`; prints one line of JSON.
  *
  * The quiet start relies on `_kLSOpenOptionUIElementLaunchKey`, an undocumented Launch Services
@@ -45,7 +42,6 @@ const UI_ELEMENT_LAUNCH_KEY = "_kLSOpenOptionUIElementLaunchKey";
 const SET_OPEN_OPTIONS_SELECTOR = "_setAdditionalLSOpenOptions:";
 const OPEN_WAIT_SECONDS = 10;
 const WINDOW_WATCH_SECONDS = 4;
-const QUIT_WAIT_SECONDS = 10;
 const TICK_SECONDS = 0.1;
 function wait(seconds) {
   $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(seconds));
@@ -123,23 +119,22 @@ function launchQuietly(bundleId, appPath) {
   return { outcome: "quiet", detail: "" };
 }
 function inspect(bundleId) {
-  const quietAvailable = quietOptionAvailable(openConfiguration());
   const app = runningApp(bundleId);
-  if (app === null) return { running: false, frontmost: false, windowsOnScreen: 0, quietAvailable: quietAvailable };
+  if (app === null) return { running: false, frontmost: false, windowsOnScreen: 0 };
   const pid = Number(app.processIdentifier);
   const front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
   const frontmost = isPresent(front) && Number(front.processIdentifier) === pid;
-  return { running: true, frontmost: frontmost, windowsOnScreen: windowsOnScreen(pid), quietAvailable: quietAvailable };
+  return { running: true, frontmost: frontmost, windowsOnScreen: windowsOnScreen(pid) };
 }
-function quit(bundleId) {
+function hideWhileStarting(bundleId) {
   const app = runningApp(bundleId);
-  if (app === null) return { outcome: "quit" };
-  app.terminate;
-  for (let waited = 0; waited < QUIT_WAIT_SECONDS; waited += TICK_SECONDS) {
-    if (app.terminated) return { outcome: "quit" };
+  if (app === null) return inspect(bundleId);
+  const pid = Number(app.processIdentifier);
+  for (let watched = 0; watched < WINDOW_WATCH_SECONDS; watched += TICK_SECONDS) {
+    if (!app.hidden || windowsOnScreen(pid) > 0) app.hide;
     wait(TICK_SECONDS);
   }
-  return { outcome: "stillRunning" };
+  return inspect(bundleId);
 }
 function run(argv) {
   const operation = argv[0];
@@ -147,7 +142,7 @@ function run(argv) {
   const appPath = argv[2] || "";
   if (operation === "launchQuietly") return JSON.stringify(launchQuietly(bundleId, appPath));
   if (operation === "inspect") return JSON.stringify(inspect(bundleId));
-  if (operation === "quit") return JSON.stringify(quit(bundleId));
+  if (operation === "hideWhileStarting") return JSON.stringify(hideWhileStarting(bundleId));
   return "";
 }
 `;
@@ -160,15 +155,12 @@ const ScreenReply = Schema.Struct({
   running: Schema.Boolean,
   frontmost: Schema.Boolean,
   windowsOnScreen: Schema.Number,
-  quietAvailable: Schema.Boolean,
 });
-const QuitReply = Schema.Struct({ outcome: Schema.Literals(["quit", "stillRunning"]) });
 
 const decodeLaunchReply = Schema.decodeUnknownOption(Schema.fromJsonString(LaunchReply));
 const decodeScreenReply = Schema.decodeUnknownOption(Schema.fromJsonString(ScreenReply));
-const decodeQuitReply = Schema.decodeUnknownOption(Schema.fromJsonString(QuitReply));
 
-type Operation = "launchQuietly" | "inspect" | "quit";
+type Operation = "launchQuietly" | "inspect" | "hideWhileStarting";
 
 function quietLauncherCommand(operation: Operation, target: QuietTarget) {
   return ChildProcess.make("osascript", [
@@ -221,10 +213,58 @@ function openArguments(target: QuietTarget, flags: ReadonlyArray<string>) {
   return [...flags, target.appPath];
 }
 
+/** How the app came up, read back from Launch Services and the window list. */
+interface StartedState {
+  readonly running: boolean;
+  readonly quiet: boolean;
+  readonly hidden: boolean;
+  readonly windowsOnScreen: number | null;
+}
+
+const readStartedState = Effect.fn("quietMail.readStartedState")(function* (
+  spawner: Spawner,
+  target: QuietTarget,
+  processState: Effect.Effect<MailProcessState>,
+) {
+  const state = yield* processState;
+  if (!state.running) {
+    const stopped: StartedState = {
+      running: false,
+      quiet: false,
+      hidden: false,
+      windowsOnScreen: null,
+    };
+    return stopped;
+  }
+  const screen = yield* askLauncher(spawner, "inspect", target, decodeScreenReply);
+  const windowsOnScreen = Option.isSome(screen) ? screen.value.windowsOnScreen : null;
+  const started: StartedState = {
+    running: true,
+    quiet: state.quiet,
+    hidden: state.hidden,
+    windowsOnScreen,
+  };
+  return started;
+});
+
+function describeStart(state: StartedState): string {
+  if (!state.running) return "not running";
+  const dock = state.quiet ? "no Dock icon" : "its Dock icon";
+  const visibility = state.hidden ? "hidden" : "not hidden";
+  const windows =
+    state.windowsOnScreen === null
+      ? "windows unknown"
+      : `${state.windowsOnScreen} window(s) on screen`;
+  return `running with ${dock}, ${visibility}, ${windows}`;
+}
+
 /**
- * Starts the app in the background with no Dock icon, never activated. When the quiet start is
- * not offered, fails, or the launcher cannot run, it is logged and the app is started the old
- * way, `open -g -j`: hidden, with its Dock icon. Answers whether it started quietly.
+ * Starts the app in the background with no Dock icon, never activated, and reads back what
+ * happened. When the quiet start is not offered, fails, cannot run, gives a bad reply, or leaves a
+ * window on screen, the start is completed the old way, `open -g -j`, and the instance is hidden,
+ * which leaves it hidden with its Dock icon: `-j` hides only an app it launches, and opening one
+ * that already runs makes it a normal app that shows its window. Every outcome is logged. Fails
+ * only when `open` fails too.
  */
 export const launchInBackground = Effect.fn("quietMail.launchInBackground")(function* (
   spawner: Spawner,
@@ -232,85 +272,64 @@ export const launchInBackground = Effect.fn("quietMail.launchInBackground")(func
   processState: Effect.Effect<MailProcessState>,
 ) {
   const reply = yield* askLauncher(spawner, "launchQuietly", target, decodeLaunchReply);
-  if (Option.isSome(reply) && reply.value.outcome === "quiet") {
-    yield* Effect.logInfo("Started Mail in the background with no Dock icon.");
-    return true;
-  }
-  if (Option.isSome(reply) && reply.value.outcome === "regular") {
+  const outcome = Option.isSome(reply) ? reply.value.outcome : "noAnswer";
+  if (outcome === "quiet" || outcome === "regular") {
+    const started = yield* readStartedState(spawner, target, processState);
+    if (started.running && started.windowsOnScreen === 0) {
+      yield* Effect.logInfo(`Started Mail in the background: ${describeStart(started)}.`);
+      return;
+    }
     yield* Effect.logWarning(
-      "Mail put a window on screen while starting quietly; it now runs hidden with its Dock icon.",
+      `The quiet start left Mail ${describeStart(started)}; completing the start hidden.`,
     );
-    return false;
-  }
-  if (Option.isSome(reply) && reply.value.outcome === "unavailable") {
+  } else if (outcome === "unavailable") {
     yield* Effect.logInfo("This macOS cannot start Mail without a Dock icon; starting it hidden.");
   } else {
     const detail = Option.isSome(reply) ? reply.value.detail : "no answer";
     yield* Effect.logWarning(`The quiet start of Mail failed (${detail}); starting it hidden.`);
   }
-  const state = yield* processState;
-  if (state.running) return false;
   yield* openWith(spawner, "launchHidden", openArguments(target, ["-g", "-j"]));
-  return false;
+  yield* askLauncher(spawner, "hideWhileStarting", target, decodeScreenReply);
+  const finished = yield* readStartedState(spawner, target, processState);
+  const outOfSight = finished.running && finished.hidden && finished.windowsOnScreen === 0;
+  if (outOfSight) {
+    yield* Effect.logInfo(`Started Mail the old way: ${describeStart(finished)}.`);
+    return;
+  }
+  yield* Effect.logWarning(`Started Mail the old way, but it is ${describeStart(finished)}.`);
 });
 
 /**
- * Quits a running app that shows its Dock icon and starts it again with none, only when that
- * cannot interrupt anyone or lose work: it is not in front, it is hidden or has no window on
- * screen, and `countOpenCompose` answers that nothing is being written. Anything it cannot tell
- * leaves the app alone. Never fails and never shows anything.
+ * Opens the app as a normal app, in front, with its Dock icon and window, and reads back what
+ * happened. A quietly started app opened this way becomes a normal app again: Launch Services
+ * turns it back into a foreground app. Fails when it is not running as a normal app afterwards.
  */
-export const replaceWithQuiet = Effect.fn("quietMail.replaceWithQuiet")(function* (
+export const showNormally = Effect.fn("quietMail.showNormally")(function* (
   spawner: Spawner,
   target: QuietTarget,
-  checks: {
-    readonly processState: Effect.Effect<MailProcessState>;
-    readonly countOpenCompose: Effect.Effect<Option.Option<number>>;
-  },
+  processState: Effect.Effect<MailProcessState>,
 ) {
-  const state = yield* checks.processState;
-  if (!state.running || state.quiet) return "notNeeded" satisfies QuietSwap;
+  yield* openWith(spawner, "showMail", openArguments(target, []));
+  let state = yield* processState;
+  for (let attempt = 0; attempt < SHOW_POLL_ATTEMPTS; attempt += 1) {
+    if (state.running && !state.quiet) break;
+    yield* Effect.sleep(SHOW_POLL_INTERVAL);
+    state = yield* processState;
+  }
+  if (!state.running) return yield* launchFailure("showMail", null);
+  if (state.quiet) {
+    return yield* new MailScriptError({
+      script: "showMail",
+      reason: "scriptFailed",
+      errorNumber: null,
+    });
+  }
   const screen = yield* askLauncher(spawner, "inspect", target, decodeScreenReply);
-  if (Option.isNone(screen) || !screen.value.running) {
-    yield* Effect.logInfo("Left Mail in the Dock: could not read its windows.");
-    return "leftAlone" satisfies QuietSwap;
+  if (Option.isNone(screen)) {
+    yield* Effect.logInfo("Showed Mail as a normal app; its windows could not be read.");
+    return;
   }
-  if (!screen.value.quietAvailable) {
-    yield* Effect.logInfo("Left Mail in the Dock: this macOS cannot start it without one.");
-    return "leftAlone" satisfies QuietSwap;
-  }
-  if (screen.value.frontmost) {
-    yield* Effect.logInfo("Left Mail in the Dock: it is in front.");
-    return "leftAlone" satisfies QuietSwap;
-  }
-  if (!state.hidden && screen.value.windowsOnScreen > 0) {
-    yield* Effect.logInfo("Left Mail in the Dock: it has a window on screen.");
-    return "leftAlone" satisfies QuietSwap;
-  }
-  const openCompose = yield* checks.countOpenCompose;
-  if (Option.isNone(openCompose) || openCompose.value > 0) {
-    yield* Effect.logInfo("Left Mail in the Dock: a message may be being written.");
-    return "leftAlone" satisfies QuietSwap;
-  }
-  const quit = yield* askLauncher(spawner, "quit", target, decodeQuitReply);
-  if (Option.isNone(quit) || quit.value.outcome !== "quit") {
-    yield* Effect.logWarning("Mail did not quit when asked; leaving it as it is.");
-    return "leftAlone" satisfies QuietSwap;
-  }
-  const startedQuietly = yield* launchInBackground(spawner, target, checks.processState).pipe(
-    Effect.catch((error) =>
-      Effect.logWarning("Could not start Mail again after quitting it.", error).pipe(
-        Effect.as(false),
-      ),
-    ),
+  yield* Effect.logInfo(
+    `Showed Mail as a normal app: in front ${screen.value.frontmost}, ${screen.value.windowsOnScreen} window(s) on screen.`,
   );
-  if (!startedQuietly) return "fellBack" satisfies QuietSwap;
-  return "swapped" satisfies QuietSwap;
 });
-
-/**
- * Opens the app as a normal app, in front, with its Dock icon and window. A quietly started app
- * opened this way becomes a normal app again: Launch Services turns it back into a foreground app.
- */
-export const showNormally = (spawner: Spawner, target: QuietTarget) =>
-  openWith(spawner, "showMail", openArguments(target, []));

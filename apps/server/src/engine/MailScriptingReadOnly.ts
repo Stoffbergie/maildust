@@ -5,7 +5,6 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { MailScripting, readOnlyRefusal, type MailScript } from "./MailScripting.ts";
 import { readMailProcessState } from "./MailScriptingReal.ts";
-import type { QuietSwap } from "./quietMail.ts";
 
 const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -20,10 +19,6 @@ const make = Effect.gen(function* () {
     Effect.andThen(Effect.fail(readOnlyRefusal("launchHidden"))),
   );
 
-  const replaceWithQuiet = Effect.logInfo("Left Mail as it is: read-only mode.").pipe(
-    Effect.as<QuietSwap>("leftAlone"),
-  );
-
   const showMail = Effect.logInfo("Refused to show Mail: read-only mode.").pipe(
     Effect.andThen(Effect.fail(readOnlyRefusal("showMail"))),
   );
@@ -32,7 +27,6 @@ const make = Effect.gen(function* () {
     run,
     processState: readMailProcessState(spawner),
     launchHidden,
-    replaceWithQuiet,
     showMail,
     automationAccess: Effect.succeed("unknown"),
     readOnly: true,

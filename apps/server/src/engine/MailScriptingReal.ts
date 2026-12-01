@@ -23,17 +23,9 @@ import {
   type MailProcessState,
   type MailScript,
 } from "./MailScripting.ts";
-import {
-  MAIL_TARGET,
-  launchInBackground,
-  replaceWithQuiet,
-  showNormally,
-  type QuietSwap,
-} from "./quietMail.ts";
-import { countOpenComposeScript } from "./scripts/sendScripts.ts";
+import { MAIL_TARGET, launchInBackground, showNormally, type QuietTarget } from "./quietMail.ts";
 
 const DEFAULT_TIMEOUT_MILLIS = 30_000;
-const COMPOSE_CHECK_TIMEOUT_MILLIS = 5_000;
 const MAIL_BUNDLE_ID = MAIL_TARGET.bundleId;
 const AUTOMATION_RECHECK_MILLIS = 15_000;
 const AUTOMATION_CHECK_TIMEOUT = "5 seconds";
@@ -170,7 +162,11 @@ export const readProcessState = (
 export const readMailProcessState = (spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
   readProcessState(spawner, MAIL_BUNDLE_ID);
 
-const make = Effect.gen(function* () {
+/**
+ * Builds the scripting backend for an app. `target` is Mail everywhere but in development, where
+ * a stand-in app can take its place for starting and showing; scripts are always sent as written.
+ */
+export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target: QuietTarget) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const layerScope = yield* Effect.scope;
   const lock = yield* Semaphore.make(1);
@@ -237,7 +233,7 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const processState = readMailProcessState(spawner);
+  const processState = readProcessState(spawner, target.bundleId);
   const observedAutomation = yield* Ref.make<AutomationAccess>("unknown");
   const lastAutomationCheck = yield* Ref.make<{
     readonly atMillis: number;
@@ -288,36 +284,9 @@ const make = Effect.gen(function* () {
   const run = (script: MailScript, options?: { readonly timeoutMillis?: number }) =>
     lock.withPermits(1)(runLocked(script, options?.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS));
 
-  const quietStartFellBack = yield* Ref.make(false);
+  const launchHidden = launchInBackground(spawner, target, processState);
 
-  const launchHidden = launchInBackground(spawner, MAIL_TARGET, processState).pipe(
-    Effect.tap((startedQuietly) => Ref.set(quietStartFellBack, !startedQuietly)),
-    Effect.asVoid,
-  );
-
-  const countOpenCompose = runLocked(countOpenComposeScript(), COMPOSE_CHECK_TIMEOUT_MILLIS).pipe(
-    Effect.map((text) => {
-      const count = Number(text.trim());
-      if (text.trim() === "" || !Number.isInteger(count)) return Option.none<number>();
-      return Option.some(count);
-    }),
-    Effect.catch((error) =>
-      Effect.logInfo("Could not count Mail's open messages.", error).pipe(
-        Effect.as(Option.none<number>()),
-      ),
-    ),
-  );
-
-  const replaceMailWithQuiet = Effect.gen(function* () {
-    if (yield* Ref.get(quietStartFellBack)) return "leftAlone" satisfies QuietSwap;
-    const swap = yield* lock.withPermits(1)(
-      replaceWithQuiet(spawner, MAIL_TARGET, { processState, countOpenCompose }),
-    );
-    if (swap === "fellBack") yield* Ref.set(quietStartFellBack, true);
-    return swap;
-  });
-
-  const showMail = showNormally(spawner, MAIL_TARGET);
+  const showMail = lock.withPermits(1)(showNormally(spawner, target, processState));
 
   const checkAutomation = spawner
     .string(ChildProcess.make("osascript", ["-l", "JavaScript", "-e", AUTOMATION_CHECK_SOURCE]))
@@ -356,7 +325,6 @@ const make = Effect.gen(function* () {
     run,
     processState,
     launchHidden,
-    replaceWithQuiet: replaceMailWithQuiet,
     showMail,
     automationAccess,
     readOnly: false,
@@ -364,4 +332,6 @@ const make = Effect.gen(function* () {
 });
 
 /** Runs scripts against the real Apple Mail through one long-lived `osascript` worker. */
-export const layer = Layer.effect(MailScripting, make).pipe(Layer.provide(NodeServices.layer));
+export const layer = Layer.effect(MailScripting, makeFor(MAIL_TARGET)).pipe(
+  Layer.provide(NodeServices.layer),
+);

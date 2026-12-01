@@ -9,8 +9,6 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import type { QuietSwap } from "./quietMail.ts";
-
 /** Where a message lives as Mail's scripting sees it: a mailbox path, inside an account or on this Mac. */
 export interface ScriptMailbox {
   readonly accountId: AccountId;
@@ -30,7 +28,6 @@ export type MailScriptIntent =
     }
   | { readonly _tag: "importMailbox"; readonly packagePath: string }
   | { readonly _tag: "keepMailInvisible" }
-  | { readonly _tag: "countOpenCompose" }
   | {
       readonly _tag: "redirectAndSend";
       readonly importedPath: ReadonlyArray<string>;
@@ -98,11 +95,9 @@ export class MailScripting extends Context.Service<
      */
     readonly launchHidden: Effect.Effect<void, MailScriptError>;
     /**
-     * Quits a running Mail that shows its Dock icon and starts it again with none, only when
-     * nobody is using it and nothing is being written. Never fails and never shows anything.
+     * Opens Mail as a normal app, in front, with its Dock icon and window, queued behind every
+     * script, and fails unless Mail then runs as a normal app.
      */
-    readonly replaceWithQuiet: Effect.Effect<QuietSwap>;
-    /** Opens Mail as a normal app, in front, with its Dock icon and window. */
     readonly showMail: Effect.Effect<void, MailScriptError>;
     /** Whether macOS lets Mailbridge send Mail Apple events, from what scripts saw or a check. */
     readonly automationAccess: Effect.Effect<AutomationAccess>;
