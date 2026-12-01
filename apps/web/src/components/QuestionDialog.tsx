@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useRef } from "react";
+import type * as React from "react";
 
 import { pluralize } from "~/lib/utils";
 import { deleteAndBlock, deleteOnly } from "~/state/blocking";
@@ -87,13 +88,40 @@ function QuestionBody({ question }: { readonly question: Question }) {
 }
 
 /**
+/** The keys that press a focused button. */
+const PRESSING_KEYS = new Set(["Enter", " "]);
+
+/**
  * A question with two real answers and no Cancel: the main answer is the one Enter gives, and
- * clicking outside or Escape leaves everything as it was.
+ * clicking outside or Escape leaves everything as it was. Only a fresh press answers it: a key
+ * held down since before it opened, its repeats and its release, do nothing.
  */
 export function QuestionDialog() {
   const question = useAtomValue(questionAtom);
   const mainButton = useRef<HTMLButtonElement>(null);
+  const pressedHere = useRef<{ readonly question: Question | null; readonly keys: Set<string> }>({
+    question: null,
+    keys: new Set(),
+  });
   const wording = question === null ? null : wordingFor(question);
+  const keysPressedHere = () => {
+    if (pressedHere.current.question !== question) {
+      pressedHere.current = { question, keys: new Set() };
+    }
+    return pressedHere.current.keys;
+  };
+  const onKeyDownCapture = (event: React.KeyboardEvent) => {
+    if (!PRESSING_KEYS.has(event.key)) return;
+    if (event.repeat) {
+      event.preventDefault();
+      return;
+    }
+    keysPressedHere().add(event.key);
+  };
+  const onKeyUpCapture = (event: React.KeyboardEvent) => {
+    if (!PRESSING_KEYS.has(event.key)) return;
+    if (!keysPressedHere().delete(event.key)) event.preventDefault();
+  };
   return (
     <Dialog
       open={question !== null}
@@ -101,7 +129,12 @@ export function QuestionDialog() {
         if (!open) closeQuestion();
       }}
     >
-      <QuestionPopup initialFocus={mainButton} data-question-dialog="">
+      <QuestionPopup
+        initialFocus={mainButton}
+        onKeyDownCapture={onKeyDownCapture}
+        onKeyUpCapture={onKeyUpCapture}
+        data-question-dialog=""
+      >
         {question === null || wording === null ? null : (
           <>
             <QuestionBody question={question} />

@@ -146,9 +146,16 @@ function handleTab(event: KeyboardEvent): boolean {
   return true;
 }
 
-/** Enter opens the selected row when it is not the open one, and otherwise replies to all. */
+/**
+ * Enter opens the selected row when it is not the open one, and otherwise replies to all. A held
+ * Enter acts once.
+ */
 function handleEnter(event: KeyboardEvent): boolean {
   if (event.key !== "Enter") return false;
+  if (event.repeat) {
+    event.preventDefault();
+    return true;
+  }
   const { focus } = appAtomRegistry.get(resolvedSelectionAtom);
   const focusIsOpen = focus === null || focus.conversationId === openRowId();
   run(event, focusIsOpen ? "reply-all" : "open");

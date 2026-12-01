@@ -190,7 +190,7 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
               setHighlight(Math.max(0, active - 1));
             } else if (event.key === "Enter") {
               event.preventDefault();
-              choose(shown[active]);
+              if (!event.repeat) choose(shown[active]);
             }
           }}
           className="h-full min-w-0 flex-1 select-text bg-transparent text-fg outline-none placeholder:text-secondary"
