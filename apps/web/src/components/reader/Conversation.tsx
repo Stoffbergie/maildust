@@ -214,7 +214,9 @@ function sameMessage(left: MessageSummary, right: MessageSummary): boolean {
 
 /**
  * A conversation, oldest first. Earlier messages are one line each and open in place when
- * clicked; the newest and any unread are open. Nothing follows the last message.
+ * clicked; the newest and any unread are open. Nothing follows the last message. Until the
+ * conversation has loaded the list's row stands in for it; after that only what the store returns
+ * is shown, so a message moved away does not stay.
  */
 export function Conversation({
   row,
@@ -236,12 +238,13 @@ export function Conversation({
   const everyAccount = useAtomValue(accounts.atom).value ?? [];
   const names = useAtomValue(accountNamesAtom);
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const loadedAt = conversation._tag === "Success" ? conversation.timestamp : 0;
-  const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
+  const loaded = conversation._tag === "Success";
+  const loadedAt = loaded ? conversation.timestamp : 0;
   const focus = row.latest;
-  const hasFocus = fromServer.some((message) => sameMessage(message, focus));
-  const withFocus = fromServer.map((message) => (sameMessage(message, focus) ? focus : message));
-  const messages = (hasFocus ? withFocus : [...fromServer, focus])
+  const shownFromList = loaded
+    ? conversation.value.messages.map((message) => (sameMessage(message, focus) ? focus : message))
+    : [focus];
+  const messages = shownFromList
     .map((message) => applyPendingToSummary(message, pending, loadedAt))
     .toSorted((left, right) => (left.receivedAt < right.receivedAt ? -1 : 1));
   const newest = messages.at(-1) ?? focus;
