@@ -43,13 +43,21 @@ function takesSpaceOnArrival(picture: HTMLImageElement): boolean {
   return box.width === 0 || box.height === 0;
 }
 
+/**
+ * A `url()` in a computed background: quoted, which may hold any character but its quote, such
+ * as `banner(1).png`, or bare.
+ */
+const BACKGROUND_URL = /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)\s]*))\s*\)/g;
+
 /** Every picture in an element's background, which can be several layers. */
 function backgroundSources(view: Window, element: Element): ReadonlyArray<string> {
   const image = view.getComputedStyle(element).backgroundImage;
   if (image === "none") return [];
   const sources: Array<string> = [];
-  for (const match of image.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)) {
-    if (match[1] !== undefined) sources.push(match[1]);
+  for (const match of image.matchAll(BACKGROUND_URL)) {
+    const quoted = match[1] ?? match[2];
+    const source = quoted === undefined ? match[3] : quoted.replace(/\\(.)/g, "$1");
+    if (source !== undefined && source !== "") sources.push(source);
   }
   return sources;
 }
