@@ -131,8 +131,12 @@ function attributesOf(source: string): ReadonlyMap<string, string> {
 }
 
 /** A CSS colour as red, green and blue, or null when it is see-through, a variable or unknown. */
+/** A colour declaration is short; anything longer is cut before it is looked through. */
+const MAX_COLOR_VALUE = 200;
+
 function parseCssColor(value: string): Rgb | null {
   const trimmed = value
+    .slice(0, MAX_COLOR_VALUE)
     .trim()
     .toLowerCase()
     .replace(/\s*!important$/, "");
@@ -168,9 +172,6 @@ function parseCssColor(value: string): Rgb | null {
   }
   return NAMED_COLORS[trimmed] ?? null;
 }
-
-/** A colour declaration is short; anything longer is not looked through. */
-const MAX_COLOR_VALUE = 200;
 
 function firstColorIn(value: string): Rgb | null {
   const direct = parseCssColor(value);
