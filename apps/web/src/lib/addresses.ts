@@ -63,15 +63,64 @@ export function displayName(address: Address): string {
   return address.address;
 }
 
-/** A name stored as "Last, First", the way company directories write them. */
-const LAST_COMMA_FIRST = /^[^,]+,\s*([^,\s][^,]*)$/;
+/** Words that follow a comma in a name without being a first name: suffixes and company forms. */
+const NOT_GIVEN_NAMES = new Set([
+  "jr",
+  "sr",
+  "ii",
+  "iii",
+  "iv",
+  "phd",
+  "md",
+  "esq",
+  "inc",
+  "llc",
+  "llp",
+  "ltd",
+  "plc",
+  "corp",
+  "co",
+  "gmbh",
+  "ag",
+  "kg",
+  "sa",
+  "sas",
+  "sarl",
+  "srl",
+  "spa",
+  "bv",
+  "nv",
+  "ab",
+  "oy",
+  "pty",
+]);
+const GIVEN_NAME = /^\p{L}[\p{L}'’-]*$/u;
+
+function firstWord(text: string): string {
+  return text.trim().split(/\s+/)[0] ?? "";
+}
+
+/**
+ * The first name of a name stored as "Last, First", the way company directories write them, or
+ * null when what follows the comma is a suffix or a company form, as in "Acme, Inc.".
+ */
+function givenNameAfterComma(name: string): string | null {
+  const parts = name.split(",");
+  if (parts.length !== 2) return null;
+  const given = firstWord(parts[1] ?? "");
+  if (!GIVEN_NAME.test(given)) return null;
+  if (NOT_GIVEN_NAMES.has(given.toLowerCase())) return null;
+  return given;
+}
 
 /** The first name, the part of an address before the `@`, or the first word of a name. */
 export function shortName(address: Address): string {
   const name = displayName(address);
   if (name.includes("@")) return name.split("@")[0] ?? name;
-  const given = LAST_COMMA_FIRST.exec(name)?.[1] ?? name;
-  return given.split(" ")[0] ?? given;
+  const given = givenNameAfterComma(name);
+  if (given !== null) return given;
+  const first = firstWord(name).replace(/,$/, "");
+  return first === "" ? name : first;
 }
 
 export function formatAddress(address: Address): string {
