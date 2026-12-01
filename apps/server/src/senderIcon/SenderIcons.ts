@@ -5,14 +5,24 @@ import type * as Option from "effect/Option";
 import type { IconImage } from "./iconImage.ts";
 
 /**
- * A sender's picture, or none, and whether that answer can be remembered. It is settled when a
- * sharp picture was found or every source answered; when a source timed out, could not be
- * reached or asked to be tried later, it is not, so the sender is asked about again soon instead
- * of being remembered as having nothing.
+ * How a lookup ended. Settled: a sharp picture was found or every source answered, so having
+ * nothing can be remembered. Refused: a source would not talk to us (401, 403 or 451) and every
+ * other source answered, so asking again soon would not help. Unanswered: a source timed out,
+ * could not be reached or asked to be tried later.
  */
+export type LookupOutcome = "settled" | "refused" | "unanswered";
+
+/** The less certain of two outcomes: unanswered before refused before settled. */
+export function lessCertain(left: LookupOutcome, right: LookupOutcome): LookupOutcome {
+  if (left === "unanswered" || right === "unanswered") return "unanswered";
+  if (left === "refused" || right === "refused") return "refused";
+  return "settled";
+}
+
+/** A sender's picture, or none, and how the lookup for it ended. */
 export interface IconAnswer {
   readonly image: Option.Option<IconImage>;
-  readonly settled: boolean;
+  readonly outcome: LookupOutcome;
 }
 
 /**
