@@ -111,16 +111,15 @@ function linkUnder(target: EventTarget): string | null {
   return target.closest("a[href]")?.getAttribute("href") ?? null;
 }
 
-function pastedFiles(clipboard: DataTransfer | null): ReadonlyArray<File> {
-  if (clipboard === null || clipboard.files.length === 0) return [];
+function hasTextBesideFiles(clipboard: DataTransfer, files: ReadonlyArray<File>): boolean {
   const plainText = clipboard.getData("text/plain").trim();
   const htmlText = clipboard
     .getData("text/html")
     .replace(/<[^>]*>/g, "")
     .trim();
-  const isOnlyFiles = plainText === "" || htmlText === "";
-  if (!isOnlyFiles) return [];
-  return [...clipboard.files];
+  const fileNames = files.map((file) => file.name).join("\n");
+  const plainIsFileNames = plainText === fileNames;
+  return (plainText !== "" && !plainIsFileNames) || htmlText !== "";
 }
 
 function quotedWords(kind: ComposeDraft["kind"], author: string, partial: boolean): string {
@@ -288,10 +287,12 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         },
         transformPastedHTML: pasteInSurroundingStyle,
         handlePaste: (_view, event) => {
-          const files = pastedFiles(event.clipboardData);
-          if (files.length === 0) return false;
-          event.preventDefault();
+          const clipboard = event.clipboardData;
+          if (clipboard === null || clipboard.files.length === 0) return false;
+          const files = [...clipboard.files];
           void addFilesToDraft(draft.id, files);
+          if (hasTextBesideFiles(clipboard, files)) return false;
+          event.preventDefault();
           return true;
         },
         handleKeyDown: (_view, event) => {
@@ -476,7 +477,10 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           </div>
         </div>
         {hoveredLink === null || linkCard !== null ? null : (
-          <LinkAddressBar href={hoveredLink} className="bottom-3 left-5 max-w-[calc(100%-40px)]" />
+          <LinkAddressBar
+            href={hoveredLink}
+            className="bottom-3 left-5 max-w-[calc(100%-40px)]"
+          />
         )}
       </div>
       {editor === null || linkCard === null ? null : (
