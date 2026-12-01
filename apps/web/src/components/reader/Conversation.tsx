@@ -26,7 +26,7 @@ import { openConversationAtom } from "~/state/selection";
 
 import { ExactTime } from "../ExactTime";
 import { SenderAvatar } from "../SenderAvatar";
-import { Attachments } from "./Attachments";
+import { MessageAttachments } from "./attachments/MessageAttachments";
 import { useOpenAtFirstUnread } from "./firstUnread";
 import { FrameSettlementContext } from "./frameSettlement";
 import { InviteCard, filesBesideInvite } from "./InviteCard";
@@ -171,7 +171,7 @@ function OpenMessage({
             switched={switched}
             message={messageRefKey(refOf(summary))}
           />
-          <Attachments message={refOf(loaded.summary)} attachments={filesBesideInvite(loaded)} />
+          <MessageAttachments summary={loaded.summary} attachments={filesBesideInvite(loaded)} />
         </>
       )}
     </article>

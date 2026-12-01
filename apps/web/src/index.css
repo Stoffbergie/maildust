@@ -30,6 +30,7 @@
   --popover-chosen: #f0f0ee;
   --pill-border: #dcdcd8;
   --paper: #ffffff;
+  --preview-ground: #ebebe8;
   --scrim: color-mix(in srgb, var(--ground) 68%, transparent);
   --shadow-composer-value: 0 28px 70px rgb(20 20 22 / 16%);
   --shadow-popover-value: 0 16px 40px rgb(20 20 22 / 14%);
@@ -65,6 +66,7 @@
     --popover-chosen: #23262a;
     --pill-border: #2a2d30;
     --paper: #fbfbfa;
+    --preview-ground: #08090a;
     --shadow-composer-value: 0 28px 70px rgb(0 0 0 / 55%);
     --shadow-popover-value: 0 16px 40px rgb(0 0 0 / 50%);
     --scrollbar-thumb: rgb(236 234 228 / 14%);
@@ -74,6 +76,7 @@
 
 @theme {
   --font-sans: "Hanken Grotesk Variable", "Hanken Grotesk", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 
   --text-title: 22px;
   --text-title--line-height: 28px;
@@ -95,6 +98,14 @@
   --text-meta--line-height: 20px;
   --text-label: 13px;
   --text-label--line-height: 18px;
+  --text-file-name: 13px;
+  --text-file-name--line-height: 18px;
+  --text-type-label: 11px;
+  --text-type-label--line-height: 14px;
+  --text-type-label--letter-spacing: 0.04em;
+  --text-type-label--font-weight: 600;
+  --text-code: 12.5px;
+  --text-code--line-height: 20px;
   --text-mono-20: 9px;
   --text-mono-20--line-height: 12px;
   --text-mono-20--letter-spacing: 0.02em;
@@ -129,11 +140,26 @@
   --spacing-chip: 28px;
   --spacing-attachment: 36px;
   --spacing-traffic-lights: 70px;
+  --spacing-page: 420px;
+  --spacing-page-clip: 300px;
+  --spacing-file-row: 48px;
+  --spacing-text-line: 20px;
+  --spacing-picture-tile: 176px;
+  --spacing-single-picture: 480px;
+  --spacing-pair-picture: 320px;
+  --spacing-strip: 84px;
+  --spacing-strip-tile: 48px;
+  --spacing-strip-tile-tall: 60px;
 
   --radius-row: 8px;
   --radius-button: 7px;
   --radius-popover: 10px;
   --radius-composer: 14px;
+  --radius-plate: 12px;
+  --radius-file-row: 10px;
+  --radius-clip: 6px;
+  --radius-type-label: 5px;
+  --radius-page: 4px;
 
   --ease-out-quick: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -165,6 +191,7 @@
   --color-popover-chosen: var(--popover-chosen);
   --color-pill-border: var(--pill-border);
   --color-paper: var(--paper);
+  --color-preview-ground: var(--preview-ground);
   --color-scrim: var(--scrim);
   --shadow-composer: var(--shadow-composer-value);
   --shadow-popover: var(--shadow-popover-value);
@@ -377,4 +404,55 @@
   float: left;
   height: 0;
   pointer-events: none;
+}
+
+.textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: transparent;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.textLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer .markedContent {
+  display: contents;
+}
+
+.textLayer ::selection {
+  background: rgb(47 111 184 / 28%);
+}
+
+.textLayer .endOfContent {
+  position: absolute;
+  inset: 100% 0 0;
+  display: block;
+  cursor: default;
+  user-select: none;
 }

@@ -38,6 +38,7 @@ import { ICON } from "../ui/icons";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
+import { AttachmentPreview } from "./attachments/AttachmentPreview";
 import { Conversation } from "./Conversation";
 import {
   type FrameSettlement,
@@ -482,6 +483,7 @@ export function ReaderPane() {
           );
         })}
       </div>
+      <AttachmentPreview />
       <LinkStatus />
     </section>
   );
