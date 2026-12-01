@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 
@@ -16,6 +16,11 @@ export function PreviewPicture({
   const [zoomed, setZoomed] = useState(false);
   const [canZoom, setCanZoom] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const element = image.current;
+    return () => element?.removeAttribute("src");
+  }, []);
   return (
     <div
       tabIndex={-1}
@@ -26,6 +31,7 @@ export function PreviewPicture({
       data-preview-content="picture"
     >
       <img
+        ref={image}
         src={url}
         alt=""
         draggable={false}

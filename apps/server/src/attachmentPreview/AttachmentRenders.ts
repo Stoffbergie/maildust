@@ -68,6 +68,7 @@ const MAX_CACHE_BYTES = 200 * 1024 * 1024;
 const PRUNE_EVERY_WRITES = 20;
 const MAX_CONCURRENT_TOOLS = 2;
 const PREVIEW_PICTURE_SIDE = 4096;
+const PREVIEW_DRAWING_SIDE = 2048;
 const DRAWABLE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 const SMALL_ENOUGH_BYTES = 600 * 1024;
 const TOOL_EXTENSIONS: Readonly<Record<string, string>> = {
@@ -356,7 +357,7 @@ const make = Effect.gen(function* () {
         });
       }
       case "svg":
-        return pictureOfSvg(content, PREVIEW_PICTURE_SIDE);
+        return pictureOfSvg(content, PREVIEW_DRAWING_SIDE);
       case "pdf":
         return Effect.succeedSome<Rendered>({
           bytes: content.data,

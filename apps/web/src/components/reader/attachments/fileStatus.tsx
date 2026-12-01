@@ -71,7 +71,7 @@ export function FileMeta({
             event.stopPropagation();
             onRetry();
           }}
-          className="relative z-10 shrink-0 rounded-button font-medium text-icon outline-none hover:text-fg focus-visible:text-fg"
+          className="pointer-events-auto relative z-10 shrink-0 rounded-button font-medium text-icon outline-none hover:text-fg focus-visible:text-fg"
         >
           Try again
         </button>

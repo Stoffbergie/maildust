@@ -446,7 +446,7 @@
 }
 
 .textLayer ::selection {
-  background: rgb(47 111 184 / 28%);
+  background: color-mix(in srgb, #17181a 22%, transparent);
 }
 
 .textLayer .endOfContent {
