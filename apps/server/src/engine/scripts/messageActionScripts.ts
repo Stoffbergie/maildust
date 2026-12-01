@@ -5,7 +5,6 @@ import {
   accountSpecifier,
   indent,
   lines,
-  mailboxPathText,
   mailboxSpecifier,
   messageSpecifier,
   quoteText,
