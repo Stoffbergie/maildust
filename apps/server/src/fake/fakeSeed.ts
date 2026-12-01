@@ -1233,6 +1233,18 @@ const ODD_MESSAGES: ReadonlyArray<OddMessage> = [
   {
     accountId: "acct-personal",
     role: "inbox",
+    from: LENA,
+    subject: "Re: Painting the hallway",
+    paragraphs: [],
+    plainText:
+      "Answers below.\n\nOn Tue, Dec 1, 2026, Alex Rivera <alex.rivera@example.com> wrote:\n> Can I paint the hallway?\n> Any colour?\n\nYes, any colour you like, as long as it goes back to white when you move out.\n\nLena",
+    ago: 4 * DAY + 2 * HOUR + 48 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-plain-reply-below",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
     from: NOAH,
     subject: "Re: Rollout notes",
     paragraphs: [],

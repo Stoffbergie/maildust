@@ -4,7 +4,7 @@ import hankenLatin from "@fontsource-variable/hanken-grotesk/files/hanken-grotes
 import type { MessageBody as MessageBodyContent, ParcelTracking } from "@mailbridge/contracts";
 import type { MessageRefKey } from "~/state/scopes";
 import { CloudDownloadIcon, EllipsisIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { htmlToText, isDesignedHtml } from "~/lib/html";
@@ -414,21 +414,55 @@ function textBlocks(text: string): ReadonlyArray<TextBlock> {
 
 const QUOTE_HEADER = /^(On .+ wrote:|-+ ?Original Message ?-+|From: .+)$/;
 
+/** A stretch of plain text: the writer's own lines, or a quoted run that can fold away. */
+interface TextPart {
+  readonly quoted: boolean;
+  readonly text: string;
+  /** The line it starts on, which names it. */
+  readonly start: number;
+}
+
+const LEADING_BLANK_LINES = /^(?:[ \t]*\n)+/;
+const TRAILING_BLANK_LINES = /(?:\n[ \t]*)+$/;
+
+/** The writer's own lines without blank lines at the end, or at the start of the message. */
+function trimBlankLines(text: string, startsMessage: boolean): string {
+  const withoutTrailing = text.replace(TRAILING_BLANK_LINES, "");
+  if (!startsMessage) return withoutTrailing;
+  return withoutTrailing.replace(LEADING_BLANK_LINES, "");
+}
+
 /**
- * Splits plain text at the first quoted block, so what follows can fold away. Text with nothing
- * before its quote is not split: folding would hide all of it.
+ * Splits plain text into the writer's own lines and quoted runs, each run with the attribution
+ * line directly above it, so only the quotes fold away and anything written between or after them
+ * stays. Text with nothing of its own is not split: folding would hide all of it.
  */
-function splitQuoted(text: string): { readonly own: string; readonly quoted: string } {
+function splitQuoted(text: string): ReadonlyArray<TextPart> {
   const lines = text.split("\n");
-  const start = lines.findIndex(
+  const quotedLines = lines.map(
     (line, index) =>
       line.startsWith(">") ||
       (QUOTE_HEADER.test(line.trim()) && (lines[index + 1] ?? "").startsWith(">")),
   );
-  if (start <= 0) return { own: text, quoted: "" };
-  const own = lines.slice(0, start).join("\n").trimEnd();
-  if (own.trim() === "") return { own: text, quoted: "" };
-  return { own, quoted: lines.slice(start).join("\n") };
+  const parts: Array<{ quoted: boolean; lines: Array<string>; start: number }> = [];
+  lines.forEach((line, index) => {
+    const quoted = quotedLines[index] ?? false;
+    const last = parts.at(-1);
+    if (last !== undefined && last.quoted === quoted) last.lines.push(line);
+    else parts.push({ quoted, lines: [line], start: index });
+  });
+  const textParts: Array<TextPart> = parts
+    .map((part) => ({
+      quoted: part.quoted,
+      text: part.quoted
+        ? part.lines.join("\n")
+        : trimBlankLines(part.lines.join("\n"), part.start === 0),
+      start: part.start,
+    }))
+    .filter((part) => part.quoted || part.text.trim() !== "");
+  const hasOwnText = textParts.some((part) => !part.quoted);
+  if (!hasOwnText) return [{ quoted: false, text, start: 0 }];
+  return textParts;
 }
 
 function TextBlocks({
@@ -464,7 +498,8 @@ function PlainText({
   readonly parcels: ReadonlyArray<ParcelTracking>;
   readonly quoteAs: MessageRefKey;
 }) {
-  const { own, quoted } = splitQuoted(text);
+  const parts = splitQuoted(text);
+  const firstQuoted = parts.findIndex((part) => part.quoted);
   const [shown, setShown] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -477,13 +512,17 @@ function PlainText({
       className="select-text whitespace-pre-wrap break-words text-body text-fg-body"
       data-body="text"
     >
-      <TextBlocks text={own} parcels={parcels} />
-      {quoted === "" ? null : (
-        <>
-          <QuoteToggle shown={shown} onToggle={() => setShown(!shown)} />
-          {shown ? <TextBlocks text={quoted} parcels={parcels} /> : null}
-        </>
-      )}
+      {parts.map((part, index) => {
+        if (!part.quoted) return <TextBlocks key={part.start} text={part.text} parcels={parcels} />;
+        return (
+          <Fragment key={part.start}>
+            {index === firstQuoted ? (
+              <QuoteToggle shown={shown} onToggle={() => setShown(!shown)} />
+            ) : null}
+            {shown ? <TextBlocks text={part.text} parcels={parcels} /> : null}
+          </Fragment>
+        );
+      })}
     </div>
   );
 }
