@@ -16,10 +16,15 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { mailRuntime, runMail } from "../rpc/runtime";
 import { rememberAddresses } from "./contacts";
+import { bodyFingerprint, prepareResources } from "./messageResources";
 import { sizePictures } from "./pictureSizes";
 import { type MessageRefKey, messageRefFromKey, messageRefKey, refOf } from "./scopes";
 
-const WARM_TTL = "5 minutes";
+/**
+ * How long a message or conversation nothing holds stays loaded. The reader holds what it shows
+ * and warming holds what is near, under its own size limit, so this only bridges a moment.
+ */
+const WARM_TTL = "20 seconds";
 
 /** A message's ref as a string. */
 type DetailKey = MessageRefKey;
@@ -28,28 +33,34 @@ const liveDetails = new Set<DetailKey>();
 const liveConversations = new Set<ConversationId>();
 
 /**
- * The message bodies whose pictures have been sized, or have had their short wait, so the reader
- * can lay each out once. A message is ready to use before this; only showing its body waits.
+ * The body each loaded message has been prepared for: its pictures sized and its style sheets
+ * and fonts kept, or given their short wait, so the reader can lay it out once. A message is
+ * ready to use before this; only showing its body waits. A mark goes with its message.
  */
-const sizedBodiesAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(Atom.keepAlive);
+const preparedBodies = new Map<DetailKey, string>();
+const preparedVersionAtom = Atom.make(0).pipe(Atom.keepAlive);
 
 /**
- * Names one body of one message. A message whose body arrives later, once Mail has downloaded
- * it, is a different body and is sized again.
+ * Names one body. A message whose body arrives later, once Mail has downloaded it, is a
+ * different body and is prepared again.
  */
-function bodyMark(key: DetailKey, html: string | null): string {
-  if (html === null) return `${key}|none`;
-  let hash = 0;
-  for (let index = 0; index < html.length; index += 1) {
-    hash = (Math.imul(hash, 31) + html.charCodeAt(index)) | 0;
-  }
-  return `${key}|${html.length}|${hash}`;
+function bodyMark(html: string | null): string {
+  return html === null ? "none" : bodyFingerprint(html);
 }
 
-function markSized(mark: string) {
-  appAtomRegistry.update(sizedBodiesAtom, (current) =>
-    current.has(mark) ? current : new Set(current).add(mark),
-  );
+function markPrepared(key: DetailKey, mark: string) {
+  for (const marked of preparedBodies.keys()) {
+    if (!liveDetails.has(marked)) preparedBodies.delete(marked);
+  }
+  if (!liveDetails.has(key) || preparedBodies.get(key) === mark) return;
+  preparedBodies.set(key, mark);
+  appAtomRegistry.update(preparedVersionAtom, (version) => version + 1);
+}
+
+function prepareBody(html: string | null): Promise<void> {
+  if (html === null) return Promise.resolve();
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  return Promise.all([sizePictures(parsed), prepareResources(html, parsed)]).then(() => undefined);
 }
 
 /** A message's full detail. Kept warm for a few minutes after it leaves the screen. */
@@ -67,8 +78,8 @@ export const messageDetailFamily = Atom.family((key: DetailKey) =>
         ),
         Effect.tap((detail) =>
           Effect.sync(() => {
-            const mark = bodyMark(key, detail.body.html);
-            void sizePictures(detail.body.html).then(() => markSized(mark));
+            const mark = bodyMark(detail.body.html);
+            void prepareBody(detail.body.html).then(() => markPrepared(key, mark));
           }),
         ),
       );
@@ -174,7 +185,8 @@ const bodySizedFamily = Atom.family((key: DetailKey) =>
   Atom.make((get) => {
     const detail = get(messageDetailFamily(key));
     if (detail._tag !== "Success") return detail._tag === "Failure";
-    return get(sizedBodiesAtom).has(bodyMark(key, detail.value.body.html));
+    get(preparedVersionAtom);
+    return preparedBodies.get(key) === bodyMark(detail.value.body.html);
   }),
 );
 

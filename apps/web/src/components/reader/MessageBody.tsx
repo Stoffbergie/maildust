@@ -12,6 +12,7 @@ import { htmlToText } from "~/lib/html";
 import { isWebLink, openWebLink } from "~/lib/links";
 import { cn } from "~/lib/utils";
 import { startMessageFromLink } from "~/state/compose";
+import { type ReadyFont, withLocalResources } from "~/state/messageResources";
 import { reservePictureSpace } from "~/state/pictureSizes";
 import { enlargeImage, setHoveredLink } from "~/state/messageView";
 
@@ -103,11 +104,11 @@ const APP_FONT_PARTS: ReadonlyArray<AppFontPart> = [
 ];
 
 /**
- * Gives a frame the app's typeface. A face made from bytes is ready the moment it is made, so
- * text set in it is drawn in it from the first paint; a font in the frame's style sheet would
- * load after the frame is shown.
+ * Gives a frame the app's typeface and the message's own fonts that are kept. A face made from
+ * bytes is ready the moment it is made, so text set in it is drawn in it from the first paint; a
+ * font in the frame's style sheet would load after the frame is shown.
  */
-function giveAppFont(document: Document) {
+function giveFonts(document: Document, messageFonts: ReadonlyArray<ReadyFont>) {
   const view = document.defaultView as (Window & typeof globalThis) | null;
   if (view === null) return;
   document.fonts.clear();
@@ -117,6 +118,17 @@ function giveAppFont(document: Document) {
       unicodeRange: part.unicodeRange,
     });
     document.fonts.add(face);
+  }
+  for (const { spec, bytes } of messageFonts) {
+    try {
+      const face = new view.FontFace(spec.family, bytes, {
+        weight: spec.weight,
+        style: spec.style,
+        stretch: spec.stretch,
+        unicodeRange: spec.unicodeRange,
+      });
+      document.fonts.add(face);
+    } catch {}
   }
 }
 
@@ -306,7 +318,8 @@ export function HtmlFrame({
   const [quotesShown, setQuotesShown] = useState(!foldQuotes);
   const quotesShownNow = useRef(quotesShown);
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const content = frameDocument(withOptionalFonts(html), treatment, colorScheme);
+  const local = useMemo(() => withLocalResources(html), [html]);
+  const content = frameDocument(withOptionalFonts(local?.html ?? html), treatment, colorScheme);
 
   useLayoutEffect(() => {
     const frameDocumentNode = frameRef.current?.contentDocument;
@@ -315,7 +328,7 @@ export function HtmlFrame({
     frameDocumentNode.open();
     frameDocumentNode.write(content);
     frameDocumentNode.close();
-    giveAppFont(frameDocumentNode);
+    giveFonts(frameDocumentNode, local?.fonts ?? []);
     const stopHidingFailures = hideFailedPictures(frameDocumentNode);
     const sheets = watchSheetArrivals(frameDocumentNode);
     const teardown = new AbortController();
@@ -420,6 +433,7 @@ export function HtmlFrame({
     };
   }, [
     content,
+    local,
     treatment,
     shownKind,
     look,
