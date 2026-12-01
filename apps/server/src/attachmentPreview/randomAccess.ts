@@ -40,3 +40,34 @@ export function withFileAccess<A>(path: string, use: (access: RandomAccess) => A
     if (descriptor !== null) NodeFS.closeSync(descriptor);
   }
 }
+
+/**
+ * Reads a file a confined tool wrote, trusting nothing about it: the job folder must still be the
+ * folder the server made, the file is opened without following a link and without waiting on a
+ * pipe, and the open file must be a regular file with one name, on the job folder's volume and no
+ * larger than the limit. Anything else reads as nothing.
+ */
+export function readToolOutput(
+  jobDirectory: string,
+  name: string,
+  limitBytes: number,
+): Uint8Array | null {
+  let descriptor: number | null = null;
+  try {
+    const job = NodeFS.lstatSync(jobDirectory);
+    if (!job.isDirectory()) return null;
+    const flags =
+      NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW | NodeFS.constants.O_NONBLOCK;
+    descriptor = NodeFS.openSync(`${jobDirectory}/${name}`, flags);
+    const info = NodeFS.fstatSync(descriptor);
+    const isPlainFile = info.isFile() && info.nlink === 1 && info.dev === job.dev;
+    if (!isPlainFile || info.size > limitBytes) return null;
+    const buffer = Buffer.alloc(info.size);
+    const count = NodeFS.readSync(descriptor, buffer, 0, info.size, 0);
+    return new Uint8Array(buffer.buffer, buffer.byteOffset, count);
+  } catch {
+    return null;
+  } finally {
+    if (descriptor !== null) NodeFS.closeSync(descriptor);
+  }
+}

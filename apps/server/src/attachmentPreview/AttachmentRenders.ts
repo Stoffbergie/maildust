@@ -12,6 +12,7 @@ import {
 } from "@mailbridge/contracts";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -26,7 +27,7 @@ import { attachmentKindOf, extensionOf } from "./attachmentKind.ts";
 import { makeMacTools, type PictureFormat } from "./macTools.ts";
 import { packagePicture } from "./packagePicture.ts";
 import { pictureSizeOf } from "./pictureSize.ts";
-import { bytesAccess } from "./randomAccess.ts";
+import { bytesAccess, readToolOutput } from "./randomAccess.ts";
 import { makeRenderCache } from "./renderCache.ts";
 import { decodeText, looksLikeText, readableText } from "./textLines.ts";
 
@@ -72,9 +73,13 @@ export class AttachmentRenders extends Context.Service<
 
 const MAX_CACHE_BYTES = 200 * 1024 * 1024;
 const MAX_CONCURRENT_TOOLS = 2;
+/** Renders allowed to hold an attachment's bytes at once; later ones wait holding nothing. */
+const MAX_PENDING_RENDERS = 4;
 const MAX_PICTURE_TOOL_INPUT_BYTES = 50 * 1024 * 1024;
 const MAX_TEXT_TOOL_INPUT_BYTES = 20 * 1024 * 1024;
 const MAX_DRAWING_BYTES = 2 * 1024 * 1024;
+const MAX_TOOL_OUTPUT_BYTES = 24 * 1024 * 1024;
+const OUTPUT_NAME = "output";
 const PREVIEW_PICTURE_SIDE = 4096;
 const DRAWABLE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 const SMALL_ENOUGH_BYTES = 600 * 1024;
@@ -149,6 +154,26 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const toolPermits = yield* Semaphore.make(MAX_CONCURRENT_TOOLS);
+  const renderPermits = yield* Semaphore.make(MAX_PENDING_RENDERS);
+  const inFlight = new Map<string, Deferred.Deferred<Option.Option<Rendered>, RenderError>>();
+
+  /**
+   * Does the work for a key once at a time: a request for a key already being worked on waits for
+   * that work and shares its answer instead of starting its own.
+   */
+  const shared = Effect.fn("AttachmentRenders.shared")(function* (
+    key: string,
+    work: Effect.Effect<Option.Option<Rendered>, RenderError>,
+  ) {
+    const running = inFlight.get(key);
+    if (running !== undefined) return yield* Deferred.await(running);
+    const deferred = yield* Deferred.make<Option.Option<Rendered>, RenderError>();
+    inFlight.set(key, deferred);
+    const exit = yield* Effect.exit(work);
+    inFlight.delete(key);
+    yield* Deferred.done(deferred, exit);
+    return yield* exit;
+  });
   const home = yield* Config.String("HOME");
   const cacheRoot = yield* Config.String("MAILBRIDGE_CACHE_DIRECTORY").pipe(
     Config.withDefault(`${home}/Library/Caches/Mailbridge`),
@@ -180,7 +205,7 @@ const make = Effect.gen(function* () {
     const job = `${workDirectory}/${NodeCrypto.randomBytes(12).toString("hex")}`;
     yield* fileSystem.makeDirectory(job, { mode: 0o700 }).pipe(Effect.orDie);
     const input = `${job}/input.${extension}`;
-    const output = `${job}/output`;
+    const output = `${job}/${OUTPUT_NAME}`;
     return yield* fileSystem
       .writeFile(input, bytes, { mode: 0o600 })
       .pipe(
@@ -203,7 +228,9 @@ const make = Effect.gen(function* () {
         .pipe(
           Effect.flatMap((made) =>
             made
-              ? fileSystem.readFile(output).pipe(Effect.option)
+              ? Effect.sync(() =>
+                  Option.fromNullishOr(readToolOutput(job, OUTPUT_NAME, MAX_TOOL_OUTPUT_BYTES)),
+                )
               : Effect.succeed(Option.none<Uint8Array>()),
           ),
         ),
@@ -280,7 +307,7 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const picture = Effect.fn("AttachmentRenders.picture")(function* (
+  const renderPicture = Effect.fn("AttachmentRenders.renderPicture")(function* (
     message: MessageRef,
     attachmentId: AttachmentId,
     size: PictureSize,
@@ -296,6 +323,12 @@ const make = Effect.gen(function* () {
     if (Option.isSome(made)) yield* cache.admit(name, made.value.bytes);
     return made;
   });
+
+  const picture = (message: MessageRef, attachmentId: AttachmentId, size: PictureSize) =>
+    shared(
+      JSON.stringify(["picture", message.id, message.key, message.mailboxId, attachmentId, size]),
+      renderPermits.withPermits(1)(renderPicture(message, attachmentId, size)),
+    );
 
   const documentText = (content: AttachmentContent) => {
     const extension = TOOL_EXTENSIONS[extensionOf(content.fileName)];
@@ -347,13 +380,13 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const file = Effect.fn("AttachmentRenders.file")(function* (
-    message: MessageRef,
-    attachmentId: AttachmentId,
-  ) {
-    const content = yield* loadAttachment(message, attachmentId);
-    return yield* previewOf(content);
-  });
+  const file = (message: MessageRef, attachmentId: AttachmentId) =>
+    shared(
+      JSON.stringify(["file", message.id, message.key, message.mailboxId, attachmentId]),
+      renderPermits.withPermits(1)(
+        loadAttachment(message, attachmentId).pipe(Effect.flatMap(previewOf)),
+      ),
+    );
 
   return AttachmentRenders.of({ picture, file });
 });
