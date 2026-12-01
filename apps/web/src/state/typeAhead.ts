@@ -26,6 +26,7 @@ export function beginTypeAhead(first: string) {
 /** Keeps typed text, however the typing started, for as long as a reply is being opened. */
 export function holdTypeAhead() {
   isHeld = true;
+  buffer ??= "";
   clearTimeout(abandonTimer);
 }
 
