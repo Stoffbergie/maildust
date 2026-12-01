@@ -25,12 +25,4 @@ export function timeHostile(label: string, classify: Classify) {
   }
 }
 
-if (import.meta.main) {
-  const which = process.argv[2] ?? "after";
-  if (which === "before") {
-    const before = (await import("./.tmp/messageLookBefore.ts")) as { messageLook: Classify };
-    timeHostile("before", before.messageLook);
-  } else {
-    timeHostile("after", messageLook);
-  }
-}
+if (import.meta.main) timeHostile("after", messageLook);
