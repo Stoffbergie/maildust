@@ -3,6 +3,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { MessageActionInput, MessageActionResult } from "./actions.ts";
+import { BlockRefusedError, BlockSenderInput, BlockedSenders } from "./blocking.ts";
 import { AttachmentId } from "./baseSchemas.ts";
 import { MailChange } from "./changes.ts";
 import { EngineStatus } from "./engine.ts";
@@ -83,6 +84,9 @@ export const MAIL_METHODS = {
   conversationsList: "conversations.list",
   conversationsSearch: "conversations.search",
   notificationsSettings: "notifications.settings",
+  blockedList: "blocked.list",
+  blockedAdd: "blocked.add",
+  blockedRemove: "blocked.remove",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -328,6 +332,28 @@ export const NotificationsSettingsRpc = Rpc.make(MAIL_METHODS.notificationsSetti
   success: NotificationSettings,
 });
 
+/** Every blocked sender. */
+export const BlockedListRpc = Rpc.make(MAIL_METHODS.blockedList, {
+  payload: Schema.Struct({}),
+  success: BlockedSenders,
+});
+
+/**
+ * Blocks an exact address: new mail from it that reaches an inbox goes to Trash. One of the
+ * owner's own addresses is refused. Blocking an address already blocked keeps its first date.
+ */
+export const BlockedAddRpc = Rpc.make(MAIL_METHODS.blockedAdd, {
+  payload: BlockSenderInput,
+  success: BlockedSenders,
+  error: Schema.Union([BlockRefusedError, MailStoreUnavailableError]),
+});
+
+/** Unblocks an address. An address that is not blocked is left as it is. */
+export const BlockedRemoveRpc = Rpc.make(MAIL_METHODS.blockedRemove, {
+  payload: BlockSenderInput,
+  success: BlockedSenders,
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -358,4 +384,7 @@ export const MailRpcGroup = RpcGroup.make(
   ConversationsListRpc,
   ConversationsSearchRpc,
   NotificationsSettingsRpc,
+  BlockedListRpc,
+  BlockedAddRpc,
+  BlockedRemoveRpc,
 );

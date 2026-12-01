@@ -8,6 +8,8 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
 import { hasLaunchToken } from "./auth/launchToken.ts";
+import * as BlockedMail from "./blocking/BlockedMail.ts";
+import * as BlockList from "./blocking/BlockList.ts";
 import * as ServerConfig from "./config.ts";
 import * as MailController from "./controller/MailController.ts";
 import * as MailEngine from "./engine/MailEngine.ts";
@@ -35,6 +37,8 @@ const layerHandlers = MailRpcGroup.toLayer(
     const signatures = yield* MailSignatures.MailSignatures;
     const sweep = yield* SenderSweep.SenderSweep;
     const readNotificationSettings = yield* makeNotificationSettingsReader;
+    const blockList = yield* BlockList.BlockList;
+    const blockedMail = yield* BlockedMail.BlockedMail;
     return MailRpcGroup.of({
       [MAIL_METHODS.engineGetStatus]: () => engine.status,
       [MAIL_METHODS.engineSubscribeStatus]: () => engine.statusChanges,
@@ -74,9 +78,15 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.peopleGreeting]: (input) => identities.greeting(input),
       [MAIL_METHODS.signaturesList]: () => signatures.list,
       [MAIL_METHODS.sweepFindSender]: (input) => sweep.find(input),
-      [MAIL_METHODS.conversationsList]: (input) => store.listConversations(input),
+      [MAIL_METHODS.conversationsList]: (input) =>
+        store
+          .listConversations(input)
+          .pipe(Effect.flatMap((page) => blockedMail.hideFromInbox(input, page))),
       [MAIL_METHODS.conversationsSearch]: (input) => store.searchConversations(input),
       [MAIL_METHODS.notificationsSettings]: (input) => readNotificationSettings(input),
+      [MAIL_METHODS.blockedList]: () => blockList.list,
+      [MAIL_METHODS.blockedAdd]: (input) => blockList.add(input.address),
+      [MAIL_METHODS.blockedRemove]: (input) => blockList.remove(input.address),
     });
   }),
 );
