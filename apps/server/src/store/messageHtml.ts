@@ -1,7 +1,9 @@
-import { parse, serialize } from "parse5";
 import sanitizeHtml from "sanitize-html";
 
-const ALLOWED_TAGS = [
+import { repairedHtml } from "./htmlRepair.ts";
+
+/** The elements a message may keep; everything else is removed, or kept as text. */
+export const ALLOWED_TAGS = [
   "a",
   "abbr",
   "address",
@@ -65,7 +67,7 @@ const ALLOWED_TAGS = [
   "wbr",
 ];
 
-const SHARED_ATTRIBUTES = [
+export const SHARED_ATTRIBUTES = [
   "style",
   "class",
   "id",
@@ -194,23 +196,19 @@ function pageBlock(attributes: sanitizeHtml.Attributes): sanitizeHtml.Attributes
   return { ...rest, style: `${background}${style ?? ""}` };
 }
 
-/**
- * The message's HTML as a browser builds it. Mail is often malformed, such as closing a cell
- * that is not open, and a browser repairs it by the HTML standard's rules; the sanitiser's own
- * parser repairs it differently and can move part of a design out of the table that holds it.
- * Parsing by the standard first gives the sanitiser well-formed markup with the browser's tree.
- * It is parsed in standards mode, as the reader's frame shows every message, whatever doctype
- * the message names. A message that is only a fragment stays one: its parts come back without
- * the page the parser puts around them.
- */
-function asBrowserBuildsIt(html: string): string {
-  const withoutDoctype = html.replace(/^\s*<!doctype[^>]*>/i, "");
-  const document = parse(`<!DOCTYPE html>${withoutDoctype}`);
-  if (/<body[\s>]/i.test(html)) return serialize(document);
-  const root = document.childNodes.find((node) => node.nodeName === "html");
-  if (root === undefined || !("childNodes" in root)) return serialize(document);
-  return root.childNodes.map((part) => ("childNodes" in part ? serialize(part) : "")).join("");
-}
+/** The attributes a message's elements may keep: the shared ones, and these on their own tags. */
+export const ALLOWED_ATTRIBUTES: Record<string, Array<string>> = {
+  "*": SHARED_ATTRIBUTES,
+  a: ["href", "name", "target", "rel"],
+  img: ["src", "alt"],
+  link: ["rel", "href", "type", "media"],
+  font: ["face", "size"],
+  ol: ["start", "type"],
+  li: ["value"],
+  table: ["background"],
+  td: ["background"],
+  th: ["background"],
+};
 
 /**
  * Sanitises a message's HTML for display: no scripts and no event handlers. Remote images, fonts
@@ -229,20 +227,9 @@ export function sanitizeMessageHtml(html: string, options: SanitizeOptions): str
     if (backgroundSource !== null) cleaned.background = backgroundSource;
     return cleaned;
   };
-  const sanitized = sanitizeHtml(asBrowserBuildsIt(html), {
+  const sanitized = sanitizeHtml(repairedHtml(html), {
     allowedTags: ALLOWED_TAGS,
-    allowedAttributes: {
-      "*": SHARED_ATTRIBUTES,
-      a: ["href", "name", "target", "rel"],
-      img: ["src", "alt"],
-      link: ["rel", "href", "type", "media"],
-      font: ["face", "size"],
-      ol: ["start", "type"],
-      li: ["value"],
-      table: ["background"],
-      td: ["background"],
-      th: ["background"],
-    },
+    allowedAttributes: ALLOWED_ATTRIBUTES,
     allowedSchemes: ["http", "https", "mailto", "tel"],
     allowedSchemesByTag: { img: ["data", "http", "https"], link: ["http", "https"] },
     allowProtocolRelative: false,
