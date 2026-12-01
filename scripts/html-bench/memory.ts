@@ -88,14 +88,17 @@ async function measure(build: string, options: { readonly blockPictures: boolean
       const label = `${build}${options.blockPictures ? " without pictures" : ""}`;
       console.log(describe(`${label}, at rest`, await read(page, cdp)));
       if (process.argv.includes("--soak")) {
+        const opensIndex = process.argv.indexOf("--opens");
+        const toOpen = opensIndex === -1 ? 50 : Number(process.argv[opensIndex + 1]);
         let opened = 0;
-        for (let step = 0; step < 60 && opened < 50; step += 1) {
-          const read = await page.$$eval(
+        let nextReading = 25;
+        for (let step = 0; step < toOpen * 2 && opened < toOpen; step += 1) {
+          const readRows = await page.$$eval(
             "[data-list-pane] [data-conversation-row]:not([data-unread])",
             (all) => all.map((row) => row.getAttribute("data-conversation-id")),
           );
-          for (const id of read.slice(0, 3)) {
-            if (id === null || opened >= 50) continue;
+          for (const id of readRows.slice(0, 3)) {
+            if (id === null || opened >= toOpen) continue;
             await page
               .locator(`[data-conversation-row][data-conversation-id="${id}"]`)
               .click({ timeout: 2_000 })
@@ -109,6 +112,10 @@ async function measure(build: string, options: { readonly blockPictures: boolean
             }
           });
           await page.waitForTimeout(400);
+          if (opened >= nextReading && opened < toOpen) {
+            console.log(describe(`${label}, after ${opened} opened`, await read(page, cdp)));
+            nextReading += 25;
+          }
         }
         await page.waitForTimeout(10_000);
         console.log(
@@ -124,6 +131,9 @@ async function measure(build: string, options: { readonly blockPictures: boolean
 }
 
 const blockPictures = process.argv.includes("--no-pictures");
-for (const build of process.argv.slice(2).filter((argument) => !argument.startsWith("--"))) {
+const builds = process.argv
+  .slice(2)
+  .filter((argument, index, all) => !argument.startsWith("--") && all[index - 1] !== "--opens");
+for (const build of builds) {
   await measure(build, { blockPictures });
 }
