@@ -73,10 +73,16 @@ function Where({ invite }: { readonly invite: CalendarInvite }) {
   return <p className="truncate text-secondary">{invite.location}</p>;
 }
 
+function headlineOf(invite: CalendarInvite, title: string, senderName: string): string {
+  if (isCancelled(invite)) return cancelledInWords(invite);
+  if (invite.method === "reply") return replyInWords(invite, senderName);
+  return title;
+}
+
 /**
  * A calendar invite above the message body: what, when in the owner's time, where and who, in the
  * attachment chip's quiet fill. Its one action opens the invite in Calendar, which handles the
- * answer; a cancellation and a reply read as plain sentences.
+ * answer; a reply and a cancellation lead with what happened, and a cancellation offers nothing.
  */
 export function InviteCard({ detail }: { readonly detail: MessageDetail }) {
   const invite = detail.invite;
@@ -84,10 +90,14 @@ export function InviteCard({ detail }: { readonly detail: MessageDetail }) {
   const isReply = invite.method === "reply";
   const cancelled = isCancelled(invite);
   const title = invite.title === "" ? "Untitled event" : invite.title;
-  const headline = isReply ? replyInWords(invite, displayName(detail.summary.from)) : title;
+  const headline = headlineOf(invite, title, displayName(detail.summary.from));
+  const titleBelow = isReply || cancelled;
   const invited = isReply || cancelled ? null : invitedInWords(invite);
-  const actionLabel = isReply || cancelled ? "Open in Calendar" : "Add to Calendar";
+  const actionLabel = isReply ? "Open in Calendar" : "Add to Calendar";
+  const ActionIcon = isReply ? CalendarIcon : CalendarPlusIcon;
   const when = whenInWords(invite);
+  const whenClass = cancelled ? "text-secondary line-through" : "text-fg-body";
+  const repeatClass = cancelled ? "text-secondary line-through" : "text-secondary";
   return (
     <section
       className="mb-5.5 flex max-w-2xl items-start gap-3 rounded-row bg-soft py-3 pr-3 pl-3.5"
@@ -96,34 +106,35 @@ export function InviteCard({ detail }: { readonly detail: MessageDetail }) {
     >
       <InviteIcon invite={invite} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <p className="select-text font-medium text-fg" data-invite-headline="">
+        <p
+          className="select-text font-medium text-fg"
+          data-invite-headline=""
+          data-invite-cancelled={cancelled ? "" : undefined}
+        >
           {headline}
         </p>
-        {isReply ? <p className="select-text text-fg-body">{title}</p> : null}
-        {cancelled ? (
-          <p className="text-fg-read" data-invite-cancelled="">
-            {cancelledInWords(invite)}
-          </p>
-        ) : null}
+        {titleBelow ? <p className="select-text text-fg-body">{title}</p> : null}
         {when === null ? null : (
-          <p className="select-text text-fg-body" data-invite-when="">
+          <p className={`select-text ${whenClass}`} data-invite-when="">
             {when}
           </p>
         )}
-        {invite.repeat === null ? null : <p className="text-secondary">{invite.repeat}</p>}
-        <Where invite={invite} />
+        {invite.repeat === null ? null : <p className={repeatClass}>{invite.repeat}</p>}
+        {cancelled ? null : <Where invite={invite} />}
         {invited === null ? null : <p className="text-secondary">{invited}</p>}
       </div>
-      <Button
-        onClick={() =>
-          void deliverAttachment(refOf(detail.summary), invitePart(detail, invite), "open")
-        }
-        className="font-normal"
-        data-invite-action=""
-      >
-        <CalendarPlusIcon {...ICON} aria-hidden="true" />
-        {actionLabel}
-      </Button>
+      {cancelled ? null : (
+        <Button
+          onClick={() =>
+            void deliverAttachment(refOf(detail.summary), invitePart(detail, invite), "open")
+          }
+          className="font-normal"
+          data-invite-action=""
+        >
+          <ActionIcon {...ICON} aria-hidden="true" />
+          {actionLabel}
+        </Button>
+      )}
     </section>
   );
 }
