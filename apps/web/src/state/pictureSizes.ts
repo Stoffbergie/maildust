@@ -181,6 +181,18 @@ function correctHint(image: HTMLImageElement) {
 }
 
 /**
+ * A picture the sender gave a width and a height in pixels is drawn in that shape, the way mail
+ * clients draw it, rather than taking its own shape once it loads and moving the page by a pixel
+ * or more.
+ */
+function keepSendersShape(image: HTMLImageElement) {
+  const width = image.getAttribute("width") ?? "";
+  const height = image.getAttribute("height") ?? "";
+  const inPixels = /^\d+$/.test(width) && /^\d+$/.test(height) && Number(height) > 0;
+  if (inPixels && image.style.aspectRatio === "") image.style.aspectRatio = `${width} / ${height}`;
+}
+
+/**
  * Keeps the space for each picture in a message whose size is known, in the frame it was just
  * written into, and notes the size of every other picture when it loads, for next time.
  */
@@ -189,6 +201,7 @@ export function reservePictureSpace(document: Document): void {
     const size = sizes.get(keyOf(image.getAttribute("src") ?? ""));
     const isSized = image.hasAttribute("width") && image.hasAttribute("height");
     if (size !== undefined && !isSized) reserve(image, size);
+    if (isSized) keepSendersShape(image);
   }
   document.addEventListener(
     "load",
