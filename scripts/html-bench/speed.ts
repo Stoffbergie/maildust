@@ -35,9 +35,7 @@ if (import.meta.main) {
       const ofMode = run.filter((entry) => entry.mode === mode);
       if (ofMode.length === 0) continue;
       const visible = ofMode.filter((entry) => entry.visible);
-      const times = visible
-        .map((entry) => entry.openMillis)
-        .filter((value) => value !== null);
+      const times = visible.map((entry) => entry.openMillis).filter((value) => value !== null);
       const stable = visible.filter((entry) => !layoutMoved(entry)).length;
       const textChanges = visible.filter(textChanged);
       const painted = visible.filter(picturesPainted).length;

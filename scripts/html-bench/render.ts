@@ -554,6 +554,44 @@ async function runSpeed(
   };
   const sender = { sender: "inbox", look: "unknown" };
   try {
+    await page.waitForTimeout(1_500);
+    for (const entry of senders.slice(0, counts.neverSeen)) {
+      if (NodeFs.existsSync(stopFile)) break;
+      const before = JSON.stringify((await listRows(page)).map((row) => row.id));
+      const field = page.locator("[data-search-field]");
+      if ((await field.count()) === 0) await page.keyboard.press("/");
+      await field.fill(entry.sender);
+      let rows: ReadonlyArray<ListRow> = [];
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        rows = await listRows(page);
+        const loading = await page.$("[data-list-loading]");
+        if (
+          loading === null &&
+          rows.length > 0 &&
+          JSON.stringify(rows.map((row) => row.id)) !== before
+        )
+          break;
+        await page.waitForTimeout(20);
+      }
+      const target = rows.find((row) => !row.unread && !measured.has(row.id));
+      if (target === undefined) continue;
+      const center = await rowCenter(page, target.id);
+      const neverSeen = await measureOpen(
+        page,
+        cdp,
+        target.id,
+        async () => {
+          await page.mouse.click(center.x, center.y);
+        },
+        { sender: entry, pass: "B", mode: "neverSeen", shotsFolder, repeat: false },
+      );
+      write(neverSeen);
+    }
+    const searchField = page.locator("[data-search-field]");
+    if ((await searchField.count()) > 0) {
+      await searchField.fill("");
+      await page.keyboard.press("Escape");
+    }
     await page.waitForTimeout(4_000);
     let warmedDone = 0;
     let scrolls = 0;
@@ -603,37 +641,40 @@ async function runSpeed(
       }
       await page.waitForTimeout(1_200);
     }
-    for (const entry of senders.slice(0, counts.neverSeen)) {
-      if (NodeFs.existsSync(stopFile)) break;
-      const before = JSON.stringify((await listRows(page)).map((row) => row.id));
-      const field = page.locator("[data-search-field]");
-      if ((await field.count()) === 0) await page.keyboard.press("/");
-      await field.fill(entry.sender);
-      let rows: ReadonlyArray<ListRow> = [];
-      for (let attempt = 0; attempt < 100; attempt += 1) {
-        rows = await listRows(page);
-        const loading = await page.$("[data-list-loading]");
-        if (
-          loading === null &&
-          rows.length > 0 &&
-          JSON.stringify(rows.map((row) => row.id)) !== before
-        )
-          break;
-        await page.waitForTimeout(20);
-      }
-      const target = rows.find((row) => !row.unread && !measured.has(row.id));
-      if (target === undefined) continue;
-      const center = await rowCenter(page, target.id);
-      const neverSeen = await measureOpen(
-        page,
-        cdp,
-        target.id,
-        async () => {
-          await page.mouse.click(center.x, center.y);
-        },
-        { sender: entry, pass: "B", mode: "neverSeen", shotsFolder, repeat: false },
+    const kake = { sender: "onboarding@welcome.kake.co", look: "designed" };
+    await page.keyboard.press("/");
+    await page.locator("[data-search-field]").fill(kake.sender);
+    await page.waitForTimeout(3_000);
+    const kakeRows = (await listRows(page)).filter((row) => !row.unread);
+    const kakeFirst = kakeRows[0];
+    const kakeSecond = kakeRows[1];
+    if (kakeFirst !== undefined) {
+      const center = await rowCenter(page, kakeFirst.id);
+      write(
+        await measureOpen(
+          page,
+          cdp,
+          kakeFirst.id,
+          async () => {
+            await page.mouse.click(center.x, center.y);
+          },
+          { sender: kake, pass: "A", mode: "warmed", shotsFolder, repeat: false },
+        ),
       );
-      write(neverSeen);
+      if (kakeSecond !== undefined) {
+        await page.waitForTimeout(1_500);
+        write(
+          await measureOpen(
+            page,
+            cdp,
+            kakeSecond.id,
+            async () => {
+              await page.keyboard.press("j");
+            },
+            { sender: kake, pass: "A", mode: "neighbour", shotsFolder, repeat: false },
+          ),
+        );
+      }
     }
   } finally {
     await context.close();
