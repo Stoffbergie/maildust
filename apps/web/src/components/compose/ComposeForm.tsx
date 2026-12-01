@@ -16,6 +16,7 @@ import {
   removeAttachment,
   sendDraft,
   updateDraft,
+  settlesOnSend,
 } from "~/state/compose";
 import { loadCorrespondents } from "~/state/correspondents";
 import { useGreeting } from "~/state/greeting";
@@ -165,9 +166,9 @@ async function draftWithHistory(draftId: string) {
   return null;
 }
 
-function sendLabelFor(concernsShown: boolean, archiving: boolean): string {
+function sendLabelFor(concernsShown: boolean, keepingInInbox: boolean): string {
   if (concernsShown) return "Send anyway";
-  if (archiving) return "Send and archive";
+  if (keepingInInbox) return "Send and keep in the inbox";
   return "Send";
 }
 
@@ -191,13 +192,13 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
   const guard = useSenderGuard(draft);
   const companions = useUsualCompanions([...draft.to, ...draft.cc, ...draft.bcc]);
   const shownConcerns = concerns !== null && concerns.forDraft === draft ? concerns.list : null;
-  const answersConversation = draft.conversationRow !== null;
+  const settles = settlesOnSend(draft);
   const handledFocus = useRef(0);
   const focusRequest = useAtomValue(composerFocusAtom);
   const pickerOpen = useAtomValue(fromPickerAtom) === draft.id;
   const draftId = draft.id;
 
-  async function send(options: { readonly archive: boolean } = { archive: false }) {
+  async function send(options: { readonly keepInInbox: boolean } = { keepInInbox: false }) {
     setAttempted(true);
     const asked = readDraft(draftId);
     if (asked === undefined || draftProblem(asked) !== null) return;
@@ -212,7 +213,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         return;
       }
     }
-    if (options.archive && answersConversation) updateDraft(draftId, { archiveOnSend: true });
+    updateDraft(draftId, { settleOnSend: settlesOnSend(asked) && !options.keepInInbox });
     void sendDraft(draftId);
   }
 
@@ -246,7 +247,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         handleKeyDown: (_view, event) => {
           if (isSendShortcut(event)) {
             event.preventDefault();
-            void latestSend.current({ archive: event.shiftKey });
+            void latestSend.current({ keepInInbox: event.shiftKey });
             return true;
           }
           if (isLinkShortcut(event)) {
@@ -297,7 +298,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         if (event.defaultPrevented) return;
         if (isSendShortcut(event)) {
           event.preventDefault();
-          void send({ archive: event.shiftKey });
+          void send({ keepInInbox: event.shiftKey });
           return;
         }
         const latest = isLatestFileShortcut(event);
@@ -419,7 +420,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           linkOpen={linkOpen}
           onLinkOpenChange={setLinkOpen}
           onSend={send}
-          sendLabel={sendLabelFor(shownConcerns !== null, altHeld && answersConversation)}
+          sendLabel={sendLabelFor(shownConcerns !== null, altHeld && settles)}
         />
       )}
       {dragging ? (

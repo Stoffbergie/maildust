@@ -109,8 +109,8 @@ export interface ComposeDraft {
   readonly createdAt: number;
   /** Set once the user picks who it is from, so the app stops choosing for them. */
   readonly fromChosen?: boolean;
-  /** Archive the conversation once Mail has the reply: send and done as one action. */
-  readonly archiveOnSend?: boolean;
+  /** Settle the conversation once Mail has the reply: replying is what settles it. */
+  readonly settleOnSend?: boolean;
   /** Set once a greeting was put in, so it is never put in twice. */
   readonly greeted?: boolean;
 }
@@ -710,15 +710,15 @@ function applySendStatus(draftId: string, status: SendStatus) {
       updateDraft(draftId, { status: { _tag: "sending", sendId: status.sendId, state } });
       return;
     case "accepted":
-      archiveAfterSend(draftId);
+      settleAfterSend(draftId);
       finishAccepted(draftId, status.sendId);
       return;
     case "delivered":
-      archiveAfterSend(draftId);
+      settleAfterSend(draftId);
       finishDelivered(draftId);
       return;
     case "unconfirmed":
-      archiveAfterSend(draftId);
+      settleAfterSend(draftId);
       finishUnconfirmed(draftId);
       return;
     case "failed":
@@ -895,14 +895,21 @@ async function handToMail(draftId: string, sendId: SendId) {
   if (!isSettled(draftId)) void followSend(draftId, sendId);
 }
 
+/** Whether sending this draft settles the conversation it answers: a reply or reply all does. */
+export function settlesOnSend(draft: ComposeDraft): boolean {
+  if (draft.conversationRow === null) return false;
+  return draft.kind === "reply" || draft.kind === "replyAll";
+}
+
 /**
- * Send and done: once Mail has taken the reply, the conversation it answered is archived too, as
- * it was when the reply began. It happens once, however often the send reports in.
+ * Replying settles: once Mail has taken the reply, the conversation it answered is settled too,
+ * as it was when the reply began. It happens once, however often the send reports in, and never
+ * for a send that failed.
  */
-function archiveAfterSend(draftId: string) {
+function settleAfterSend(draftId: string) {
   const draft = readDraft(draftId);
-  if (draft === undefined || draft.archiveOnSend !== true || draft.conversationRow === null) return;
-  updateDraft(draftId, { archiveOnSend: false });
+  if (draft === undefined || draft.settleOnSend !== true || draft.conversationRow === null) return;
+  updateDraft(draftId, { settleOnSend: false });
   actOnRows({ _tag: "archive" }, [draft.conversationRow], {
     openNextAs: "app",
     ...(draft.conversationScope === undefined ? {} : { scopeKey: draft.conversationScope }),

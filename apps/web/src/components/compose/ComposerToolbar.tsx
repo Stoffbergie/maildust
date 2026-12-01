@@ -174,7 +174,7 @@ export function ComposerToolbar({
   readonly attempted: boolean;
   readonly linkOpen: boolean;
   readonly onLinkOpenChange: (open: boolean) => void;
-  readonly onSend: (options: { readonly archive: boolean }) => void;
+  readonly onSend: (options: { readonly keepInInbox: boolean }) => void;
   readonly sendLabel: string;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
@@ -289,7 +289,7 @@ export function ComposerToolbar({
         </Button>
       ) : (
         <Button
-          onClick={(event) => onSend({ archive: event.altKey })}
+          onClick={(event) => onSend({ keepInInbox: event.altKey })}
           disabled={draft.status._tag === "submitting" || draft.status._tag === "scheduled"}
           className="pr-3.5 pl-3"
           data-send-button=""
