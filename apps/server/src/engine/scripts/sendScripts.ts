@@ -19,8 +19,9 @@ export function importMailboxScript(packagePath: string): MailScript {
 }
 
 /**
- * Only run while Mail is hidden: minimises every viewer window that is not minimised yet, so the
- * redirect that follows leaves Mail out of sight. Not yet run against Mail.
+ * Only run while Mail is hidden or runs with no Dock icon: minimises every viewer window that is
+ * not minimised yet, so the redirect that follows leaves Mail out of sight. Not yet run against
+ * Mail.
  */
 export function keepMailInvisibleScript(): MailScript {
   const source = lines(

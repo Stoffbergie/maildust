@@ -238,7 +238,8 @@ const make = Effect.gen(function* () {
 
   const keepMailInvisible = Effect.gen(function* () {
     const mailProcess = yield* scripting.processState;
-    if (!mailProcess.hidden) return;
+    const outOfSight = mailProcess.hidden || mailProcess.quiet;
+    if (!outOfSight) return;
     const minimised = yield* runScript(keepMailInvisibleScript());
     yield* Effect.logDebug(`Minimised ${minimised} hidden Mail viewer window(s) before sending.`);
   });

@@ -463,7 +463,8 @@ const make = Effect.gen(function* () {
     });
 
   const keepMailInvisible = Ref.modify(mailApp, (app) => {
-    if (!app.hidden || app.viewerMinimised) return ["0", app] as const;
+    const outOfSight = app.hidden || app.quiet;
+    if (!outOfSight || app.viewerMinimised) return ["0", app] as const;
     return ["1", { ...app, viewerMinimised: true }] as const;
   });
 
