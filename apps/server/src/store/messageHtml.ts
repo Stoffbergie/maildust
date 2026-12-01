@@ -118,10 +118,28 @@ export interface SanitizeOptions {
 const REMOTE_SOURCE = /^https?:\/\//i;
 /** Tags whose text is never part of what a message shows, dropped with their contents. */
 const HIDDEN_TEXT_TAGS = ["script", "style", "textarea", "option", "xmp", "title"];
-/** The "On …, … wrote:" line Mailbridge writes just before the message it quotes. */
-const ATTRIBUTION_BEFORE_QUOTE = /<div>([^<>]*)<\/div>(?=<blockquote type="cite")/g;
+/** A line of plain text in a div just before a quote, where Mailbridge writes its attribution. */
+const LINE_BEFORE_QUOTE = /<div>([^<>]*)<\/div>(?=<blockquote type="cite")/g;
+/** "…, Name <address> wrote:" or "…, address wrote:", as Mailbridge ends that line. */
+const ADDRESS_BEFORE_WROTE = /(?:&lt;[^\s&<>]+@[^\s&<>]+&gt;|, [^\s,<>&]+@[^\s,<>&]+) wrote:$/;
+const MAX_ATTRIBUTION_LENGTH = 300;
 /** The class mail clients give that line, so it folds away with the quote. */
 const ATTRIBUTION_CLASS = "moz-cite-prefix";
+
+/**
+ * Whether a line is Mailbridge's own attribution, "On <date>, <name> <address> wrote:", as
+ * replies sent before the app marked it carry it. The date is written in the sender's locale, so
+ * only its year and time are looked for.
+ */
+function isMailbridgeAttribution(line: string): boolean {
+  return (
+    line.length <= MAX_ATTRIBUTION_LENGTH &&
+    line.startsWith("On ") &&
+    /\d{4}/.test(line) &&
+    /\d:\d\d/.test(line) &&
+    ADDRESS_BEFORE_WROTE.test(line)
+  );
+}
 
 function contentIdOf(url: string): string | null {
   const match = /^cid:(.+)$/i.exec(url.trim());
@@ -175,13 +193,13 @@ function pageBlock(attributes: sanitizeHtml.Attributes): sanitizeHtml.Attributes
  * and stylesheets stay, so a message looks the way its sender made it. Images referenced by
  * content id are inlined from the message itself. The document's title is not shown, and its
  * body becomes a block that keeps the page's own colours. A quote keeps its `type="cite"`, and the
- * line Mailbridge writes before one is marked the way mail clients mark it, so both fold away.
+ * attribution an older Mailbridge reply wrote before one is marked the way mail clients mark it,
+ * so both fold away.
  */
 export function sanitizeMessageHtml(html: string, options: SanitizeOptions): string {
   const { inlineImages } = options;
-  const withAttributionMarked = html.replace(
-    ATTRIBUTION_BEFORE_QUOTE,
-    (_match, attribution: string) => `<div class="${ATTRIBUTION_CLASS}">${attribution}</div>`,
+  const withAttributionMarked = html.replace(LINE_BEFORE_QUOTE, (line, text: string) =>
+    isMailbridgeAttribution(text) ? `<div class="${ATTRIBUTION_CLASS}">${text}</div>` : line,
   );
   const cleanStyle = (attributes: sanitizeHtml.Attributes) => {
     const { style, background, ...rest } = attributes;

@@ -452,7 +452,7 @@ function quoteFor(
     author: firstName(summary.from),
     partial,
     header,
-    html: `<div>${escapeHtml(header)}</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">${body.html}</blockquote>`,
+    html: `<div class="moz-cite-prefix">${escapeHtml(header)}</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">${body.html}</blockquote>`,
     text: `${header}\n${quoteText(body.text)}`,
   };
 }
