@@ -25,6 +25,8 @@ const NOTHING_EXTENSION = "none";
 const REFUSED_EXTENSION = "refused";
 /** Named for the rules that chose the icons in it, so answers chosen by older rules are not used. */
 const CACHE_FOLDER = "sender-icons-v2";
+/** The folder the previous rules kept their pictures in, read only to rescue a picture. */
+const PREVIOUS_CACHE_FOLDER = "sender-icons";
 const FOUND_FRESH_MILLIS = 30 * 24 * 60 * 60 * 1000;
 const NOTHING_FRESH_MILLIS = 7 * 24 * 60 * 60 * 1000;
 /** A site that refused us is asked again after a day, not every session nor every week. */
@@ -99,6 +101,33 @@ const make = Effect.gen(function* () {
     onDisk.set(parts.key, { name, modifiedMillis: modified.value.getTime() });
   }
 
+  const previousDirectory = `${home}/Library/Application Support/Mailbridge/${PREVIOUS_CACHE_FOLDER}`;
+  const previousPictures = new Map<string, string>();
+  const previousNames = yield* fileSystem
+    .readDirectory(previousDirectory)
+    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  for (const name of previousNames) {
+    const parts = splitName(name);
+    if (parts === null || contentTypeOfExtension(parts.extension) === null) continue;
+    previousPictures.set(parts.key, name);
+  }
+
+  /**
+   * The picture the previous rules kept for a key, when it still passes today's checks. Each key
+   * is tried once; whatever happens, the previous folder is left as it was.
+   */
+  const previousPicture = Effect.fn("SenderIconsLive.previousPicture")(function* (key: string) {
+    const name = previousPictures.get(key);
+    if (name === undefined) return Option.none<IconImage>();
+    previousPictures.delete(key);
+    const contentType = contentTypeOfExtension(splitName(name)?.extension ?? "");
+    const bytes = yield* fileSystem.readFile(`${previousDirectory}/${name}`).pipe(Effect.option);
+    if (Option.isNone(bytes)) return Option.none<IconImage>();
+    const checked = checkedImage(bytes.value);
+    if (checked === null || checked.contentType !== contentType) return Option.none<IconImage>();
+    return Option.some(checked);
+  });
+
   let photoIndex: PhotoIndex = new Map();
   let photoIndexReadAt = Number.NEGATIVE_INFINITY;
 
@@ -172,20 +201,31 @@ const make = Effect.gen(function* () {
    * starting when the lookup does. A picture is saved, nothing is saved for a week when every
    * source answered, and a refusal for a day; nothing from a lookup that did not finish leaves the
    * disk as it was, so the sender is looked up again rather than remembered as having nothing.
+   * When the answer is nothing, a picture the previous rules kept for the key is used instead if
+   * it still passes today's checks, and saved; a picture found today always wins.
    */
   const cachedOrLookUp = Effect.fn("SenderIconsLive.cachedOrLookUp")(function* (
     key: string,
     lookUp: Effect.Effect<SenderIcons.IconAnswer>,
   ) {
     const cached = yield* readCached(key);
-    if (Option.isSome(cached)) return cached.value;
-    const answer = yield* lookups.withPermits(1)(
-      lookUp.pipe(
-        Effect.timeout(LOOKUP_TIMEOUT),
-        Effect.orElseSucceed(() => UNANSWERED_NOTHING),
-      ),
-    );
-    if (isWorthKeeping(answer)) {
+    let answer = Option.isSome(cached)
+      ? cached.value
+      : yield* lookups.withPermits(1)(
+          lookUp.pipe(
+            Effect.timeout(LOOKUP_TIMEOUT),
+            Effect.orElseSucceed(() => UNANSWERED_NOTHING),
+          ),
+        );
+    let shouldSave = Option.isNone(cached) && isWorthKeeping(answer);
+    if (Option.isNone(answer.image)) {
+      const rescued = yield* previousPicture(key);
+      if (Option.isSome(rescued)) {
+        answer = { image: rescued, outcome: "settled" };
+        shouldSave = true;
+      }
+    }
+    if (shouldSave) {
       yield* writeCached(key, answer).pipe(
         Effect.catch(() => Effect.logWarning("A sender icon could not be cached.")),
       );
