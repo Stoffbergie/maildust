@@ -38,18 +38,20 @@ export function SenderAvatar({
   useEffect(() => {
     requestSenderIcon(id, size);
   }, [id, size]);
+  const showsMonogram = icon === null;
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "sender-icon relative inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full font-semibold",
+        "sender-icon relative inline-flex shrink-0 select-none items-center justify-center font-semibold",
+        showsMonogram && "overflow-hidden rounded-full",
         SIZE_CLASSES[size],
         className,
       )}
       data-tint={own ? "own" : String(tintIndex(address))}
-      data-sender-avatar={icon === null ? "monogram" : "icon"}
+      data-sender-avatar={showsMonogram ? "monogram" : "icon"}
     >
-      {icon === null ? (
+      {showsMonogram ? (
         initials(address)
       ) : (
         <img src={icon} alt="" className="absolute inset-0 size-full" />
