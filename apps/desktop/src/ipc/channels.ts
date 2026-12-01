@@ -17,3 +17,5 @@ export const GET_LATEST_SCREENSHOT_CHANNEL = "mailbridge:get-latest-screenshot";
 export const GET_LATEST_DOWNLOAD_CHANNEL = "mailbridge:get-latest-download";
 export const START_ATTACHMENT_DRAG_CHANNEL = "mailbridge:start-attachment-drag";
 export const OPEN_FILES_CHANNEL = "mailbridge:open-files";
+export const SAVE_ATTACHMENTS_CHANNEL = "mailbridge:save-attachments";
+export const SHOW_SAVED_ATTACHMENT_CHANNEL = "mailbridge:show-saved-attachment";
