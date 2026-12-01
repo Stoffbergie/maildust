@@ -14,13 +14,18 @@ import { openLatestDetailAtom } from "~/state/openMessage";
 import {
   returnToInbox,
   setSnoozeMenuOpen,
+  areSnoozed,
   canSnoozeRows,
   snoozeMenuAtom,
-  snoozeTargetKey,
   snoozeTargets,
-  targetsAreSnoozed,
+  targetKeyOf,
 } from "~/state/snooze";
-import { openConversationAtom, resolvedSelectionAtom, targetRows } from "~/state/selection";
+import {
+  openConversationAtom,
+  resolvedSelectionAtom,
+  targetRows,
+  targetRowsOf,
+} from "~/state/selection";
 
 import { ICON } from "../ui/icons";
 import { Tooltip } from "../ui/tooltip";
@@ -94,12 +99,12 @@ export function SnoozeMenu({
 }) {
   const menu = useAtomValue(snoozeMenuAtom);
   const detail = useAtomValue(openLatestDetailAtom);
-  useAtomValue(resolvedSelectionAtom);
-  useAtomValue(openConversationAtom);
-  useAtomValue(visibleMailboxesAtom);
-  const targets = targetRows();
-  const refused = !canSnoozeRows(targets);
-  const targetKey = snoozeTargetKey();
+  const resolved = useAtomValue(resolvedSelectionAtom);
+  const openConversation = useAtomValue(openConversationAtom);
+  const allMailboxes = useAtomValue(visibleMailboxesAtom).value ?? [];
+  const targets = targetRowsOf(resolved, openConversation);
+  const refused = !canSnoozeRows(targets, allMailboxes);
+  const targetKey = targetKeyOf(targets);
   const open = menu.open && !disabled && !refused && targetKey === menu.targetKey;
   useEffect(() => {
     if (menu.open && targetKey !== menu.targetKey) setSnoozeMenuOpen(false);
@@ -119,7 +124,7 @@ export function SnoozeMenu({
   const deadlineIsTargets =
     onlyTarget !== undefined && detail?.summary.conversationId === onlyTarget.conversationId;
   const dueOn = deadlineIsTargets ? (detail.deadline?.dueOn ?? null) : null;
-  const options = open ? optionsFor(query, openedAt, dueOn, targetsAreSnoozed()) : [];
+  const options = open ? optionsFor(query, openedAt, dueOn, areSnoozed(targets)) : [];
   const active = Math.min(highlight, Math.max(0, options.length - 1));
 
   function setOpen(next: boolean) {

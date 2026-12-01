@@ -1,4 +1,4 @@
-import type { ConversationSummary, SnoozeReason } from "@mailbridge/contracts";
+import type { ConversationSummary, Mailbox, SnoozeReason } from "@mailbridge/contracts";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 
@@ -22,18 +22,16 @@ export const snoozeMenuAtom = Atom.make({ open: false, openedAt: 0, targetKey: "
   Atom.keepAlive,
 );
 
-/** The conversations the menu would snooze now, as one key, to notice when they change. */
-export function snoozeTargetKey(): string {
-  return targetRows()
-    .map((row) => row.conversationId)
-    .join(",");
+/** Conversations as one key, to notice when what the menu would snooze changes. */
+export function targetKeyOf(rows: ReadonlyArray<ConversationSummary>): string {
+  return rows.map((row) => row.conversationId).join(",");
 }
 
 export function setSnoozeMenuOpen(open: boolean) {
   appAtomRegistry.update(snoozeMenuAtom, (current) => {
     if (current.open === open) return current;
     if (!open) return { ...current, open };
-    return { open, openedAt: Date.now(), targetKey: snoozeTargetKey() };
+    return { open, openedAt: Date.now(), targetKey: targetKeyOf(targetRows()) };
   });
 }
 
@@ -41,8 +39,10 @@ export function setSnoozeMenuOpen(open: boolean) {
  * Whether conversations can be snoozed: each must have a message in an inbox, since snoozing
  * holds inbox mail back and anything else would show nowhere.
  */
-export function canSnoozeRows(rows: ReadonlyArray<ConversationSummary>): boolean {
-  const allMailboxes = appAtomRegistry.get(visibleMailboxesAtom).value ?? [];
+export function canSnoozeRows(
+  rows: ReadonlyArray<ConversationSummary>,
+  allMailboxes: ReadonlyArray<Mailbox>,
+): boolean {
   const inboxIds = new Set(
     allMailboxes.filter((mailbox) => mailbox.role === "inbox").map((mailbox) => mailbox.id),
   );
@@ -58,7 +58,7 @@ export function canSnoozeRows(rows: ReadonlyArray<ConversationSummary>): boolean
 }
 
 export function canSnoozeTargets(): boolean {
-  return canSnoozeRows(targetRows());
+  return canSnoozeRows(targetRows(), appAtomRegistry.get(visibleMailboxesAtom).value ?? []);
 }
 
 function isSnoozedSource(source: ReturnType<typeof listSourceFromKey>): boolean {
@@ -133,8 +133,7 @@ export async function returnToInbox(rows: ReadonlyArray<ConversationSummary>) {
   dropConversations(conversationIds, isSnoozedSource);
 }
 
-/** Whether every conversation an action would take is snoozed, so it can go back to the inbox. */
-export function targetsAreSnoozed(): boolean {
-  const rows = targetRows();
+/** Whether every one of these conversations is snoozed, so they can go back to the inbox. */
+export function areSnoozed(rows: ReadonlyArray<ConversationSummary>): boolean {
   return rows.length > 0 && rows.every((row) => row.snooze?._tag === "snoozed");
 }

@@ -381,9 +381,16 @@ export function startKeepingConversationOpen(): () => void {
 
 /** The rows an action applies to: the picked ones, or the one the keyboard is on. */
 export function targetRows(): ReadonlyArray<ConversationSummary> {
-  const { rows, picked, focus } = readResolved();
+  return targetRowsOf(readResolved(), appAtomRegistry.get(openConversationAtom));
+}
+
+/** The rows an action applies to, worked out from a selection and an open conversation. */
+export function targetRowsOf(
+  resolved: ResolvedSelection,
+  open: OpenConversation | null,
+): ReadonlyArray<ConversationSummary> {
+  const { rows, picked, focus } = resolved;
   if (picked.size > 0) return rows.filter((row) => picked.has(row.conversationId));
-  const open = appAtomRegistry.get(openConversationAtom);
   if (open !== null) {
     const current = rows.find((row) => row.conversationId === open.row.conversationId);
     return [current ?? open.row];
