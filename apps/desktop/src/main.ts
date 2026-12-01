@@ -40,6 +40,7 @@ import {
 } from "./electron/mainWindow.ts";
 import { handleCopyMessageLink, routeMessageLink } from "./electron/messageLinks.ts";
 import { handleOpenFiles } from "./electron/openFiles.ts";
+import { handlePasteAndMatchStyle } from "./electron/pasteAndMatchStyle.ts";
 import { handleRecentFiles } from "./electron/recentFiles.ts";
 import { handleTextContextMenu } from "./electron/textContextMenu.ts";
 import { handleUiState } from "./electron/uiState.ts";
@@ -136,6 +137,7 @@ handleCopyMessageLink(isFromAppMainFrame);
 handleRecentFiles(isFromAppMainFrame);
 handleUnsubscribePages(isFromAppMainFrame);
 handleTextContextMenu();
+handlePasteAndMatchStyle();
 Electron.app.on("open-url", (event, url) => {
   event.preventDefault();
   routeAppLink(url);
