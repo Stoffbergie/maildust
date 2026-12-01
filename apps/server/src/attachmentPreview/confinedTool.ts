@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- A confined tool needs its own process group, rlimits and a memory watch, which only Node's spawn gives; its watch timers live and die with the process.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 
 export type ConfinedTool = "/usr/bin/sips" | "/usr/bin/textutil";
 
@@ -39,15 +40,17 @@ const FILE_SIZE_LIMIT_EXIT = 128 + 25;
 
 /**
  * Sets the kernel limits, starts the tool, and watches the server: the moment the server is gone,
- * however it went, the tool is killed. It answers with the tool's own exit status.
+ * however it went, the tool is killed and its job folder, with the copied attachment, removed. It
+ * answers with the tool's own exit status.
  */
 const WATCHED_RUN = [
   'ulimit -t "$1" && ulimit -f "$2" || exit 125',
   'server="$3"',
-  "shift 3",
+  'job="$4"',
+  "shift 4",
   '"$@" &',
   "tool=$!",
-  '( while kill -0 "$server" 2>/dev/null; do sleep 1; done; kill -KILL "$tool" 2>/dev/null ) </dev/null >/dev/null 2>&1 &',
+  '( while kill -0 "$server" 2>/dev/null; do sleep 1; done; kill -KILL "$tool" 2>/dev/null; rm -rf "$job" ) </dev/null >/dev/null 2>&1 &',
   "watcher=$!",
   'wait "$tool"',
   "status=$?",
@@ -55,8 +58,8 @@ const WATCHED_RUN = [
   'exit "$status"',
 ].join("\n");
 
-/** Every tool's process group still running, so shutdown can stop them all first. */
-const activeGroups = new Set<number>();
+/** Every tool's process group still running, with its job folder, so shutdown can stop them all first. */
+const activeGroups = new Map<number, string>();
 let shutdownHooked = false;
 /** False once shutdown has begun: from then on no tool is started. */
 let admitting = true;
@@ -70,7 +73,10 @@ function killGroup(pid: number) {
 /** Kills every running tool's whole process group at once; runs as soon as shutdown begins. */
 export function stopAllTools() {
   admitting = false;
-  for (const pid of activeGroups) killGroup(pid);
+  for (const [pid, jobDirectory] of activeGroups) {
+    killGroup(pid);
+    NodeFS.rmSync(jobDirectory, { recursive: true, force: true });
+  }
   activeGroups.clear();
 }
 
@@ -192,6 +198,7 @@ export function runConfined(
         String(CPU_SECONDS),
         String(fileSizeBlocks),
         String(process.pid),
+        run.jobDirectory,
         SANDBOX_EXEC,
         "-p",
         profile,
@@ -213,7 +220,7 @@ export function runConfined(
     let stopped: StopReason | null = null;
     let settled = false;
     const group = child.pid;
-    if (group !== undefined) activeGroups.add(group);
+    if (group !== undefined) activeGroups.set(group, run.jobDirectory);
 
     const stop = (reason: StopReason) => {
       if (stopped !== null) return;
