@@ -41,6 +41,7 @@ import {
   SHOW_SAVED_ATTACHMENT_CHANNEL,
   WRITE_UI_STATE_CHANNEL,
 } from "./ipc/channels.ts";
+import { makeNotificationBridge } from "./notifications/notificationBridge.ts";
 import { unsubscribePageBridge } from "./unsubscribe/unsubscribeBridge.ts";
 
 /**
@@ -108,6 +109,7 @@ const bridge: DesktopBridge = {
   onOpenFiles: (listener) =>
     listenInbound<ReadonlyArray<DesktopOpenedFile>>(OPEN_FILES_CHANNEL, listener),
   ...unsubscribePageBridge,
+  ...makeNotificationBridge(listenInbound),
 };
 
 contextBridge.exposeInMainWorld("mailbridgeDesktop", bridge);

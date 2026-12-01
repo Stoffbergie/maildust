@@ -6,6 +6,7 @@ import {
   MESSAGE_LINK_CHANNEL,
   OPEN_FILES_CHANNEL,
 } from "../ipc/channels.ts";
+import { OPEN_INBOX_CHANNEL } from "../notifications/channels.ts";
 import {
   getMainWindow,
   isFromAppMainFrame,
@@ -13,8 +14,13 @@ import {
   presentMainWindow,
 } from "./mainWindow.ts";
 
-/** Things that reach the app from macOS and are handed to the UI: links and opened files. */
-export const INBOUND_CHANNELS = [COMPOSE_LINK_CHANNEL, MESSAGE_LINK_CHANNEL, OPEN_FILES_CHANNEL];
+/** Things that reach the app from macOS and are handed to the UI: links, opened files, notification clicks. */
+export const INBOUND_CHANNELS = [
+  COMPOSE_LINK_CHANNEL,
+  MESSAGE_LINK_CHANNEL,
+  OPEN_FILES_CHANNEL,
+  OPEN_INBOX_CHANNEL,
+];
 export type InboundChannel = (typeof INBOUND_CHANNELS)[number];
 
 const MAX_PENDING_PER_CHANNEL = 20;

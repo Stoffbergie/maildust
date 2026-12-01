@@ -12,6 +12,7 @@ import { listStateFamily } from "~/state/lists";
 import { engineStatusAtom, mailChangesAtom } from "~/state/mail";
 import { splitsAtom } from "~/state/places";
 import { startFollowingMessageLinks } from "~/state/messageLinks";
+import { startNotificationBridge } from "~/state/notifications";
 import { listKeyFor } from "~/state/scopes";
 import { startKeepingConversationOpen } from "~/state/selection";
 import { followSystemScheme, sidebarCollapsedAtom } from "~/state/ui";
@@ -33,6 +34,7 @@ function useAppServices() {
   useEffect(() => startKeepingConversationOpen(), []);
   useEffect(() => startComposingFromMac(), []);
   useEffect(() => startFollowingMessageLinks(), []);
+  useEffect(() => startNotificationBridge(), []);
   useEffect(() => startWarming(), []);
   useEffect(() => {
     setToastDismisser((id) => toastManager.close(id));

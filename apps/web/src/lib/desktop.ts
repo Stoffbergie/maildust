@@ -3,6 +3,8 @@ import type { DesktopSettingsPane } from "@mailbridge/contracts";
 const SETTINGS_URLS: Record<DesktopSettingsPane, string> = {
   fullDiskAccess: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
   automation: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
+  mailNotifications:
+    "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.apple.mail",
 };
 
 export function isDesktop(): boolean {

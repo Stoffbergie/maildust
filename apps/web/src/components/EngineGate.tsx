@@ -6,24 +6,9 @@ import type * as React from "react";
 import { isDesktop, openSystemSettings, relaunchApp } from "~/lib/desktop";
 import { engineStatusAtom } from "~/state/mail";
 
+import { GateScreen } from "./GateScreen";
+import { NotificationStep } from "./NotificationStep";
 import { Button } from "./ui/button";
-
-function GateScreen({
-  title,
-  children,
-}: {
-  readonly title: string;
-  readonly children: React.ReactNode;
-}) {
-  return (
-    <div className="app-drag flex h-full items-center justify-center bg-ground px-6">
-      <div className="app-no-drag flex max-w-[34rem] flex-col items-start gap-4" data-gate="">
-        <h1 className="text-subject text-fg">{title}</h1>
-        {children}
-      </div>
-    </div>
-  );
-}
 
 function FullDiskAccessSteps() {
   const desktop = isDesktop();
@@ -86,7 +71,10 @@ const STORE_PROBLEMS: Record<
   },
 };
 
-/** Holds the app back with clear next steps while Mail's store cannot be read. */
+/**
+ * Holds the app back with clear next steps while Mail's store cannot be read, then meets the user
+ * once with the step that sets up new-mail notifications.
+ */
 export function EngineGate({ children }: { readonly children: React.ReactNode }) {
   const status = useAtomValue(engineStatusAtom);
   if (status._tag === "Failure") {
@@ -109,5 +97,6 @@ export function EngineGate({ children }: { readonly children: React.ReactNode })
       </GateScreen>
     );
   }
-  return children;
+  const storeReadable = status._tag === "Success" && status.value.store._tag === "readable";
+  return <NotificationStep storeReadable={storeReadable}>{children}</NotificationStep>;
 }
