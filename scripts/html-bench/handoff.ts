@@ -35,6 +35,18 @@ class Holder {
     this.allDetailsUntil = 0;
   }
 
+  /**
+   * Holds back answers about a message, a conversation's or a message's detail, that mention
+   * `marker`, from the start, so warming ahead cannot fetch them early.
+   */
+  holdByContent(marker: string, millis: number) {
+    this.contentMarker = marker;
+    this.contentMillis = millis;
+  }
+
+  private contentMarker: string | null = null;
+  private contentMillis = 0;
+
   /** Holds back every message's detail asked for during the next `window` milliseconds. */
   holdAllDetails(window: number, millis: number) {
     this.allDetailsUntil = Date.now() + window;
@@ -48,6 +60,7 @@ class Holder {
     await page.routeWebSocket(/\/ws/, (socket) => {
       const server = socket.connectToServer();
       const delays = new Map<number, number>();
+      const tags = new Map<number, string>();
       socket.onMessage((message) => {
         const text = String(message);
         try {
@@ -58,6 +71,7 @@ class Holder {
             payload?: { conversationId?: string; message?: { id?: string } };
           };
           if (request._tag === "Request" && request.id !== undefined) {
+            tags.set(request.id, request.tag ?? "");
             const conversationDelay = this.held.get(request.payload?.conversationId ?? "");
             const messageDelay = this.heldMessages.get(request.payload?.message?.id ?? "");
             const allDetails =
@@ -77,6 +91,12 @@ class Holder {
           const answer = JSON.parse(text) as { _tag?: string; requestId?: number | string };
           if (answer._tag === "Exit" || answer._tag === "Chunk") {
             delay = delays.get(Number(answer.requestId)) ?? 0;
+            const tag = tags.get(Number(answer.requestId)) ?? "";
+            const marker = this.contentMarker;
+            const isAboutAMessage = tag === "messages.detail" || tag === "messages.conversation";
+            if (marker !== null && isAboutAMessage && text.includes(marker)) {
+              delay = Math.max(delay, this.contentMillis);
+            }
           }
         } catch {}
         if (delay > 0) setTimeout(() => socket.send(message), delay);
@@ -181,6 +201,7 @@ async function main() {
       name: string,
       scenario: (page: Page, holder: Holder) => Promise<void>,
       mode: "fake" | "readonly" = "fake",
+      before: (holder: Holder) => void = () => undefined,
     ) => {
       if (only !== undefined && !name.includes(only)) return;
       console.log(`\n== ${name}`);
@@ -202,6 +223,7 @@ async function main() {
         };
       });
       const holder = new Holder();
+      before(holder);
       await holder.install(page);
       await openApp(page, services.appUrl);
       try {
@@ -256,6 +278,8 @@ async function main() {
           }
           await page.screenshot({ path: `${SHOTS}/handoff-${key}-after.png` });
         },
+        "fake",
+        (holder) => holder.holdByContent("Atlas sign-in code", 5_000),
       );
     }
 
@@ -289,6 +313,8 @@ async function main() {
           stillUnread: after.find((row) => row.id === code.id)?.unread ?? null,
         });
       },
+      "fake",
+      (holder) => holder.holdByContent("Atlas sign-in code", 6_500),
     );
 
     await runScenario("prepared neighbours stay unread", async (page) => {
@@ -336,23 +362,28 @@ async function main() {
       await page.screenshot({ path: `${SHOTS}/reply-own-newest.png` });
     });
 
-    await runScenario("limit: a conversation held back past 2.5 seconds", async (page, holder) => {
-      const { code, other } = await findRows(page);
-      holder.hold(code.id, 6_000);
-      await clickRow(page, other.id);
-      await page.waitForTimeout(2_000);
-      const started = Date.now();
-      await clickRow(page, code.id);
-      await page.waitForTimeout(2_400);
-      log(`t=${Date.now() - started} ms`, await pane(page));
-      await page.waitForTimeout(300);
-      log(`t=${Date.now() - started} ms`, await pane(page));
-      await page.screenshot({ path: `${SHOTS}/limit-2.7s.png` });
-      await page.waitForTimeout(800);
-      log(`t=${Date.now() - started} ms, neighbours`, (await pane(page)).staged);
-      await page.waitForTimeout(3_500);
-      log(`t=${Date.now() - started} ms, after the answers came`, await pane(page));
-    });
+    await runScenario(
+      "limit: a conversation held back past 2.5 seconds",
+      async (page, holder) => {
+        const { code, other } = await findRows(page);
+        holder.hold(code.id, 6_000);
+        await clickRow(page, other.id);
+        await page.waitForTimeout(2_000);
+        const started = Date.now();
+        await clickRow(page, code.id);
+        await page.waitForTimeout(2_400);
+        log(`t=${Date.now() - started} ms`, await pane(page));
+        await page.waitForTimeout(300);
+        log(`t=${Date.now() - started} ms`, await pane(page));
+        await page.screenshot({ path: `${SHOTS}/limit-2.7s.png` });
+        await page.waitForTimeout(800);
+        log(`t=${Date.now() - started} ms, neighbours`, (await pane(page)).staged);
+        await page.waitForTimeout(3_500);
+        log(`t=${Date.now() - started} ms, after the answers came`, await pane(page));
+      },
+      "fake",
+      (holder) => holder.holdByContent("Atlas sign-in code", 9_000),
+    );
 
     await runScenario("theme change with neighbours prepared", async (page) => {
       const list = await rows(page);
