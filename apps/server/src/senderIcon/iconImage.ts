@@ -66,8 +66,17 @@ function uint32BigEndian(bytes: Uint8Array, offset: number): number {
   return uint16BigEndian(bytes, offset) * 0x10000 + uint16BigEndian(bytes, offset + 2);
 }
 
-function pngSize(bytes: Uint8Array): PixelSize {
-  return { width: uint32BigEndian(bytes, 16), height: uint32BigEndian(bytes, 20) };
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+function pngSize(bytes: Uint8Array, offset = 0): PixelSize {
+  return {
+    width: uint32BigEndian(bytes, offset + 16),
+    height: uint32BigEndian(bytes, offset + 20),
+  };
+}
+
+function uint32LittleEndian(bytes: Uint8Array, offset: number): number {
+  return uint16LittleEndian(bytes, offset) + uint16LittleEndian(bytes, offset + 2) * 0x10000;
 }
 
 function jpegSize(bytes: Uint8Array): PixelSize | null {
@@ -118,16 +127,22 @@ function webpSize(bytes: Uint8Array): PixelSize | null {
   }
 }
 
-/** The largest picture inside an icon file, the one the app draws. */
+/**
+ * The largest picture inside an icon file, the one the app draws. A picture stored as PNG gives
+ * its own size, which the directory cannot state past 256.
+ */
 function icoSize(bytes: Uint8Array): PixelSize {
   const count = uint16LittleEndian(bytes, 4);
   let largest: PixelSize = { width: 0, height: 0 };
   for (let index = 0; index < count; index += 1) {
     const entry = 6 + index * 16;
     if (entry + 16 > bytes.length) break;
-    const width = bytes[entry] === 0 ? 256 : (bytes[entry] ?? 0);
-    const height = bytes[entry + 1] === 0 ? 256 : (bytes[entry + 1] ?? 0);
-    if (width * height > largest.width * largest.height) largest = { width, height };
+    const dataOffset = uint32LittleEndian(bytes, entry + 12);
+    const isPng = dataOffset + 24 <= bytes.length && startsWith(bytes, PNG_SIGNATURE, dataOffset);
+    const listedWidth = bytes[entry] === 0 ? 256 : (bytes[entry] ?? 0);
+    const listedHeight = bytes[entry + 1] === 0 ? 256 : (bytes[entry + 1] ?? 0);
+    const size = isPng ? pngSize(bytes, dataOffset) : { width: listedWidth, height: listedHeight };
+    if (size.width * size.height > largest.width * largest.height) largest = size;
   }
   return largest;
 }
@@ -137,9 +152,19 @@ function looksLikeSvg(bytes: Uint8Array): boolean {
   return head.startsWith("<svg") || (head.startsWith("<?xml") && head.includes("<svg"));
 }
 
+/** The largest side and pixel count a picture may declare; the app refuses to decode more. */
+export const MAX_DECODED_SIDE = 2048;
+export const MAX_DECODED_PIXELS = 2048 * 2048;
+
+/** Whether a picture of this size is small enough to decode: a tiny file can declare any size. */
+export function fitsDecodeLimit(size: PixelSize): boolean {
+  const longest = Math.max(size.width, size.height);
+  return longest <= MAX_DECODED_SIDE && size.width * size.height <= MAX_DECODED_PIXELS;
+}
+
 /** The image type from its first bytes, never from what the server claimed, and its size. */
 export function sniffImage(bytes: Uint8Array): SniffedImage | null {
-  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
+  if (startsWith(bytes, PNG_SIGNATURE)) {
     return { contentType: "image/png", size: pngSize(bytes) };
   }
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) {

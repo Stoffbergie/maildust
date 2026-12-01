@@ -14,7 +14,13 @@ import { HttpClient } from "effect/http";
 
 import { layerHttpClient, onlyPublicHosts } from "../net/publicHosts.ts";
 import { readPhoto, readPhotoIndex } from "./contactPhotos.ts";
-import { contentTypeOfExtension, extensionOf, sniffImage, type IconImage } from "./iconImage.ts";
+import {
+  contentTypeOfExtension,
+  extensionOf,
+  fitsDecodeLimit,
+  sniffImage,
+  type IconImage,
+} from "./iconImage.ts";
 import { bimiIcon, gravatarIcon, websiteIcon } from "./iconSources.ts";
 import { senderDomainOf } from "./senderDomain.ts";
 import * as SenderIcons from "./SenderIcons.ts";
@@ -90,6 +96,7 @@ const make = Effect.gen(function* () {
     const bytes = readPhoto(location);
     const sniffed = bytes === null ? null : sniffImage(bytes);
     if (bytes === null || sniffed === null) return Option.none<IconImage>();
+    if (sniffed.size !== null && !fitsDecodeLimit(sniffed.size)) return Option.none<IconImage>();
     return Option.some<IconImage>({ bytes, contentType: sniffed.contentType });
   });
 

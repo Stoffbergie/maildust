@@ -8,6 +8,7 @@ import {
   drawSenderIcon,
   isSharpEnough,
   layoutPicture,
+  loadSenderPicture,
 } from "./senderIconPicture";
 
 const MAX_LOADING = 6;
@@ -46,19 +47,6 @@ function settle(key: string, source: string | null) {
   appAtomRegistry.update(senderIconsAtom, (current) => new Map(current).set(key, source));
 }
 
-async function loadPicture(source: string): Promise<HTMLImageElement | null> {
-  const image = new Image();
-  image.crossOrigin = "anonymous";
-  image.decoding = "async";
-  image.src = source;
-  try {
-    await image.decode();
-    return image;
-  } catch {
-    return null;
-  }
-}
-
 /** How the sender's picture sits in a circle, read from its pixels once per sender. */
 function layoutFor(address: string, image: HTMLImageElement): PictureLayout | null {
   const known = layouts.get(address);
@@ -77,7 +65,7 @@ async function drawIcon(request: IconRequest): Promise<string | null> {
     [SENDER_ICON_ADDRESS_PARAM]: request.address,
   });
   if (source === null) return null;
-  const image = await loadPicture(source);
+  const image = await loadSenderPicture(source);
   if (image === null) return null;
   const layout = layoutFor(request.address, image);
   if (layout === null) return null;
@@ -123,8 +111,7 @@ function redrawAtNewScale() {
 
 /**
  * Asks once per session for a sender's icon at a size, drawn from as many pixels as the display
- * shows. The service answers with an
- * image, or 204 when it has none; any failure counts as none.
+ * shows. The service answers with an image, or 204 when it has none; any failure counts as none.
  */
 export function requestSenderIcon(address: string, size: SenderIconSize) {
   const normalized = address.trim().toLowerCase();

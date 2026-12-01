@@ -10,6 +10,7 @@ import { HttpClientRequest } from "effect/http";
 import type { PublicHttpClient } from "../net/publicHosts.ts";
 
 import {
+  fitsDecodeLimit,
   sanitiseSvg,
   sniffImage,
   svgProportions,
@@ -155,6 +156,7 @@ function acceptImage(bytes: Uint8Array): Option.Option<FoundImage> {
   }
   const size = sniffed.size;
   if (size === null || Math.max(size.width, size.height) < MIN_ICON_PIXELS) return Option.none();
+  if (!fitsDecodeLimit(size)) return Option.none();
   return Option.some({
     image: { bytes, contentType: sniffed.contentType },
     size,

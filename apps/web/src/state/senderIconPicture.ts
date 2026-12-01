@@ -42,6 +42,9 @@ export type PictureLayout =
     }
   | { readonly kind: "logo"; readonly plate: string; readonly content: Box; readonly region: Box };
 
+/** The largest side and pixel count a picture may declare; the server refuses more too. */
+const MAX_DECODED_SIDE = 2048;
+const MAX_DECODED_PIXELS = 2048 * 2048;
 const SAMPLE_PIXELS = 96;
 const SEEN_ALPHA = 16;
 const SOLID_ALPHA = 240;
@@ -408,6 +411,35 @@ function logoLayout(sample: Sample, box: Box): PictureLayout {
     content: sample.toPicture(box),
     region: sample.regionOf(box),
   };
+}
+
+function fitsDecodeLimit(image: HTMLImageElement): boolean {
+  const width = image.naturalWidth;
+  const height = image.naturalHeight;
+  return Math.max(width, height) <= MAX_DECODED_SIDE && width * height <= MAX_DECODED_PIXELS;
+}
+
+/**
+ * Loads a sender's picture and decodes it, or null when it fails or declares a size past the
+ * limit. The size is read once the file has arrived and before anything is decoded, so a small
+ * file claiming a vast size never takes the memory it asks for.
+ */
+export async function loadSenderPicture(source: string): Promise<HTMLImageElement | null> {
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  image.decoding = "async";
+  const arrived = new Promise<boolean>((resolve) => {
+    image.addEventListener("load", () => resolve(true), { once: true });
+    image.addEventListener("error", () => resolve(false), { once: true });
+  });
+  image.src = source;
+  if (!(await arrived) || !fitsDecodeLimit(image)) return null;
+  try {
+    await image.decode();
+    return image;
+  } catch {
+    return null;
+  }
 }
 
 /** Reads how a picture should sit in a circle, or null when it has nothing to show. */
