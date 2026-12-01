@@ -250,6 +250,18 @@ const OUTGOING_DIM_MILLIS = 150;
  */
 const NEIGHBOUR_OFFSETS = [1, -1];
 
+/** Runs once the browser has painted what is on screen now; returns a way to cancel it. */
+function afterNextPaint(work: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const frame = requestAnimationFrame(() => {
+    timer = setTimeout(work, 0);
+  });
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+}
+
 /** What a conversation in the pane is doing: being prepared, on screen, or on its way out. */
 type LayerRole = "staged" | "shown" | "outgoing" | "fading";
 
@@ -377,8 +389,8 @@ function neighboursOf(
  * one once it has settled, or once the limit has passed, when it is shown as far as it got. While
  * it is prepared, the one still on screen takes no clicks, and after a moment it dims, so the pane
  * never seems to show the conversation the keyboard and the commands now act on. Once the shown
- * one has settled or passed the limit, its neighbours in the list are prepared the same way, so
- * moving to one shows it at once. The pane is empty only when the list it belongs to is ready and
+ * one has settled or passed the limit and has been painted, its neighbours in the list are
+ * prepared the same way, so moving to one shows it at once. The pane is empty only when the list it belongs to is ready and
  * has nothing in it.
  */
 export function ReaderPane() {
@@ -392,6 +404,7 @@ export function ReaderPane() {
   const [overdueId, setOverdueId] = useState<ConversationId | null>(null);
   const [dimmedId, setDimmedId] = useState<ConversationId | null>(null);
   const [layerIds, setLayerIds] = useState<ReadonlyArray<ConversationId>>([]);
+  const [paintedId, setPaintedId] = useState<ConversationId | null>(null);
   const requestedId = requested?.conversationId ?? null;
   const listIsEmpty = list.status === "ready" && list.rows.length === 0;
   const empty = requested === null && listIsEmpty;
@@ -419,7 +432,13 @@ export function ReaderPane() {
   const handingOff = requested !== null && showing?.conversationId !== requestedId;
   const isShownRequested = showing !== null && showing.conversationId === requestedId;
   const shownIsDone = isShownRequested && (settledIds.has(showing.conversationId) || isOverdue);
-  const neighbours = requested !== null && shownIsDone ? neighboursOf(rows, requested) : [];
+  useEffect(() => {
+    if (!shownIsDone || requestedId === null) return;
+    return afterNextPaint(() => setPaintedId(requestedId));
+  }, [shownIsDone, requestedId]);
+  const canPrepareNeighbours = shownIsDone && paintedId === requestedId;
+  const neighbours =
+    requested !== null && canPrepareNeighbours ? neighboursOf(rows, requested) : [];
   const wanted = [showing, requested, ...neighbours].filter((row) => row !== null);
   const nextIds = nextLayerIds(
     layerIds,
