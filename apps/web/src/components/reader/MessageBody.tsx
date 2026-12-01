@@ -1,32 +1,53 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { MessageBody as MessageBodyContent, ParcelTracking } from "@mailbridge/contracts";
+import { type MessageKind, type MessageLook, messageLook } from "@mailbridge/shared/messageLook";
 import type { MessageRefKey } from "~/state/scopes";
 import { CloudDownloadIcon, EllipsisIcon } from "lucide-react";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as React from "react";
 
-import { htmlToText, isDesignedHtml } from "~/lib/html";
+import { htmlToText } from "~/lib/html";
 import { isWebLink, openWebLink } from "~/lib/links";
 import { cn } from "~/lib/utils";
 import { startMessageFromLink } from "~/state/compose";
+import {
+  type FontCondition,
+  type ReadyFont,
+  attachStyles,
+  framedHtml,
+  whenPrepared,
+} from "~/state/messageResources";
 import { reservePictureSpace } from "~/state/pictureSizes";
-import { interfaceFontAtom } from "~/state/interfaceFont";
+import { type FrameFontFace, interfaceFontAtom } from "~/state/interfaceFont";
 import { enlargeImage, setHoveredLink } from "~/state/messageView";
 
 import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
 
 import { ICON } from "../ui/icons";
+import {
+  FrameSettlementContext,
+  SETTLE_LIMIT_MILLIS,
+  frameSettled,
+  hideFailedPictures,
+  watchSheetArrivals,
+  withinLimit,
+} from "./frameSettlement";
 import { linkParcels, splitByParcels } from "./parcelLinks";
 import { fitPicturesToGround } from "./pictureTone";
 import { watchPlainTextSelection, watchQuoteSelection } from "./quoteSelection";
-import { type ThemePalette, adaptMessageToTheme } from "./themeAdaptation";
+import { type PictureOnNewGround, type ThemePalette, adaptMessageToTheme } from "./themeAdaptation";
 
 /**
  * Nothing runs, and nothing but images, fonts, media and stylesheets loads: a message looks the way
  * its sender made it. The policy is written with the document, so it holds from the first byte.
  */
+/**
+ * What a message's frame may load: pictures and media from anywhere, style only from inside the
+ * frame and fonts only from inside the message. A style sheet or a font from the web is never
+ * fetched by the frame, whatever its CSS says; the ones the app holds are given to it directly.
+ */
 const FRAME_POLICY =
-  "default-src 'none'; img-src data: cid: https: http:; media-src data: https: http:; font-src data: https: http:; style-src 'unsafe-inline' https: http:";
+  "default-src 'none'; img-src data: cid: https: http:; media-src data: https: http:; font-src data:; style-src 'unsafe-inline'";
 /** Where mail clients put the message being replied to, folded away until asked for. */
 const QUOTE_SELECTORS = [
   "blockquote[type=cite]",
@@ -39,8 +60,6 @@ const QUOTE_SELECTORS = [
   "#appendonsend ~ *",
 ];
 const SHOW_QUOTES_CLASS = "mailbridge-show-quotes";
-/** A message that brings its own dark variant, the way mail clients are told about one. */
-const DARK_VARIANT_MARKER = /prefers-color-scheme\s*:\s*dark/i;
 const MIN_FRAME_HEIGHT = 24;
 
 /**
@@ -69,21 +88,62 @@ function token(name: string): string {
 }
 
 /**
- * How a message's HTML is set. One that sets no colours of its own is `themed`: written in the
- * app's type and colours. One its sender designed is `adapted`, re-set in the app's theme, or
- * `original` when the user asked to see it exactly as it was sent.
+ * Gives a frame the interface's typeface, for mail set in the app's type, and the message's own
+ * fonts that are kept, each only where its `@media` and `@supports` conditions hold for the frame
+ * as it is written. A face made from bytes
+ * is ready the moment it is made, so text set in it is drawn in it from the first paint; a font in
+ * the frame's style sheet would load after the frame is shown.
  */
-type FrameLook = "themed" | "adapted" | "original";
-
-function lookOf(html: string, showOriginal: boolean): FrameLook {
-  if (!isDesignedHtml(html)) return "themed";
-  return showOriginal ? "original" : "adapted";
+function giveFonts(
+  document: Document,
+  interfaceFaces: ReadonlyArray<FrameFontFace>,
+  messageFonts: ReadonlyArray<ReadyFont>,
+) {
+  const view = document.defaultView as (Window & typeof globalThis) | null;
+  if (view === null) return;
+  document.fonts.clear();
+  for (const part of interfaceFaces) {
+    const face = new view.FontFace(part.family, part.bytes, {
+      weight: "100 900",
+      unicodeRange: part.unicodeRange,
+    });
+    document.fonts.add(face);
+  }
+  const holds = (condition: FontCondition) =>
+    condition.kind === "media"
+      ? view.matchMedia(condition.text).matches
+      : view.CSS.supports(condition.text);
+  for (const { spec, bytes } of messageFonts) {
+    if (!spec.conditions.every(holds)) continue;
+    try {
+      const face = new view.FontFace(spec.family, bytes, {
+        weight: spec.weight,
+        style: spec.style,
+        stretch: spec.stretch,
+        unicodeRange: spec.unicodeRange,
+      });
+      document.fonts.add(face);
+    } catch {}
+  }
 }
 
-/** What a designed message falls back to where it sets nothing itself: black on white. */
+/**
+ * How a message's HTML is set. `theme` writes it in the app's type and colours: mail a person
+ * wrote, and notices that are mostly text. `asSent` shows a designed message the way its sender
+ * made it, on its own paper, in its own dark variant when it has one and the app is dark.
+ */
+type Treatment = "theme" | "asSent";
+
+function treatmentOf(kind: MessageKind, switched: boolean): Treatment {
+  const natural: Treatment = kind === "designed" ? "asSent" : "theme";
+  if (!switched) return natural;
+  return natural === "asSent" ? "theme" : "asSent";
+}
+
+/** What a message falls back to where it sets nothing itself, as its sender saw it. */
 const SENDER_DEFAULTS = {
+  paper: "#ffffff",
   text: "#1d1d1f",
-  strong: "#000",
   quote: "#6e6e73",
   rule: "rgba(0,0,0,.14)",
 };
@@ -102,48 +162,87 @@ function themePalette(scheme: ColorScheme): ThemePalette {
   };
 }
 
-/** The colour scheme a frame is in, which the frame's element has to share to stay see-through. */
-function frameScheme(look: FrameLook, scheme: ColorScheme): ColorScheme {
-  return look === "original" ? "light" : scheme;
+/**
+ * The colour scheme a frame is in, which the frame's element has to share to stay see-through.
+ * A design shown as sent is light, unless it brings its own dark variant and the app is dark.
+ */
+function frameScheme(treatment: Treatment, look: MessageLook, scheme: ColorScheme): ColorScheme {
+  if (treatment === "theme") return scheme;
+  return look.hasDarkVariant ? scheme : "light";
 }
 
 /**
- * The frame's document. A themed message is written in the app's colours. A designed one is
- * written with the sender's defaults, to be re-set in the theme once it is laid out, or left as
- * sent on a paper ground.
+ * The frame's document. Mail in the app's theme is written with the sender's defaults and re-set
+ * in the theme once it is laid out. A design shown as sent keeps its own type and spacing on the
+ * paper it was made for.
  */
-function frameDocument(
-  html: string,
-  scheme: ColorScheme,
-  look: FrameLook,
-  fontFaces: string,
-): string {
-  const themed = look === "themed";
-  const text = themed ? token("--fg-body") : SENDER_DEFAULTS.text;
-  const strong = themed ? token("--fg") : SENDER_DEFAULTS.strong;
-  const quote = themed ? token("--secondary") : SENDER_DEFAULTS.quote;
-  const rule = themed ? token("--hairline-strong") : SENDER_DEFAULTS.rule;
-  const colorScheme = frameScheme(look, scheme);
-  const ground = look === "original" ? token("--paper") : "transparent";
+function frameDocument(html: string, treatment: Treatment, colorScheme: ColorScheme): string {
   const lineBreaksBeforeQuotes = QUOTE_SELECTORS.filter((selector) => !selector.includes("~")).map(
     (selector) => `br:has(+ ${selector})`,
   );
   const hideQuotes = [...QUOTE_SELECTORS, ...lineBreaksBeforeQuotes]
     .map((selector) => `body:not(.${SHOW_QUOTES_CLASS}) ${selector}`)
     .join(",");
+  const darkVariant = treatment === "asSent" && colorScheme === "dark";
+  const paper = darkVariant ? token("--soft") : SENDER_DEFAULTS.paper;
+  const ground = treatment === "theme" ? "transparent" : paper;
+  const text = darkVariant ? token("--fg-body") : SENDER_DEFAULTS.text;
+  const typeface =
+    treatment === "theme"
+      ? `font:15px/25px ${token("--font-sans")}`
+      : 'font:14px/1.4 -apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif';
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>
-${fontFaces}
 :root{color-scheme:${colorScheme}}
 html{margin:0;padding:0;background:${ground}}
-body{margin:0;padding:0;background:transparent}
+body{margin:0;padding:0;background:transparent;display:flow-root}
 ${hideQuotes}{display:none!important}
-body{font:15px/25px ${token("--font-sans")};color:${text};overflow-wrap:anywhere;-webkit-font-smoothing:antialiased;font-synthesis:none}
-${themed ? `b,strong{color:${strong};font-weight:600}a{color:${strong};text-decoration-color:${quote};text-underline-offset:.18em}p{margin:0 0 16px}p:last-child{margin-bottom:0}` : "p:first-child{margin-top:0}"}
+body{${typeface};color:${text};overflow-wrap:break-word;-webkit-font-smoothing:antialiased;font-synthesis:none}
+p:first-child{margin-top:0}
 img{max-width:100%;height:auto}
 table{max-width:100%}
 pre{white-space:pre-wrap}
-blockquote{margin:16px 0;padding-left:14px;border-left:2px solid ${rule};color:${quote}}
+blockquote{margin:16px 0;padding-left:14px;border-left:2px solid ${SENDER_DEFAULTS.rule};color:${SENDER_DEFAULTS.quote}}
 </style></head><body>${html}</body></html>`;
+}
+
+/**
+ * A style sheet in a message holds up the frame's parser until it has loaded, so the rest of the
+ * message is not in the frame yet when it is written. A sheet that does not hold up the parser
+ * is waited for apart from it.
+ */
+function isStillParsing(document: Document): boolean {
+  return document.readyState === "loading";
+}
+
+function whenParsed(document: Document): Promise<void> {
+  if (!isStillParsing(document)) return Promise.resolve();
+  return new Promise((resolve) => {
+    document.addEventListener("DOMContentLoaded", () => resolve(), { once: true });
+  });
+}
+
+/**
+ * A font a message carries inside itself is used only if it is ready within a short block, so
+ * text never changes font after it is shown: every `@font-face` rule says `font-display:
+ * optional`. Fonts from the web are given to the frame as bytes or not at all.
+ */
+function withOptionalFonts(html: string): string {
+  return html
+    .replace(/font-display\s*:\s*[a-z-]+\s*;?/gi, "")
+    .replace(/@font-face\s*\{/gi, "@font-face{font-display:optional;");
+}
+
+/**
+ * A design shown as sent keeps the colour of its own page: the block its body became sets the
+ * paper behind it, so the frame's rounded edges are the sender's page and not plain white.
+ */
+function keepSendersPaper(document: Document) {
+  const page = document.body?.firstElementChild;
+  const view = document.defaultView;
+  if (page === null || page === undefined || view === null) return;
+  const color = view.getComputedStyle(page).backgroundColor;
+  const isOpaque = color !== "transparent" && !/rgba\([^)]*,\s*0\)/.test(color);
+  if (isOpaque) document.documentElement.style.background = color;
 }
 
 /**
@@ -153,6 +252,7 @@ blockquote{margin:16px 0;padding-left:14px;border-left:2px solid ${rule};color:$
  *
  * The document is written into the frame and measured before the browser paints, so the message
  * appears at its full size in one frame. A frame loaded from `srcdoc` would paint empty first.
+ * The reader keeps a frame out of sight until it has settled: see `FrameSettlementContext`.
  */
 const NO_PARCELS: ReadonlyArray<ParcelTracking> = [];
 
@@ -190,49 +290,72 @@ export function HtmlFrame({
   foldQuotes = true,
   parcels = NO_PARCELS,
   quoteAs,
-  showOriginal = false,
+  kind,
+  switched = false,
 }: {
   readonly html: string;
   readonly foldQuotes?: boolean;
   readonly parcels?: ReadonlyArray<ParcelTracking>;
-  /** A message in the reader: its selection can be quoted and its keys reach the app. */
   /** The message this is, in the reader: text selected in it can be quoted in a reply to it. */
   readonly quoteAs?: MessageRefKey | undefined;
-  /** Shows a designed message exactly as it was sent, on paper, and not re-set in the theme. */
-  readonly showOriginal?: boolean;
+  /** What the message is, when the caller knows better than its HTML: a signature is written. */
+  readonly kind?: MessageKind | undefined;
+  /** Shows the message the other way from how it would be shown: as sent, or in the theme. */
+  readonly switched?: boolean;
 }) {
   const scheme = useAtomValue(colorSchemeAtom);
-  const look = lookOf(html, showOriginal);
+  const settlement = useContext(FrameSettlementContext);
+  const look = useMemo(() => messageLook(html), [html]);
+  const parcelsKey = JSON.stringify(parcels);
+  const parcelsToLink = useMemo(
+    () => JSON.parse(parcelsKey) as ReadonlyArray<ParcelTracking>,
+    [parcelsKey],
+  );
+  const shownKind = kind ?? look.kind;
+  const treatment = treatmentOf(shownKind, switched);
+  const colorScheme = frameScheme(treatment, look, scheme);
   const [height, setHeight] = useState(MIN_FRAME_HEIGHT);
   const [hasQuotes, setHasQuotes] = useState(false);
   const [quotesShown, setQuotesShown] = useState(!foldQuotes);
   const quotesShownNow = useRef(quotesShown);
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const fontFaces = useAtomValue(interfaceFontAtom).faces;
-  const content = frameDocument(html, scheme, look, fontFaces);
+  const interfaceFont = useAtomValue(interfaceFontAtom);
+  const preparing = useMemo(() => whenPrepared(html), [html]);
+  const [preparedHtml, setPreparedHtml] = useState<string | null>(null);
+  const canWrite = preparing === null || preparedHtml === html;
+  const local = useMemo(() => (canWrite ? framedHtml(html) : null), [html, canWrite]);
+  const content =
+    local === null ? null : frameDocument(withOptionalFonts(local.html), treatment, colorScheme);
+
+  useEffect(() => {
+    if (preparing === null) return;
+    let isWaiting = true;
+    void preparing.then(() => {
+      if (isWaiting) setPreparedHtml(html);
+    });
+    return () => {
+      isWaiting = false;
+    };
+  }, [preparing, html]);
 
   useLayoutEffect(() => {
     const frameDocumentNode = frameRef.current?.contentDocument;
     if (frameDocumentNode === null || frameDocumentNode === undefined) return;
+    if (content === null || local === null) return settlement.begin();
+    const settled = settlement.begin();
     frameDocumentNode.open();
     frameDocumentNode.write(content);
     frameDocumentNode.close();
-    reservePictureSpace(frameDocumentNode);
-    if (look === "adapted") {
-      frameDocumentNode.body?.classList.add(SHOW_QUOTES_CLASS);
-      const keepPanels = scheme === "dark" && DARK_VARIANT_MARKER.test(content);
-      fitPicturesToGround(
-        adaptMessageToTheme(frameDocumentNode, themePalette(scheme), { keepPanels }),
-      );
-    }
-    linkParcels(frameDocumentNode, parcels);
-    frameDocumentNode.body?.classList.toggle(SHOW_QUOTES_CLASS, quotesShownNow.current);
-    const quotes = frameDocumentNode.querySelector(QUOTE_SELECTORS.join(","));
-    const markQuotes = () => setHasQuotes(quotes !== null);
-    markQuotes();
-    if (quotes !== null && !quotesShownNow.current && showsNothing(frameDocumentNode)) {
-      setQuotesShown(true);
-    }
+    attachStyles(frameDocumentNode, local.styles);
+    giveFonts(
+      frameDocumentNode,
+      treatment === "theme" ? interfaceFont.frameFaces : [],
+      local.fonts,
+    );
+    const stopHidingFailures = hideFailedPictures(frameDocumentNode);
+    const sheets = watchSheetArrivals(frameDocumentNode);
+    const teardown = new AbortController();
+    let isCurrent = true;
     let frameRequest = 0;
     const measure = () => {
       const next = Math.max(
@@ -249,7 +372,46 @@ export function HtmlFrame({
     };
     const observer = new ResizeObserver(measureNextFrame);
     observer.observe(frameDocumentNode.documentElement);
-    if (frameDocumentNode.body !== null) observer.observe(frameDocumentNode.body);
+    const prepare = () => {
+      if (frameDocumentNode.body !== null) observer.observe(frameDocumentNode.body);
+      reservePictureSpace(frameDocumentNode);
+      let onNewGround: ReadonlyArray<PictureOnNewGround> = [];
+      if (treatment === "theme") {
+        frameDocumentNode.body?.classList.add(SHOW_QUOTES_CLASS);
+        const keepPanels = shownKind === "designed" && scheme === "dark" && look.hasDarkVariant;
+        const fonts = shownKind === "designed" ? "stock" : "all";
+        onNewGround = adaptMessageToTheme(frameDocumentNode, themePalette(scheme), {
+          keepPanels,
+          fonts,
+        });
+      } else {
+        keepSendersPaper(frameDocumentNode);
+      }
+      linkParcels(frameDocumentNode, parcelsToLink);
+      frameDocumentNode.body?.classList.toggle(SHOW_QUOTES_CLASS, quotesShownNow.current);
+      const isShown = (picture: PictureOnNewGround) => picture.image.getClientRects().length > 0;
+      void fitPicturesToGround(onNewGround.filter(isShown));
+      void fitPicturesToGround(onNewGround.filter((picture) => !isShown(picture)));
+      const quotes = frameDocumentNode.querySelector(QUOTE_SELECTORS.join(","));
+      setHasQuotes(quotes !== null);
+      if (quotes !== null && !quotesShownNow.current && showsNothing(frameDocumentNode)) {
+        setQuotesShown(true);
+      }
+      frameDocumentNode.documentElement.dataset.prepared = "";
+      measure();
+      return frameSettled(frameDocumentNode, teardown.signal);
+    };
+    const isFinished = !isStillParsing(frameDocumentNode) && !sheets.isWaiting();
+    const arrived = whenParsed(frameDocumentNode).then(() => sheets.all());
+    const prepared = isFinished
+      ? prepare()
+      : withinLimit(Promise.race([arrived, settlement.whenShown()]), SETTLE_LIMIT_MILLIS).then(() =>
+          isCurrent ? prepare() : undefined,
+        );
+    void prepared.then(() => {
+      if (isCurrent) measure();
+      settled();
+    });
     const openLink = (event: MouseEvent) => {
       const target = linkAt(event.target);
       if (target === null) return;
@@ -279,8 +441,12 @@ export function HtmlFrame({
       frameDocumentNode.addEventListener("mouseleave", hideLink);
       frameDocumentNode.addEventListener("click", openImage);
     }
-    measure();
     return () => {
+      isCurrent = false;
+      teardown.abort();
+      sheets.stop();
+      stopHidingFailures();
+      settled();
       stopWatching();
       hideLink();
       frameDocumentNode.removeEventListener("keydown", forwardKeys);
@@ -292,22 +458,36 @@ export function HtmlFrame({
       frameDocumentNode.removeEventListener("click", openLink);
       frameDocumentNode.removeEventListener("auxclick", openLink);
     };
-  }, [content, look, scheme, frameRef, quotesShownNow, parcels, quoteAs]);
+  }, [
+    content,
+    local,
+    interfaceFont,
+    treatment,
+    shownKind,
+    look,
+    scheme,
+    settlement,
+    frameRef,
+    quotesShownNow,
+    parcelsToLink,
+    quoteAs,
+  ]);
 
   useLayoutEffect(() => {
     quotesShownNow.current = quotesShown;
     frameRef.current?.contentDocument?.body?.classList.toggle(SHOW_QUOTES_CLASS, quotesShown);
   }, [quotesShown, quotesShownNow, frameRef]);
 
+  const asSent = treatment === "asSent";
   return (
-    <div data-body="html" data-look={look}>
+    <div data-body="html" data-look={treatment} data-kind={shownKind}>
       <iframe
         ref={frameRef}
         title="Message"
         sandbox="allow-same-origin"
         referrerPolicy="no-referrer"
-        className={cn("block w-full border-0", look === "original" && "rounded-row")}
-        style={{ height, colorScheme: frameScheme(look, scheme) }}
+        className={cn("block w-full border-0", asSent && "rounded-row ring-1 ring-hairline")}
+        style={{ height, colorScheme }}
       />
       {hasQuotes ? (
         <QuoteToggle shown={quotesShown} onToggle={() => setQuotesShown(!quotesShown)} />
@@ -534,7 +714,7 @@ export function MessageBody({
   body,
   parcels = NO_PARCELS,
   plain = false,
-  showOriginal = false,
+  switched = false,
   message,
 }: {
   readonly body: MessageBodyContent;
@@ -543,8 +723,8 @@ export function MessageBody({
   readonly parcels?: ReadonlyArray<ParcelTracking> | undefined;
   /** Clean reading: the mail as plain text in the app's own type, whatever its design. */
   readonly plain?: boolean;
-  /** A designed message exactly as it was sent, not re-set in the theme. */
-  readonly showOriginal?: boolean;
+  /** Shows the message the other way from how it would be shown: as sent, or in the theme. */
+  readonly switched?: boolean;
 }) {
   if (!body.isDownloaded) {
     return (
@@ -559,9 +739,7 @@ export function MessageBody({
     if (text.trim() !== "") return <PlainText text={text} parcels={parcels} quoteAs={message} />;
   }
   if (body.html !== null && body.html.trim() !== "") {
-    return (
-      <HtmlFrame html={body.html} parcels={parcels} quoteAs={message} showOriginal={showOriginal} />
-    );
+    return <HtmlFrame html={body.html} parcels={parcels} quoteAs={message} switched={switched} />;
   }
   if (body.text !== null && body.text.trim() !== "") {
     return <PlainText text={body.text} parcels={parcels} quoteAs={message} />;

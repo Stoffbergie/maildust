@@ -14,13 +14,21 @@ interface Flight {
   readonly startedAt: number;
 }
 
-/** How long a message waits for the sizes of its pictures before it is shown without them. */
-const SIZE_WAIT_MILLIS = 250;
+/**
+ * A message is not held back for its pictures' sizes: the ones found ahead keep their space, and
+ * the frame waits briefly for any it still lacks.
+ */
+const SIZE_WAIT_MILLIS = 0;
 const SIZE_POLL_MILLIS = 20;
 const SIZE_GIVE_UP_MILLIS = 10_000;
 const MAX_PICTURES_PER_MESSAGE = 24;
 const MAX_REMEMBERED = 4_000;
 const FINGERPRINT_EDGE = 80;
+/** How far a picture's real shape may differ from its remembered one before it is fitted. */
+const HINT_TOLERANCE = 0.02;
+/** Sizes of pictures on the web are kept across restarts, so a message opened tomorrow has them. */
+const STORAGE_KEY = "mailbridge:picture-sizes";
+const SAVE_DELAY_MILLIS = 2_000;
 
 const sizes = new Map<string, PictureSize>();
 /** Pictures already asked about, whatever came of it, so one without a size is not waited for twice. */
@@ -38,17 +46,49 @@ function forgetOldest(remembered: Map<string, unknown> | Set<string>) {
   if (remembered.size > MAX_REMEMBERED && oldest.done !== true) remembered.delete(oldest.value);
 }
 
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+function saveSoon() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const kept: Array<readonly [string, number, number]> = [];
+    for (const [key, size] of sizes) {
+      if (/^https?:/i.test(key)) kept.push([key, size.width, size.height]);
+    }
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(kept.slice(-MAX_REMEMBERED)));
+    } catch {}
+  }, SAVE_DELAY_MILLIS);
+}
+
+function loadRemembered() {
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    if (saved === null) return;
+    const entries = JSON.parse(saved) as ReadonlyArray<readonly [string, number, number]>;
+    for (const [key, width, height] of entries.slice(-MAX_REMEMBERED)) {
+      if (typeof key !== "string" || !(width > 0) || !(height > 0)) continue;
+      sizes.set(key, { width, height });
+      answered.add(key);
+    }
+  } catch {}
+}
+
+loadRemembered();
+
 function remember(key: string, width: number, height: number) {
   answered.add(key);
   forgetOldest(answered);
   if (width <= 0 || height <= 0) return;
+  const known = sizes.get(key);
+  if (known?.width === width && known.height === height) return;
   sizes.set(key, { width, height });
   forgetOldest(sizes);
+  saveSoon();
 }
 
-/** The pictures a message does not give both a width and a height for. Parsing loads nothing. */
-function picturesWithoutSize(html: string): ReadonlyArray<Picture> {
-  const parsed = new DOMParser().parseFromString(html, "text/html");
+/** The pictures a parsed message does not give both a width and a height for. */
+function picturesWithoutSize(parsed: Document): ReadonlyArray<Picture> {
   const found = new Map<string, Picture>();
   for (const image of parsed.images) {
     const source = image.getAttribute("src") ?? "";
@@ -100,9 +140,8 @@ function ask(picture: Picture): Flight {
  * picture has had its short wait, counted from when it was first asked for. A message whose sizes
  * are known resolves at once.
  */
-export function sizePictures(html: string | null): Promise<void> {
-  if (html === null) return Promise.resolve();
-  const unknown = picturesWithoutSize(html).filter((picture) => !answered.has(picture.key));
+export function sizePictures(parsed: Document): Promise<void> {
+  const unknown = picturesWithoutSize(parsed).filter((picture) => !answered.has(picture.key));
   if (unknown.length === 0) return Promise.resolve();
   const asked = unknown.map(ask);
   const lastStart = Math.max(...asked.map((flight) => flight.startedAt));
@@ -123,6 +162,34 @@ function reserve(image: HTMLImageElement, size: PictureSize) {
     image.hasAttribute("width") || image.style.width !== "" || image.style.height !== "";
   if (!senderSized) image.setAttribute("width", String(size.width));
   image.style.aspectRatio = `${size.width} / ${size.height}`;
+  image.dataset.sizeHint = `${size.width}x${size.height}`;
+}
+
+/**
+ * A remembered size is a hint: a picture that turns out to have another shape keeps the space
+ * its hint gave it, so the page does not move, and is drawn whole inside it.
+ */
+function correctHint(image: HTMLImageElement) {
+  const hint = image.dataset.sizeHint;
+  if (hint === undefined || image.naturalWidth === 0 || image.naturalHeight === 0) return;
+  const [width = 0, height = 0] = hint.split("x").map(Number);
+  const hintedRatio = width / height;
+  const realRatio = image.naturalWidth / image.naturalHeight;
+  if (Math.abs(hintedRatio - realRatio) / realRatio > HINT_TOLERANCE) {
+    image.style.setProperty("object-fit", "contain", "important");
+  }
+}
+
+/**
+ * A picture the sender gave a width and a height in pixels is drawn in that shape, the way mail
+ * clients draw it, rather than taking its own shape once it loads and moving the page by a pixel
+ * or more.
+ */
+function keepSendersShape(image: HTMLImageElement) {
+  const width = image.getAttribute("width") ?? "";
+  const height = image.getAttribute("height") ?? "";
+  const inPixels = /^\d+$/.test(width) && /^\d+$/.test(height) && Number(height) > 0;
+  if (inPixels && image.style.aspectRatio === "") image.style.aspectRatio = `${width} / ${height}`;
 }
 
 /**
@@ -134,6 +201,8 @@ export function reservePictureSpace(document: Document): void {
     const size = sizes.get(keyOf(image.getAttribute("src") ?? ""));
     const isSized = image.hasAttribute("width") && image.hasAttribute("height");
     if (size !== undefined && !isSized) reserve(image, size);
+    if (isSized) keepSendersShape(image);
+    if (image.complete && image.naturalWidth > 0) correctHint(image);
   }
   document.addEventListener(
     "load",
@@ -142,6 +211,7 @@ export function reservePictureSpace(document: Document): void {
       if (target === null || !("naturalWidth" in target)) return;
       const image = target as HTMLImageElement;
       const source = image.getAttribute("src") ?? "";
+      correctHint(image);
       if (source !== "") remember(keyOf(source), image.naturalWidth, image.naturalHeight);
     },
     true,

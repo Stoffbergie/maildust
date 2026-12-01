@@ -7,6 +7,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as MailStore from "../store/MailStore.ts";
 import * as MailEngine from "./MailEngine.ts";
+import { makeConversationOrderReader } from "./mailPreferences.ts";
 import * as MailScripting from "./MailScripting.ts";
 import * as MailScriptingLayer from "./MailScriptingLayer.ts";
 
@@ -27,13 +28,15 @@ function sameStatus(left: EngineStatus, right: EngineStatus): boolean {
     left.automation === right.automation &&
     left.searchIndex.state === right.searchIndex.state &&
     left.searchIndex.indexed === right.searchIndex.indexed &&
-    left.searchIndex.total === right.searchIndex.total
+    left.searchIndex.total === right.searchIndex.total &&
+    left.conversationOrder === right.conversationOrder
   );
 }
 
 const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
   const scripting = yield* MailScripting.MailScripting;
+  const conversationOrder = yield* makeConversationOrderReader;
 
   const readStatus = Effect.gen(function* () {
     const access = yield* store.access;
@@ -44,6 +47,7 @@ const make = Effect.gen(function* () {
       mail: { running: mailProcess.running, syncing: mailProcess.running },
       automation: yield* scripting.automationAccess,
       searchIndex: yield* store.searchIndexStatus,
+      conversationOrder: yield* conversationOrder,
       checkedAt: DateTime.formatIso(yield* DateTime.now),
     };
     return status;

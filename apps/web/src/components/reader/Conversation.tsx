@@ -6,7 +6,7 @@ import type {
   MessageSummary,
 } from "@mailbridge/contracts";
 import { headerDisplayText } from "@mailbridge/shared/encodedWords";
-import { useState } from "react";
+import { useContext, useLayoutEffect, useState } from "react";
 
 import { displayName, formatAddress } from "~/lib/addresses";
 import { cn, formatLongDate, formatReaderDate, formatShortDay } from "~/lib/utils";
@@ -16,10 +16,12 @@ import { applyPendingToSummary, pendingActionsAtom } from "~/state/pending";
 import {
   bodySizedAtomFor,
   conversationFamily,
+  conversationMessages,
   conversationViewKey,
   detailAtomFor,
 } from "~/state/reader";
-import { originalDesignAtom, plainReadingAtom } from "~/state/messageView";
+import { plainReadingAtom, switchedLookAtom } from "~/state/messageView";
+import { conversationOrderAtom } from "~/state/mail";
 import { linkedMessageAtom } from "~/state/messageLinks";
 import { type ListKey, messageRefKey, refOf } from "~/state/scopes";
 import { openConversationAtom } from "~/state/selection";
@@ -28,6 +30,7 @@ import { ExactTime } from "../ExactTime";
 import { SenderAvatar } from "../SenderAvatar";
 import { Attachments } from "./Attachments";
 import { useOpenAtFirstUnread } from "./firstUnread";
+import { FrameSettlementContext } from "./frameSettlement";
 import { InviteCard, filesBesideInvite } from "./InviteCard";
 import { QuickActionChips } from "./QuickActionChips";
 import { MessageBody } from "./MessageBody";
@@ -118,9 +121,12 @@ function OpenMessage({
   const detail = useAtomValue(detailAtomFor(summary));
   const bodySized = useAtomValue(bodySizedAtomFor(summary));
   const plain = useAtomValue(plainReadingAtom).ids.has(summary.conversationId);
-  const showOriginal = useAtomValue(originalDesignAtom).ids.has(summary.conversationId);
+  const switched = useAtomValue(switchedLookAtom).ids.has(summary.conversationId);
   const own = useAtomValue(ownAddressesAtom);
   const loaded = detail._tag === "Success" && bodySized ? detail.value : null;
+  const isWaiting = loaded === null && detail._tag !== "Failure";
+  const settlement = useContext(FrameSettlementContext);
+  useLayoutEffect(() => (isWaiting ? settlement.begin() : undefined), [isWaiting, settlement]);
   return (
     <article
       className={cn(separated && "border-b border-hairline pb-6")}
@@ -164,7 +170,7 @@ function OpenMessage({
             body={loaded.body}
             parcels={loaded.parcels}
             plain={plain}
-            showOriginal={showOriginal}
+            switched={switched}
             message={messageRefKey(refOf(summary))}
           />
           <Attachments message={refOf(loaded.summary)} attachments={filesBesideInvite(loaded)} />
@@ -208,15 +214,12 @@ function EarlierMessage({
   );
 }
 
-function sameMessage(left: MessageSummary, right: MessageSummary): boolean {
-  return left.id === right.id || (left.key === right.key && left.accountId === right.accountId);
-}
-
 /**
- * A conversation, oldest first. Earlier messages are one line each and open in place when
- * clicked; the newest and any unread are open. Nothing follows the last message. Until the
- * conversation has loaded the list's row stands in for it; after that only what the store returns
- * is shown, so a message moved away does not stay.
+ * A conversation in the order Mail shows it: newest first, right under the subject, or oldest
+ * first. Earlier messages are one line each and open in place when clicked; the newest and any
+ * unread are open. Nothing follows the last message. Until the conversation has loaded the
+ * list's row stands in for it; after that only what the store returns is shown, so a message
+ * moved away does not stay.
  */
 export function Conversation({
   row,
@@ -235,19 +238,18 @@ export function Conversation({
   const unreadAtOpen =
     open !== null && open.row.conversationId === row.conversationId ? open.unreadAtOpen : null;
   const pending = useAtomValue(pendingActionsAtom);
+  const newestFirst = useAtomValue(conversationOrderAtom) === "newestFirst";
   const everyAccount = useAtomValue(accounts.atom).value ?? [];
   const names = useAtomValue(accountNamesAtom);
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const loaded = conversation._tag === "Success";
   const loadedAt = loaded ? conversation.timestamp : 0;
   const focus = row.latest;
-  const shownFromList = loaded
-    ? conversation.value.messages.map((message) => (sameMessage(message, focus) ? focus : message))
-    : [focus];
-  const messages = shownFromList
-    .map((message) => applyPendingToSummary(message, pending, loadedAt))
-    .toSorted((left, right) => (left.receivedAt < right.receivedAt ? -1 : 1));
-  const newest = messages.at(-1) ?? focus;
+  const oldestFirst = conversationMessages(focus, loaded ? conversation.value.messages : null).map(
+    (message) => applyPendingToSummary(message, pending, loadedAt),
+  );
+  const messages = newestFirst ? oldestFirst.toReversed() : oldestFirst;
+  const newest = oldestFirst.at(-1) ?? focus;
   const shownSubject = headerDisplayText(focus.subject);
   const linkedMessage = useAtomValue(linkedMessageAtom);
   const accountName = everyAccount.length > 1 ? (names.get(focus.accountId) ?? null) : null;
@@ -262,7 +264,7 @@ export function Conversation({
     return message.id === newest.id || message.id === linkedMessage || wasUnread(message);
   }
 
-  const firstUnread = messages.find(wasUnread) ?? null;
+  const firstUnread = newestFirst ? null : (messages.find(wasUnread) ?? null);
   const anchor = useOpenAtFirstUnread({
     firstUnreadId:
       firstUnread === null || firstUnread.id === messages[0]?.id ? null : firstUnread.id,
@@ -288,7 +290,9 @@ export function Conversation({
               key={message.id}
               summary={message}
               accountName={accountName}
-              separated={!isNewest && next !== undefined && isOpen(next)}
+              separated={
+                newestFirst ? next !== undefined : !isNewest && next !== undefined && isOpen(next)
+              }
               onCollapse={isNewest ? null : () => toggle(message.id, false)}
             />
           );
@@ -297,7 +301,9 @@ export function Conversation({
           <EarlierMessage
             key={message.id}
             summary={message}
-            lastInRun={next === undefined || isOpen(next)}
+            lastInRun={
+              newestFirst ? next !== undefined && isOpen(next) : next === undefined || isOpen(next)
+            }
             onOpen={() => toggle(message.id, true)}
           />
         );

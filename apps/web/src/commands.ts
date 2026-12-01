@@ -7,12 +7,13 @@ import type {
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 
+import { SETTLE_LIMIT_MILLIS } from "./components/reader/frameSettlement";
 import { type QuoteSelection, selectedQuote } from "./components/reader/quoteSelection";
 import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { undoLastAction } from "./state/actions";
+import { openDraftIdAtom, startNewMessage, startReply } from "./state/compose";
 import { showAppleMail } from "./state/engine";
-import { startNewMessage, startReply } from "./state/compose";
 import { visibleMailboxesAtom } from "./state/mail";
 import { findMailboxByRole } from "./state/mailData";
 import { goToPlace, moveSplit } from "./state/places";
@@ -22,10 +23,15 @@ import {
   openMessageHasCode,
   openOpenAction,
 } from "./state/quickActions";
-import { detailAtomFor } from "./state/reader";
+import {
+  conversationFamily,
+  conversationViewKey,
+  detailAtomFor,
+  newestMessage,
+} from "./state/reader";
 import { thoughtfulReplyKind } from "./state/replyKind";
 import { canCopyMessageLink, copyLinkToOpenMessage } from "./state/messageLinks";
-import { openLatestDetail } from "./state/openMessage";
+import { openDetailMight } from "./state/openMessage";
 import {
   hasDesktopSettings,
   loginState,
@@ -35,23 +41,24 @@ import {
 } from "./state/desktopSettings";
 import {
   openMessageHasHtml,
-  showsOriginalDesign,
-  toggleOriginalDesign,
+  openMessageShownAsSent,
+  toggleSwitchedLook,
   togglePlainReading,
 } from "./state/messageView";
 import { sweepOpenSender } from "./state/sweep";
 import { openMessageOffersUnsubscribe, unsubscribeFromOpen } from "./state/unsubscribe";
-import { PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
+import { type ListKey, PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
 import { startSearch } from "./state/search";
 import {
   acknowledgeOpenConversation,
   actOnRows,
+  currentListKeyAtom,
   clearPicked,
   extendPickedTo,
   moveFocus,
   moveFocusToEdge,
   openFocused,
-  openRowId,
+  openConversationAtom,
   resolvedSelectionAtom,
   selectAll,
   targetRows,
@@ -59,8 +66,14 @@ import {
   togglePicked,
   toggleReadOnRows,
 } from "./state/selection";
-import { takeTypeAhead } from "./state/typeAhead";
-import { openPalette, setShortcutsOpen, toggleSidebar } from "./state/ui";
+import { holdTypeAhead, releaseTypeAhead, takeTypeAhead } from "./state/typeAhead";
+import {
+  openPalette,
+  paletteAtom,
+  setShortcutsOpen,
+  shortcutsOpenAtom,
+  toggleSidebar,
+} from "./state/ui";
 import { INTERFACE_FONTS, chooseInterfaceFont, interfaceFontState } from "./state/interfaceFont";
 
 export type CommandGroup = "Move around" | "Conversations" | "Write" | "Go to" | "App";
@@ -99,19 +112,56 @@ async function messageDetail(message: MessageRef): Promise<MessageDetail | null>
   return result._tag === "Success" ? result.value : null;
 }
 
-/** The message a selection was made in, when it belongs to this conversation. */
-async function quotedDetail(
-  row: ConversationSummary,
-  selection: QuoteSelection | null,
-): Promise<MessageDetail | null> {
-  if (selection === null) return null;
-  const detail = await messageDetail(messageRefFromKey(selection.message));
-  if (detail === null || detail.summary.conversationId !== row.conversationId) return null;
-  return detail;
+/** The list a conversation is seen from: the one it was opened from, or the list on screen. */
+function listKeyFor(row: ConversationSummary): ListKey {
+  const open = appAtomRegistry.get(openConversationAtom);
+  if (open !== null && open.row.conversationId === row.conversationId) return open.listKey;
+  return appAtomRegistry.get(currentListKeyAtom);
+}
+
+/** True when the text was selected in one of this conversation's messages. */
+function isQuoteIn(row: ConversationSummary, selection: QuoteSelection): boolean {
+  const messageId = messageRefFromKey(selection.message).id;
+  if (row.members.some((member) => member.id === messageId)) return true;
+  const conversation = appAtomRegistry.get(
+    conversationFamily(conversationViewKey(row.conversationId, listKeyFor(row))),
+  );
+  if (conversation._tag !== "Success") return false;
+  return conversation.value.messages.some((message) => message.id === messageId);
 }
 
 /**
- * Opens the composer to answer the open conversation. A reply asked for from the keyboard goes
+ * The message a conversation shows open as its newest, the one a reply answers by default. It is
+ * there at once when the conversation and that message are already loaded.
+ */
+async function newestDetailOf(row: ConversationSummary): Promise<MessageDetail | null> {
+  const conversation = await Effect.runPromiseExit(
+    AtomRegistry.getResult(
+      appAtomRegistry,
+      conversationFamily(conversationViewKey(row.conversationId, listKeyFor(row))),
+    ),
+  );
+  const fromServer = conversation._tag === "Success" ? conversation.value.messages : null;
+  return messageDetail(newestMessage(row.latest, fromServer));
+}
+
+/** What the keyboard's commands act on now, as one key: the picked rows, or the open one. */
+function commandTargetKey(): string {
+  return targetRows()
+    .map((row) => row.conversationId)
+    .join(",");
+}
+
+/**
+ * The one reply waiting for the message it answers. It belongs to the command target as it was
+ * when it was asked for, and is dropped, with the text typed for it, when that target changes in
+ * any way, when a composer, the command palette or the shortcuts open by another route, or when
+ * the reader's limit passes.
+ */
+let pendingReply: { readonly target: string; readonly drop: () => void } | null = null;
+
+/**
+ * Opens the composer to answer the chosen conversation. A reply asked for from the keyboard goes
  * to everyone who was on the message; `asAsked` keeps a reply to the sender alone, for the Reply
  * button. Text selected in one of its messages is quoted alone, as a reply to that message.
  */
@@ -121,18 +171,61 @@ export function replyToFocused(kind: ReplyKind, how: "thoughtful" | "asAsked" = 
     takeTypeAhead();
     return;
   }
-  acknowledgeOpenConversation();
+  const target = commandTargetKey();
+  if (pendingReply?.target === target) {
+    holdTypeAhead();
+    return;
+  }
+  pendingReply?.drop();
+  acknowledgeOpenConversation(row.conversationId);
   const scopeKey = appAtomRegistry.get(currentScopeAtom);
   const selection = kind === "forward" ? null : selectedQuote();
-  void quotedDetail(row, selection).then(async (quoted) => {
-    const detail = quoted ?? (await messageDetail(row.latest));
-    if (detail === null) {
-      takeTypeAhead();
+  const quote = selection !== null && isQuoteIn(row, selection) ? selection : null;
+  holdTypeAhead();
+  const watching: Array<() => void> = [];
+  let isPending = true;
+  const end = () => {
+    isPending = false;
+    clearTimeout(giveUp);
+    for (const stop of watching) stop();
+    pendingReply = null;
+  };
+  const drop = () => {
+    if (!isPending) return;
+    end();
+    takeTypeAhead();
+  };
+  const giveUp = setTimeout(drop, SETTLE_LIMIT_MILLIS);
+  const dropIfTargetChanged = () => {
+    if (commandTargetKey() !== target) drop();
+  };
+  watching.push(
+    appAtomRegistry.subscribe(resolvedSelectionAtom, dropIfTargetChanged),
+    appAtomRegistry.subscribe(openConversationAtom, dropIfTargetChanged),
+    appAtomRegistry.subscribe(openDraftIdAtom, (draftId) => {
+      if (draftId !== null) drop();
+    }),
+    appAtomRegistry.subscribe(paletteAtom, (palette) => {
+      if (palette.open) drop();
+    }),
+    appAtomRegistry.subscribe(shortcutsOpenAtom, (isOpen) => {
+      if (isOpen) drop();
+    }),
+  );
+  pendingReply = { target, drop };
+  const answered =
+    quote === null ? newestDetailOf(row) : messageDetail(messageRefFromKey(quote.message));
+  void answered.then((detail) => {
+    if (!isPending) return;
+    if (detail === null || detail.summary.conversationId !== row.conversationId) {
+      drop();
       return;
     }
+    end();
+    releaseTypeAhead();
     const replyKind = how === "asAsked" ? kind : thoughtfulReplyKind(kind, detail);
     startReply(replyKind, detail, row, {
-      selection: quoted === null ? null : (selection?.text ?? null),
+      selection: quote === null ? null : quote.text,
       scopeKey,
     });
   });
@@ -315,7 +408,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     keys: [["Y"]],
     needsConversation: true,
     available: openMessageHasCode,
-    run: copyOpenCode,
+    run: () => void copyOpenCode(),
   },
   {
     id: "open-action",
@@ -324,7 +417,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     keys: [["L"]],
     needsConversation: true,
     available: openMessageHasAction,
-    run: openOpenAction,
+    run: () => void openOpenAction(),
   },
   {
     id: "unsubscribe",
@@ -341,7 +434,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     group: "Conversations",
     keys: [["W"]],
     needsConversation: true,
-    available: () => openLatestDetail() !== null,
+    available: () => openDetailMight(() => true),
     run: () => void sweepOpenSender(),
   },
   {
@@ -354,14 +447,18 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     run: togglePlainReading,
   },
   {
-    id: "original-design",
-    title: "Show the email's original colours",
+    id: "switch-look",
+    title: "Show as sent or in my theme",
     group: "Conversations",
     keys: [],
     needsConversation: true,
-    available: () => openRowId() !== null,
-    state: () => (showsOriginalDesign() ? "On" : null),
-    run: toggleOriginalDesign,
+    available: () => openMessageShownAsSent() !== null,
+    state: () => {
+      const asSent = openMessageShownAsSent();
+      if (asSent === null) return null;
+      return asSent ? "As sent" : "My theme";
+    },
+    run: toggleSwitchedLook,
   },
   {
     id: "copy-link",

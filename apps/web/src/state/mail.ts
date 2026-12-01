@@ -1,4 +1,4 @@
-import { MAIL_METHODS, type MailChange } from "@mailbridge/contracts";
+import { type ConversationOrder, MAIL_METHODS, type MailChange } from "@mailbridge/contracts";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
@@ -20,6 +20,12 @@ export const engineStatusAtom = mailRuntime
     ).pipe(Stream.retry(RESUBSCRIBE)),
   )
   .pipe(Atom.keepAlive);
+
+/** How Mail orders a conversation, from Mail's own setting: newest first until the engine says. */
+export const conversationOrderAtom = Atom.make((get): ConversationOrder => {
+  const status = get(engineStatusAtom);
+  return status._tag === "Success" ? status.value.conversationOrder : "newestFirst";
+});
 
 /** Mailboxes with the unread counts of actions still on their way to Mail already applied. */
 export const visibleMailboxesAtom = Atom.make((get) => {

@@ -23,6 +23,11 @@ export interface AdaptOptions {
    * the pictures on them, so only its page is re-set and the panels stay.
    */
   readonly keepPanels: boolean;
+  /**
+   * Which of the sender's fonts become the app's own: only the stock ones a sender names as a
+   * fallback, or every one but a fixed-width font, for mail a person wrote.
+   */
+  readonly fonts: "stock" | "all";
 }
 
 /** A picture whose ground changed from light to dark, or the other way, under it. */
@@ -60,6 +65,8 @@ interface Snapshot {
   readonly width: number;
   readonly height: number;
   readonly hasOwnText: boolean;
+  /** A table cell is part of a table, never a control of its own. */
+  readonly isTableCell: boolean;
   /** True when it is the backdrop of pictures and holds no text: a logo strip, an icon tile. */
   readonly showsOnlyPictures: boolean;
 }
@@ -118,6 +125,19 @@ const STOCK_SANS = new Set([
   "trebuchet ms",
   "lucida grande",
   "ui-sans-serif",
+]);
+
+/** Fonts kept in mail a person wrote, because their text lines up in columns. */
+const FIXED_WIDTH = new Set([
+  "monospace",
+  "ui-monospace",
+  "courier",
+  "courier new",
+  "menlo",
+  "monaco",
+  "consolas",
+  "sf mono",
+  "sfmono-regular",
 ]);
 
 function parseHexColor(hex: string): Rgba {
@@ -258,6 +278,7 @@ function snapshotOf(
     width: element.offsetWidth,
     height: element.offsetHeight,
     hasOwnText: hasOwnText(element),
+    isTableCell: element.tagName === "TD" || element.tagName === "TH",
     showsOnlyPictures: contents.hasBarePicture && !contents.hasText,
   };
 }
@@ -307,6 +328,7 @@ interface SurfaceChoice {
 /** A small black or white block on a contrasting page: a button, a badge, a chip. */
 function isAccent(snapshot: Snapshot, original: Rgb, parent: Surface, page: Page): boolean {
   return (
+    !snapshot.isTableCell &&
     contrast(original, parent.original) >= READABLE_CONTRAST &&
     snapshot.height <= ACCENT_MAX_HEIGHT &&
     snapshot.width <= page.width * ACCENT_MAX_WIDTH_SHARE
@@ -450,14 +472,18 @@ function chooseBorderColor(color: Rgba, parent: Surface, palette: ThemePalette):
   return stoodOut >= READABLE_CONTRAST ? palette.quiet : palette.hairline;
 }
 
-function usesStockSans(fontFamily: string): boolean {
+function firstFamily(fontFamily: string): string {
   const first = fontFamily.split(",")[0] ?? "";
-  return STOCK_SANS.has(
-    first
-      .trim()
-      .replace(/^["']|["']$/g, "")
-      .toLowerCase(),
-  );
+  return first
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .toLowerCase();
+}
+
+function takesAppFont(fontFamily: string, fonts: AdaptOptions["fonts"]): boolean {
+  const family = firstFamily(fontFamily);
+  if (fonts === "all") return !FIXED_WIDTH.has(family);
+  return STOCK_SANS.has(family);
 }
 
 function changedSides(surface: Surface): boolean {
@@ -508,7 +534,7 @@ export function adaptMessageToTheme(
       const color = chooseBorderColor(border.color, parent, palette);
       set(element, `border-${border.side}-color`, color);
     }
-    if (snapshot.hasOwnText && usesStockSans(snapshot.fontFamily)) {
+    if (snapshot.hasOwnText && takesAppFont(snapshot.fontFamily, options.fonts)) {
       set(element, "font-family", palette.fontFamily);
     }
     if (element.tagName === "IMG" && changedSides(surface)) {
