@@ -4,6 +4,7 @@ import type {
   NotificationSettingsInput,
 } from "@mailbridge/contracts";
 import { parseBuffer } from "bplist-parser";
+import * as ByteSize from "effect/ByteSize";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,6 +22,8 @@ const SETTINGS_FILES = [
 const MAIL_BUNDLE_ID = "com.apple.mail";
 /** The "Allow notifications" switch in an app's entry. */
 const ALLOW_NOTIFICATIONS_FLAG = 1 << 25;
+/** The real file is a few tens of kilobytes; anything far larger is not read. */
+const MAX_FILE_BYTES = 8n * 1024n * 1024n;
 /** An app that has never asked records no authorization request. */
 const NEVER_REQUESTED = 0;
 
@@ -75,6 +78,9 @@ export const makeNotificationSettingsReader = Effect.gen(function* () {
 
   const readFrom = Effect.fn("notificationSettings.readFrom")(function* (path: string) {
     const info = yield* fileSystem.stat(path);
+    if (info.type !== "File" || ByteSize.toBigInt(info.size) > MAX_FILE_BYTES) {
+      return yield* Effect.fail("unreadable");
+    }
     const modifiedAt = Option.match(info.mtime, {
       onNone: () => 0,
       onSome: (date) => date.getTime(),
