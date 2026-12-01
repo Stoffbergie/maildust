@@ -15,6 +15,13 @@ export interface FontSpec {
   readonly style: string;
   readonly stretch: string;
   readonly unicodeRange: string;
+  /** The `@media` and `@supports` conditions around the font, all of which must hold to use it. */
+  readonly conditions: ReadonlyArray<FontCondition>;
+}
+
+export interface FontCondition {
+  readonly kind: "media" | "supports";
+  readonly text: string;
 }
 
 /** A font ready to hand to a frame: its declaration and its bytes. */
@@ -152,7 +159,10 @@ function leadingImports(css: string): ReadonlyArray<string> {
   }
 }
 
-function fontSpecOf(rule: CSSFontFaceRule): FontSpec | null {
+function fontSpecOf(
+  rule: CSSFontFaceRule,
+  conditions: ReadonlyArray<FontCondition>,
+): FontSpec | null {
   const url = bestSource(rule.style.getPropertyValue("src"));
   if (url === null) return null;
   return {
@@ -162,24 +172,39 @@ function fontSpecOf(rule: CSSFontFaceRule): FontSpec | null {
     style: rule.style.getPropertyValue("font-style") || "normal",
     stretch: rule.style.getPropertyValue("font-stretch") || "normal",
     unicodeRange: rule.style.getPropertyValue("unicode-range") || "U+0-10FFFF",
+    conditions,
   };
+}
+
+/** The condition a group of rules adds for what is inside it, if it is one a frame can check. */
+function conditionOf(rule: CSSGroupingRule): FontCondition | null {
+  if (rule instanceof CSSMediaRule) return { kind: "media", text: rule.media.mediaText };
+  if (rule instanceof CSSSupportsRule) return { kind: "supports", text: rule.conditionText };
+  return null;
 }
 
 /**
  * Takes every font from the web out of a group of rules, at any depth, and notes it, so the frame
  * can be given it as bytes. A font the message carries inside itself stays.
  */
-function takeOutWebFonts(group: RuleGroup, found: Array<FontSpec>) {
+function takeOutWebFonts(
+  group: RuleGroup,
+  found: Array<FontSpec>,
+  conditions: ReadonlyArray<FontCondition> = [],
+) {
   for (let index = group.cssRules.length - 1; index >= 0; index -= 1) {
     const rule = group.cssRules[index];
     if (rule instanceof CSSFontFaceRule) {
-      const spec = fontSpecOf(rule);
+      const spec = fontSpecOf(rule, conditions);
       if (spec !== null) found.unshift(spec);
       const carriesItsOwn = /url\(\s*["']?data:/i.test(rule.style.getPropertyValue("src"));
       if (!carriesItsOwn) group.deleteRule(index);
       continue;
     }
-    if (rule instanceof CSSGroupingRule) takeOutWebFonts(rule, found);
+    if (rule instanceof CSSGroupingRule) {
+      const condition = conditionOf(rule);
+      takeOutWebFonts(rule, found, condition === null ? conditions : [...conditions, condition]);
+    }
   }
 }
 
@@ -220,7 +245,8 @@ function retainedSize(sheet: Sheet): number {
       spec.weight.length +
       spec.style.length +
       spec.stretch.length +
-      spec.unicodeRange.length,
+      spec.unicodeRange.length +
+      spec.conditions.reduce((length, condition) => length + condition.text.length, 0),
     0,
   );
   return sheet.layers.length + sheet.text.length + imports + declared + 1;
