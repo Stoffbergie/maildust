@@ -1,6 +1,7 @@
 // @effect-diagnostics globalDate:off -- The list's subject cleaning takes the arrival day as a plain Date.
 import type {
   Account,
+  BlockedSenders,
   ConversationId,
   Mailbox,
   MailboxId,
@@ -26,11 +27,14 @@ export interface MailboxContext {
   readonly ownAddresses: ReadonlySet<string>;
   /** Junk and Trash mailboxes, which never notify, even as a label beside the inbox. */
   readonly quietMailboxIds: ReadonlySet<MailboxId>;
+  /** Senders the owner blocked, in lower case, which never notify. */
+  readonly blockedAddresses: ReadonlySet<string>;
 }
 
 export function mailboxContextOf(
   accounts: ReadonlyArray<Account>,
   mailboxes: ReadonlyArray<Mailbox>,
+  blocked: BlockedSenders,
 ): MailboxContext {
   const ownAddresses = new Set<string>();
   for (const account of accounts) {
@@ -40,7 +44,8 @@ export function mailboxContextOf(
   for (const mailbox of mailboxes) {
     if (mailbox.role === "junk" || mailbox.role === "trash") quietMailboxIds.add(mailbox.id);
   }
-  return { ownAddresses, quietMailboxIds };
+  const blockedAddresses = new Set(blocked.senders.map((sender) => sender.address.toLowerCase()));
+  return { ownAddresses, quietMailboxIds, blockedAddresses };
 }
 
 function isInQuietMailbox(message: MessageSummary, context: MailboxContext): boolean {
@@ -50,11 +55,13 @@ function isInQuietMailbox(message: MessageSummary, context: MailboxContext): boo
 
 /**
  * Whether a message in the inbox, first seen now, earns a notification: unread, from someone
- * else, and not in Junk or Trash.
+ * else who is not blocked, and not in Junk or Trash.
  */
 export function deservesNotice(message: MessageSummary, context: MailboxContext): boolean {
   if (message.isRead) return false;
-  if (context.ownAddresses.has(message.from.address.toLowerCase())) return false;
+  const sender = message.from.address.toLowerCase();
+  if (context.ownAddresses.has(sender)) return false;
+  if (context.blockedAddresses.has(sender)) return false;
   return !isInQuietMailbox(message, context);
 }
 

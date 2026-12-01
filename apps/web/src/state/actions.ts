@@ -98,7 +98,7 @@ function failureTitle(action: MessageAction, count: number): string {
     case "unflag":
       return `Couldn't unflag ${messages}`;
     case "archive":
-      return `Couldn't archive ${messages}`;
+      return `Couldn't settle ${messages}`;
     case "trash":
       return `Couldn't move ${messages} to Trash`;
     case "move":
@@ -118,6 +118,7 @@ async function sendInChunks(
   targets: ReadonlyArray<MessageSummary>,
   scopeKey: ScopeKey,
   onProgress: ((done: number, total: number) => void) | undefined,
+  onlyFromInbox: boolean,
 ): Promise<ChunkedResult> {
   const outcomes: Array<MessageActionOutcome> = [];
   for (let start = 0; start < targets.length; start += MAX_ACTION_MESSAGES) {
@@ -127,6 +128,7 @@ async function sendInChunks(
         client[MAIL_METHODS.messagesAct]({
           action,
           messages: chunk.map((message) => refInScope(message, scopeKey)),
+          ...(onlyFromInbox ? { onlyFromInbox } : {}),
         }),
       ),
     );
@@ -165,7 +167,7 @@ function homeMailbox(message: MessageSummary, scopeKey: ScopeKey): MailboxId {
 
 function undoLabel(action: MessageAction, count: number): string {
   const messages = pluralize(count, "message");
-  if (action._tag === "archive") return `Archived ${messages}`;
+  if (action._tag === "archive") return `Settled ${messages}`;
   if (action._tag === "trash") return `Moved ${messages} to Trash`;
   const all = appAtomRegistry.get(mailboxes.atom).value ?? [];
   const target =
@@ -180,14 +182,27 @@ function undoLabel(action: MessageAction, count: number): string {
  */
 let movesBack: Promise<void> = Promise.resolve();
 
-function offerUndo(
-  action: MessageAction,
+/** Puts back what an action moved, when undone. */
+export type MoveBack = () => Promise<void>;
+
+/** What an action Mail answered did: how many messages it confirmed, and how to put them back. */
+export interface Collected {
+  readonly applied: number;
+  readonly moveBack: MoveBack | null;
+}
+
+const NOTHING_COLLECTED: Collected = { applied: 0, moveBack: null };
+
+/** Runs a step that puts mail back after the steps already putting mail back. */
+export function queueMoveBack(moveBack: MoveBack) {
+  movesBack = movesBack.then(moveBack).catch(() => undefined);
+}
+
+function moveBackFor(
   targets: ReadonlyArray<MessageSummary>,
   outcomes: ReadonlyArray<MessageActionOutcome>,
   scopeKey: ScopeKey,
-  labelOverride: string | undefined,
-) {
-  if (!isMoveAction(action)) return;
+): MoveBack | null {
   const movedBack: Array<{ readonly home: MailboxId; readonly now: MessageSummary }> = [];
   outcomes.forEach((outcome, index) => {
     const original = targets[index];
@@ -196,14 +211,8 @@ function offerUndo(
     if (outcome.message.mailboxId === home || outcome.message.labels.includes(home)) return;
     movedBack.push({ home, now: outcome.message });
   });
-  const appliedCount = outcomes.filter((outcome) => outcome._tag === "applied").length;
-  if (appliedCount === 0) return;
-  const label = labelOverride ?? undoLabel(action, appliedCount);
-  if (movedBack.length === 0) {
-    showToast({ title: label });
-    return;
-  }
-  const moveBack = async () => {
+  if (movedBack.length === 0) return null;
+  return async () => {
     const byHome = new Map<MailboxId, Array<MessageSummary>>();
     for (const entry of movedBack) {
       const group = byHome.get(entry.home) ?? [];
@@ -216,9 +225,27 @@ function offerUndo(
       ),
     );
   };
+}
+
+function offerUndo(
+  action: MessageAction,
+  targets: ReadonlyArray<MessageSummary>,
+  outcomes: ReadonlyArray<MessageActionOutcome>,
+  scopeKey: ScopeKey,
+  labelOverride: string | undefined,
+) {
+  if (!isMoveAction(action)) return;
+  const appliedCount = outcomes.filter((outcome) => outcome._tag === "applied").length;
+  if (appliedCount === 0) return;
+  const label = labelOverride ?? undoLabel(action, appliedCount);
+  const moveBack = moveBackFor(targets, outcomes, scopeKey);
+  if (moveBack === null) {
+    showToast({ title: label });
+    return;
+  }
   const run = () => {
     clearUndo(run);
-    movesBack = movesBack.then(moveBack).catch(() => undefined);
+    queueMoveBack(moveBack);
   };
   setUndo({ label, run });
   showToast({ title: label, action: { label: "Undo", run }, id: "undo" });
@@ -281,9 +308,16 @@ export async function actOnMessages(
     readonly onProgress?: (done: number, total: number) => void;
     /** The place or mailbox the messages were seen in, when it is not the one on screen. */
     readonly scopeKey?: ScopeKey;
+    /**
+     * Hands back how many messages Mail confirmed and the step that puts them back instead of
+     * offering Undo, for an action that is undone together with others.
+     */
+    readonly collectUndo?: boolean;
+    /** Leaves alone, uncounted, any message Mail finds outside an inbox when it acts. */
+    readonly onlyFromInbox?: boolean;
   } = {},
-): Promise<void> {
-  if (allTargets.length === 0) return;
+): Promise<Collected> {
+  if (allTargets.length === 0) return NOTHING_COLLECTED;
   const id = nextPendingId++;
   const firstTarget = allTargets[0];
   const destination = firstTarget === undefined ? null : resolveDestination(action, firstTarget);
@@ -302,13 +336,14 @@ export async function actOnMessages(
     allTargets,
     scopeKey,
     options.onProgress,
+    options.onlyFromInbox === true,
   );
   if (failure !== null) {
     reportFailure(action, allTargets.length - outcomes.length, failure);
   }
   if (outcomes.length === 0) {
     replacePending(id, null);
-    return;
+    return NOTHING_COLLECTED;
   }
   const targets = allTargets.slice(0, outcomes.length);
   const appliedIds = new Set<string>();
@@ -342,6 +377,10 @@ export async function actOnMessages(
     messageKeys: targets.map((target) => target.key),
   });
   const leftBehind = leftBehindBy(targets, outcomes, scopeKey);
+  const reportedReasons =
+    options.onlyFromInbox === true
+      ? failedReasons.filter((reason) => reason !== "notFound")
+      : failedReasons;
   if (leftBehind.length > 0) {
     showToast({
       title: failureTitle(action, failedReasons.length),
@@ -349,19 +388,24 @@ export async function actOnMessages(
       tone: "error",
       action: { label: "Put back", run: () => putBack(leftBehind) },
     });
-  } else if (failedReasons.length > 0) {
+  } else if (reportedReasons.length > 0) {
     showToast({
-      title: failureTitle(action, failedReasons.length),
-      description: failedReasons.includes("notFound")
+      title: failureTitle(action, reportedReasons.length),
+      description: reportedReasons.includes("notFound")
         ? "Some messages are no longer in that mailbox."
         : "Mail did not accept the change.",
       tone: "error",
     });
   }
-  if (options.quiet) return;
+  const collected: Collected = {
+    applied: appliedIds.size,
+    moveBack: options.collectUndo === true ? moveBackFor(targets, outcomes, scopeKey) : null,
+  };
+  if (options.quiet || options.collectUndo === true) return collected;
   const allApplied = failure === null && failedReasons.length === 0;
   const label = allApplied ? options.label : undefined;
   offerUndo(action, targets, outcomes, scopeKey, label);
+  return collected;
 }
 
 export function undoLastAction() {

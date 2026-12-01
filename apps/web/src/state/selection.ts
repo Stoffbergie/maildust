@@ -372,11 +372,16 @@ export function targetRows(): ReadonlyArray<ConversationSummary> {
 function nextAfterRemoval(
   rows: ReadonlyArray<ConversationSummary>,
   removedIds: ReadonlySet<ConversationId>,
+  startAfter: ConversationId | null,
 ): ConversationSummary | null {
   let lastRemovedIndex = -1;
   rows.forEach((row, index) => {
     if (removedIds.has(row.conversationId)) lastRemovedIndex = index;
   });
+  if (startAfter !== null) {
+    const startIndex = rows.findIndex((row) => row.conversationId === startAfter);
+    if (startIndex !== -1) lastRemovedIndex = startIndex;
+  }
   if (lastRemovedIndex === -1) return null;
   for (let index = lastRemovedIndex + 1; index < rows.length; index += 1) {
     const candidate = rows[index];
@@ -391,18 +396,20 @@ function nextAfterRemoval(
 
 /**
  * Moves the keyboard and the reader on to the conversation after these, as they leave the list,
- * so the next step is already there.
+ * so the next step is already there. `startAfter` names the row to look on from, for rows that
+ * leave from all over the list; otherwise it is the last of them.
  */
 export function stepPastRows(
   removedIds: ReadonlySet<ConversationId>,
   openNextAs: OpenReason = "user",
+  startAfter: ConversationId | null = null,
 ) {
   const { rows: listRows, listKey } = readResolved();
   const open = appAtomRegistry.get(openConversationAtom);
   const openLeaves = open === null || removedIds.has(open.row.conversationId);
   if (openNextAs === "user") clearPicked();
   if (!openLeaves) return;
-  const next = nextAfterRemoval(listRows, removedIds);
+  const next = nextAfterRemoval(listRows, removedIds, startAfter);
   if (next === null) {
     setFocus(listKey, null);
     closeConversation();
@@ -435,7 +442,7 @@ function messagesFor(
 
 function doneLabel(action: MessageAction, count: number): string | undefined {
   const conversations = count === 1 ? "" : `${count.toLocaleString()} conversations `;
-  if (action._tag === "archive") return count === 1 ? "Done" : `${conversations}done`;
+  if (action._tag === "archive") return count === 1 ? "Settled" : `${conversations}settled`;
   if (action._tag === "trash") return `${conversations}moved to Trash`.replace(/^m/, "M");
   return undefined;
 }

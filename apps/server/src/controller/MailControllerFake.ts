@@ -64,6 +64,14 @@ function updateState(message: FakeMessage, action: MessageAction): FakeMessage {
   }
 }
 
+function isInInbox(state: FakeMailState, message: FakeMessage): boolean {
+  const inboxIds = new Set(
+    state.mailboxes.filter((mailbox) => mailbox.role === "inbox").map((mailbox) => mailbox.id),
+  );
+  const { mailboxId, labels } = message.summary;
+  return inboxIds.has(mailboxId) || labels.some((label) => inboxIds.has(label));
+}
+
 function isMove(action: MessageAction): boolean {
   return action._tag === "archive" || action._tag === "trash" || action._tag === "move";
 }
@@ -83,6 +91,9 @@ function applyAction(
   const outcomes = input.messages.map((ref): MessageActionOutcome => {
     const current = findMessage({ ...state, messages }, ref);
     if (current === undefined) return { _tag: "failed", ref, reason: "notFound" };
+    if (input.onlyFromInbox === true && !isInInbox(state, current)) {
+      return { _tag: "failed", ref, reason: "notFound" };
+    }
     touched.messageKeys.push(current.summary.key);
     touched.mailboxIds.push(current.summary.mailboxId, ...current.summary.labels);
     if (!isMove(input.action)) {
@@ -119,6 +130,7 @@ const make = Effect.gen(function* () {
 
   const apply = Effect.fn("MailControllerFake.apply")(function* (
     input: Parameters<MailController.MailController["Service"]["apply"]>[0],
+    options?: { readonly stillWanted?: Effect.Effect<boolean> },
   ) {
     const action = input.action;
     if (config.scripting === "readonly") {
@@ -131,6 +143,14 @@ const make = Effect.gen(function* () {
       }
     }
     yield* Effect.sleep(SCRIPTING_LATENCY);
+    if (options?.stillWanted !== undefined && !(yield* options.stillWanted)) {
+      const skipped = input.messages.map((ref): MessageActionOutcome => ({
+        _tag: "failed",
+        ref,
+        reason: "notFound",
+      }));
+      return { outcomes: skipped };
+    }
     const outcomes = yield* data.modify((state) => {
       const [result, next, touched] = applyAction(state, input);
       const changed = touched.messageKeys.length > 0;

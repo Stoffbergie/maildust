@@ -22,6 +22,11 @@ export const MessageActionInput = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(MAX_ACTION_MESSAGES),
   ),
+  /**
+   * Acts only on messages that are in an inbox when Mail carries the action out. A message found
+   * anywhere else is left where it is and fails as `notFound`.
+   */
+  onlyFromInbox: Schema.optionalKey(Schema.Boolean),
 });
 export type MessageActionInput = typeof MessageActionInput.Type;
 

@@ -3,7 +3,7 @@ import { Atom } from "effect/reactivity";
 import { readUiState, writeUiState } from "../lib/uiState";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
-export type PaletteMode = "commands" | "move";
+export type PaletteMode = "commands" | "move" | "blocked";
 
 export const paletteAtom = Atom.make<{ readonly open: boolean; readonly mode: PaletteMode }>({
   open: false,

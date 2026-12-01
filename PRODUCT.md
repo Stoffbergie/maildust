@@ -33,7 +33,7 @@ It reads the mail Apple Mail already keeps on the Mac, so lists, search and open
 ## Capabilities and Constraints
 
 - Reads: conversations by Mail's own conversation ids, search across subject, sender and body narrowed in the store, attachments, remote content loaded by default.
-- Writes through Mail: mark read or unread, flag, archive ("done"), trash, move, and send through Mail's redirect path. A send waits in Mailbridge's own outbox for an undo window before anything reaches Mail.
+- Writes through Mail: mark read or unread, flag, settle (Mail's archive), trash, move, and send through Mail's redirect path. A send waits in Mailbridge's own outbox for an undo window before anything reaches Mail.
 - Engine states the interface must handle: Full Disk Access needed, Mail not running, Automation denied, read-only mode, reconnecting.
 - Mailbridge is a working name.
 - Not built, on purpose: snooze and reminders. There is nothing behind them.

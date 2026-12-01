@@ -207,6 +207,7 @@ const make = Effect.gen(function* () {
     readonly destination: Mailbox | null;
     readonly messageIds: ReadonlyArray<string>;
     readonly accounts: ReadonlyArray<Account>;
+    readonly when: Effect.Effect<boolean> | undefined;
   }) {
     const script = messageActionScript({
       action: options.action,
@@ -219,7 +220,10 @@ const make = Effect.gen(function* () {
     });
     const timeoutMillis =
       SCRIPT_BASE_TIMEOUT_MILLIS + SCRIPT_TIMEOUT_PER_MESSAGE_MILLIS * options.messageIds.length;
-    const reply = yield* scripting.run(script, { timeoutMillis });
+    const reply = yield* scripting.run(
+      script,
+      options.when === undefined ? { timeoutMillis } : { timeoutMillis, when: options.when },
+    );
     const lines = reply.split("\n");
     const fatal = fatalLineError(lines);
     if (fatal !== undefined) {
@@ -236,6 +240,7 @@ const make = Effect.gen(function* () {
     action: Action,
     group: ScriptGroup,
     accounts: ReadonlyArray<Account>,
+    when: Effect.Effect<boolean> | undefined,
   ) {
     const results = yield* runScript({
       action: action._tag,
@@ -243,6 +248,7 @@ const make = Effect.gen(function* () {
       destination: group.destination,
       messageIds: group.messages.map((planned) => planned.summary.id),
       accounts,
+      when,
     });
     const groupResult: GroupResult = group.messages.map((planned, position) => ({
       planned,
@@ -305,6 +311,7 @@ const make = Effect.gen(function* () {
     group: ScriptGroup,
     trash: Mailbox,
     accounts: ReadonlyArray<Account>,
+    when: Effect.Effect<boolean> | undefined,
   ) {
     const outcomes = new Map<number, MessageActionFailureReason | "sent">();
     const toTrash = yield* runScript({
@@ -313,6 +320,7 @@ const make = Effect.gen(function* () {
       destination: trash,
       messageIds: group.messages.map((planned) => planned.summary.id),
       accounts,
+      when,
     });
     const inTrash: Array<PlannedMessage> = [];
     group.messages.forEach((planned, position) => {
@@ -337,6 +345,7 @@ const make = Effect.gen(function* () {
         destination: group.destination,
         messageIds: movable.map(trashIdOf),
         accounts,
+        when: undefined,
       });
       const stuckInTrash: Array<PlannedMessage> = [];
       for (const [position, planned] of movable.entries()) {
@@ -351,6 +360,7 @@ const make = Effect.gen(function* () {
           destination: group.source,
           messageIds: stuckInTrash.map(trashIdOf),
           accounts,
+          when: undefined,
         });
         const notBack = stuckInTrash.filter((_planned, position) => backHome[position] !== "sent");
         if (notBack.length > 0) {
@@ -423,7 +433,11 @@ const make = Effect.gen(function* () {
     return confirmed;
   });
 
-  const apply = Effect.fn("MailControllerReal.apply")(function* (input: MessageActionInput) {
+  const apply = Effect.fn("MailControllerReal.apply")(function* (
+    input: MessageActionInput,
+    options?: { readonly stillWanted?: Effect.Effect<boolean> },
+  ) {
+    const when = options?.stillWanted;
     const action = input.action;
     if (scripting.readOnly)
       return yield* new MailControllerUnavailableError({ reason: "readOnly" });
@@ -445,6 +459,10 @@ const make = Effect.gen(function* () {
       }
       const summary = found.value;
       const source = sourceMailboxFor(ref, summary, mailboxes);
+      if (input.onlyFromInbox === true && source?.role !== "inbox") {
+        outcomes.set(index, { _tag: "failed", ref, reason: "notFound" });
+        return;
+      }
       const destination = destinationFor(action, summary, mailboxes);
       if (
         source === undefined ||
@@ -489,10 +507,17 @@ const make = Effect.gen(function* () {
     for (const group of groups.values()) {
       const run =
         group.via === null
-          ? runGroup(action, group, accounts)
-          : archiveGmailGroup(group, group.via, accounts);
+          ? runGroup(action, group, accounts, when)
+          : archiveGmailGroup(group, group.via, accounts, when);
       const results = yield* run.pipe(
         Effect.catchTag("MailScriptError", (error) => {
+          if (error.reason === "skipped") {
+            const skippedGroup: GroupResult = group.messages.map((planned) => ({
+              planned,
+              result: "notFound",
+            }));
+            return Effect.succeed(skippedGroup);
+          }
           if (error.reason === "timedOut" || error.reason === "scriptFailed") {
             const reason: MessageActionFailureReason =
               error.reason === "timedOut" ? "timedOut" : "rejected";

@@ -21,6 +21,7 @@ import { CommandPalette } from "./CommandPalette";
 import { Composer } from "./compose/Composer";
 import { EngineGate } from "./EngineGate";
 import { ListPane } from "./list/ListPane";
+import { QuestionDialog } from "./QuestionDialog";
 import { ReaderPane } from "./reader/ReaderPane";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { Sidebar } from "./sidebar/Sidebar";
@@ -85,6 +86,7 @@ export function AppShell() {
           <Panes />
           <Composer />
           <CommandPalette />
+          <QuestionDialog />
           <ShortcutsDialog />
           <WindowDrop />
           <ImageViewer />

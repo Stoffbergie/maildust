@@ -9,6 +9,7 @@ import { HttpRouter } from "effect/http";
 
 import * as AttachmentRenders from "./attachmentPreview/AttachmentRenders.ts";
 import * as AttachmentRoutes from "./attachmentPreview/attachmentRoutes.ts";
+import * as BlockingLayer from "./blocking/BlockingLayer.ts";
 import * as ServerConfig from "./config.ts";
 import * as ControllerLayer from "./controller/ControllerLayer.ts";
 import * as EngineLayer from "./engine/EngineLayer.ts";
@@ -34,6 +35,7 @@ const layerFeatureServices = Layer.mergeAll(
   SenderIconLayer.layer,
   SignaturesLayer.layer,
   AttachmentRenders.layer,
+  BlockingLayer.layer,
 ).pipe(Layer.provideMerge(layerMailServices));
 
 const layerHttpServer = Layer.unwrap(

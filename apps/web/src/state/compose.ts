@@ -12,6 +12,8 @@ import {
   type ConversationSummary,
   type Draft,
   type MessageDetail,
+  type MessageKey,
+  type MessageSummary,
   type ReplyKind,
   type SendFailureReason,
   type SendState,
@@ -40,12 +42,13 @@ import { formatLongDate, randomId } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
-import { clearUndo, controllerProblemAtom, setUndo } from "./actions";
+import { actOnMessages, clearUndo, controllerProblemAtom, setUndo } from "./actions";
 import { failureOf } from "./loadable";
 import { accounts } from "./mailData";
 import { fetchAttachment } from "./reader";
-import { type ScopeKey, currentScopeAtom, locationOf, refOf } from "./scopes";
-import { actOnRows } from "./selection";
+import { type ScopeKey, currentScopeAtom, locationOf, placeScopeKey, refOf } from "./scopes";
+import { stepPastRows } from "./selection";
+import { conversationsEmptiedBy, inInboxOnly } from "./sweep";
 import { signatureFor } from "./signatures";
 
 export interface ComposeAttachment {
@@ -109,8 +112,13 @@ export interface ComposeDraft {
   readonly createdAt: number;
   /** Set once the user picks who it is from, so the app stops choosing for them. */
   readonly fromChosen?: boolean;
-  /** Archive the conversation once Mail has the reply: send and done as one action. */
-  readonly archiveOnSend?: boolean;
+  /** Settle the conversation once Mail has the reply: replying is what settles it. */
+  readonly settleOnSend?: boolean;
+  /**
+   * The conversation's inbox messages when the reply began: the only ones sending it may settle,
+   * and only while nothing else of the conversation has reached an inbox since.
+   */
+  readonly inboxAtReply?: ReadonlyArray<MessageKey>;
   /** Set once a greeting was put in, so it is never put in twice. */
   readonly greeted?: boolean;
 }
@@ -484,6 +492,11 @@ export function startReply(
     readonly selection?: string | null;
     /** The place or mailbox the row was seen in, when the screen may have moved on since. */
     readonly scopeKey?: ScopeKey;
+    /**
+     * The conversation's inbox messages as the page showed them when the reply was asked for, or
+     * null when the page had none loaded; sending then settles nothing.
+     */
+    readonly inboxAtReply?: ReadonlyArray<MessageKey> | null;
   } = {},
 ) {
   const { summary } = detail;
@@ -534,9 +547,22 @@ export function startReply(
       references,
     },
     quoted: quoteFor(kind, detail, options.selection ?? null),
+    ...(kind === "forward" || options.inboxAtReply === undefined || options.inboxAtReply === null
+      ? {}
+      : { inboxAtReply: options.inboxAtReply }),
   };
   openDraft(draft);
   if (kind === "forward") void attachOriginalFiles(draft.id, detail);
+}
+
+function readConversationInbox(
+  conversationId: ConversationId,
+): Promise<ReadonlyArray<MessageSummary> | null> {
+  return runMail(
+    MailClient.MailClient.use((client) =>
+      client[MAIL_METHODS.messagesConversation]({ conversationId }),
+    ),
+  ).then((exit) => (Exit.isFailure(exit) ? null : inInboxOnly(exit.value.messages)));
 }
 
 async function attachOriginalFiles(draftId: string, detail: MessageDetail) {
@@ -710,15 +736,15 @@ function applySendStatus(draftId: string, status: SendStatus) {
       updateDraft(draftId, { status: { _tag: "sending", sendId: status.sendId, state } });
       return;
     case "accepted":
-      archiveAfterSend(draftId);
+      void settleAfterSend(draftId);
       finishAccepted(draftId, status.sendId);
       return;
     case "delivered":
-      archiveAfterSend(draftId);
+      void settleAfterSend(draftId);
       finishDelivered(draftId);
       return;
     case "unconfirmed":
-      archiveAfterSend(draftId);
+      void settleAfterSend(draftId);
       finishUnconfirmed(draftId);
       return;
     case "failed":
@@ -895,17 +921,32 @@ async function handToMail(draftId: string, sendId: SendId) {
   if (!isSettled(draftId)) void followSend(draftId, sendId);
 }
 
+/** Whether sending this draft settles the conversation it answers: a reply or reply all does. */
+export function settlesOnSend(draft: ComposeDraft): boolean {
+  if (draft.conversationRow === null) return false;
+  return draft.kind === "reply" || draft.kind === "replyAll";
+}
+
 /**
- * Send and done: once Mail has taken the reply, the conversation it answered is archived too, as
- * it was when the reply began. It happens once, however often the send reports in.
+ * Replying settles: once Mail has taken the reply, the conversation it answered is settled too,
+ * as far as its messages are in an inbox then and were there when the reply began. Anything of
+ * the conversation that reached an inbox since still needs the owner, so then nothing settles.
+ * It happens once, however often the send reports in, and never for a send that failed.
  */
-function archiveAfterSend(draftId: string) {
+async function settleAfterSend(draftId: string) {
   const draft = readDraft(draftId);
-  if (draft === undefined || draft.archiveOnSend !== true || draft.conversationRow === null) return;
-  updateDraft(draftId, { archiveOnSend: false });
-  actOnRows({ _tag: "archive" }, [draft.conversationRow], {
-    openNextAs: "app",
-    ...(draft.conversationScope === undefined ? {} : { scopeKey: draft.conversationScope }),
+  if (draft === undefined || draft.settleOnSend !== true || draft.conversationRow === null) return;
+  updateDraft(draftId, { settleOnSend: false });
+  if (draft.inboxAtReply === undefined) return;
+  const seen = new Set(draft.inboxAtReply);
+  const inInbox = await readConversationInbox(draft.conversationRow.conversationId);
+  if (inInbox === null || inInbox.length === 0) return;
+  if (inInbox.some((message) => !seen.has(message.key))) return;
+  stepPastRows(conversationsEmptiedBy(new Set(inInbox.map((message) => message.id))), "app");
+  void actOnMessages({ _tag: "archive" }, inInbox, {
+    label: "Settled",
+    scopeKey: placeScopeKey("inbox", null),
+    onlyFromInbox: true,
   });
 }
 

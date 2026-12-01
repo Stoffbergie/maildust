@@ -12,8 +12,13 @@ import type * as Effect from "effect/Effect";
 export class MailController extends Context.Service<
   MailController,
   {
+    /**
+     * `stillWanted` is checked once Mail's turn has come, just before each move script runs;
+     * when it answers false nothing is moved and those messages fail as `notFound`.
+     */
     readonly apply: (
       input: MessageActionInput,
+      options?: { readonly stillWanted?: Effect.Effect<boolean> },
     ) => Effect.Effect<
       MessageActionResult,
       MailControllerUnavailableError | MailboxNotFoundError | MailStoreUnavailableError
