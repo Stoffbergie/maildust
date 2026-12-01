@@ -504,7 +504,7 @@ const make = Effect.gen(function* () {
   }));
 
   const launchHidden = Effect.gen(function* () {
-    yield* record("launchHidden", quietLauncherCommandText("launchQuietly", MAIL_TARGET));
+    yield* record("launchHidden", quietLauncherCommandText("start", MAIL_TARGET));
     if (has("launchFails")) return;
     yield* Effect.sleep(LAUNCH_DELAY).pipe(
       Effect.andThen(

@@ -90,8 +90,9 @@ export class MailScripting extends Context.Service<
     /** Whether Mail runs and is hidden, from Launch Services. Never an Apple event. */
     readonly processState: Effect.Effect<MailProcessState>;
     /**
-     * Starts Mail in the background with no Dock icon, never activated, falling back to
-     * `open -g -j`, hidden with its Dock icon, when macOS does not offer that.
+     * Starts Mail in the background when it is not running, with no Dock icon when macOS offers
+     * that and hidden with its Dock icon when it does not, never activated, queued behind every
+     * script. Fails unless Mail then runs, not in front and with no window on screen.
      */
     readonly launchHidden: Effect.Effect<void, MailScriptError>;
     /**
