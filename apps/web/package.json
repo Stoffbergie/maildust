@@ -11,7 +11,11 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@effect/atom-react": "catalog:",
+    "@fontsource-variable/geist": "catalog:",
     "@fontsource-variable/hanken-grotesk": "catalog:",
+    "@fontsource-variable/ibm-plex-sans": "catalog:",
+    "@fontsource-variable/inter": "catalog:",
+    "@fontsource-variable/source-sans-3": "catalog:",
     "@legendapp/list": "catalog:",
     "@mailbridge/contracts": "workspace:*",
     "@mailbridge/shared": "workspace:*",

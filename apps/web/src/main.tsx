@@ -6,15 +6,21 @@ import "./index.css";
 
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 import { getRouter } from "./router";
+import { applySavedInterfaceFont } from "./state/interfaceFont";
 import { startPlaceMemory } from "./state/placeMemory";
 
+const fontApplied = applySavedInterfaceFont();
 startPlaceMemory();
 const router = getRouter();
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <AppAtomRegistryProvider>
-      <RouterProvider router={router} />
-    </AppAtomRegistryProvider>
-  </React.StrictMode>,
-);
+function renderApp() {
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <AppAtomRegistryProvider>
+        <RouterProvider router={router} />
+      </AppAtomRegistryProvider>
+    </React.StrictMode>,
+  );
+}
+
+void fontApplied.then(renderApp);

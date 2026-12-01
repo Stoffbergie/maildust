@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "@fontsource-variable/hanken-grotesk";
 
 :root {
   color-scheme: light dark;
@@ -71,7 +70,7 @@
 }
 
 @theme {
-  --font-sans: "Hanken Grotesk Variable", "Hanken Grotesk", system-ui, sans-serif;
+  --font-sans: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 
   --text-title: 22px;
   --text-title--line-height: 28px;

@@ -169,7 +169,7 @@ True neutral greys with no tint, taken from the owner's own dark theme for T3 Co
 
 ## Typography
 
-**Family:** Hanken Grotesk, variable, self-hosted from `@fontsource-variable/hanken-grotesk`. Message bodies written by hand are set in it too, inside the message frame. A designed message is re-set in the theme: its page becomes the ground, its panels the soft fills, its grey text the text steps and its stock fonts this family, while brand colours, buttons, pictures and chosen fonts stay the sender's. "Show original colours" shows it as sent, on paper.
+**Family:** Hanken Grotesk, variable, bundled from `@fontsource-variable/hanken-grotesk`. While the owner chooses a family, the command palette offers "Font: Hanken Grotesk", "Font: SF Pro", "Font: Inter", "Font: Geist", "Font: IBM Plex Sans" and "Font: Source Sans 3"; the choice applies at once, is remembered across launches, and only the chosen family is loaded, as data bundled with the app (`apps/web/src/state/interfaceFont.ts`). The type scale is the same in every family. Message bodies written by hand are set in the same family, inside the message frame. A designed message is re-set in the theme: its page becomes the ground, its panels the soft fills, its grey text the text steps and its stock fonts this family, while brand colours, buttons, pictures and chosen fonts stay the sender's. "Show original colours" shows it as sent, on paper.
 
 Times and counts use tabular numerals (`tabular`). Nothing is smaller than 13px except monograms and a row's time and thread count.
 
