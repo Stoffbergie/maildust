@@ -250,6 +250,21 @@ const OUTGOING_DIM_MILLIS = 150;
  * 5 MB and loads its pictures, so the set stops at what a screen of the list holds.
  */
 const MAX_PREPARED = 16;
+/** The neighbours are prepared straight away; every further row waits for an idle moment. */
+const NEIGHBOURS_FIRST = 2;
+const IDLE_TIMEOUT_MILLIS = 1_000;
+
+function whenIdle(work: () => void): number {
+  if (typeof window.requestIdleCallback === "function") {
+    return window.requestIdleCallback(work, { timeout: IDLE_TIMEOUT_MILLIS });
+  }
+  return window.setTimeout(work, 50);
+}
+
+function cancelIdle(handle: number) {
+  if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(handle);
+  else window.clearTimeout(handle);
+}
 
 /** What a conversation in the pane is doing: being prepared, on screen, or on its way out. */
 type LayerRole = "staged" | "shown" | "outgoing" | "fading";
@@ -371,6 +386,7 @@ function preparedAround(
   row: ConversationSummary,
   settledIds: ReadonlySet<ConversationId>,
   inView: ReadonlyArray<string>,
+  allowed: number,
 ): ReadonlyArray<ConversationSummary> {
   const index = rows.findIndex((candidate) => candidate.conversationId === row.conversationId);
   if (index === -1) return [];
@@ -386,7 +402,7 @@ function preparedAround(
     ...onScreen.filter((candidate) => !neighbours.includes(candidate)),
   ];
   const prepared: Array<ConversationSummary> = [];
-  for (const near of ordered.slice(0, MAX_PREPARED)) {
+  for (const near of ordered.slice(0, Math.min(allowed, MAX_PREPARED))) {
     prepared.push(near);
     if (!settledIds.has(near.conversationId)) break;
   }
@@ -414,6 +430,10 @@ export function ReaderPane() {
   const [overdueId, setOverdueId] = useState<ConversationId | null>(null);
   const [dimmedId, setDimmedId] = useState<ConversationId | null>(null);
   const [layerIds, setLayerIds] = useState<ReadonlyArray<ConversationId>>([]);
+  const [allowance, setAllowance] = useState<{
+    readonly forId: ConversationId | null;
+    readonly count: number;
+  }>({ forId: null, count: NEIGHBOURS_FIRST });
   const requestedId = requested?.conversationId ?? null;
   const listIsEmpty = list.status === "ready" && list.rows.length === 0;
   const empty = requested === null && listIsEmpty;
@@ -441,10 +461,19 @@ export function ReaderPane() {
   const handingOff = requested !== null && showing?.conversationId !== requestedId;
   const isShownRequested = showing !== null && showing.conversationId === requestedId;
   const shownIsDone = isShownRequested && (settledIds.has(showing.conversationId) || isOverdue);
+  const preparedAllowed = allowance.forId === requestedId ? allowance.count : NEIGHBOURS_FIRST;
   const neighbours =
     requested !== null && shownIsDone
-      ? preparedAround(rows, requested, settledIds, rowsInView)
+      ? preparedAround(rows, requested, settledIds, rowsInView, preparedAllowed)
       : [];
+  const allPreparedSettled = neighbours.every((near) => settledIds.has(near.conversationId));
+  const canPrepareMore = shownIsDone && allPreparedSettled && neighbours.length >= preparedAllowed;
+  useEffect(() => {
+    if (!canPrepareMore || preparedAllowed >= MAX_PREPARED) return;
+    const next = { forId: requestedId, count: preparedAllowed + 1 };
+    const handle = whenIdle(() => setAllowance(next));
+    return () => cancelIdle(handle);
+  }, [canPrepareMore, preparedAllowed, requestedId]);
   const wanted = [showing, requested, ...neighbours].filter((row) => row !== null);
   const nextIds = nextLayerIds(
     layerIds,
