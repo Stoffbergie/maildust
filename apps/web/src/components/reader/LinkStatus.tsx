@@ -3,9 +3,22 @@ import { useAtomValue } from "@effect/atom-react";
 import { linkDestination } from "~/lib/linkWrappers";
 import { hoveredLinkAtom } from "~/state/messageView";
 
+/**
+ * A link as the bar shows it: where it really goes, without any `user:pass@` in front of the
+ * host, which can push the real host out of view.
+ */
 function readable(href: string): string {
-  if (/^mailto:/i.test(href)) return href.slice("mailto:".length).split("?")[0] ?? href;
-  return linkDestination(href);
+  const trimmed = href.trim();
+  if (/^mailto:/i.test(trimmed)) return trimmed.slice("mailto:".length).split("?")[0] ?? trimmed;
+  const destination = linkDestination(trimmed);
+  try {
+    const url = new URL(destination);
+    url.username = "";
+    url.password = "";
+    return url.href;
+  } catch {
+    return destination;
+  }
 }
 
 /**
