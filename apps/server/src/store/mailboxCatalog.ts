@@ -116,27 +116,13 @@ function roleFor(path: ReadonlyArray<string>, isGmail: boolean): MailboxRole {
 }
 
 /**
- * The names Mail and mail services give an account's trash, most usual first. Mail records no
- * trash mailbox of its own for an account, so an account whose folders match several names has
- * its trash in the first and the others are ordinary folders. Exchange calls it Deleted Items.
+ * One trash for each account: the first trash-named mailbox in Mail's order, which is where
+ * Delete moves mail. Any other mailbox with a trash name is an ordinary folder.
  */
-const TRASH_NAMES = ["trash", "deleted messages", "deleted items", "bin"];
-const EXCHANGE_TRASH_NAMES = ["deleted items", ...TRASH_NAMES];
-
-function trashRank(mailbox: CatalogMailbox): number {
-  if (mailbox.path.length === 2) return -1;
-  const names = mailbox.scheme === "ews" ? EXCHANGE_TRASH_NAMES : TRASH_NAMES;
-  const rank = names.indexOf((mailbox.path[0] ?? "").toLowerCase());
-  return rank === -1 ? names.length : rank;
-}
-
-/** One trash for each account: its best-named trash mailbox keeps the role, others lose it. */
 function oneTrashEach(mailboxes: ReadonlyArray<CatalogMailbox>): ReadonlyArray<CatalogMailbox> {
   const trashByAccount = new Map<string, CatalogMailbox>();
   for (const mailbox of mailboxes) {
-    if (mailbox.role !== "trash") continue;
-    const current = trashByAccount.get(mailbox.accountId);
-    if (current === undefined || trashRank(mailbox) < trashRank(current)) {
+    if (mailbox.role === "trash" && !trashByAccount.has(mailbox.accountId)) {
       trashByAccount.set(mailbox.accountId, mailbox);
     }
   }
