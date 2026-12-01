@@ -80,7 +80,9 @@ async function measure(build: string, options: { readonly blockPictures: boolean
         "[data-list-pane] [data-conversation-row]:not([data-unread])",
         (all) => all.map((row) => row.getAttribute("data-conversation-id")),
       );
-      const first = rows[2];
+      const openIndex = process.argv.indexOf("--open");
+      const chosen = openIndex === -1 ? undefined : process.argv[openIndex + 1];
+      const first = chosen !== undefined && rows.includes(chosen) ? chosen : rows[2];
       if (first !== undefined && first !== null) {
         await page.locator(`[data-conversation-row][data-conversation-id="${first}"]`).click();
       }
@@ -133,7 +135,10 @@ async function measure(build: string, options: { readonly blockPictures: boolean
 const blockPictures = process.argv.includes("--no-pictures");
 const builds = process.argv
   .slice(2)
-  .filter((argument, index, all) => !argument.startsWith("--") && all[index - 1] !== "--opens");
+  .filter(
+    (argument, index, all) =>
+      !argument.startsWith("--") && all[index - 1] !== "--opens" && all[index - 1] !== "--open",
+  );
 for (const build of builds) {
   await measure(build, { blockPictures });
 }

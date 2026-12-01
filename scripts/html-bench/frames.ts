@@ -1,10 +1,16 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- A development script that reports to its terminal.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalTimers:off -- A development script that reports to its terminal.
+import * as NodeFs from "node:fs";
 import * as NodeOs from "node:os";
 
 import { chromium, type Page } from "playwright-core";
 
 import { BENCH_ROOT } from "./paths.ts";
 import { startServices } from "./services.ts";
+
+interface SignaturesAnswer {
+  signatures: Array<{ id: string; name: string; html: string; text: string }>;
+  accounts: Array<{ signatureIds: Array<string>; selectedId: string | null }>;
+}
 
 const HEADLESS_SHELL = `${NodeOs.homedir()}/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
 /** A made-up message whose body each case swaps for its own, on its way from the server. */
@@ -20,7 +26,28 @@ interface Case {
   readonly name: string;
   readonly html: string;
   readonly sheets: Readonly<Record<string, Sheet>>;
+  /** Fonts the local server holds, by address. */
+  readonly fonts?: Readonly<Record<string, Uint8Array>>;
+  /** A signature put on every account, in place of the made-up ones. */
+  readonly signatureHtml?: string;
+  /** How the case gets to what it checks; by default it opens the message. */
+  readonly open?: (page: Page) => Promise<void>;
   readonly check: (page: Page, log: (label: string, value: unknown) => void) => Promise<void>;
+}
+
+/** A real web font to serve as a sender's: the app's own typeface file. */
+const SENDER_FONT = NodeFs.readFileSync(
+  `${import.meta.dirname}/../../node_modules/.pnpm/@fontsource-variable+hanken-grotesk@5.3.0/node_modules/@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2`,
+);
+
+async function openMessage(page: Page) {
+  const row = page.locator("[data-list-pane] [data-conversation-row]", {
+    hasText: CARRIER_SUBJECT,
+  });
+  await row.first().click();
+  await page.waitForSelector("[data-reader-scroll][data-role=shown][data-settled]", {
+    timeout: 5_000,
+  });
 }
 
 /**
@@ -31,74 +58,103 @@ interface Case {
 async function run(build: string, testCase: Case) {
   console.log(`\n== ${testCase.name}`);
   const services = await startServices(`${BENCH_ROOT}/builds/${build}`, "fake");
-  const browser = await chromium.launch({ executablePath: HEADLESS_SHELL, headless: true });
   try {
-    const page = await browser.newPage({ viewport: { width: 1512, height: 945 } });
-    const direct: Array<string> = [];
-    const throughServer: Array<string> = [];
-    page.on("request", (request) => {
-      if (TEST_HOSTS.test(request.url())) direct.push(request.url());
-    });
-    await page.route(/\/message-resource\?/, async (route) => {
-      const address = new URL(route.request().url());
-      const url = address.searchParams.get("url") ?? "";
-      const sheet = testCase.sheets[url];
-      if (sheet === undefined) return route.continue();
-      throughServer.push(url);
-      await new Promise((resolve) => setTimeout(resolve, sheet.delayMillis));
-      await route.fulfill({ status: 200, contentType: "text/css; charset=utf-8", body: sheet.css });
-    });
-    await page.routeWebSocket(/\/ws/, (socket) => {
-      const server = socket.connectToServer();
-      const details = new Set<string>();
-      socket.onMessage((message) => {
-        const request = JSON.parse(String(message)) as {
-          _tag?: string;
-          id?: unknown;
-          tag?: string;
-        };
-        if (request._tag === "Request" && request.tag === "messages.detail") {
-          details.add(String(request.id));
-        }
-        server.send(message);
+    const browser = await chromium.launch({ executablePath: HEADLESS_SHELL, headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1512, height: 945 } });
+      const direct: Array<string> = [];
+      const throughServer: Array<string> = [];
+      page.on("request", (request) => {
+        if (TEST_HOSTS.test(request.url())) direct.push(request.url());
       });
-      server.onMessage((message) => {
-        const text = String(message);
-        const answer = JSON.parse(text) as {
-          _tag?: string;
-          requestId?: unknown;
-          exit?: { value?: { body?: { html?: string | null } } };
-        };
-        const isCarrier =
-          answer._tag === "Exit" &&
-          details.has(String(answer.requestId)) &&
-          text.includes(CARRIER_SUBJECT) &&
-          answer.exit?.value?.body !== undefined;
-        if (isCarrier && answer.exit?.value?.body !== undefined) {
-          answer.exit.value.body.html = testCase.html;
-          socket.send(JSON.stringify(answer));
-          return;
+      await page.route(/\/message-resource\?/, async (route) => {
+        const address = new URL(route.request().url());
+        const url = address.searchParams.get("url") ?? "";
+        const font = testCase.fonts?.[url];
+        if (font !== undefined) {
+          throughServer.push(url);
+          return route.fulfill({ status: 200, contentType: "font/woff2", body: Buffer.from(font) });
         }
-        socket.send(message);
+        const sheet = testCase.sheets[url];
+        if (sheet === undefined) return route.continue();
+        throughServer.push(url);
+        await new Promise((resolve) => setTimeout(resolve, sheet.delayMillis));
+        await route.fulfill({
+          status: 200,
+          contentType: "text/css; charset=utf-8",
+          body: sheet.css,
+        });
       });
-    });
-    await page.goto(services.appUrl);
-    await page.waitForSelector("[data-conversation-row]", { timeout: 60_000 });
-    await page.waitForTimeout(1_500);
-    const row = page.locator("[data-list-pane] [data-conversation-row]", {
-      hasText: CARRIER_SUBJECT,
-    });
-    await row.first().click();
-    await page.waitForSelector("[data-reader-scroll][data-role=shown][data-settled]", {
-      timeout: 5_000,
-    });
-    const log = (label: string, value: unknown) =>
-      console.log(`${label}: ${JSON.stringify(value)}`);
-    await testCase.check(page, log);
-    log("asked through the local server", throughServer);
-    log("asked by the frame itself", direct);
+      await page.routeWebSocket(/\/ws/, (socket) => {
+        const server = socket.connectToServer();
+        const details = new Set<string>();
+        const signatureRequests = new Set<string>();
+        socket.onMessage((message) => {
+          const request = JSON.parse(String(message)) as {
+            _tag?: string;
+            id?: unknown;
+            tag?: string;
+          };
+          if (request._tag === "Request" && request.tag === "messages.detail") {
+            details.add(String(request.id));
+          }
+          if (request._tag === "Request" && request.tag === "signatures.list") {
+            signatureRequests.add(String(request.id));
+          }
+          server.send(message);
+        });
+        server.onMessage((message) => {
+          const text = String(message);
+          const answer = JSON.parse(text) as {
+            _tag?: string;
+            requestId?: unknown;
+            exit?: { value?: { body?: { html?: string | null } } };
+          };
+          const isCarrier =
+            answer._tag === "Exit" &&
+            details.has(String(answer.requestId)) &&
+            text.includes(CARRIER_SUBJECT) &&
+            answer.exit?.value?.body !== undefined;
+          const signatureHtml = testCase.signatureHtml;
+          if (
+            signatureHtml !== undefined &&
+            answer._tag === "Exit" &&
+            signatureRequests.has(String(answer.requestId))
+          ) {
+            const result = (answer.exit as { value?: SignaturesAnswer }).value;
+            if (result !== undefined) {
+              result.signatures = [
+                { id: "frame-case", name: "Case", html: signatureHtml, text: "Signature" },
+              ];
+              for (const account of result.accounts) {
+                account.signatureIds = ["frame-case"];
+                account.selectedId = "frame-case";
+              }
+              socket.send(JSON.stringify(answer));
+              return;
+            }
+          }
+          if (isCarrier && answer.exit?.value?.body !== undefined) {
+            answer.exit.value.body.html = testCase.html;
+            socket.send(JSON.stringify(answer));
+            return;
+          }
+          socket.send(message);
+        });
+      });
+      await page.goto(services.appUrl);
+      await page.waitForSelector("[data-conversation-row]", { timeout: 60_000 });
+      await page.waitForTimeout(1_500);
+      await (testCase.open ?? openMessage)(page);
+      const log = (label: string, value: unknown) =>
+        console.log(`${label}: ${JSON.stringify(value)}`);
+      await testCase.check(page, log);
+      log("asked through the local server", throughServer);
+      log("asked by the frame itself", direct);
+    } finally {
+      await browser.close();
+    }
   } finally {
-    await browser.close();
     await services.stop();
   }
 }
@@ -113,7 +169,7 @@ function inFrame<Result>(page: Page, read: (document: Document) => Result): Prom
   }, read.toString()) as Promise<Result>;
 }
 
-const CASES: ReadonlyArray<Case> = [
+const CASES: Array<Case> = [
   {
     name: "a sheet that arrives after its wait is never fetched by the frame or applied once shown",
     html: '<link rel="stylesheet" href="https://late.mailbridge.test/late.css"><p id="probe">A late sheet</p>',
@@ -187,6 +243,71 @@ const CASES: ReadonlyArray<Case> = [
     },
   },
 ];
+
+/** A sender's look that comes only from a linked sheet and a web font. */
+const LINKED_LOOK = {
+  sheets: {
+    "https://held.mailbridge.test/look.css": {
+      css: '@font-face{font-family:"Sender Face";src:url(https://font.mailbridge.test/face.woff2) format("woff2")}.look{letter-spacing:6px;font-family:"Sender Face",serif}',
+      delayMillis: 0,
+    },
+  },
+  fonts: { "https://font.mailbridge.test/face.woff2": new Uint8Array(SENDER_FONT) },
+};
+
+/** What the composer's frames show of the linked look: spacing from the sheet, and the font. */
+async function composerFrames(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll("[role=dialog] iframe, [data-composer] iframe")].map((frame) => {
+      const frameDocument = (frame as HTMLIFrameElement).contentDocument;
+      const look = frameDocument?.querySelector(".look");
+      if (
+        frameDocument === null ||
+        frameDocument === undefined ||
+        look === null ||
+        look === undefined
+      ) {
+        return null;
+      }
+      return {
+        where: frame.closest("[data-signature]") === null ? "quoted message" : "signature",
+        letterSpacing: getComputedStyle(look).letterSpacing,
+        senderFace: [...frameDocument.fonts]
+          .filter((face) => face.family.replaceAll('"', "") === "Sender Face")
+          .map((face) => face.status),
+        fontFamily: getComputedStyle(look).fontFamily,
+      };
+    }),
+  );
+}
+
+CASES.push({
+  name: "a signature and a quoted message with a linked sheet and a web font",
+  html: '<link rel="stylesheet" href="https://held.mailbridge.test/look.css"><p class="look">Quoted message</p>',
+  signatureHtml:
+    '<link rel="stylesheet" href="https://held.mailbridge.test/signature.css"><p class="look">Signature</p>',
+  sheets: {
+    ...LINKED_LOOK.sheets,
+    "https://held.mailbridge.test/signature.css": {
+      css: '@font-face{font-family:"Sender Face";src:url(https://font.mailbridge.test/signature.woff2) format("woff2")}.look{letter-spacing:9px;font-family:"Sender Face",serif}',
+      delayMillis: 0,
+    },
+  },
+  fonts: {
+    ...LINKED_LOOK.fonts,
+    "https://font.mailbridge.test/signature.woff2": new Uint8Array(SENDER_FONT),
+  },
+  open: async (page) => {
+    await openMessage(page);
+    await page.keyboard.press("r");
+    await page.waitForSelector("[data-quoted]", { timeout: 5_000 });
+    await page.locator("[data-quoted] button").first().click();
+    await page.waitForTimeout(1_500);
+  },
+  check: async (page, log) => {
+    log("composer frames", await composerFrames(page));
+  },
+});
 
 const build = process.argv[2] ?? "current";
 const only = process.argv[3];

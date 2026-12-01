@@ -12,7 +12,7 @@ import { htmlToText } from "~/lib/html";
 import { isWebLink, openWebLink } from "~/lib/links";
 import { cn } from "~/lib/utils";
 import { startMessageFromLink } from "~/state/compose";
-import { type ReadyFont, framedHtml, whenPrepared } from "~/state/messageResources";
+import { type ReadyFont, attachStyles, framedHtml, whenPrepared } from "~/state/messageResources";
 import { reservePictureSpace } from "~/state/pictureSizes";
 import { enlargeImage, setHoveredLink } from "~/state/messageView";
 
@@ -36,8 +36,13 @@ import { type PictureOnNewGround, type ThemePalette, adaptMessageToTheme } from 
  * Nothing runs, and nothing but images, fonts, media and stylesheets loads: a message looks the way
  * its sender made it. The policy is written with the document, so it holds from the first byte.
  */
+/**
+ * What a message's frame may load: pictures and media from anywhere, style only from inside the
+ * frame and fonts only from inside the message. A style sheet or a font from the web is never
+ * fetched by the frame, whatever its CSS says; the ones the app holds are given to it directly.
+ */
 const FRAME_POLICY =
-  "default-src 'none'; img-src data: cid: https: http:; media-src data: https: http:; font-src data: https: http:; style-src 'unsafe-inline' https: http:";
+  "default-src 'none'; img-src data: cid: https: http:; media-src data: https: http:; font-src data:; style-src 'unsafe-inline'";
 /** Where mail clients put the message being replied to, folded away until asked for. */
 const QUOTE_SELECTORS = [
   "blockquote[type=cite]",
@@ -338,6 +343,7 @@ export function HtmlFrame({
     frameDocumentNode.open();
     frameDocumentNode.write(content);
     frameDocumentNode.close();
+    attachStyles(frameDocumentNode, local.styles);
     giveFonts(frameDocumentNode, local.fonts);
     const stopHidingFailures = hideFailedPictures(frameDocumentNode);
     const sheets = watchSheetArrivals(frameDocumentNode);

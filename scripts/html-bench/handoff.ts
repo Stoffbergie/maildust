@@ -232,30 +232,33 @@ async function main() {
       if (only !== undefined && !name.includes(only)) return;
       console.log(`\n== ${name}`);
       const services = await startServices(build, mode);
-      const context = await browser.newContext({
-        viewport: { width: 1512, height: 945 },
-        colorScheme: "dark",
-      });
-      await context.grantPermissions(["clipboard-read", "clipboard-write"], {
-        origin: new URL(services.appUrl).origin,
-      });
-      const page = await context.newPage();
-      await page.addInitScript(() => {
-        const opened: Array<string> = [];
-        (window as unknown as { openedLinks: Array<string> }).openedLinks = opened;
-        window.open = (url?: string | URL) => {
-          opened.push(String(url ?? ""));
-          return null;
-        };
-      });
-      const holder = new Holder();
-      before(holder);
-      await holder.install(page);
-      await openApp(page, services.appUrl);
       try {
-        await scenario(page, holder);
+        const context = await browser.newContext({
+          viewport: { width: 1512, height: 945 },
+          colorScheme: "dark",
+        });
+        await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+          origin: new URL(services.appUrl).origin,
+        });
+        const page = await context.newPage();
+        await page.addInitScript(() => {
+          const opened: Array<string> = [];
+          (window as unknown as { openedLinks: Array<string> }).openedLinks = opened;
+          window.open = (url?: string | URL) => {
+            opened.push(String(url ?? ""));
+            return null;
+          };
+        });
+        const holder = new Holder();
+        before(holder);
+        await holder.install(page);
+        try {
+          await openApp(page, services.appUrl);
+          await scenario(page, holder);
+        } finally {
+          await context.close();
+        }
       } finally {
-        await context.close();
         await services.stop();
       }
     };
