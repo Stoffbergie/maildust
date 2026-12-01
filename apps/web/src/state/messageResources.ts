@@ -71,16 +71,18 @@ class SizedCache<Value> {
     return entry.value;
   }
 
+  /** Holds an entry, unless it is larger than the whole limit on its own. */
   set(key: string, value: Value, size: number) {
     const existing = this.entries.get(key);
     if (existing !== undefined) {
       this.total -= existing.size;
       this.entries.delete(key);
     }
+    if (size > this.limit) return;
     this.entries.set(key, { value, size });
     this.total += size;
     for (const [oldest, entry] of this.entries) {
-      if (this.total <= this.limit || oldest === key) break;
+      if (this.total <= this.limit) break;
       this.entries.delete(oldest);
       this.total -= entry.size;
     }
@@ -91,6 +93,7 @@ const sheets = new SizedCache<Sheet>(MAX_SHEET_CHARACTERS);
 const fonts = new SizedCache<ArrayBuffer>(MAX_FONT_BYTES);
 const plans = new SizedCache<Plan>(MAX_PLANS);
 const fetching = new Map<string, Promise<void>>();
+const preparing = new Map<string, Promise<void>>();
 
 /** Names one body by its length and contents, so the same body is planned once. */
 export function bodyFingerprint(html: string): string {
@@ -156,6 +159,23 @@ function readCss(css: string): Sheet {
   return { text: rules.join("\n"), fonts: declared, imports };
 }
 
+/** Everything a kept sheet holds, in characters: its rules, its imports and its fonts. */
+function retainedSize(sheet: Sheet): number {
+  const imports = sheet.imports.reduce((total, url) => total + url.length, 0);
+  const declared = sheet.fonts.reduce(
+    (total, spec) =>
+      total +
+      spec.family.length +
+      spec.url.length +
+      spec.weight.length +
+      spec.style.length +
+      spec.stretch.length +
+      spec.unicodeRange.length,
+    0,
+  );
+  return sheet.text.length + imports + declared + 1;
+}
+
 function answered(response: Response, type: string): boolean {
   return response.status === 200 && (response.headers.get("content-type") ?? "").startsWith(type);
 }
@@ -175,7 +195,7 @@ function fetchSheet(url: string): Promise<void> {
     .then((css) => {
       if (css === null) return;
       const sheet = readCss(css);
-      sheets.set(url, sheet, sheet.text.length + 1);
+      sheets.set(url, sheet, retainedSize(sheet));
     })
     .catch(() => undefined)
     .finally(() => fetching.delete(key));
@@ -277,6 +297,8 @@ function withinWait(work: Promise<unknown>): Promise<void> {
  */
 export function prepareResources(html: string, document: Document): Promise<void> {
   const fingerprint = bodyFingerprint(html);
+  const inFlight = preparing.get(fingerprint);
+  if (inFlight !== undefined) return inFlight;
   const work = (async () => {
     const linked = linkedSheets(document);
     await Promise.all(linked.map(fetchSheet));
@@ -290,60 +312,78 @@ export function prepareResources(html: string, document: Document): Promise<void
     plans.set(fingerprint, { sheets: linked, fonts: used }, 1);
     await Promise.all(used.map((spec) => fetchFont(spec.url)));
   })();
-  return withinWait(work);
+  const prepared = withinWait(work).finally(() => preparing.delete(fingerprint));
+  preparing.set(fingerprint, prepared);
+  return prepared;
 }
 
+/** Keeps a style element's text from ending the element early. */
 function escapeStyle(css: string): string {
   return css.replace(/<\/style/gi, "<\\/style");
 }
 
-function decodeAttribute(value: string): string {
-  return value.replaceAll("&amp;", "&").replaceAll("&quot;", '"').replaceAll("&#39;", "'");
+function isStyleSheetLink(link: Element): boolean {
+  return (link.getAttribute("rel") ?? "").toLowerCase().split(/\s+/).includes("stylesheet");
 }
 
-/** A `<link>` tag's style sheet address, when it is one. */
-function linkedSheetOf(tag: string): string | null {
-  const rel = /\brel\s*=\s*"([^"]*)"/i.exec(tag)?.[1] ?? "";
-  if (!rel.toLowerCase().split(/\s+/).includes("stylesheet")) return null;
-  const href = /\bhref\s*=\s*"([^"]*)"/i.exec(tag)?.[1];
-  return href === undefined ? null : decodeAttribute(href);
-}
-
-function inlinedSheet(url: string): string | null {
+/** A held sheet with the sheets it imports, as one text; null when it is not held now. */
+function heldSheetText(url: string): string | null {
   const parts = sheetWithImports(url);
   if (parts === null) return null;
   return escapeStyle(parts.map((part) => part.text).join("\n"));
 }
 
+/** A message's own CSS with held imports written in, and remote imports and fonts taken out. */
+function localCss(css: string): string {
+  return css
+    .replace(FONT_FACE, (face) => (/url\(\s*["']?data:/i.test(face) ? face : ""))
+    .replace(IMPORT, (_statement, url: string) => heldSheetText(url) ?? "");
+}
+
 /**
- * A prepared message's HTML with every style sheet it links to written into it and its fonts
- * taken out, and the fonts to give its frame as bytes. A font that is not kept is left out, so
- * text is never drawn invisible while one loads and never changes once shown. `null` for a
- * message that was never prepared.
+ * A message's HTML as its frame is given it: every style sheet it links to or imports that is
+ * held now is written in, keeping the link's media condition, and every other link, import and
+ * font from the web is taken out, so nothing that changes the layout is fetched once the message
+ * is shown. The fonts its text uses that are held come with it, to give the frame as bytes. A
+ * message written without a sheet stays without it for that showing.
  */
-export function withLocalResources(
-  html: string,
-): { readonly html: string; readonly fonts: ReadonlyArray<ReadyFont> } | null {
+export function framedHtml(html: string): {
+  readonly html: string;
+  readonly fonts: ReadonlyArray<ReadyFont>;
+} {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const content = template.content;
+  for (const style of content.querySelectorAll("style")) {
+    style.textContent = localCss(style.textContent ?? "");
+  }
+  for (const link of content.querySelectorAll("link")) {
+    const href = link.getAttribute("href") ?? "";
+    const held = isStyleSheetLink(link) ? heldSheetText(href) : null;
+    if (held === null) {
+      link.remove();
+      continue;
+    }
+    const style = document.createElement("style");
+    const media = link.getAttribute("media");
+    if (media !== null) style.setAttribute("media", media);
+    style.textContent = held;
+    link.replaceWith(style);
+  }
   const plan = plans.get(bodyFingerprint(html));
-  if (plan === undefined) return null;
-  const withOwnStyle = html.replace(
-    /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi,
-    (_match, open: string, css: string, close: string) => {
-      const local = css
-        .replace(FONT_FACE, (face) => (/url\(\s*["']?data:/i.test(face) ? face : ""))
-        .replace(IMPORT, (statement, url: string) => inlinedSheet(url) ?? statement);
-      return `${open}${local}${close}`;
-    },
-  );
-  const withSheets = withOwnStyle.replace(/<link\b[^>]*>/gi, (tag) => {
-    const url = linkedSheetOf(tag);
-    if (url === null) return tag;
-    const inlined = inlinedSheet(url);
-    return inlined === null ? tag : `<style>${inlined}</style>`;
-  });
-  const ready = plan.fonts.flatMap((spec) => {
+  const ready = (plan?.fonts ?? []).flatMap((spec) => {
     const bytes = fonts.get(spec.url);
     return bytes === undefined ? [] : [{ spec, bytes }];
   });
-  return { html: withSheets, fonts: ready };
+  return { html: template.innerHTML, fonts: ready };
+}
+
+/**
+ * The preparation still under way for a body, which its frame waits for before it is written;
+ * null once the body has been prepared, or when nothing is preparing it.
+ */
+export function whenPrepared(html: string): Promise<void> | null {
+  const fingerprint = bodyFingerprint(html);
+  if (plans.get(fingerprint) !== undefined) return null;
+  return preparing.get(fingerprint) ?? null;
 }

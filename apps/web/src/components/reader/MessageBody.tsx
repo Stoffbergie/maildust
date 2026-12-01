@@ -5,14 +5,14 @@ import type { MessageBody as MessageBodyContent, ParcelTracking } from "@mailbri
 import { type MessageKind, type MessageLook, messageLook } from "@mailbridge/shared/messageLook";
 import type { MessageRefKey } from "~/state/scopes";
 import { CloudDownloadIcon, EllipsisIcon } from "lucide-react";
-import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as React from "react";
 
 import { htmlToText } from "~/lib/html";
 import { isWebLink, openWebLink } from "~/lib/links";
 import { cn } from "~/lib/utils";
 import { startMessageFromLink } from "~/state/compose";
-import { type ReadyFont, withLocalResources } from "~/state/messageResources";
+import { type ReadyFont, framedHtml, whenPrepared } from "~/state/messageResources";
 import { reservePictureSpace } from "~/state/pictureSizes";
 import { enlargeImage, setHoveredLink } from "~/state/messageView";
 
@@ -224,20 +224,14 @@ function whenParsed(document: Document): Promise<void> {
 }
 
 /**
- * A sender's fonts are used only if they arrive within a short block, so text never changes font
- * after it is shown: every `@font-face` rule says `font-display: optional`, and so does a font
- * service's style sheet.
+ * A font a message carries inside itself is used only if it is ready within a short block, so
+ * text never changes font after it is shown: every `@font-face` rule says `font-display:
+ * optional`. Fonts from the web are given to the frame as bytes or not at all.
  */
 function withOptionalFonts(html: string): string {
   return html
     .replace(/font-display\s*:\s*[a-z-]+\s*;?/gi, "")
-    .replace(/@font-face\s*\{/gi, "@font-face{font-display:optional;")
-    .replace(/https:\/\/fonts\.googleapis\.com\/css2?\?[^"')\s]*/gi, (address) => {
-      const separator = address.includes("&amp;") ? "&amp;" : "&";
-      const withoutDisplay = address.replace(/(?:&amp;|&)?display=[a-z]+/gi, "");
-      const joined = withoutDisplay.endsWith("?") ? "" : separator;
-      return `${withoutDisplay}${joined}display=optional`;
-    });
+    .replace(/@font-face\s*\{/gi, "@font-face{font-display:optional;");
 }
 
 /**
@@ -318,17 +312,33 @@ export function HtmlFrame({
   const [quotesShown, setQuotesShown] = useState(!foldQuotes);
   const quotesShownNow = useRef(quotesShown);
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const local = useMemo(() => withLocalResources(html), [html]);
-  const content = frameDocument(withOptionalFonts(local?.html ?? html), treatment, colorScheme);
+  const preparing = useMemo(() => whenPrepared(html), [html]);
+  const [preparedHtml, setPreparedHtml] = useState<string | null>(null);
+  const canWrite = preparing === null || preparedHtml === html;
+  const local = useMemo(() => (canWrite ? framedHtml(html) : null), [html, canWrite]);
+  const content =
+    local === null ? null : frameDocument(withOptionalFonts(local.html), treatment, colorScheme);
+
+  useEffect(() => {
+    if (preparing === null) return;
+    let isWaiting = true;
+    void preparing.then(() => {
+      if (isWaiting) setPreparedHtml(html);
+    });
+    return () => {
+      isWaiting = false;
+    };
+  }, [preparing, html]);
 
   useLayoutEffect(() => {
     const frameDocumentNode = frameRef.current?.contentDocument;
     if (frameDocumentNode === null || frameDocumentNode === undefined) return;
+    if (content === null || local === null) return settlement.begin();
     const settled = settlement.begin();
     frameDocumentNode.open();
     frameDocumentNode.write(content);
     frameDocumentNode.close();
-    giveFonts(frameDocumentNode, local?.fonts ?? []);
+    giveFonts(frameDocumentNode, local.fonts);
     const stopHidingFailures = hideFailedPictures(frameDocumentNode);
     const sheets = watchSheetArrivals(frameDocumentNode);
     const teardown = new AbortController();
