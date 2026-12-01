@@ -44,7 +44,9 @@ const requests = new Map<string, IconRequest>();
 const layouts = new Map<string, PictureLayout | null>();
 const queue: Array<IconRequest> = [];
 const queued = new Set<string>();
-const retries = new Map<string, number>();
+/** Icons with a retry waiting, and how many retries each has run. */
+const retryPending = new Set<string>();
+const retriesRun = new Map<string, number>();
 let loading = 0;
 let drawnScale = 0;
 /** Counts display scale changes, so a drawing made for an earlier scale is not shown. */
@@ -107,11 +109,17 @@ function enqueue(request: IconRequest) {
   queue.push(request);
 }
 
+/** One retry waits at a time; it counts when it runs, and the last one used clears the record. */
 function askAgainLater(request: IconRequest) {
-  const asked = retries.get(request.key) ?? 0;
-  if (asked >= MAX_RETRIES) return;
-  retries.set(request.key, asked + 1);
+  if (retryPending.has(request.key)) return;
+  if ((retriesRun.get(request.key) ?? 0) >= MAX_RETRIES) {
+    retriesRun.delete(request.key);
+    return;
+  }
+  retryPending.add(request.key);
   setTimeout(() => {
+    retryPending.delete(request.key);
+    retriesRun.set(request.key, (retriesRun.get(request.key) ?? 0) + 1);
     enqueue(request);
     pump();
   }, RETRY_DELAY_MILLIS);
@@ -128,6 +136,7 @@ function pump() {
       .catch(() => MONOGRAM)
       .then((drawing) => {
         if (drawing.askAgain) askAgainLater(request);
+        else retriesRun.delete(request.key);
         if (scaleWhenStarted === scaleChanges) settle(request.key, drawing.drawn);
       })
       .finally(() => {
@@ -148,7 +157,9 @@ function followDisplayScale() {
 function redrawAtNewScale() {
   scaleChanges += 1;
   followDisplayScale();
-  for (const request of requests.values()) enqueue(request);
+  for (const request of requests.values()) {
+    if (!retryPending.has(request.key)) enqueue(request);
+  }
   pump();
 }
 
