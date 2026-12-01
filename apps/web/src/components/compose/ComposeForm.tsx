@@ -110,6 +110,18 @@ function linkUnder(target: EventTarget): string | null {
   return target.closest("a[href]")?.getAttribute("href") ?? null;
 }
 
+function pastedFiles(clipboard: DataTransfer | null): ReadonlyArray<File> {
+  if (clipboard === null || clipboard.files.length === 0) return [];
+  const plainText = clipboard.getData("text/plain").trim();
+  const htmlText = clipboard
+    .getData("text/html")
+    .replace(/<[^>]*>/g, "")
+    .trim();
+  const isOnlyFiles = plainText === "" || htmlText === "";
+  if (!isOnlyFiles) return [];
+  return [...clipboard.files];
+}
+
 function quotedWords(kind: ComposeDraft["kind"], author: string, partial: boolean): string {
   if (kind === "forward") return "The forwarded message is included below";
   if (partial) return `The part of ${author}'s message you selected is included below`;
@@ -273,6 +285,13 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           "data-compose-editor": "",
         },
         transformPastedHTML: pasteInSurroundingStyle,
+        handlePaste: (_view, event) => {
+          const files = pastedFiles(event.clipboardData);
+          if (files.length === 0) return false;
+          event.preventDefault();
+          void addFilesToDraft(draft.id, files);
+          return true;
+        },
         handleKeyDown: (_view, event) => {
           if (isSendShortcut(event)) {
             event.preventDefault();
