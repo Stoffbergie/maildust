@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off -- Snooze times and deadlines are local calendar days and clock times in the owner's own time zone, which local Date arithmetic expresses directly.
 /**
  * A small tokenizer for times and dates written in words, shared by the snooze field and the
  * deadline finder. It walks the text once, character by character, with no regular expressions
@@ -5,7 +6,13 @@
  */
 
 export type TimeToken =
-  | { readonly kind: "word"; readonly text: string; readonly start: number }
+  | {
+      readonly kind: "word";
+      readonly text: string;
+      readonly start: number;
+      /** Whether it was written with a capital first letter. */
+      readonly capitalized: boolean;
+    }
   | { readonly kind: "number"; readonly value: number; readonly digits: number; readonly start: number }
   | { readonly kind: "mark"; readonly text: string; readonly start: number };
 
@@ -36,7 +43,7 @@ export function tokenizeTimeWords(text: string, maxTokens: number): ReadonlyArra
       while (index < text.length && isDigit(text.charAt(index))) index += 1;
       const digits = index - start;
       if (digits > MAX_NUMBER_DIGITS) {
-        tokens.push({ kind: "word", text: "", start });
+        tokens.push({ kind: "word", text: "", start, capitalized: false });
       } else {
         tokens.push({ kind: "number", value: Number(text.slice(start, index)), digits, start });
       }
@@ -45,8 +52,10 @@ export function tokenizeTimeWords(text: string, maxTokens: number): ReadonlyArra
     if (isLetter(character)) {
       const start = index;
       while (index < text.length && isLetter(text.charAt(index))) index += 1;
-      const word = index - start > MAX_WORD_LENGTH ? "" : text.slice(start, index).toLowerCase();
-      tokens.push({ kind: "word", text: word, start });
+      const original = text.slice(start, index);
+      const word = original.length > MAX_WORD_LENGTH ? "" : original.toLowerCase();
+      const capitalized = character !== character.toLowerCase();
+      tokens.push({ kind: "word", text: word, start, capitalized });
       continue;
     }
     if (MARKS.has(character)) tokens.push({ kind: "mark", text: character, start: index });

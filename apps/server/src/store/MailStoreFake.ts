@@ -18,6 +18,7 @@ import {
   type MessageSummary,
   type SearchField,
   type SearchFilters,
+  type ConversationId,
 } from "@mailbridge/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -70,7 +71,10 @@ const checkScope = Effect.fn("MailStoreFake.checkScope")(function* (
     if (!exists) return yield* new MailboxNotFoundError({ mailboxId: scope.mailboxId });
   }
   const hasAccountFilter =
-    scope._tag === "flagged" || scope._tag === "unread" || scope._tag === "place";
+    scope._tag === "flagged" ||
+    scope._tag === "unread" ||
+    scope._tag === "place" ||
+    scope._tag === "snoozed";
   if (hasAccountFilter && scope.accountId !== undefined) {
     yield* checkAccount(state, scope.accountId);
   }
@@ -101,6 +105,8 @@ function inScope(state: FakeMailState, scope: ListScope, message: FakeMessage): 
   switch (scope._tag) {
     case "unifiedInbox":
       return isInPlace(state, message, "inbox", undefined);
+    case "snoozed":
+      return isInPlace(state, message, "inbox", scope.accountId);
     case "place":
       return isInPlace(state, message, scope.role, scope.accountId);
     case "mailbox":
@@ -365,6 +371,52 @@ const make = Effect.gen(function* () {
         if (inScope(state, { _tag: "unread" }, message)) unread += 1;
       }
       return { flagged, unread };
+    }),
+    countInboxConversations: Effect.map(data.read, (state) => {
+      const conversations = new Set<string>();
+      for (const message of state.messages.values()) {
+        if (isInPlace(state, message, "inbox", undefined)) {
+          conversations.add(message.summary.conversationId);
+        }
+      }
+      return conversations.size;
+    }),
+    flaggedConversationIds: Effect.fn("MailStoreFake.flaggedConversationIds")(function* (scope) {
+      const state = yield* data.read;
+      yield* checkScope(state, scope);
+      const flagged = [...state.messages.values()].filter(
+        (message) => message.summary.isFlagged && inScope(state, scope, message),
+      );
+      return [...new Set(flagged.sort(newestFirst).map((message) => message.summary.conversationId))];
+    }),
+    conversationsByIds: Effect.fn("MailStoreFake.conversationsByIds")(
+      function* (scope, conversationIds) {
+        const state = yield* data.read;
+        yield* checkScope(state, scope);
+        const wanted = new Set(conversationIds);
+        const matching = [...state.messages.values()].filter(
+          (message) =>
+            wanted.has(message.summary.conversationId) && inScope(state, scope, message),
+        );
+        return toConversations(matching);
+      },
+    ),
+    conversationIdsForKeys: Effect.fn("MailStoreFake.conversationIdsForKeys")(function* (groups) {
+      const state = yield* data.read;
+      const byKey = new Map<string, Set<ConversationId>>();
+      for (const message of state.messages.values()) {
+        if (isImported(state, message)) continue;
+        const found = byKey.get(message.summary.key) ?? new Set<ConversationId>();
+        found.add(message.summary.conversationId);
+        byKey.set(message.summary.key, found);
+      }
+      return groups.map((keys) => {
+        for (const key of keys) {
+          const found = byKey.get(key);
+          if (found !== undefined) return [...found];
+        }
+        return [];
+      });
     }),
     countInboxUnread: Effect.map(data.read, (state) => {
       const conversations = new Set<string>();

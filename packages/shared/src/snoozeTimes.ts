@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off -- Snooze times and deadlines are local calendar days and clock times in the owner's own time zone, which local Date arithmetic expresses directly.
 import {
   type TimeToken,
   addDays,
@@ -310,13 +311,13 @@ export function parseSnoozeTime(input: string, now: Date): Date | null {
     let clock: ClockTime | null = null;
     let at = 0;
     while (at < tokens.length) {
-      const dayPart = day === null ? parseDay(tokens, at, now) : null;
+      const dayPart: Parsed<DayPart> | null = day === null ? parseDay(tokens, at, now) : null;
       if (dayPart !== null) {
         day = dayPart.value;
         at = dayPart.next;
         continue;
       }
-      const clockPart = clock === null ? parseClock(tokens, at) : null;
+      const clockPart: Parsed<ClockTime> | null = clock === null ? parseClock(tokens, at) : null;
       if (clockPart !== null) {
         clock = clockPart.value;
         at = clockPart.next;

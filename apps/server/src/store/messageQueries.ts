@@ -46,6 +46,9 @@ const DATE_WALK_INDEX = "messages_deleted_date_received_index";
 const MAILBOX_DATE_WALK_INDEX = "messages_mailbox_date_received_index";
 const HIDDEN_FROM_FLAGGED_AND_UNREAD = new Set<MailboxRole>(["trash", "junk", "sent", "drafts"]);
 
+/** The counts the store itself knows; the inbox and snooze counts are added above it. */
+export type StoreScopeCounts = Pick<ScopeCounts, "flagged" | "unread">;
+
 export interface PageRequest {
   readonly after: { readonly receivedAt: number; readonly rowId: number } | null;
   readonly limit: number;
@@ -144,6 +147,8 @@ function scopePlan(catalog: MailboxCatalog, scope: ListScope | undefined): Plan 
   switch (scope._tag) {
     case "unifiedInbox":
       return placePlan(catalog, "inbox", undefined);
+    case "snoozed":
+      return placePlan(catalog, "inbox", scope.accountId);
     case "place":
       return placePlan(catalog, scope.role, scope.accountId);
     case "mailbox": {
@@ -290,7 +295,7 @@ function toPage(
 }
 
 /** The Flagged and Unread lists' sizes, counted with the same filters those lists use. */
-export function scopeCounts(store: OpenMailStore, catalog: MailboxCatalog): ScopeCounts {
+export function scopeCounts(store: OpenMailStore, catalog: MailboxCatalog): StoreScopeCounts {
   const eligible = idList(eligibleForFlaggedAndUnread(catalog, undefined));
   if (eligible === "") return { flagged: 0, unread: 0 };
   const flagged = store
@@ -766,4 +771,76 @@ export function rowsByGlobalId(store: OpenMailStore, globalId: number): Readonly
       `SELECT ${SUMMARY_COLUMNS} FROM messages m INDEXED BY messages_global_message_id_mailbox_index ${SUMMARY_JOINS} WHERE m.global_message_id = ? AND m.deleted = 0`,
     )
     .all(globalId);
+}
+
+const MAX_FLAGGED_CONVERSATIONS = 200;
+
+/** Conversations of the scope with a flagged message there, newest flagged message first. */
+export function flaggedConversationIds(
+  store: OpenMailStore,
+  catalog: MailboxCatalog,
+  scope: ListScope,
+): ReadonlyArray<number> {
+  const where = joinFilters([
+    { sql: "m.flagged = 1 AND m.deleted = 0", params: [] },
+    ...scopePlan(catalog, scope).filters,
+  ]);
+  const sql = `SELECT m.conversation_id AS conversationId, max(m.date_received) AS newest
+    FROM messages m INDEXED BY messages_flagged_index
+    WHERE ${where.sql}
+    GROUP BY m.conversation_id
+    ORDER BY newest DESC
+    LIMIT ${MAX_FLAGGED_CONVERSATIONS}`;
+  return store
+    .statement(sql)
+    .all(...where.params)
+    .map((row) => numberColumn(row, "conversationId"));
+}
+
+/** These conversations as rows of the scope, each over its messages there; empty ones are left out. */
+export function conversationsByIds(
+  store: OpenMailStore,
+  catalog: MailboxCatalog,
+  scope: ListScope,
+  conversationIds: ReadonlyArray<number>,
+): ReadonlyArray<ConversationSummary> {
+  const plan = scopePlan(catalog, scope);
+  const selection: MemberSelection = { filters: plan.filters, matches: () => true };
+  const conversations: Array<ConversationSummary> = [];
+  for (const conversationId of new Set(conversationIds)) {
+    const memberRows = membersOf(store, selection, conversationId);
+    const newest = memberRows[0];
+    if (newest === undefined) continue;
+    const latestRow = rowById(store, numberColumn(newest, "rowId"));
+    if (latestRow === undefined) continue;
+    conversations.push(toConversation(latestRow, memberRows, catalog));
+  }
+  return conversations;
+}
+
+/** How many conversations the unified inbox holds, each counted once. */
+export function inboxConversationCount(store: OpenMailStore, catalog: MailboxCatalog): number {
+  const inboxes = catalog.mailboxes.filter(
+    (mailbox) => mailbox.visible && mailbox.role === "inbox",
+  );
+  const storage = idList(inboxes.filter((mailbox) => mailbox.sourceRowId === null));
+  const labels = idList(inboxes.filter((mailbox) => mailbox.sourceRowId !== null));
+  const sources: Array<string> = [];
+  if (storage !== "") {
+    sources.push(
+      `SELECT conversation_id AS conversation FROM messages INDEXED BY ${MAILBOX_DATE_WALK_INDEX}
+       WHERE deleted = 0 AND mailbox IN (${storage})`,
+    );
+  }
+  if (labels !== "") {
+    sources.push(
+      `SELECT m.conversation_id AS conversation FROM labels l JOIN messages m ON m.ROWID = l.message_id
+       WHERE l.mailbox_id IN (${labels}) AND m.deleted = 0`,
+    );
+  }
+  if (sources.length === 0) return 0;
+  const row = store
+    .statement(`SELECT count(DISTINCT conversation) AS n FROM (${sources.join(" UNION ALL ")})`)
+    .get();
+  return row === undefined ? 0 : numberColumn(row, "n");
 }
