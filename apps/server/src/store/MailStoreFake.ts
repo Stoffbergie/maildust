@@ -122,6 +122,13 @@ function inScope(state: FakeMailState, scope: ListScope, message: FakeMessage): 
   }
 }
 
+/** Whether a list shows a trash: a trash place, or one trash mailbox. */
+function isTrashScope(state: FakeMailState, scope: ListScope): boolean {
+  if (scope._tag === "place") return scope.role === "trash";
+  if (scope._tag !== "mailbox") return false;
+  return state.mailboxes.find((mailbox) => mailbox.id === scope.mailboxId)?.role === "trash";
+}
+
 function matchesQuery(message: FakeMessage, query: string, fields: ReadonlyArray<SearchField>) {
   const needle = query.toLowerCase();
   return fields.some((field) => {
@@ -328,7 +335,9 @@ const make = Effect.gen(function* () {
       const matching = [...state.messages.values()].filter(
         (message) =>
           !isImported(state, message) &&
-          (scope === undefined || inScope(state, scope, message)) &&
+          (scope === undefined
+            ? mailboxRole(state, message) !== "trash"
+            : inScope(state, scope, message)) &&
           matchesQuery(message, input.query, fields) &&
           matchesFilters(message, input.filters),
       );
@@ -336,9 +345,12 @@ const make = Effect.gen(function* () {
     }),
     getConversation: Effect.fn("MailStoreFake.getConversation")(function* (input) {
       const state = yield* data.read;
+      const fromTrash = input.scope !== undefined && isTrashScope(state, input.scope);
       const messages: Array<MessageSummary> = [];
       for (const message of state.messages.values()) {
-        if (message.summary.conversationId === input.conversationId) messages.push(message.summary);
+        if (message.summary.conversationId !== input.conversationId) continue;
+        if (!fromTrash && mailboxRole(state, message) === "trash") continue;
+        messages.push(message.summary);
       }
       messages.sort((left, right) => (left.receivedAt < right.receivedAt ? -1 : 1));
       return { conversationId: input.conversationId, messages };

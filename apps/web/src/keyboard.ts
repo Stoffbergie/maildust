@@ -30,13 +30,16 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
-function overlayOpen(): boolean {
+function panelOpen(): boolean {
   return (
     appAtomRegistry.get(paletteAtom).open ||
     appAtomRegistry.get(shortcutsOpenAtom) ||
-    appAtomRegistry.get(openDraftIdAtom) !== null ||
     document.querySelector("[role=menu]") !== null
   );
+}
+
+function overlayOpen(): boolean {
+  return panelOpen() || appAtomRegistry.get(openDraftIdAtom) !== null;
 }
 
 function revealFocusedRow() {
@@ -184,7 +187,7 @@ function handleTypeToReply(event: KeyboardEvent): boolean {
 }
 
 function handleTypeAhead(event: KeyboardEvent): boolean {
-  if (!isTypingAhead()) return false;
+  if (!isTypingAhead() || panelOpen()) return false;
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
   if (event.key === "Backspace") {
     event.preventDefault();

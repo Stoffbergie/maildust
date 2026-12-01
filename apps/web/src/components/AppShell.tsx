@@ -6,6 +6,7 @@ import { toastManager } from "~/lib/toasts";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { setToastDismisser } from "~/state/compose";
 import { startComposingFromMac } from "~/state/composeFromMac";
+import { startWarming } from "~/state/warming";
 import { startDraftPersistence } from "~/state/draftPersistence";
 import { listStateFamily } from "~/state/lists";
 import { engineStatusAtom, mailChangesAtom } from "~/state/mail";
@@ -32,6 +33,7 @@ function useAppServices() {
   useEffect(() => startKeepingConversationOpen(), []);
   useEffect(() => startComposingFromMac(), []);
   useEffect(() => startFollowingMessageLinks(), []);
+  useEffect(() => startWarming(), []);
   useEffect(() => {
     setToastDismisser((id) => toastManager.close(id));
     void startDraftPersistence();

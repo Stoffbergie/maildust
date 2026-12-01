@@ -20,6 +20,7 @@
     "htmlparser2": "catalog:",
     "mailparser": "catalog:",
     "nodemailer": "catalog:",
+    "parse5": "catalog:",
     "sanitize-html": "catalog:",
     "tldts": "catalog:"
   },

@@ -18,7 +18,7 @@ import {
   type PixelSize,
 } from "./iconImage.ts";
 import { readMarkup } from "./markup.ts";
-import type { IconAnswer } from "./SenderIcons.ts";
+import { lessCertain, type IconAnswer, type LookupOutcome } from "./SenderIcons.ts";
 
 const FETCH_TIMEOUT = "4 seconds";
 const DNS_TIMEOUT = "3 seconds";
@@ -52,20 +52,25 @@ const DNS_NOTHING_CODES = new Set(["ENODATA", "ENOTFOUND"]);
 const MAX_CAUSE_DEPTH = 8;
 
 /**
- * What looking somewhere found, and whether it was answered at all. Unanswered means a timeout,
- * a failed connection or a server asking to be tried later: the place may well have something.
+ * What looking somewhere found, and how the place answered. Unanswered means a timeout, a failed
+ * connection or a server asking to be tried later; refused means it would not talk to us. Either
+ * way the place may well have something.
  */
 interface Looked<A> {
   readonly value: Option.Option<A>;
-  readonly answered: boolean;
+  readonly outcome: LookupOutcome;
 }
 
 function answered<A>(value: Option.Option<A>): Looked<A> {
-  return { value, answered: true };
+  return { value, outcome: "settled" };
 }
 
 function unanswered<A>(): Looked<A> {
-  return { value: Option.none<A>(), answered: false };
+  return { value: Option.none<A>(), outcome: "unanswered" };
+}
+
+function refused<A>(): Looked<A> {
+  return { value: Option.none<A>(), outcome: "refused" };
 }
 
 /** The `code` of an error or of any error it was caused by, such as `ENOTFOUND`. */
@@ -96,6 +101,9 @@ function failureMeansNothing(error: unknown): boolean {
   return error === tooLarge;
 }
 
+/** Statuses with which a server refuses to talk to us, rather than says it has nothing. */
+const REFUSED_STATUSES = new Set([401, 403, 451]);
+
 function asksToComeBack(status: number): boolean {
   return status === RETRY_LATER_STATUS || status >= FIRST_SERVER_ERROR_STATUS;
 }
@@ -111,10 +119,46 @@ function concatenate(chunks: ReadonlyArray<Uint8Array>): Uint8Array {
   return bytes;
 }
 
-function getRequest(url: string) {
-  return HttpClientRequest.get(url).pipe(
+type RequestPurpose = "page" | "image" | "manifest";
+
+/**
+ * The headers Safari sends for each kind of request, in its order, apart from asking for the body
+ * uncompressed. Some sites refuse a request that lacks them, depending on the client's TLS.
+ */
+const BROWSER_HEADERS: Record<RequestPurpose, ReadonlyArray<readonly [string, string]>> = {
+  page: [
+    ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+    ["sec-fetch-site", "none"],
+    ["sec-fetch-dest", "document"],
+    ["accept-language", "en-GB,en;q=0.9"],
+    ["sec-fetch-mode", "navigate"],
+  ],
+  image: [
+    [
+      "accept",
+      "image/webp,image/avif,image/jxl,image/heic,image/heic-sequence,video/*;q=0.8,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
+    ],
+    ["sec-fetch-site", "cross-site"],
+    ["sec-fetch-dest", "image"],
+    ["accept-language", "en-GB,en;q=0.9"],
+    ["sec-fetch-mode", "no-cors"],
+  ],
+  manifest: [
+    ["accept", "*/*"],
+    ["sec-fetch-site", "same-origin"],
+    ["sec-fetch-dest", "manifest"],
+    ["accept-language", "en-GB,en;q=0.9"],
+    ["sec-fetch-mode", "cors"],
+  ],
+};
+
+function getRequest(url: string, purpose: RequestPurpose) {
+  let request = HttpClientRequest.get(url);
+  for (const [name, value] of BROWSER_HEADERS[purpose]) {
+    request = HttpClientRequest.setHeader(request, name, value);
+  }
+  return request.pipe(
     HttpClientRequest.setHeader("user-agent", BROWSER_USER_AGENT),
-    HttpClientRequest.setHeader("accept", "image/*,text/html;q=0.9,*/*;q=0.5"),
     HttpClientRequest.setHeader("accept-encoding", "identity"),
   );
 }
@@ -128,11 +172,13 @@ const fetchLooked = Effect.fn("SenderIcons.fetchLooked")(function* (
   client: PublicHttpClient,
   url: string,
   maxBytes: number,
+  purpose: RequestPurpose = "image",
 ) {
-  const request = getRequest(url);
+  const request = getRequest(url, purpose);
   return yield* Effect.gen(function* () {
     const response = yield* client.execute(request);
     if (asksToComeBack(response.status)) return unanswered<Fetched>();
+    if (REFUSED_STATUSES.has(response.status)) return refused<Fetched>();
     if (response.status !== 200) return answered(Option.none<Fetched>());
     const declared = Number(response.headers["content-length"] ?? "0");
     if (declared > maxBytes) return answered(Option.none<Fetched>());
@@ -215,7 +261,7 @@ const fetchFound = Effect.fn("SenderIcons.fetchFound")(function* (
 ) {
   const fetched = yield* fetchLooked(client, url, MAX_IMAGE_BYTES);
   const found = Option.flatMap(fetched.value, (entry) => acceptImage(entry.bytes));
-  return { value: found, answered: fetched.answered } satisfies Looked<FoundImage>;
+  return { value: found, outcome: fetched.outcome } satisfies Looked<FoundImage>;
 });
 
 const fetchImage = Effect.fn("SenderIcons.fetchImage")(function* (
@@ -224,7 +270,7 @@ const fetchImage = Effect.fn("SenderIcons.fetchImage")(function* (
 ) {
   const found = yield* fetchFound(client, url);
   const image = Option.map(found.value, (entry) => entry.image);
-  return { value: image, answered: found.answered } satisfies Looked<IconImage>;
+  return { value: image, outcome: found.outcome } satisfies Looked<IconImage>;
 });
 
 /** The picture the person chose on Gravatar, or nothing: `d=404` turns the default art off. */
@@ -237,7 +283,7 @@ export const gravatarIcon = Effect.fn("SenderIcons.gravatar")(function* (
     client,
     `https://gravatar.com/avatar/${hash}?s=${GRAVATAR_PIXELS}&d=404`,
   );
-  return { image: looked.value, settled: looked.answered } satisfies IconAnswer;
+  return { image: looked.value, outcome: looked.outcome } satisfies IconAnswer;
 });
 
 interface DnsFailure {
@@ -278,12 +324,12 @@ export const bimiIcon = Effect.fn("SenderIcons.bimi")(function* (
   organisation: string,
 ) {
   const records = yield* readTxt(`default._bimi.${organisation}`);
-  if (!records.answered) return unanswered<IconImage>();
+  if (records.outcome !== "settled") return unanswered<IconImage>();
   const location = bimiLogoUrl(Option.getOrElse(records.value, () => []));
   if (location === null) return answered(Option.none<IconImage>());
   const image = yield* fetchImage(client, location);
   const logo = Option.filter(image.value, (found) => found.contentType === "image/svg+xml");
-  return { value: logo, answered: image.answered } satisfies Looked<IconImage>;
+  return { value: logo, outcome: image.outcome } satisfies Looked<IconImage>;
 });
 
 interface SiteCandidate {
@@ -490,12 +536,26 @@ interface HomePage {
   readonly url: string;
 }
 
-type PageOutcome = "unanswered" | "nothing" | "partial" | "whole";
+type PageOutcome = "unanswered" | "refused" | "nothing" | "partial" | "whole";
+
+/** A page missing for certain or read whole is settled; one cut short did not answer in full. */
+function lookupOutcomeOf(page: PageOutcome): LookupOutcome {
+  switch (page) {
+    case "nothing":
+    case "whole":
+      return "settled";
+    case "refused":
+      return "refused";
+    case "unanswered":
+    case "partial":
+      return "unanswered";
+  }
+}
 
 /** A home page, if one was read, and whether it was read in full or found to be missing. */
 interface PageRead {
   readonly page: Option.Option<HomePage>;
-  readonly answered: boolean;
+  readonly outcome: LookupOutcome;
 }
 
 /**
@@ -508,7 +568,7 @@ const readPage = Effect.fn("SenderIcons.readPage")(function* (
   url: string,
   maxBytes: number,
 ) {
-  const request = getRequest(url);
+  const request = getRequest(url, "page");
   const decoder = new TextDecoder();
   const pieces: Array<string> = [];
   const state: { url: string | null; outcome: PageOutcome } = { url: null, outcome: "unanswered" };
@@ -522,6 +582,10 @@ const readPage = Effect.fn("SenderIcons.readPage")(function* (
   yield* Effect.gen(function* () {
     const response = yield* client.execute(request);
     if (asksToComeBack(response.status)) return;
+    if (REFUSED_STATUSES.has(response.status)) {
+      state.outcome = "refused";
+      return;
+    }
     if (response.status !== 200) {
       state.outcome = "nothing";
       return;
@@ -539,14 +603,14 @@ const readPage = Effect.fn("SenderIcons.readPage")(function* (
     }),
   );
   if (state.url === null) {
-    return { page: Option.none(), answered: state.outcome === "nothing" } satisfies PageRead;
+    return { page: Option.none(), outcome: lookupOutcomeOf(state.outcome) } satisfies PageRead;
   }
   pieces.push(decoder.decode());
   const page: HomePage = {
     declarations: siteDeclarations(pieces.join(""), state.url),
     url: state.url,
   };
-  return { page: Option.some(page), answered: state.outcome === "whole" } satisfies PageRead;
+  return { page: Option.some(page), outcome: lookupOutcomeOf(state.outcome) } satisfies PageRead;
 });
 
 /** The organisation's home page, or its www one when that is missing or does not answer. */
@@ -554,14 +618,13 @@ const homePage = Effect.fn("SenderIcons.homePage")(function* (
   client: PublicHttpClient,
   organisation: string,
 ) {
-  let allAnswered = true;
+  let outcome: LookupOutcome = "settled";
   for (const url of [`https://${organisation}/`, `https://www.${organisation}/`]) {
     const read = yield* readPage(client, url, MAX_PAGE_BYTES);
-    allAnswered = allAnswered && read.answered;
-    if (Option.isSome(read.page))
-      return { page: read.page, answered: allAnswered } satisfies PageRead;
+    outcome = lessCertain(outcome, read.outcome);
+    if (Option.isSome(read.page)) return { page: read.page, outcome } satisfies PageRead;
   }
-  return { page: Option.none(), answered: allAnswered } satisfies PageRead;
+  return { page: Option.none(), outcome } satisfies PageRead;
 });
 
 /** The sharpest of the images found: SVG first, then the one with the most pixels. */
@@ -584,24 +647,24 @@ function isSharp(found: Option.Option<FoundImage>): boolean {
  */
 class SearchProgress {
   best = Option.none<FoundImage>();
-  allAnswered = true;
+  outcome: LookupOutcome = "settled";
 
   /** Keeps the image if it is the sharpest yet, and says whether that is sharp enough to stop. */
   consider(found: Looked<FoundImage>): boolean {
-    if (!found.answered) this.allAnswered = false;
+    this.note(found.outcome);
     this.best = sharpest([this.best, found.value]);
     return isSharp(this.best);
   }
 
-  noteUnanswered() {
-    this.allAnswered = false;
+  note(outcome: LookupOutcome) {
+    this.outcome = lessCertain(this.outcome, outcome);
   }
 
-  /** Settled when a sharp picture was found or nothing went unanswered. */
+  /** Settled when a sharp picture was found, otherwise as the least certain source answered. */
   answer(): IconAnswer {
     return {
       image: Option.map(this.best, (found) => found.image),
-      settled: isSharp(this.best) || this.allAnswered,
+      outcome: isSharp(this.best) ? "settled" : this.outcome,
     };
   }
 }
@@ -624,8 +687,8 @@ const tryManifest = Effect.fn("SenderIcons.tryManifest")(function* (
   progress: SearchProgress,
 ) {
   if (manifestUrl === null) return false;
-  const manifest = yield* fetchLooked(client, manifestUrl, MAX_MANIFEST_BYTES);
-  if (!manifest.answered) progress.noteUnanswered();
+  const manifest = yield* fetchLooked(client, manifestUrl, MAX_MANIFEST_BYTES, "manifest");
+  progress.note(manifest.outcome);
   if (Option.isNone(manifest.value)) return false;
   const text = new TextDecoder().decode(manifest.value.value.bytes);
   return yield* tryEach(client, manifestIcons(text, manifest.value.value.url), progress);
@@ -640,7 +703,7 @@ const tryPageImage = Effect.fn("SenderIcons.tryPageImage")(function* (
   const found = yield* fetchFound(client, pageImage);
   return progress.consider({
     value: Option.filter(found.value, isSquare),
-    answered: found.answered,
+    outcome: found.outcome,
   });
 });
 
@@ -650,7 +713,7 @@ const searchWebsite = Effect.fn("SenderIcons.searchWebsite")(function* (
   progress: SearchProgress,
 ) {
   const home = yield* homePage(client, organisation);
-  if (!home.answered) progress.noteUnanswered();
+  progress.note(home.outcome);
   const pageUrl = Option.match(home.page, {
     onNone: () => `https://${organisation}/`,
     onSome: (found) => found.url,
@@ -683,6 +746,6 @@ export const websiteIcon = Effect.fn("SenderIcons.website")(function* (
   const finished = yield* searchWebsite(client, organisation, progress).pipe(
     Effect.timeoutOption(SITE_SEARCH_BUDGET),
   );
-  if (Option.isNone(finished)) progress.noteUnanswered();
+  if (Option.isNone(finished)) progress.note("unanswered");
   return progress.answer();
 });

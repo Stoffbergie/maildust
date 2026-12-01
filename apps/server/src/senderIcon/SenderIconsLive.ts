@@ -22,19 +22,24 @@ import { senderDomainOf } from "./senderDomain.ts";
 import * as SenderIcons from "./SenderIcons.ts";
 
 const NOTHING_EXTENSION = "none";
+const REFUSED_EXTENSION = "refused";
 /** Named for the rules that chose the icons in it, so answers chosen by older rules are not used. */
 const CACHE_FOLDER = "sender-icons-v2";
+/** The folder the previous rules kept their pictures in, read only to rescue a picture. */
+const PREVIOUS_CACHE_FOLDER = "sender-icons";
 const FOUND_FRESH_MILLIS = 30 * 24 * 60 * 60 * 1000;
 const NOTHING_FRESH_MILLIS = 7 * 24 * 60 * 60 * 1000;
+/** A site that refused us is asked again after a day, not every session nor every week. */
+const REFUSED_FRESH_MILLIS = 24 * 60 * 60 * 1000;
 const CONTACTS_FRESH_MILLIS = 10 * 60 * 1000;
 const LOOKUP_TIMEOUT = "12 seconds";
 const MAX_CONCURRENT_LOOKUPS = 6;
 const MAX_ICON_REDIRECTS = 5;
 const MEMORY_CAPACITY = 5_000;
 const MEMORY_LIFETIME = "1 hour";
-/** How long an unsettled answer is kept before the sender is looked up again. */
-const UNSETTLED_LIFETIME = "2 minutes";
-const UNSETTLED_NOTHING: SenderIcons.IconAnswer = { image: Option.none(), settled: false };
+/** How long an unanswered lookup is kept before the sender is looked up again. */
+const UNANSWERED_LIFETIME = "2 minutes";
+const UNANSWERED_NOTHING: SenderIcons.IconAnswer = { image: Option.none(), outcome: "unanswered" };
 
 interface CachedFile {
   readonly name: string;
@@ -51,13 +56,19 @@ function domainKey(organisation: string): string {
   return `domain-${organisation}`;
 }
 
-/** A picture, or nothing from a lookup in which every source answered, can be remembered. */
+/** A picture, a settled nothing or a refusal can be remembered; an unanswered lookup cannot. */
 function isWorthKeeping(answer: SenderIcons.IconAnswer): boolean {
-  return Option.isSome(answer.image) || answer.settled;
+  return Option.isSome(answer.image) || answer.outcome !== "unanswered";
 }
 
 function lifetimeOf(exit: Exit.Exit<SenderIcons.IconAnswer>): Duration.Input {
-  return Exit.isSuccess(exit) && isWorthKeeping(exit.value) ? MEMORY_LIFETIME : UNSETTLED_LIFETIME;
+  return Exit.isSuccess(exit) && isWorthKeeping(exit.value) ? MEMORY_LIFETIME : UNANSWERED_LIFETIME;
+}
+
+function freshMillisFor(extension: string): number {
+  if (extension === NOTHING_EXTENSION) return NOTHING_FRESH_MILLIS;
+  if (extension === REFUSED_EXTENSION) return REFUSED_FRESH_MILLIS;
+  return FOUND_FRESH_MILLIS;
 }
 
 function splitName(name: string): { readonly key: string; readonly extension: string } | null {
@@ -90,6 +101,33 @@ const make = Effect.gen(function* () {
     onDisk.set(parts.key, { name, modifiedMillis: modified.value.getTime() });
   }
 
+  const previousDirectory = `${home}/Library/Application Support/Mailbridge/${PREVIOUS_CACHE_FOLDER}`;
+  const previousPictures = new Map<string, string>();
+  const previousNames = yield* fileSystem
+    .readDirectory(previousDirectory)
+    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  for (const name of previousNames) {
+    const parts = splitName(name);
+    if (parts === null || contentTypeOfExtension(parts.extension) === null) continue;
+    previousPictures.set(parts.key, name);
+  }
+
+  /**
+   * The picture the previous rules kept for a key, when it still passes today's checks. Each key
+   * is tried once; whatever happens, the previous folder is left as it was.
+   */
+  const previousPicture = Effect.fn("SenderIconsLive.previousPicture")(function* (key: string) {
+    const name = previousPictures.get(key);
+    if (name === undefined) return Option.none<IconImage>();
+    previousPictures.delete(key);
+    const contentType = contentTypeOfExtension(splitName(name)?.extension ?? "");
+    const bytes = yield* fileSystem.readFile(`${previousDirectory}/${name}`).pipe(Effect.option);
+    if (Option.isNone(bytes)) return Option.none<IconImage>();
+    const checked = checkedImage(bytes.value);
+    if (checked === null || checked.contentType !== contentType) return Option.none<IconImage>();
+    return Option.some(checked);
+  });
+
   let photoIndex: PhotoIndex = new Map();
   let photoIndexReadAt = Number.NEGATIVE_INFINITY;
 
@@ -113,36 +151,40 @@ const make = Effect.gen(function* () {
    */
   const readCached = Effect.fn("SenderIconsLive.readCached")(function* (key: string) {
     const cached = onDisk.get(key);
-    if (cached === undefined) return Option.none<Option.Option<IconImage>>();
+    if (cached === undefined) return Option.none<SenderIcons.IconAnswer>();
     const parts = splitName(cached.name);
     const now = yield* Clock.currentTimeMillis;
-    const isNothing = parts?.extension === NOTHING_EXTENSION;
-    const freshFor = isNothing ? NOTHING_FRESH_MILLIS : FOUND_FRESH_MILLIS;
-    if (parts === null || now - cached.modifiedMillis > freshFor) {
-      return Option.none<Option.Option<IconImage>>();
+    if (parts === null || now - cached.modifiedMillis > freshMillisFor(parts.extension)) {
+      return Option.none<SenderIcons.IconAnswer>();
     }
-    if (isNothing) return Option.some(Option.none<IconImage>());
+    if (parts.extension === NOTHING_EXTENSION) {
+      return Option.some<SenderIcons.IconAnswer>({ image: Option.none(), outcome: "settled" });
+    }
+    if (parts.extension === REFUSED_EXTENSION) {
+      return Option.some<SenderIcons.IconAnswer>({ image: Option.none(), outcome: "refused" });
+    }
     const contentType = contentTypeOfExtension(parts.extension);
-    if (contentType === null) return Option.none<Option.Option<IconImage>>();
+    if (contentType === null) return Option.none<SenderIcons.IconAnswer>();
     const bytes = yield* fileSystem.readFile(`${directory}/${cached.name}`).pipe(Effect.option);
-    if (Option.isNone(bytes)) return Option.none<Option.Option<IconImage>>();
+    if (Option.isNone(bytes)) return Option.none<SenderIcons.IconAnswer>();
     const checked = checkedImage(bytes.value);
     if (checked === null || checked.contentType !== contentType) {
-      return Option.none<Option.Option<IconImage>>();
+      return Option.none<SenderIcons.IconAnswer>();
     }
-    return Option.some(Option.some(checked));
+    return Option.some<SenderIcons.IconAnswer>({ image: Option.some(checked), outcome: "settled" });
   });
 
   const writeCached = Effect.fn("SenderIconsLive.writeCached")(function* (
     key: string,
-    answer: Option.Option<IconImage>,
+    answer: SenderIcons.IconAnswer,
   ) {
-    const extension = Option.match(answer, {
-      onNone: () => NOTHING_EXTENSION,
+    const nothingExtension = answer.outcome === "refused" ? REFUSED_EXTENSION : NOTHING_EXTENSION;
+    const extension = Option.match(answer.image, {
+      onNone: () => nothingExtension,
       onSome: (image) => extensionOf(image.contentType),
     });
     const name = `${key}.${extension}`;
-    const bytes = Option.match(answer, {
+    const bytes = Option.match(answer.image, {
       onNone: () => new Uint8Array(),
       onSome: (image) => image.bytes,
     });
@@ -156,24 +198,35 @@ const make = Effect.gen(function* () {
 
   /**
    * The disk's answer when fresh, otherwise one lookup under the concurrency limit, its time limit
-   * starting when the lookup does. A picture is saved, and so is nothing when every source
-   * answered; nothing from a lookup that did not finish leaves the disk as it was, so the sender is
-   * looked up again rather than remembered as having nothing.
+   * starting when the lookup does. A picture is saved, nothing is saved for a week when every
+   * source answered, and a refusal for a day; nothing from a lookup that did not finish leaves the
+   * disk as it was, so the sender is looked up again rather than remembered as having nothing.
+   * When the answer is nothing, a picture the previous rules kept for the key is used instead if
+   * it still passes today's checks, and saved; a picture found today always wins.
    */
   const cachedOrLookUp = Effect.fn("SenderIconsLive.cachedOrLookUp")(function* (
     key: string,
     lookUp: Effect.Effect<SenderIcons.IconAnswer>,
   ) {
     const cached = yield* readCached(key);
-    if (Option.isSome(cached)) return { image: cached.value, settled: true };
-    const answer = yield* lookups.withPermits(1)(
-      lookUp.pipe(
-        Effect.timeout(LOOKUP_TIMEOUT),
-        Effect.orElseSucceed(() => UNSETTLED_NOTHING),
-      ),
-    );
-    if (isWorthKeeping(answer)) {
-      yield* writeCached(key, answer.image).pipe(
+    let answer = Option.isSome(cached)
+      ? cached.value
+      : yield* lookups.withPermits(1)(
+          lookUp.pipe(
+            Effect.timeout(LOOKUP_TIMEOUT),
+            Effect.orElseSucceed(() => UNANSWERED_NOTHING),
+          ),
+        );
+    let shouldSave = Option.isNone(cached) && isWorthKeeping(answer);
+    if (Option.isNone(answer.image)) {
+      const rescued = yield* previousPicture(key);
+      if (Option.isSome(rescued)) {
+        answer = { image: rescued, outcome: "settled" };
+        shouldSave = true;
+      }
+    }
+    if (shouldSave) {
+      yield* writeCached(key, answer).pipe(
         Effect.catch(() => Effect.logWarning("A sender icon could not be cached.")),
       );
     }
@@ -188,8 +241,8 @@ const make = Effect.gen(function* () {
           [bimiIcon(client, organisation), websiteIcon(client, organisation)],
           { concurrency: 2 },
         );
-        if (Option.isSome(logo.value)) return { image: logo.value, settled: true };
-        return { image: site.image, settled: site.settled && logo.answered };
+        if (Option.isSome(logo.value)) return { image: logo.value, outcome: "settled" as const };
+        return { image: site.image, outcome: SenderIcons.lessCertain(site.outcome, logo.outcome) };
       }),
     );
 
@@ -204,16 +257,16 @@ const make = Effect.gen(function* () {
    */
   const lookUpAddress = Effect.fn("SenderIconsLive.lookUpAddress")(function* (address: string) {
     const photo = yield* contactPhoto(address);
-    if (Option.isSome(photo)) return { image: photo, settled: true };
+    if (Option.isSome(photo)) return { image: photo, outcome: "settled" as const };
     const domain = senderDomainOf(address);
-    if (domain === null) return { image: Option.none<IconImage>(), settled: true };
+    if (domain === null) return { image: Option.none<IconImage>(), outcome: "settled" as const };
     const personal = cachedOrLookUp(addressKey(address), gravatarIcon(client, address));
     if (domain.isPublicProvider) return yield* personal;
     const [own, brand] = yield* Effect.all([personal, Cache.get(brands, domain.organisation)], {
       concurrency: 2,
     });
     if (Option.isSome(own.image)) return own;
-    return { image: brand.image, settled: own.settled && brand.settled };
+    return { image: brand.image, outcome: SenderIcons.lessCertain(own.outcome, brand.outcome) };
   });
 
   const addresses = yield* Cache.makeWith(lookUpAddress, {

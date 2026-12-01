@@ -97,18 +97,37 @@ export const INTERFACE_FONTS: ReadonlyArray<InterfaceFontChoice> = [
 
 const DEFAULT_FONT: InterfaceFontChoice = INTERFACE_FONTS[0] as InterfaceFontChoice;
 
-/** The font the interface is set in, with the faces a message frame needs to use it too. */
+/** One file of the interface's font, as bytes, ready to give a message frame. */
+export interface FrameFontFace {
+  readonly family: string;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly unicodeRange: string;
+}
+
+/**
+ * The font the interface is set in, with the faces a message frame needs to use it too: as bytes,
+ * so a frame has them the moment it is written and fetches nothing.
+ */
 export interface LoadedInterfaceFont {
   readonly id: InterfaceFontId;
   readonly stack: string;
   readonly faces: string;
+  readonly frameFaces: ReadonlyArray<FrameFontFace>;
 }
 
 export const interfaceFontAtom = Atom.make<LoadedInterfaceFont>({
   id: "system",
   stack: SYSTEM_STACK,
   faces: "",
+  frameFaces: [],
 }).pipe(Atom.keepAlive);
+
+function bytesOf(dataUrl: string): Uint8Array<ArrayBuffer> {
+  const text = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
+  const bytes = new Uint8Array(text.length);
+  for (let index = 0; index < text.length; index += 1) bytes[index] = text.charCodeAt(index);
+  return bytes;
+}
 
 const SYSTEM_FONT: InterfaceFontChoice = INTERFACE_FONTS.find(
   (font) => font.id === "system",
@@ -152,7 +171,7 @@ function withinLoadLimit<T>(work: Promise<T>, fontName: string): Promise<T> {
 async function prepareFont(font: InterfaceFontChoice): Promise<PreparedFont> {
   const files = await withinLoadLimit(font.loadFiles(), font.name);
   if (font.family === null || files === null) {
-    return { loaded: { id: font.id, stack: SYSTEM_STACK, faces: "" }, style: null };
+    return { loaded: { id: font.id, stack: SYSTEM_STACK, faces: "", frameFaces: [] }, style: null };
   }
   const faces =
     fontFace(font.family, files.latin, LATIN_RANGE) +
@@ -170,8 +189,16 @@ async function prepareFont(font: InterfaceFontChoice): Promise<PreparedFont> {
     style.remove();
     throw error;
   }
+  const frameFaces: ReadonlyArray<FrameFontFace> = [
+    { family: font.family, bytes: bytesOf(files.latin), unicodeRange: LATIN_RANGE },
+    {
+      family: font.family,
+      bytes: bytesOf(files.latinExtended),
+      unicodeRange: LATIN_EXTENDED_RANGE,
+    },
+  ];
   return {
-    loaded: { id: font.id, stack: `"${font.family}", ${SYSTEM_STACK}`, faces },
+    loaded: { id: font.id, stack: `"${font.family}", ${SYSTEM_STACK}`, faces, frameFaces },
     style,
   };
 }

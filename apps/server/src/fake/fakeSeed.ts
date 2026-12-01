@@ -15,10 +15,12 @@ import {
   type ReplyHeaders,
   type UnsubscribeOffer,
 } from "@mailbridge/contracts";
+import { decodeEncodedWords, headerDisplayText } from "@mailbridge/shared/encodedWords";
 import { snippetText } from "@mailbridge/shared/snippet";
 import * as DateTime from "effect/DateTime";
 
 import { listSenderName } from "../senderName/senderDisplayName.ts";
+import { readableName } from "../store/messageRows.ts";
 
 export interface FakeAttachment {
   readonly meta: AttachmentMeta;
@@ -146,6 +148,16 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
   smallAccount("acct-family", "Family", "alex@family.example"),
   smallAccount("acct-club", "Climbing club", "alex@club.example"),
   smallAccount("acct-side", "Side project", "alex@side.example"),
+  {
+    account: {
+      id: AccountId.make("on-my-mac"),
+      name: "On My Mac",
+      kind: "local",
+      identities: [],
+    },
+    mailboxes: [{ path: ["Deleted Messages"], role: "trash" }],
+    share: 0,
+  },
 ];
 
 const SENDERS: ReadonlyArray<Address> = [
@@ -320,6 +332,8 @@ interface MessageDraft {
     readonly content?: string;
   }>;
   readonly cc?: ReadonlyArray<Address>;
+  /** A body that is only this plain text, with no HTML part. */
+  readonly plainText?: string;
 }
 
 /** Each fake newsletter offers a different mix, so every unsubscribe method has a message. */
@@ -415,14 +429,22 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
   const greeting = draft.to[0]?.name?.split(" ")[0] ?? "there";
   const signature = draft.from.name ?? draft.from.address;
   const paragraphs = draft.paragraphs ?? null;
-  const text =
+  const generatedText =
     paragraphs === null
       ? `Hi ${greeting},\n\n${draft.body}\n\nThanks,\n${signature}`
       : paragraphs.join("\n\n");
-  const html =
+  const text = draft.plainText ?? generatedText;
+  const generatedHtml =
     paragraphs === null
       ? `<p>Hi ${escapeHtml(greeting)},</p><p>${escapeHtml(draft.body)}</p><p>Thanks,<br>${escapeHtml(signature)}</p>${draft.extraHtml ?? ""}`
       : `${paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("")}${draft.extraHtml ?? ""}`;
+  const html = draft.plainText === undefined ? generatedHtml : "";
+  const from: Address = {
+    ...draft.from,
+    name: readableName(draft.from.address, draft.from.name, new Map()),
+  };
+  const subject = decodeEncodedWords(draft.subject);
+  const sentAt = isoAt(draft.receivedAtMillis - 30_000);
   return {
     bodyDownloaded: draft.bodyDownloaded ?? true,
     summary: {
@@ -431,12 +453,12 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
       conversationId: ConversationId.make(draft.conversationKey),
       accountId: draft.account.id,
       mailboxId: draft.mailbox.id,
-      subject: draft.subject,
-      from: draft.from,
+      subject,
+      from,
       ...listSenderName({
-        name: draft.from.name,
-        address: draft.from.address,
-        subject: draft.subject,
+        name: from.name === null ? null : headerDisplayText(from.name),
+        address: from.address,
+        subject,
       }),
       receivedAt: isoAt(draft.receivedAtMillis),
       snippet: snippetText(draft.body).slice(0, 140),
@@ -448,7 +470,7 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
         : {}),
       labels: draft.labels,
     },
-    sentAt: isoAt(draft.receivedAtMillis - 30_000),
+    sentAt,
     to: draft.to,
     cc: draft.cc ?? [],
     replyTo: [],
@@ -532,6 +554,8 @@ interface FeaturedMessage {
   readonly invite?: (nowMillis: number) => string;
   readonly cc?: ReadonlyArray<Address>;
   readonly extraHtml?: string;
+  /** A second, unread copy in the On My Mac trash, the way a send through Mail leaves one. */
+  readonly trashCopy?: boolean;
 }
 
 interface FeaturedConversation {
@@ -651,6 +675,13 @@ function tripPlanningReply(nowMillis: number): string {
 }
 
 const LENA: Address = { name: "Lena Fischer", address: "lena.fischer@fastpost.example" };
+const MARTA: Address = { name: "Marta Rossi", address: "marta@ledger.example" };
+const CLAIRE: Address = { name: "Moreau, Claire", address: "claire.moreau@harbour.example" };
+const JONAS: Address = { name: "Bauer, Jonas", address: "jonas.bauer@harbour.example" };
+
+/** A reply Mailbridge sent: its signature and the quoted message, in the markup the app writes. */
+const SENT_REPLY_QUOTE =
+  '<br><div><div>Best,</div><div>Personal</div></div><br><div>On Tue, Dec 1, 2026, 4:35 PM, Marta Rossi &lt;marta@ledger.example&gt; wrote:</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex"><div dir="ltr">Hi Alex<div><br></div><div>Yes, I checked the invoice and the details on it are for my offshore account.</div><div>I have reissued it with the local account.</div><div><br></div><div>Apologies and thank you.</div><div>Marta</div><div><br></div><div><br></div><div><br></div></div><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">On Tue, 1 Dec 2026 at 13:26, Alex Rivera &lt;alex.rivera@example.com&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex"><div>Hi Marta,<div><br></div><div>Do you have a local bank account?</div></div></blockquote></div></blockquote>';
 const TOMAS: Address = { name: "Tomás Ferreira", address: "tomas@example.org" };
 const HANNAH: Address = { name: "Hannah Okafor", address: "hannah.okafor@example.com" };
 
@@ -914,6 +945,128 @@ const FEATURED: ReadonlyArray<FeaturedConversation> = [
       },
     ],
   },
+  {
+    subject: "Invoice",
+    messages: [
+      {
+        from: MARTA,
+        ago: 4 * DAY + 3 * HOUR + 50 * MINUTE,
+        isRead: true,
+        paragraphs: [
+          "Dear Alex",
+          "Please find attached the invoice for the tax services provided.",
+          "Kind regards",
+          "Marta Rossi",
+        ],
+        files: [{ fileName: "Invoice October.pdf", mimeType: "application/pdf", size: 48_000 }],
+      },
+      {
+        from: "owner",
+        ago: 4 * DAY + 3 * HOUR + 45 * MINUTE,
+        isRead: true,
+        paragraphs: [],
+        extraHtml: "<div><br></div>",
+      },
+      {
+        from: MARTA,
+        ago: 4 * DAY + 3 * HOUR + 30 * MINUTE,
+        isRead: true,
+        paragraphs: [
+          "Hi Alex",
+          "Yes, I checked the invoice and the details on it are for my offshore account. I have reissued it with the local account.",
+          "Apologies and thank you.",
+          "Marta",
+        ],
+      },
+      {
+        from: "owner",
+        ago: 4 * DAY + 3 * HOUR + 25 * MINUTE,
+        isRead: true,
+        paragraphs: ["Hi Marta,", "Sorry for the delay, the payment has been made."],
+        extraHtml: SENT_REPLY_QUOTE,
+        trashCopy: true,
+      },
+    ],
+  },
+  {
+    subject: "RS-განცხადებები",
+    messages: [
+      {
+        from: {
+          name: "=?utf8?Q? =E1=83=A8=E1=83=94=E1=83=9B=E1=83=9D=E1=83=A1=E1=83=90=E1=83?==?utf8?Q?=95=E1=83=9A=E1=83=94=E1=83=91=E1=83=98=E1=83=A1=20=E1=83=A1=E1=83?==?utf8?Q?=90=E1=83=9B=E1=83=A1=E1=83=90=E1=83=AE=E1=83=A3=E1=83=A0=E1=83=98?=",
+          address: "no-reply@revenue.example",
+        },
+        ago: 4 * DAY + 3 * HOUR + 20 * MINUTE,
+        isRead: true,
+        paragraphs: ["A new notice is waiting in your revenue service account."],
+      },
+    ],
+  },
+  {
+    subject: "Your order has shipped",
+    messages: [
+      {
+        from: { name: "=?UTF8?b?0JDQvdC90LAg0J/QtdGC0YDQvtCy0LA=?=", address: "anna@shop.example" },
+        ago: 4 * DAY + 3 * HOUR + 15 * MINUTE,
+        isRead: true,
+        paragraphs: ["Your order is on its way and should arrive on Friday."],
+      },
+    ],
+  },
+  {
+    subject: "Studio booking",
+    messages: [
+      {
+        from: {
+          name: "=?iso-8859-1?q?Andr=E9?= =?ISO-8859-1?Q?_M=FCller?=",
+          address: "andre@studio.example",
+        },
+        ago: 4 * DAY + 3 * HOUR + 10 * MINUTE,
+        isRead: true,
+        paragraphs: ["The studio is yours from nine on Saturday."],
+      },
+    ],
+  },
+  {
+    subject: "=?UTF-8?Q?=F0=9F=8E=89 Your Atlas invoice is ready?=",
+    messages: [
+      {
+        from: {
+          name: "=?Utf-8?Q?Zo=C3=AB_?= =?utf-8?q?Ch=C3=A2telet?=",
+          address: "zoe@atlas.example",
+        },
+        ago: 4 * DAY + 3 * HOUR + 5 * MINUTE,
+        isRead: true,
+        paragraphs: ["Your invoice for November is ready to download."],
+      },
+    ],
+  },
+  {
+    subject: "Post live meeting minutes",
+    messages: [
+      {
+        from: CLAIRE,
+        ago: 4 * DAY + 3 * HOUR + 4 * MINUTE,
+        isRead: true,
+        cc: [JONAS],
+        paragraphs: ["Hi Alex,", "The minutes from this morning are below.", "Claire"],
+      },
+      {
+        from: "owner",
+        ago: 4 * DAY + 3 * HOUR + 3 * MINUTE,
+        isRead: true,
+        cc: [JONAS],
+        paragraphs: ["Hi Claire,", "Thank you, these look right to me.", "Alex"],
+      },
+      {
+        from: JONAS,
+        ago: 4 * DAY + 3 * HOUR + 2 * MINUTE,
+        isRead: true,
+        cc: [CLAIRE],
+        paragraphs: ["Hi both,", "Agreed, I will send them round.", "Jonas"],
+      },
+    ],
+  },
 ];
 
 function featuredFiles(
@@ -986,7 +1139,206 @@ function addFeatured(
       });
       messages.set(message.summary.id, message);
       lastKey = message.summary.key;
+      const localTrash = state.mailboxes.find(
+        (candidate) =>
+          candidate.accountId === AccountId.make("on-my-mac") && candidate.role === "trash",
+      );
+      if (featured.trashCopy === true && localTrash !== undefined) {
+        rowId += 1;
+        const copy: FakeMessage = {
+          ...message,
+          summary: {
+            ...message.summary,
+            id: MessageId.make(String(rowId)),
+            accountId: localTrash.accountId,
+            mailboxId: localTrash.id,
+            labels: [],
+            isRead: false,
+          },
+        };
+        messages.set(copy.summary.id, copy);
+      }
     }
+  }
+  return rowId;
+}
+
+const NOAH: Address = { name: "Noah Berger", address: "noah@harbour.example" };
+
+interface OddMessage {
+  readonly accountId: string;
+  readonly role: MailboxRole;
+  readonly from: Address;
+  readonly subject: string;
+  readonly paragraphs: ReadonlyArray<string>;
+  readonly extraHtml?: string;
+  readonly ago: number;
+  readonly isRead: boolean;
+  readonly conversation: string;
+  readonly cc?: ReadonlyArray<Address>;
+  readonly plainText?: string;
+}
+
+/**
+ * Mail that tests how trash and quotes are shown: a conversation that lives in a trash, a reply
+ * with a short last line above its quote, a body that is only a quote, a sender name with
+ * direction overrides, and names written with commas.
+ */
+const ODD_MESSAGES: ReadonlyArray<OddMessage> = [
+  ...[3, 2, 1].map((index) => ({
+    accountId: "acct-work",
+    role: "trash" as const,
+    from: index === 2 ? ({ name: OWNER_NAME, address: "a.rivera@example.net" } as Address) : NOAH,
+    subject: index === 3 ? "Old offsite plans" : "Re: Old offsite plans",
+    paragraphs: [`Offsite plans, message ${4 - index} of 3.`],
+    ago: 4 * DAY + 2 * HOUR + index * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-trash",
+  })),
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: LENA,
+    subject: "Re: Lease questions",
+    paragraphs: [],
+    extraHtml:
+      '<div>I have answered your questions below.</div><div>Thanks!</div><blockquote type="cite"><div>Can I paint the hallway?</div></blockquote>',
+    ago: 4 * DAY + 2 * HOUR + 40 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-thanks",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: LENA,
+    subject: "Fwd: Building notice",
+    paragraphs: [],
+    extraHtml:
+      '<blockquote type="cite"><div>The water will be off on Thursday from nine to noon.</div></blockquote>',
+    ago: 4 * DAY + 2 * HOUR + 45 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-only-quote",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: LENA,
+    subject: "Fwd: Meter reading",
+    paragraphs: [],
+    plainText: "\n> The meter will be read on Friday morning.\n> Please leave the gate open.",
+    ago: 4 * DAY + 2 * HOUR + 46 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-plain-quote",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: LENA,
+    subject: "Re: Painting the hallway",
+    paragraphs: [],
+    plainText:
+      "Answers below.\n\nOn Tue, Dec 1, 2026, Alex Rivera <alex.rivera@example.com> wrote:\n> Can I paint the hallway?\n> Any colour?\n\nYes, any colour you like, as long as it goes back to white when you move out.\n\nLena",
+    ago: 4 * DAY + 2 * HOUR + 48 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-plain-reply-below",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: {
+      name: "=?utf-8?Q?Records_Office_=E2=80=8F(Archive)?=",
+      address: UNKNOWN_SENDER_ADDRESS,
+    },
+    subject: "Archived statement",
+    paragraphs: ["Your archived statement for October."],
+    ago: 4 * DAY + 2 * HOUR + 49 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-no-address",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: NOAH,
+    subject: "Re: Rollout notes",
+    paragraphs: [],
+    extraHtml:
+      '<p>Notes from the rollout call are below.</p><div>On the 2026 rollout, at 9:30 our QA lead &lt;qa@example.com&gt; wrote:</div><blockquote type="cite"><div>Please check the staging build first.</div></blockquote>',
+    ago: 4 * DAY + 2 * HOUR + 47 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-rollout",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: {
+      name: "=?utf-8?Q?Support_=E2=80=AEmoc.lapyap=E2=80=AC?=",
+      address: "support@lookalike.example",
+    },
+    subject: "=?utf-8?Q?Your_account=E2=80=8F=0A_needs_attention?=",
+    paragraphs: ["Please confirm your account."],
+    ago: 4 * DAY + 2 * HOUR + 50 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-override",
+  },
+  ...[
+    { name: "Jane Smith, Jr.", address: "jane.smith@harbour.example" },
+    { name: "Acme, Inc.", address: "billing@acme.example" },
+    { name: "Okafor, Hannah", address: "hannah.okafor@harbour.example" },
+    { name: "Sharma, प्रिया", address: "priya.sharma@harbour.example" },
+  ].map((from, index) => ({
+    accountId: "acct-personal",
+    role: "inbox" as const,
+    from,
+    subject: index === 0 ? "Supplier review" : "Re: Supplier review",
+    paragraphs: [`Supplier review notes, part ${index + 1}.`],
+    ago: 4 * DAY + 2 * HOUR + (55 - index) * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-commas",
+  })),
+];
+
+function addOddMessages(
+  state: Pick<FakeMailState, "accounts" | "mailboxes">,
+  messages: Map<MessageId, FakeMessage>,
+  random: Random,
+  firstRowId: number,
+  nowMillis: number,
+): number {
+  let rowId = firstRowId;
+  for (const odd of ODD_MESSAGES) {
+    const account = state.accounts.find(
+      (candidate) => candidate.id === AccountId.make(odd.accountId),
+    );
+    const mailbox = state.mailboxes.find(
+      (candidate) => candidate.accountId === account?.id && candidate.role === odd.role,
+    );
+    if (account === undefined || mailbox === undefined) continue;
+    rowId += 1;
+    const placement = placementIn(state, mailbox);
+    const storage =
+      state.mailboxes.find((candidate) => candidate.id === placement.mailboxId) ?? mailbox;
+    const message = buildMessage(random, {
+      rowId,
+      account,
+      mailbox: storage,
+      labels: placement.labels,
+      from: odd.from,
+      to: [ownAddress(account)],
+      cc: odd.cc ?? [],
+      subject: odd.subject,
+      body: odd.paragraphs[0] ?? "",
+      paragraphs: odd.paragraphs,
+      ...(odd.extraHtml === undefined ? {} : { extraHtml: odd.extraHtml }),
+      ...(odd.plainText === undefined ? {} : { plainText: odd.plainText }),
+      receivedAtMillis: nowMillis - odd.ago,
+      conversationKey: odd.conversation,
+      inReplyTo: null,
+      isRead: odd.isRead,
+      isFlagged: false,
+      attachmentCount: 0,
+      attachmentsDownloaded: true,
+    });
+    messages.set(message.summary.id, message);
   }
   return rowId;
 }
@@ -1121,6 +1473,7 @@ export function makeFakeSeed(nowMillis: number): FakeMailState {
 
   rowId = addBulkSender({ accounts, mailboxes }, messages, random, rowId, nowMillis);
   rowId = addFeatured({ accounts, mailboxes }, messages, random, rowId, nowMillis);
+  rowId = addOddMessages({ accounts, mailboxes }, messages, random, rowId, nowMillis);
   return { accounts, mailboxes, messages, nextRowId: rowId + 1, randomState: random.state };
 }
 

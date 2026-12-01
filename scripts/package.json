@@ -6,7 +6,12 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@mailbridge/contracts": "workspace:*",
+    "@mailbridge/shared": "workspace:*",
     "@types/node": "catalog:",
+    "effect": "catalog:",
+    "playwright-core": "1.65.1",
     "vite-plus": "catalog:"
   }
 }

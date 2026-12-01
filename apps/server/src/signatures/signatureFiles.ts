@@ -202,15 +202,18 @@ async function readSignatureBody(path: string): Promise<{ html: string; text: st
   }
   const rawHtml = typeof parsed.html === "string" ? parsed.html : null;
   const rawText = typeof parsed.text === "string" ? parsed.text.trim() : "";
-  if (rawHtml === null) {
-    const escaped = rawText
+  const sanitized =
+    rawHtml === null ? null : sanitizeMessageHtml(rawHtml, { inlineImages: images });
+  if (sanitized === null) {
+    const text = rawText !== "" || rawHtml === null ? rawText : htmlToPlainText(rawHtml);
+    const escaped = text
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/\n/g, "<br>");
-    return { html: `<div>${escaped}</div>`, text: rawText };
+    return { html: `<div>${escaped}</div>`, text };
   }
-  const html = sanitizeMessageHtml(rawHtml, { inlineImages: images }).trim();
+  const html = sanitized.trim();
   const text = rawText !== "" ? rawText : htmlToPlainText(html);
   return { html, text };
 }

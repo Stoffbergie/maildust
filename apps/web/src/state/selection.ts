@@ -133,10 +133,10 @@ function setFocus(listKey: ListKey, conversationId: ConversationId | null) {
   });
 }
 
-function prefetchAround(rows: ReadonlyArray<ConversationSummary>, index: number) {
+function prefetchAround(listKey: ListKey, rows: ReadonlyArray<ConversationSummary>, index: number) {
   for (const offset of [0, 1, -1, 2]) {
     const row = rows[index + offset];
-    if (row !== undefined) prefetchConversation(row);
+    if (row !== undefined) prefetchConversation(row, listKey);
   }
 }
 
@@ -150,7 +150,7 @@ export function focusRow(row: ConversationSummary) {
   setFocus(listKey, row.conversationId);
   const index = rows.findIndex((candidate) => candidate.conversationId === row.conversationId);
   if (index !== -1) {
-    prefetchAround(rows, index);
+    prefetchAround(listKey, rows, index);
     loadAheadOf(listKey, rows, index);
   }
 }
@@ -185,12 +185,13 @@ export function openConversation(row: ConversationSummary, reason: OpenReason = 
 }
 
 /**
- * The user acted on the conversation the app opened for them: scrolled it, replied or chose it.
- * It is marked read now.
+ * The user acted on a conversation the app opened for them: scrolled it, replied or chose it.
+ * It is marked read now. An act in any other conversation, such as the one still on screen while
+ * the next is prepared, acknowledges nothing.
  */
-export function acknowledgeOpenConversation() {
+export function acknowledgeOpenConversation(conversationId: ConversationId) {
   const open = appAtomRegistry.get(openConversationAtom);
-  if (open === null || !open.awaitingUser) return;
+  if (open === null || !open.awaitingUser || open.row.conversationId !== conversationId) return;
   appAtomRegistry.set(openConversationAtom, { ...open, awaitingUser: false });
   const { rows } = readResolved();
   const current = rows.find((row) => row.conversationId === open.row.conversationId);

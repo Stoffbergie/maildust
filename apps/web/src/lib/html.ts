@@ -1,10 +1,3 @@
-const DESIGNED_MARKERS = /bgcolor\s*=|background(-color)?\s*:|[^-]color\s*:/i;
-
-/** True when a message's HTML sets colours of its own, so it was designed and not just written. */
-export function isDesignedHtml(html: string): boolean {
-  return DESIGNED_MARKERS.test(html);
-}
-
 export function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")

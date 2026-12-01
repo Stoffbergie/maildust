@@ -28,6 +28,8 @@ const NO_ICON_HEADERS = {
   "access-control-allow-origin": "*",
 };
 const REFUSED_HEADERS = { "access-control-allow-origin": "*" };
+/** A site that refused us shows the monogram now, without retries, and is asked again tomorrow. */
+const REFUSED_ICON_HEADERS = { "cache-control": "no-store", "access-control-allow-origin": "*" };
 const RETRY_AFTER_SECONDS = 120;
 const TRY_LATER_HEADERS = {
   "cache-control": "no-store",
@@ -70,7 +72,10 @@ export const layer = HttpRouter.add(
         headers: ICON_HEADERS,
       });
     }
-    if (answer.settled) return noIcon();
+    if (answer.outcome === "settled") return noIcon();
+    if (answer.outcome === "refused") {
+      return HttpServerResponse.empty({ status: 204, headers: REFUSED_ICON_HEADERS });
+    }
     return HttpServerResponse.empty({ status: 503, headers: TRY_LATER_HEADERS });
   }),
 );

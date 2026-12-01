@@ -12,6 +12,7 @@ import * as ControllerLayer from "./controller/ControllerLayer.ts";
 import * as EngineLayer from "./engine/EngineLayer.ts";
 import { layerHealth } from "./http.ts";
 import * as MessagePictureRoute from "./messagePicture/messagePictureRoute.ts";
+import * as MessageResourceRoute from "./messageResource/messageResourceRoute.ts";
 import * as SendLayer from "./send/SendLayer.ts";
 import * as SenderIconLayer from "./senderIcon/SenderIconLayer.ts";
 import * as SenderIconRoute from "./senderIcon/senderIconRoute.ts";
@@ -44,7 +45,13 @@ const layerHttpServer = Layer.unwrap(
 
 /** The request logger is off because socket URLs carry the launch token. */
 const layerRoutes = HttpRouter.serve(
-  Layer.mergeAll(Ws.layer, layerHealth, SenderIconRoute.layer, MessagePictureRoute.layer),
+  Layer.mergeAll(
+    Ws.layer,
+    layerHealth,
+    SenderIconRoute.layer,
+    MessagePictureRoute.layer,
+    MessageResourceRoute.layer,
+  ),
   { disableLogger: true },
 );
 
