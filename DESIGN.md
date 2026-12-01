@@ -179,7 +179,7 @@ True neutral greys with no tint, taken from the owner's own dark theme for T3 Co
 - **Hairline** (`#121212`, the hover step) between panes and under the earlier-message line; **strong hairline** (`#222222`) for quotes, inputs and the seen line.
 - **Text ladder**: primary `#EEEEEE`, message body `#D4D4D4`, read sender and subject `#B6B6B6`, icons and secondary labels `#A3A3A3` (the theme's accent grey), snippets, times and addresses `#8F8F8F`, muted section label and quiet counts `#858585`. A read row's sender is `#9E9E9E`, and its subject and time, and every row's thread count, are `#878787`. The primary, read and muted steps were sampled from T3 Code's sidebar; every step clears 4.5:1 on each fill it can sit on, the chosen row of a floating list included.
 - **Surfaces over the app**: the composer, command palette and shortcuts window are `#111111` with a `#222222` border; field dividers `#1A1A1A`; chips and the active format `#1C1C1C`; the Send button `#262626`; the From list, menus, tooltips and toasts `#141414` with a `#262626` border; the chosen row in any of them `#1C1C1C`.
-- **Unread** is weight and brightness, never colour: an unread row's sender is primary text at 600, and the Inbox count is primary text where a quiet total is muted.
+- **Unread** is weight and brightness, never colour: an unread row's sender is primary text at 600. Place counts are all quiet totals in muted text; an account's unread count too.
 
 ### Meaning
 
@@ -310,7 +310,7 @@ Each of these is drawn only when it has something to say, in the existing vocabu
 - **Invite card**: a calendar invite above the body, 22px clear of it, at most 672px wide, in the attachment chip's soft fill (radius 8, 12px padding, 14px on the left). A 16px calendar icon, then the title at 500 or, for a reply or a cancellation, what happened ("Hannah Okafor accepted", "Grace Liu cancelled this event") with the title under it in the body colour; the day and time in the owner's zone with the length; then the repeat, the place or meeting link, and who was invited in secondary text, each line only when there is something to say. One button at the right, "Add to Calendar" with a calendar-plus, or "Open in Calendar" with a plain calendar for a reply, opens the invite in Calendar under a name taken from its title. A cancellation offers nothing: no button, no place and no meeting link, and its day, time and repeat are struck through in secondary text because they no longer stand. The card stands in for its calendar file, so that file is not shown among the attachments; a row whose newest message is an invite shows a calendar where the paperclip would be.
 - **Parcel numbers** are ordinary links in the body.
 - **Link status**: the hovered link's address at the reader's bottom left, 13px secondary text on the popover surface, gone when the pointer leaves.
-- **Seen line**: a 32px line in the list under what arrived since the user last looked, "Already seen" in 13px secondary with a strong hairline after it.
+- **Seen line**: a 32px line in the list under what arrived since the user last looked, "Already seen" in 13px secondary with a strong hairline after it. In the inbox it falls only among the ordinary rows, never inside the flagged group, and a row back from a snooze counts as arriving when it came back.
 - **Draft marker**: a 13px square-pen in secondary before the attachment marker on a row with an unsent reply.
 - **Exact times**: every short or relative time shows the full date and time in the tooltip on hover.
 - **Enlarged image**: an image clicked in a message, on the scrim, radius 8 on paper.
@@ -327,7 +327,18 @@ Each of these is drawn only when it has something to say, in the existing vocabu
 
 ### Navigation
 
-Places are text with no icon: Inbox, Flagged, Drafts, Sent, Junk, each across every account. Choosing an account narrows the current place to it; choosing it again widens back. Every other mailbox is reached from the command palette and for moving.
+Places are text with no icon: Inbox, Snoozed, Settled, Drafts, Sent, Junk, each across every account. Settled is every account's archive mailbox in one list. Inbox counts the conversations in it, since everything there needs the owner; Snoozed counts the snoozed ones; Drafts counts drafts; the others show no count. Flagged is not a place: flagged mail is the top of the inbox. G I, G Z, G E, G D, G S and G J go to them, listed only in the shortcuts reference. Choosing an account narrows the current place to it; choosing it again widens back. Every other mailbox is reached from the command palette and for moving.
+
+### The inbox shows what needs you
+
+The inbox holds only what the owner still has to deal with, in one order, unified and in each account's inbox alike:
+
+- **Flagged first.** Flagged conversations lead as a group, newest first, then a 1px strong hairline 12px tall, inset to the rows, then everything else, newest first by when it arrived or when it came back from a snooze. Flagging the open conversation moves it into the top group at once; unflagging or settling takes it out. The amber flag on the row is the only mark; the group needs no title.
+- **Snooze** is Mailbridge's own: the mail stays in the inbox on the server and on the owner's phone, and Mailbridge holds it back until its time. It is kept by the server, keyed by the messages' Message-IDs, so it survives restarts, store resyncs and moves. A snoozed conversation is gone from the inbox, its count and the Dock badge, and waits under Snoozed, soonest first, its wake time where the time goes ("Thu 8:00 AM").
+- **The clock**, between Settle and Flag in the reader's action row, and H, open the snooze menu on the open conversation or the picked ones. It is a floating list 292px wide: a field on top, "Fri 3pm, 2 weeks, Jan 5" as its placeholder and a strong hairline under it, then the times, each a 38px option with its label at the left and its resolved time in secondary text at the right. Typing replaces the times with the one time the entry means, its day in words at the left ("Friday, December 4"), or with nothing when it means nothing. With the field empty: Before it is due, first and chosen, when the email has a deadline at least two days away (8:00 AM the day before); In 2 hours; Tonight (8:00 PM, while it is an hour or more away); Tomorrow (8:00 AM); In 3 days (8:00 AM); Next week (Monday 8:00 AM, the next one when today is Monday). Under Snoozed it ends with Back to inbox. Choosing snoozes, the next conversation opens, and the toast says "Snoozed until Thursday, 8:00 AM" with Undo.
+- **Coming back.** A snooze ends at its time, at the server's start when the time passed while the app or the Mac was asleep, when new mail arrives in the conversation, or with Back to inbox. Returning mail posts no notification; new mail notifies as usual. Back in the inbox it sorts by when it came back, so it lands above older ordinary mail, and until it is opened or acted on its time slot says why, in the read-text colour: "Back from snooze", or "Back, due tomorrow" / "Back, due today" when it was snoozed to its deadline. It keeps its place while it is open and becomes an ordinary row once the owner moves on, so it never jumps under the cursor.
+- **Deadlines.** When the newest message plainly states a deadline still ahead, from a calendar invite's start or a phrase such as "renew by Friday" or "due December 15" near the top, one quiet line sits under the subject in 13px secondary: "Due Friday, December 4", "Due tomorrow, …", "Due today, …". A date already past, more than a year away, or not right after one of those words is not a deadline; missing one beats inventing one.
+- **Zero.** An empty inbox says "Nothing needs you" in the list at UI size and 600, and under it, when anything is snoozed, "Next back Thursday, 8:00 AM" in 13px secondary. Nothing else; the reader is empty and draws no actions.
 
 ### Search
 
@@ -370,7 +381,7 @@ Once the engine has confirmed Mail's store is readable, never while its first st
 
 ### Do:
 
-- **Do** keep a message open at all times; open the next one after archiving or deleting.
+- **Do** keep a message open at all times; open the next one after settling, snoozing or deleting.
 - **Do** use the theme tokens by name for every colour, size and type step.
 - **Do** keep icons for actions only, Lucide at 16px with a 2.2 stroke.
 - **Do** keep every shortcut working while drawing none of them.

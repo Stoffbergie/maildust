@@ -26,7 +26,7 @@ It reads the mail Apple Mail already keeps on the Mac, so lists, search and open
 
 - The owner runs the packaged app all day beside their other work. Apple Mail runs hidden in the background and must never appear, move or take focus because of Mailbridge.
 - The interaction model is keyboard-first and modelled on a keyboard-driven mail client the owner admires: single-key shortcuts, a command palette, type to reply, undo send, moving on to the next conversation. The model is borrowed; that product's name, look and copy are not. The layout is the owner's own: sidebar, list and message always on screen, with a message always open.
-- Places the owner actually uses: Inbox, Flagged, Drafts, Sent, and Junk as a quiet fifth, each unified across accounts. Every other mailbox stays reachable through search and move, out of the way.
+- Places the owner actually uses: Inbox, Snoozed, Settled, Drafts, Sent, and Junk as a quiet sixth, each unified across accounts. The inbox shows only what needs the owner, flagged mail first. Every other mailbox stays reachable through search and move, out of the way.
 - The unified inbox across all accounts is the view the app opens on and returns to. Accounts in the sidebar narrow the place on screen to one account.
 - No shortcut is printed anywhere. The owner: "Keyboard hints remove that completely." A shortcuts reference opens only from the command palette.
 
@@ -36,7 +36,7 @@ It reads the mail Apple Mail already keeps on the Mac, so lists, search and open
 - Writes through Mail: mark read or unread, flag, archive ("done"), trash, move, and send through Mail's redirect path. A send waits in Mailbridge's own outbox for an undo window before anything reaches Mail.
 - Engine states the interface must handle: Full Disk Access needed, Mail not running, Automation denied, read-only mode, reconnecting.
 - Mailbridge is a working name.
-- Not built, on purpose: snooze and reminders. There is nothing behind them.
+- Snooze is Mailbridge's own state, kept by its server; the mail stays in the inbox on the server and every other device. Reminders are not built.
 
 ## Brand Commitments
 
