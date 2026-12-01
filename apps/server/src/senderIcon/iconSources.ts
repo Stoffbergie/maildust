@@ -10,6 +10,7 @@ import { HttpClientRequest } from "effect/http";
 import type { PublicHttpClient } from "../net/publicHosts.ts";
 
 import {
+  MAX_PICTURE_BYTES,
   fitsDecodeLimit,
   prepareSvg,
   sniffImage,
@@ -20,7 +21,7 @@ import { readMarkup } from "./markup.ts";
 
 const FETCH_TIMEOUT = "4 seconds";
 const DNS_TIMEOUT = "3 seconds";
-const MAX_IMAGE_BYTES = 512 * 1024;
+const MAX_IMAGE_BYTES = MAX_PICTURE_BYTES;
 const MAX_PAGE_BYTES = 768 * 1024;
 const MAX_MANIFEST_BYTES = 64 * 1024;
 /** Smaller icons look worse than the monogram the interface draws instead. */

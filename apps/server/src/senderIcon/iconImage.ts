@@ -300,10 +300,11 @@ export function prepareSvg(svg: Uint8Array): PreparedSvg | null {
 
 /**
  * A picture read back from storage or the Contacts database, checked again before it is served:
- * a bitmap must still be small enough to decode and an SVG is prepared afresh. Null when it is
- * no longer acceptable.
+ * it must be within the byte limit, a bitmap must still be small enough to decode, and an SVG is
+ * prepared afresh. Null when it is no longer acceptable.
  */
 export function checkedImage(bytes: Uint8Array): IconImage | null {
+  if (bytes.byteLength > MAX_PICTURE_BYTES) return null;
   const sniffed = sniffImage(bytes);
   if (sniffed === null) return null;
   if (sniffed.contentType === "image/svg+xml") {
@@ -314,4 +315,4 @@ export function checkedImage(bytes: Uint8Array): IconImage | null {
   return { bytes, contentType: sniffed.contentType };
 }
 
-export { fitsDecodeLimit };
+export { MAX_PICTURE_BYTES, fitsDecodeLimit };

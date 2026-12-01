@@ -1,4 +1,8 @@
-import { fitsDecodeLimit, readPictureHeader } from "@mailbridge/shared/pictureHeader";
+import {
+  MAX_PICTURE_BYTES,
+  fitsDecodeLimit,
+  readPictureHeader,
+} from "@mailbridge/shared/pictureHeader";
 
 interface Colour {
   readonly red: number;
@@ -423,11 +427,36 @@ function asDataUrl(bytes: Uint8Array<ArrayBuffer>, contentType: string): Promise
   });
 }
 
+/** The response's bytes, read piece by piece and given up the moment they pass the limit. */
 async function fetchBytes(source: string): Promise<Uint8Array<ArrayBuffer> | null> {
   try {
     const response = await fetch(source);
-    if (response.status !== 200) return null;
-    return new Uint8Array(await response.arrayBuffer());
+    if (response.status !== 200 || response.body === null) return null;
+    const declared = Number(response.headers.get("content-length") ?? "0");
+    if (declared > MAX_PICTURE_BYTES) {
+      await response.body.cancel();
+      return null;
+    }
+    const reader = response.body.getReader();
+    const pieces: Array<Uint8Array> = [];
+    let received = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > MAX_PICTURE_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      pieces.push(value);
+    }
+    const bytes = new Uint8Array(received);
+    let offset = 0;
+    for (const piece of pieces) {
+      bytes.set(piece, offset);
+      offset += piece.byteLength;
+    }
+    return bytes;
   } catch {
     return null;
   }
