@@ -28,8 +28,10 @@ export function filesBesideInvite(detail: MessageDetail): ReadonlyArray<Attachme
 
 function InviteIcon({ invite }: { readonly invite: CalendarInvite }) {
   const props = { ...ICON, className: "mt-0.5 shrink-0 text-icon", "aria-hidden": true };
-  if (isCancelled(invite)) return <CalendarXIcon {...props} />;
-  if (invite.method !== "reply") return <CalendarIcon {...props} />;
+  if (invite.method !== "reply") {
+    if (isCancelled(invite)) return <CalendarXIcon {...props} />;
+    return <CalendarIcon {...props} />;
+  }
   const declined = invite.attendees.some((attendee) => attendee.response === "declined");
   if (declined) return <CalendarXIcon {...props} />;
   return <CalendarCheckIcon {...props} />;
@@ -74,8 +76,8 @@ function Where({ invite }: { readonly invite: CalendarInvite }) {
 }
 
 function headlineOf(invite: CalendarInvite, title: string, senderName: string): string {
-  if (isCancelled(invite)) return cancelledInWords(invite);
   if (invite.method === "reply") return replyInWords(invite, senderName);
+  if (isCancelled(invite)) return cancelledInWords(invite);
   return title;
 }
 
@@ -88,7 +90,7 @@ export function InviteCard({ detail }: { readonly detail: MessageDetail }) {
   const invite = detail.invite;
   if (invite === undefined) return null;
   const isReply = invite.method === "reply";
-  const cancelled = isCancelled(invite);
+  const cancelled = !isReply && isCancelled(invite);
   const title = invite.title === "" ? "Untitled event" : invite.title;
   const headline = headlineOf(invite, title, displayName(detail.summary.from));
   const titleBelow = isReply || cancelled;
