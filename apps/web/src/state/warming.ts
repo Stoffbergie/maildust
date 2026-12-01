@@ -32,8 +32,10 @@ let heldCharacters = 0;
 let queue: ReadonlyArray<ConversationSummary> = [];
 const running = new Set<string>();
 let urgent: ConversationSummary | null = null;
-/** Changes when the place or search does, so work for the list that was left stops. */
+/** Changes when the place or search does, or warming stops, so work for what was left stops. */
 let generation = 0;
+/** Whether warming is running; work queued before it stopped does nothing. */
+let isRunning = false;
 
 function warmKey(row: ConversationSummary): string {
   return `${row.conversationId}|${row.latest.id}`;
@@ -47,12 +49,17 @@ function letGo(key: string) {
   entry.release();
 }
 
+/** Holds a conversation's data, unless it is larger than the whole limit on its own. */
 function hold(key: string, release: () => void, size: number) {
   letGo(key);
+  if (size > MAX_WARM_CHARACTERS) {
+    release();
+    return;
+  }
   held.set(key, { release, size });
   heldCharacters += size;
   for (const oldest of held.keys()) {
-    if (heldCharacters <= MAX_WARM_CHARACTERS || oldest === key) break;
+    if (heldCharacters <= MAX_WARM_CHARACTERS) break;
     letGo(oldest);
   }
 }
@@ -82,6 +89,11 @@ async function warmOne(row: ConversationSummary, startedIn: number) {
   const detailAtom = detailAtomFor(newestMessage(row.latest, fromServer));
   const releaseDetail = appAtomRegistry.mount(detailAtom);
   const detail = await Effect.runPromiseExit(AtomRegistry.getResult(appAtomRegistry, detailAtom));
+  if (startedIn !== generation) {
+    releaseConversation();
+    releaseDetail();
+    return;
+  }
   const body = detail._tag === "Success" ? detail.value.body : null;
   const size =
     (body?.html?.length ?? 0) + (body?.text?.length ?? 0) + fromServer.length * SUMMARY_CHARACTERS;
@@ -131,6 +143,7 @@ function nextRow(): ConversationSummary | undefined {
 }
 
 function pump() {
+  if (!isRunning) return;
   while (running.size < AT_ONCE) {
     const row = nextRow();
     if (row === undefined) return;
@@ -165,6 +178,7 @@ function drawnRows(): ReadonlyArray<ConversationSummary> {
  * and one already warm is kept a little longer.
  */
 function refreshQueue() {
+  if (!isRunning) return;
   const eligible = [...rowsAroundFocus(), ...drawnRows()];
   for (const row of eligible) touch(warmKey(row));
   const seen = new Set<string>();
@@ -193,6 +207,7 @@ function rowUnderPointer(event: PointerEvent): ConversationSummary | null {
  * oldest first; leaving a place or a search drops what was waiting for it.
  */
 export function startWarming(): () => void {
+  isRunning = true;
   let listKey = appAtomRegistry.get(resolvedSelectionAtom).listKey;
   const onPointerDown = (event: PointerEvent) => {
     const row = rowUnderPointer(event);
@@ -232,6 +247,7 @@ export function startWarming(): () => void {
     window.removeEventListener("scroll", refreshSoon, true);
     stopWatching();
     drawnChanged.disconnect();
+    isRunning = false;
     generation += 1;
     queue = [];
     urgent = null;
