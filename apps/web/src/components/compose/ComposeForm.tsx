@@ -30,6 +30,7 @@ import { FileTypeIcon } from "../reader/Attachments";
 import { HtmlFrame } from "../reader/MessageBody";
 import { AddressField } from "./AddressField";
 import { ComposerToolbar } from "./ComposerToolbar";
+import { DragSelectionPastEdge, pressBesideText } from "./dragSelectionPastEdge";
 import { FieldRow } from "./FieldRow";
 import { FromField } from "./FromField";
 import { SignaturePreview } from "./SignaturePreview";
@@ -235,6 +236,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         Placeholder.configure({
           placeholder: draft.kind === "forward" ? "Add a note" : "Write your message",
         }),
+        DragSelectionPastEdge,
       ],
       content: draft.html === "" ? draft.initialHtml : draft.html,
       editorProps: {
@@ -400,8 +402,11 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
       <div className="min-h-0 flex-1 overflow-y-auto" data-compose-body="">
         <div
           className="flex min-h-editor cursor-text flex-col gap-4 px-5 pt-5.5 pb-7"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) editor?.commands.focus("end");
+          onMouseDown={(event) => {
+            if (editor === null || event.button !== 0) return;
+            if (event.target !== event.currentTarget) return;
+            event.preventDefault();
+            pressBesideText(editor.view, event.nativeEvent);
           }}
         >
           <EditorContent editor={editor} />
