@@ -21,7 +21,7 @@ OWN-WORLD: One ground #0E0F10, one soft fill #17191B, hairlines #1B1D1F, a ladde
 
 STORY: The owner opens on the unified inbox with the newest conversation already open, moves with J and K, archives with E and lands on the next, replies by starting to type into one composer window, and finds anything else in the command palette.
 
-FIRST VIEWPORT: 208px sidebar (places, then accounts), 404px list of 88px three-line rows, the message filling the rest; one 56px top line across all three carrying the window buttons and sidebar toggle, the list title with search and new message, and the message actions (left: archive, delete, flag, unread, more; right: reply, reply all, forward).
+FIRST VIEWPORT: 208px sidebar (places, then accounts), 404px list of 52px two-line rows, the message filling the rest; one 56px top line across all three carrying the window buttons and sidebar toggle, the list title with search and new message, and the message actions (left: archive, delete, flag, unread, more; right: reply, reply all, forward).
 
 FORM: pinned by the owner's approved design. seed: none (pinned). "Message always open is a must." "Keyboard hints remove that completely."
 

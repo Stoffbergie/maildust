@@ -13,6 +13,8 @@ colors:
   icon: "#A9ABAD"
   text-secondary: "#8C8F93"
   text-muted: "#7A7D81"
+  row-sender-read: "#9DA0A3"
+  row-quiet: "#7F8286"
   amber: "#F2A93B"
   composer: "#131517"
   composer-border: "#26292C"
@@ -78,7 +80,7 @@ spacing:
   list: 404px
   top-line: 56px
   list-header: 60px
-  row: 68px
+  row: 52px
   reader-margin: 44px
   actions-margin: 36px
   composer-width: 760px
@@ -93,8 +95,8 @@ components:
   list-row-open:
     backgroundColor: "{colors.soft-fill}"
     rounded: "{rounded.row}"
-    height: 68px
-    padding: 6px 14px
+    height: 52px
+    padding: 0 14px
   place-row-active:
     backgroundColor: "{colors.soft-fill}"
     textColor: "{colors.text-primary}"
@@ -144,7 +146,7 @@ Amber is the only colour. Everything else is one ground, two fills, two hairline
 
 ### Primary
 
-- **Amber** (`#F2A93B`): the unread dot, a flag, the Inbox count. Nothing else, ever. In the light theme the Inbox count uses a darker amber (`#9C5C00`) so the text keeps 4.5:1.
+- **Amber** (`#F2A93B`): a flag, the Inbox count. Nothing else, ever. In the light theme the Inbox count uses a darker amber (`#9C5C00`) so the text keeps 4.5:1.
 
 ### Neutral
 
@@ -152,7 +154,7 @@ Amber is the only colour. Everything else is one ground, two fills, two hairline
 - **Soft fill** (`#17191B`): the open conversation, the active place, an attachment chip, a search chip.
 - **Faint fill** (`#131416`): hover on a row, and the keyboard's row while picking several.
 - **Hairline** (`#1B1D1F`) between panes and under the earlier-message line; **strong hairline** (`#24272A`) for quotes and inputs.
-- **Text ladder**: primary `#ECEAE4`, read sender and subject `#C9C7C1`, message body `#D8D6D0`, icons and secondary labels `#A9ABAD`, snippets, times and addresses `#8C8F93`, muted section label and quiet counts `#7A7D81` (the drawn `#6E7175` lifted to clear 4.5:1 on the ground).
+- **Text ladder**: primary `#ECEAE4`, read sender and subject `#C9C7C1`, message body `#D8D6D0`, icons and secondary labels `#A9ABAD`, snippets, times and addresses `#8C8F93`, muted section label and quiet counts `#7A7D81` (the drawn `#6E7175` lifted to clear 4.5:1 on the ground). A read row's sender is `#9DA0A3`, and its subject and time, and every row's thread count, are `#7F8286` (the drawn `#7C7F83` lifted to clear 4.5:1 on the soft fill); light: `#56595D` and `#686B6F`.
 - **Surfaces over the app**: the composer, command palette and shortcuts window are `#131517` with a `#26292C` border; field dividers `#1F2225`; chips and the active format `#1D2023`; the Send button `#26292D`; the From list, menus, tooltips and toasts `#191B1E` with a `#2C2F33` border and `#23262A` for the chosen row.
 - **Danger** (`#E8806F` dark, `#B2382A` light): only for an address that is not valid and for words saying why a message cannot go. It is not decoration.
 
@@ -166,7 +168,7 @@ Amber is the only colour. Everything else is one ground, two fills, two hairline
 
 **Family:** Hanken Grotesk, variable, self-hosted from `@fontsource-variable/hanken-grotesk`. Mail a person wrote and notices that are mostly text are set in it too, inside the message frame; a designed message keeps its sender's type. See "Message bodies" under Components.
 
-Times and counts use tabular numerals (`tabular`). Nothing is smaller than 13px except monograms.
+Times and counts use tabular numerals (`tabular`). Nothing is smaller than 13px except monograms and a row's time and thread count.
 
 ### Hierarchy
 
@@ -174,7 +176,7 @@ Times and counts use tabular numerals (`tabular`). Nothing is smaller than 13px 
 - **Subject** (600, 24/32, -0.015em): the open conversation's subject, and the empty state's title.
 - **Body** (400, 15/25, 16px between paragraphs): message text in the reader and the composer.
 - **UI** (400, 14/20; 500 for unread sender and subject, the active place, the sender name in the reader, Send): everything in the sidebar and fields.
-- **Row** (400, 14/18; 500 when unread): the list rows, set tighter so more of the list fits.
+- **Row**: the sender 14/18 (600 when unread, else 400), the subject 13/18, the time and thread count 12/16.
 - **Meta and label** (400, 13/20 and 13/18): times, sizes, "to you, at Personal", the Accounts label.
 - **Monograms** (600, .02em): 9/12 in a 20px icon, 11/14 in 28px, 13/16 in 36px.
 
@@ -184,7 +186,7 @@ Three panes side by side, no cards, no raised surfaces, no shadows in the main w
 
 - **Top line**: 56px tall with 12px top padding, so everything on it is centred 34px from the top: the window buttons and sidebar toggle, the list title with search and new message, and the message actions.
 - **Sidebar**: 208px, 14px side padding. Places 24px below the top line, 34px rows 2px apart. Accounts 28px below that: a 13px label, 30px rows, the first four then "N more".
-- **List**: 404px with 10px side padding and a hairline on its right. Header 60px. Rows 68px with 2px between them: 6px above and below, the first line 20px (the sender icon's height), the subject and snippet 18px each with no gap.
+- **List**: 404px with 10px side padding and a hairline on its right. Header 60px. Rows 52px with 2px between them: a 28px sender icon in its own column, 10px from the text, and beside it two lines centred in the row, the first 20px and the subject 18px with no gap.
 - **Message**: the rest. Actions with 36px side padding (left: archive, delete, flag, mark unread, more; right: reply, reply all, forward); content with 44px side padding filling the width.
 - **Sidebar folded**: the list starts at the window edge; the window buttons and the toggle move to the left of the list's title line.
 - **Composer**: 760px wide, 104px from the top, centred, over the app faded to a third of its strength.
@@ -213,7 +215,7 @@ Round, 20px in the list and recipient chips, 28px for an earlier message, 36px f
 
 ### List rows
 
-Three lines: icon, sender (or first names and a quiet count), then attachment, flag, unread dot and time right before it; the subject; the snippet. Unread is primary text at 500; read is `#C9C7C1` at 400. The open conversation is filled; that is the whole selected state. Picked rows (X, Shift with J/K or the arrows, Command-click) trade the icon for a filled check. Hover is a faint fill and nothing more; there are no hover actions.
+Two lines beside the 28px icon, so the sender and subject share one left edge: the sender (or first names) with a quiet thread count, then draft, attachment or invite, flag and the time at the right; under it the subject. Unread and read differ across the whole row, with no dot: unread is the sender in primary text at 600 with the subject and time in `#A9ABAD`; read is the sender in `#9DA0A3` at 400 with the subject and time in `#7F8286`. The snippet is not shown in the list; it appears on the reader's earlier messages. The row's subject is cleaned for the list only: no reply prefixes (a lone forward keeps its one), no leading emoji, no leading tag or label that repeats the sender or is a generic `[Notice]` or `[EXT]`, no trailing attribution to the sender, and no trailing date that is the day it arrived. The reader, search and replies keep the original. The open conversation is filled; that is the whole selected state. Picked rows (X, Shift with J/K or the arrows, Command-click) trade the icon for a filled check. Hover is a faint fill and nothing more; there are no hover actions.
 
 ### Reader
 
