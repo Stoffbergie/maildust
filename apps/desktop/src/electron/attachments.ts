@@ -8,8 +8,8 @@ import * as Electron from "electron";
 
 const FOLDER_NAME = "Mailbridge Attachments";
 const MAX_FILE_NAME_BYTES = 255;
-/** The fewest bytes of a name kept before its extension; a longer extension is cut instead. */
-const MIN_STEM_BYTES = 8;
+/** The fewest bytes of a name kept before its extension: one character, so any extension that fits is kept whole. */
+const MIN_STEM_BYTES = 1;
 const HIDDEN_CHARACTERS =
   /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
 
@@ -47,7 +47,8 @@ export function safeFileName(fileName: string, reservedBytes = 0): string {
   const roomForStem = limit - byteLength(extension);
   if (extension === "" || roomForStem < MIN_STEM_BYTES) return cutToBytes(name, limit).trimEnd();
   const stem = cutToBytes(name.slice(0, -extension.length), roomForStem).trimEnd();
-  return `${stem === "" ? "attachment" : stem}${extension}`;
+  const keptStem = stem === "" ? cutToBytes("attachment", roomForStem) : stem;
+  return `${keptStem}${extension}`;
 }
 
 /** Removes attachments written by earlier runs. */
