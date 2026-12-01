@@ -434,8 +434,9 @@ export function ReaderPane() {
   );
   if (nextIds !== layerIds) {
     setLayerIds(nextIds);
-    const stillMounted = [...settledIds].filter((id) => nextIds.includes(id));
-    if (stillMounted.length !== settledIds.size) setSettledIds(new Set(stillMounted));
+    if ([...settledIds].some((id) => !nextIds.includes(id))) {
+      setSettledIds((current) => new Set([...current].filter((id) => nextIds.includes(id))));
+    }
   }
   const rowFor = (id: ConversationId) => wanted.find((row) => row.conversationId === id) ?? null;
   const roleOf = (id: ConversationId): LayerRole => {
