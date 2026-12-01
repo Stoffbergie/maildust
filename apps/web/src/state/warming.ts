@@ -1,6 +1,6 @@
-import type { ConversationSummary, MessageDetail } from "@mailbridge/contracts";
+import type { ConversationSummary } from "@mailbridge/contracts";
 import * as Effect from "effect/Effect";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AtomRegistry } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { conversationFamily, detailAtomFor, newestMessage } from "./reader";
@@ -13,73 +13,86 @@ const ROWS_AFTER = 24;
 /** Conversations warmed at once, so the list and the network stay calm. */
 const AT_ONCE = 3;
 const IDLE_TIMEOUT_MILLIS = 300;
-const MAX_WARMED = 400;
+/**
+ * The most message text kept warm, counted in characters of the messages' bodies. The oldest
+ * warmed conversation is let go once it is over, so warming never grows with scrolling.
+ */
+const MAX_WARM_CHARACTERS = 3_000_000;
+/** What one message in a conversation's list is counted as, beside the bodies. */
+const SUMMARY_CHARACTERS = 600;
 
-/** Conversations whose message, picture sizes and style sheets have been asked for. */
-const warmed = new Set<string>();
-const queue: Array<ConversationSummary> = [];
-let running = 0;
-
-function rememberWarmed(key: string) {
-  warmed.add(key);
-  const oldest = warmed.values().next();
-  if (warmed.size > MAX_WARMED && oldest.done !== true) warmed.delete(oldest.value);
+interface Held {
+  readonly release: () => void;
+  readonly size: number;
 }
+
+/** Warmed conversations, oldest first, each holding its data until it is let go. */
+const held = new Map<string, Held>();
+let heldCharacters = 0;
+let queue: ReadonlyArray<ConversationSummary> = [];
+const running = new Set<string>();
+let urgent: ConversationSummary | null = null;
+/** Changes when the place or search does, so work for the list that was left stops. */
+let generation = 0;
 
 function warmKey(row: ConversationSummary): string {
   return `${row.conversationId}|${row.latest.id}`;
 }
 
-/** The style sheets and font files a message names, so they are in the cache when it opens. */
-function resourcesOf(
-  html: string,
-): ReadonlyArray<{ readonly url: string; readonly kind: "style" | "font" }> {
-  const found = new Map<string, "style" | "font">();
-  for (const match of html.matchAll(/<link[^>]*href="(https:\/\/[^"]+)"[^>]*>/gi)) {
-    if (/rel="stylesheet"/i.test(match[0]) && match[1] !== undefined) {
-      found.set(match[1].replaceAll("&amp;", "&"), "style");
-    }
-  }
-  for (const match of html.matchAll(/@import\s+(?:url\()?\s*["']?(https:\/\/[^"')\s;]+)/gi)) {
-    if (match[1] !== undefined) found.set(match[1], "style");
-  }
-  for (const face of html.matchAll(/@font-face\s*\{[^}]{0,2000}\}/gi)) {
-    for (const source of face[0].matchAll(/url\(\s*["']?(https:\/\/[^"')\s]+)/gi)) {
-      if (source[1] !== undefined) found.set(source[1], "font");
-    }
-  }
-  return [...found].map(([url, kind]) => ({ url, kind })).slice(0, 8);
+function letGo(key: string) {
+  const entry = held.get(key);
+  if (entry === undefined) return;
+  held.delete(key);
+  heldCharacters -= entry.size;
+  entry.release();
 }
 
-function preload(url: string, kind: "style" | "font") {
-  const link = document.createElement("link");
-  link.rel = "preload";
-  link.as = kind;
-  link.href = url;
-  if (kind === "font") link.crossOrigin = "anonymous";
-  const done = () => link.remove();
-  link.addEventListener("load", done, { once: true });
-  link.addEventListener("error", done, { once: true });
-  document.head.append(link);
+function hold(key: string, release: () => void, size: number) {
+  letGo(key);
+  held.set(key, { release, size });
+  heldCharacters += size;
+  for (const oldest of held.keys()) {
+    if (heldCharacters <= MAX_WARM_CHARACTERS || oldest === key) break;
+    letGo(oldest);
+  }
 }
 
-async function warmOne(row: ConversationSummary) {
+function touch(key: string) {
+  const entry = held.get(key);
+  if (entry === undefined) return;
+  held.delete(key);
+  held.set(key, entry);
+}
+
+/**
+ * Loads a conversation and its newest message, which sizes that message's pictures and keeps its
+ * style sheets and fonts, and holds them until the warm data is over its limit.
+ */
+async function warmOne(row: ConversationSummary, startedIn: number) {
+  const conversationAtom = conversationFamily(row.conversationId);
+  const releaseConversation = appAtomRegistry.mount(conversationAtom);
   const conversation = await Effect.runPromiseExit(
-    AtomRegistry.getResult(appAtomRegistry, conversationFamily(row.conversationId)),
+    AtomRegistry.getResult(appAtomRegistry, conversationAtom),
   );
+  if (startedIn !== generation) {
+    releaseConversation();
+    return;
+  }
   const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
-  const newest = newestMessage(row.latest, fromServer);
-  const detail = await Effect.runPromiseExit(
-    AtomRegistry.getResult(appAtomRegistry, detailAtomFor(newest)),
+  const detailAtom = detailAtomFor(newestMessage(row.latest, fromServer));
+  const releaseDetail = appAtomRegistry.mount(detailAtom);
+  const detail = await Effect.runPromiseExit(AtomRegistry.getResult(appAtomRegistry, detailAtom));
+  const body = detail._tag === "Success" ? detail.value.body : null;
+  const size =
+    (body?.html?.length ?? 0) + (body?.text?.length ?? 0) + fromServer.length * SUMMARY_CHARACTERS;
+  hold(
+    warmKey(row),
+    () => {
+      releaseConversation();
+      releaseDetail();
+    },
+    size,
   );
-  if (detail._tag !== "Success") return;
-  warmResources(detail.value);
-}
-
-function warmResources(detail: MessageDetail) {
-  const html = detail.body.html;
-  if (html === null) return;
-  for (const { url, kind } of resourcesOf(html)) preload(url, kind);
 }
 
 function whenIdle(work: () => void) {
@@ -90,69 +103,78 @@ function whenIdle(work: () => void) {
   setTimeout(work, 0);
 }
 
-function pump() {
-  while (running < AT_ONCE && queue.length > 0) {
-    const row = queue.shift();
-    if (row === undefined) return;
-    running += 1;
-    whenIdle(() => {
-      void warmOne(row).finally(() => {
-        running -= 1;
-        pump();
-      });
+function start(row: ConversationSummary) {
+  const key = warmKey(row);
+  running.add(key);
+  const startedIn = generation;
+  void warmOne(row, startedIn)
+    .catch(() => undefined)
+    .finally(() => {
+      running.delete(key);
+      pump();
     });
+}
+
+function nextRow(): ConversationSummary | undefined {
+  const isWaiting = (row: ConversationSummary) =>
+    !held.has(warmKey(row)) && !running.has(warmKey(row));
+  if (urgent !== null) {
+    const row = urgent;
+    urgent = null;
+    if (isWaiting(row)) return row;
+  }
+  const index = queue.findIndex(isWaiting);
+  if (index === -1) return undefined;
+  const row = queue[index];
+  queue = queue.slice(index + 1);
+  return row;
+}
+
+function pump() {
+  while (running.size < AT_ONCE) {
+    const row = nextRow();
+    if (row === undefined) return;
+    start(row);
   }
 }
 
-/**
- * Warms one conversation now: its newest message, the sizes of that message's pictures, and the
- * style sheets and fonts it names. Asking for a picture tells its sender, so only conversations
- * in or near view are warmed, never the whole mailbox.
- */
-export function warmConversation(row: ConversationSummary, first = false) {
-  const key = warmKey(row);
-  if (warmed.has(key)) return;
-  rememberWarmed(key);
-  if (first) queue.unshift(row);
-  else queue.push(row);
-  pump();
-}
-
-function warmAroundFocus() {
+/** The rows around the keyboard's row, nearest the screen first. */
+function rowsAroundFocus(): ReadonlyArray<ConversationSummary> {
   const { rows, focusIndex } = appAtomRegistry.get(resolvedSelectionAtom);
-  if (focusIndex < 0) return;
+  if (focusIndex < 0) return [];
   const start = Math.max(0, focusIndex - ROWS_BEFORE);
   const end = Math.min(rows.length, focusIndex + ROWS_AFTER + 1);
-  for (const row of rows.slice(start, end)) warmConversation(row);
-}
-
-/** The conversations whose rows are on screen in the list now, top first. */
-export const rowsInViewAtom = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive);
-
-function noteRowsInView() {
-  const pane = document.querySelector("[data-list-pane]")?.getBoundingClientRect();
-  if (pane === undefined) return;
-  const inView: Array<string> = [];
-  for (const element of document.querySelectorAll("[data-list-pane] [data-conversation-row]")) {
-    const box = element.getBoundingClientRect();
-    const id = element.getAttribute("data-conversation-id");
-    if (id !== null && box.bottom > pane.top && box.top < pane.bottom) inView.push(id);
-  }
-  const current = appAtomRegistry.get(rowsInViewAtom);
-  const unchanged =
-    current.length === inView.length && current.every((id, index) => id === inView[index]);
-  if (!unchanged) appAtomRegistry.set(rowsInViewAtom, inView);
+  return rows.slice(start, end);
 }
 
 /** The list's rows on screen and just beyond it: the ones its virtual list has drawn, top first. */
-function warmDrawnRows() {
-  noteRowsInView();
+function drawnRows(): ReadonlyArray<ConversationSummary> {
   const { rows } = appAtomRegistry.get(resolvedSelectionAtom);
   const byId = new Map<string, ConversationSummary>(rows.map((row) => [row.conversationId, row]));
+  const drawn: Array<ConversationSummary> = [];
   for (const element of document.querySelectorAll("[data-list-pane] [data-conversation-row]")) {
     const row = byId.get(element.getAttribute("data-conversation-id") ?? "");
-    if (row !== undefined) warmConversation(row);
+    if (row !== undefined) drawn.push(row);
   }
+  return drawn;
+}
+
+/**
+ * Sets what is waiting to be warmed to the rows that still deserve it: those around the
+ * keyboard's row and those drawn on screen. A row that scrolled away is no longer waited on,
+ * and one already warm is kept a little longer.
+ */
+function refreshQueue() {
+  const eligible = [...rowsAroundFocus(), ...drawnRows()];
+  for (const row of eligible) touch(warmKey(row));
+  const seen = new Set<string>();
+  queue = eligible.filter((row) => {
+    const key = warmKey(row);
+    if (seen.has(key) || held.has(key) || running.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  pump();
 }
 
 function rowUnderPointer(event: PointerEvent): ConversationSummary | null {
@@ -165,42 +187,54 @@ function rowUnderPointer(event: PointerEvent): ConversationSummary | null {
 
 /**
  * Keeps warm the conversations around the keyboard's row and the rows the list has drawn on
- * screen, top first and a few at a time in idle moments, and warms a row the moment the pointer
- * goes down on it.
+ * screen, a few at a time in idle moments, and warms a row first the moment the pointer goes
+ * down on it. Asking for a message's pictures tells its sender, so only conversations in or near
+ * view are warmed, never the whole mailbox. Warm data is held under a fixed size and let go
+ * oldest first; leaving a place or a search drops what was waiting for it.
  */
 export function startWarming(): () => void {
+  let listKey = appAtomRegistry.get(resolvedSelectionAtom).listKey;
   const onPointerDown = (event: PointerEvent) => {
     const row = rowUnderPointer(event);
-    if (row !== null) warmConversation(row, true);
+    if (row === null) return;
+    touch(warmKey(row));
+    urgent = row;
+    pump();
   };
   window.addEventListener("pointerdown", onPointerDown, true);
-  const stopWatching = appAtomRegistry.subscribe(resolvedSelectionAtom, warmAroundFocus, {
-    immediate: true,
-  });
-  let drawnPending = false;
-  const drawnChanged = new MutationObserver(() => {
-    if (drawnPending) return;
-    drawnPending = true;
+  const stopWatching = appAtomRegistry.subscribe(
+    resolvedSelectionAtom,
+    (resolved) => {
+      if (resolved.listKey !== listKey) {
+        listKey = resolved.listKey;
+        generation += 1;
+        queue = [];
+        urgent = null;
+      }
+      refreshQueue();
+    },
+    { immediate: true },
+  );
+  let refreshPending = false;
+  const refreshSoon = () => {
+    if (refreshPending) return;
+    refreshPending = true;
     whenIdle(() => {
-      drawnPending = false;
-      warmDrawnRows();
-    });
-  });
-  drawnChanged.observe(document.body, { subtree: true, childList: true });
-  let scrollPending = false;
-  const onScroll = () => {
-    if (scrollPending) return;
-    scrollPending = true;
-    whenIdle(() => {
-      scrollPending = false;
-      warmDrawnRows();
+      refreshPending = false;
+      refreshQueue();
     });
   };
-  window.addEventListener("scroll", onScroll, true);
+  const drawnChanged = new MutationObserver(refreshSoon);
+  drawnChanged.observe(document.body, { subtree: true, childList: true });
+  window.addEventListener("scroll", refreshSoon, true);
   return () => {
     window.removeEventListener("pointerdown", onPointerDown, true);
-    window.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("scroll", refreshSoon, true);
     stopWatching();
     drawnChanged.disconnect();
+    generation += 1;
+    queue = [];
+    urgent = null;
+    for (const key of held.keys()) letGo(key);
   };
 }
