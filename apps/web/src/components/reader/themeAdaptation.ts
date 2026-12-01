@@ -19,8 +19,8 @@ export interface ThemePalette {
 
 export interface AdaptOptions {
   /**
-   * True when the message is shown in a dark variant its sender made. Its panels were chosen for
-   * the pictures on them, so only its page is re-set and the panels stay.
+   * True when the message is shown in a dark variant its sender made. Its dark panels were chosen
+   * for the pictures on them, so its page and any panel left light are re-set and the rest stay.
    */
   readonly keepPanels: boolean;
   /**
@@ -58,6 +58,8 @@ type BorderSide = "top" | "right" | "bottom" | "left";
 interface Snapshot {
   readonly background: Rgba;
   readonly hasBackgroundImage: boolean;
+  /** True when its colour is drawn as a gradient of that one colour, which a new one replaces. */
+  readonly isGradientColor: boolean;
   readonly color: Rgba;
   readonly borders: ReadonlyArray<{ readonly side: BorderSide; readonly color: Rgba }>;
   readonly fontFamily: string;
@@ -67,20 +69,24 @@ interface Snapshot {
   readonly hasOwnText: boolean;
   /** A table cell is part of a table, never a control of its own. */
   readonly isTableCell: boolean;
-  /** True when it is the backdrop of pictures and holds no text: a logo strip, an icon tile. */
+  /** True when it is the backdrop of pictures and holds no text: a logo band, an icon tile. */
   readonly showsOnlyPictures: boolean;
+  /** The colour of the first text inside it, or null when it holds none. */
+  readonly textColor: Rgba | null;
 }
 
 /**
  * What is behind an element's content. `themed` surfaces were re-set in the app's colours, an
  * `inverse` one is a control that stood out in black or white, and a `kept` one is the sender's
- * own colour or picture, on which the sender's text colours stay.
+ * own colour or picture, on which the sender's text colours stay, made readable on a colour.
  */
 interface Surface {
   readonly original: Rgb;
   readonly shown: Rgb;
   readonly treatment: "themed" | "inverse" | "kept";
   readonly level: number;
+  /** True when a picture is behind the content, so the colour under its text is not known. */
+  readonly onPicture: boolean;
 }
 
 const WHITE: Rgb = { r: 255, g: 255, b: 255 };
@@ -104,6 +110,11 @@ const READABLE_CONTRAST = 4.5;
 /** A panel that stood this little off its page was only a step up from it. */
 const SUBTLE_PANEL_CONTRAST = 1.25;
 const PICTURE_TAGS = new Set(["IMG", "PICTURE", "VIDEO", "CANVAS"]);
+/** Text this dark, or this light, tells which tone the picture behind it was made in. */
+const DARK_TEXT_LUMINANCE = 0.18;
+const LIGHT_TEXT_LUMINANCE = 0.5;
+/** Text smaller than this is a preview line hidden in the message, not text to read. */
+const MIN_SHOWN_TEXT_SIZE = 4;
 const BODY_TEXT_CONTRAST = 7;
 const SOFT_TEXT_CONTRAST = 4;
 /** Text this close to its background was hidden on purpose and stays hidden. */
@@ -249,13 +260,36 @@ function hasOwnText(element: Element): boolean {
   return false;
 }
 
+/**
+ * The colour of a gradient drawn in one colour throughout, a way senders set a colour that mail
+ * programs leave alone, or null for a picture or a gradient of several colours.
+ */
+function singleColorGradient(backgroundImage: string): Rgba | null {
+  if (!backgroundImage.startsWith("linear-gradient(") || backgroundImage.includes("url(")) {
+    return null;
+  }
+  const colors = backgroundImage.match(/rgba?\([^)]*\)/g) ?? [];
+  const first = colors[0];
+  if (first === undefined || colors.some((color) => color !== first)) return null;
+  return parseColor(first);
+}
+
+/** Whether an element shows text of its own, leaving out text hidden as a preview line. */
+function showsText(element: Element, style: CSSStyleDeclaration): boolean {
+  const isHidden =
+    style.visibility === "hidden" ||
+    style.opacity === "0" ||
+    Number.parseFloat(style.fontSize) < MIN_SHOWN_TEXT_SIZE;
+  return !isHidden && hasOwnText(element);
+}
+
 interface Contents {
-  readonly hasText: boolean;
+  readonly textColor: Rgba | null;
   /** True when it holds a picture that nothing inside it paints a background behind. */
   readonly hasBarePicture: boolean;
 }
 
-const NOTHING: Contents = { hasText: false, hasBarePicture: false };
+const NOTHING: Contents = { textColor: null, hasBarePicture: false };
 
 function snapshotOf(
   element: HTMLElement,
@@ -268,9 +302,12 @@ function snapshotOf(
     if (!drawn) return [];
     return [{ side, color: parseColor(style.getPropertyValue(`border-${side}-color`)) }];
   });
+  const gradientColor = singleColorGradient(style.backgroundImage);
+  const isGradientColor = gradientColor !== null;
   return {
-    background: parseColor(style.backgroundColor),
-    hasBackgroundImage: style.backgroundImage !== "none",
+    background: gradientColor ?? parseColor(style.backgroundColor),
+    hasBackgroundImage: style.backgroundImage !== "none" && !isGradientColor,
+    isGradientColor,
     color: parseColor(style.color),
     borders,
     fontFamily: style.fontFamily,
@@ -279,7 +316,8 @@ function snapshotOf(
     height: element.offsetHeight,
     hasOwnText: hasOwnText(element),
     isTableCell: element.tagName === "TD" || element.tagName === "TH",
-    showsOnlyPictures: contents.hasBarePicture && !contents.hasText,
+    showsOnlyPictures: contents.hasBarePicture && contents.textColor === null,
+    textColor: contents.textColor,
   };
 }
 
@@ -291,18 +329,18 @@ function readSnapshots(root: HTMLElement): Map<HTMLElement, Snapshot> {
   const read = (element: HTMLElement): Contents => {
     const style = view.getComputedStyle(element);
     if (style.display === "none") return NOTHING;
-    let hasText = hasOwnText(element);
+    let textColor = showsText(element, style) ? parseColor(style.color) : null;
     let hasBarePicture = PICTURE_TAGS.has(element.tagName);
     for (const child of element.children) {
       if (!("style" in child && "offsetWidth" in child)) continue;
       const inside = read(child as HTMLElement);
-      hasText = hasText || inside.hasText;
+      textColor = textColor ?? inside.textColor;
       hasBarePicture = hasBarePicture || inside.hasBarePicture;
     }
-    const snapshot = snapshotOf(element, style, { hasText, hasBarePicture });
+    const snapshot = snapshotOf(element, style, { textColor, hasBarePicture });
     snapshots.set(element, snapshot);
     const paintsBackdrop = snapshot.background.a > 0 || snapshot.hasBackgroundImage;
-    return { hasText, hasBarePicture: hasBarePicture && !paintsBackdrop };
+    return { textColor, hasBarePicture: hasBarePicture && !paintsBackdrop };
   };
   read(root);
   return snapshots;
@@ -317,6 +355,19 @@ interface Page {
 
 function isPageSized(snapshot: Snapshot, pageHeight: number): boolean {
   return snapshot.height >= pageHeight * PAGE_HEIGHT_SHARE && snapshot.width >= PAGE_MIN_WIDTH;
+}
+
+/**
+ * Whether a background picture is the sender's paper under text, to give way as paper does:
+ * a light picture behind dark text in a dark theme, which would be a light slab on the ground,
+ * or a dark page behind light text in a light theme. A picture behind text of its own tone, and
+ * a dark band in a light theme, stay as the sender made them.
+ */
+function isPictureAsPaper(snapshot: Snapshot, pageHeight: number, palette: ThemePalette): boolean {
+  if (!snapshot.hasBackgroundImage || snapshot.textColor === null) return false;
+  const text = luminance(over(snapshot.textColor, WHITE));
+  if (palette.isDark) return text < DARK_TEXT_LUMINANCE;
+  return text > LIGHT_TEXT_LUMINANCE && isPageSized(snapshot, pageHeight);
 }
 
 interface SurfaceChoice {
@@ -354,18 +405,28 @@ function tintedSurface(original: Rgb): Rgb {
  * paper, panels and ink: the page becomes the app's ground, a panel a raised surface, a block
  * drawn in grey a grey that stands out as much, and a small black or white control the app's
  * strongest fill. A light tint becomes a dark surface of the same hue in a dark theme. A brand
- * colour, a picture, and a strip made for the pictures on it are kept as they are.
+ * colour, a picture, and a band made for the pictures on it, such as a logo, are kept as they
+ * are; a tile narrower than a page behind an icon is part of the panel it is on.
+ *
+ * A panel on a kept surface, such as a card begun on a brand band, is decided against the
+ * nearest re-set surface around it, `themed`, so it takes the same colour as the rest of the
+ * card does on the page and never stays as the sender's paper on the app's ground. In a dark
+ * variant whose panels are kept, a panel on a kept panel is kept with it.
  */
 function chooseSurface(
   snapshot: Snapshot,
   parent: Surface,
+  themed: Surface,
   page: Page,
   palette: ThemePalette,
   options: AdaptOptions,
 ): SurfaceChoice {
   if (snapshot.hasBackgroundImage) {
     const original = over(snapshot.background, parent.original);
-    return { surface: { ...parent, original, shown: original, treatment: "kept" }, paint: null };
+    return {
+      surface: { ...parent, original, shown: original, treatment: "kept", onPicture: true },
+      paint: null,
+    };
   }
   if (snapshot.background.a === 0) return { surface: parent, paint: null };
   const original = over(snapshot.background, parent.original);
@@ -374,51 +435,64 @@ function chooseSurface(
   }
   const neutral = isNeutral(original);
   const isLightTint = !neutral && palette.isDark && toOklch(original).l >= TINT_LIGHTNESS;
+  const onPicture = parent.onPicture && snapshot.background.a < 1;
   const kept: SurfaceChoice = {
-    surface: { ...parent, original, shown: original, treatment: "kept" },
+    surface: { ...parent, original, shown: original, treatment: "kept", onPicture },
     paint: null,
   };
   if (!neutral && !isLightTint) return kept;
+  const isOnKept = parent.treatment === "kept";
+  const accent = isAccent(snapshot, original, parent, page);
+  const base = isOnKept && !accent && !options.keepPanels ? themed : parent;
+  if (base !== parent && isSameColor(original, base.original)) {
+    return { surface: base, paint: css(base.shown) };
+  }
   const ground = parseColor(palette.ground);
-  const isOnGround = parent.treatment === "themed" && parent.level === 0;
+  const isOnGround = base.treatment === "themed" && base.level === 0;
   const isPaper =
     isOnGround &&
     snapshot.width >= PAGE_MIN_WIDTH &&
     page.paperColors.some((paper) => isSameColor(paper, original));
   if (isPageSized(snapshot, page.height) || isPaper) {
     const paint = isSameColor(parent.shown, ground) ? "transparent" : palette.ground;
-    return { surface: { original, shown: ground, treatment: "themed", level: 0 }, paint };
+    return {
+      surface: { original, shown: ground, treatment: "themed", level: 0, onPicture: false },
+      paint,
+    };
   }
-  if (options.keepPanels || snapshot.showsOnlyPictures) return kept;
+  const isDarkVariantPanel = options.keepPanels && luminance(original) < 0.5;
+  const isPictureBand = snapshot.showsOnlyPictures && snapshot.width >= PAGE_MIN_WIDTH;
+  if (isDarkVariantPanel || isPictureBand) return kept;
   if (Math.min(snapshot.width, snapshot.height) <= RULE_THICKNESS) {
-    return { surface: parent, paint: palette.hairline };
+    const hairlineContrast = contrast(parseColor(palette.hairline), parseColor(palette.ground));
+    return { surface: parent, paint: css(greyWithContrast(parent.shown, hairlineContrast)) };
   }
   if (isLightTint) {
     const shown = tintedSurface(original);
     return {
-      surface: { original, shown, treatment: "themed", level: parent.level + 1 },
+      surface: { original, shown, treatment: "themed", level: base.level + 1, onPicture: false },
       paint: css(shown),
     };
   }
-  const stoodOut = contrast(original, parent.original);
-  if (isAccent(snapshot, original, parent, page)) {
+  const stoodOut = contrast(original, base.original);
+  if (accent) {
     const shown = parseColor(palette.strong);
     return {
-      surface: { original, shown, treatment: "inverse", level: parent.level },
+      surface: { original, shown, treatment: "inverse", level: parent.level, onPicture: false },
       paint: palette.strong,
     };
   }
   if (stoodOut >= SUBTLE_PANEL_CONTRAST && stoodOut < READABLE_CONTRAST) {
-    const shown = greyWithContrast(parent.shown, stoodOut);
+    const shown = greyWithContrast(base.shown, stoodOut);
     return {
-      surface: { original, shown, treatment: "themed", level: parent.level + 1 },
+      surface: { original, shown, treatment: "themed", level: base.level + 1, onPicture: false },
       paint: css(shown),
     };
   }
-  const level = Math.min(parent.level + 1, palette.raised.length);
+  const level = Math.min(base.level + 1, palette.raised.length);
   const raised = palette.raised[level - 1] ?? palette.raised[0];
   return {
-    surface: { original, shown: parseColor(raised), treatment: "themed", level },
+    surface: { original, shown: parseColor(raised), treatment: "themed", level, onPicture: false },
     paint: raised,
   };
 }
@@ -447,12 +521,16 @@ function greyTextColor(snapshot: Snapshot, stoodOut: number, palette: ThemePalet
 /**
  * The colour for an element's text. Grey text takes the app's text colour that stands as far
  * from its ground as the sender's did; coloured text keeps its hue. Either is made readable on
- * the surface it ends up on.
+ * the surface it ends up on. On a colour the sender's own is kept, moved only as far as reading
+ * it needs; on a picture it is left alone.
  */
 function chooseTextColor(snapshot: Snapshot, surface: Surface, palette: ThemePalette) {
-  if (surface.treatment === "kept") return null;
+  if (surface.treatment === "kept" && surface.onPicture) return null;
   const color = over(snapshot.color, surface.original);
   const stoodOut = contrast(color, surface.original);
+  if (surface.treatment === "kept") {
+    return stoodOut < HIDDEN_CONTRAST ? null : readableOn(color, surface.shown);
+  }
   if (stoodOut < HIDDEN_CONTRAST) return css(surface.shown);
   if (!isNeutral(color)) return readableOn(color, surface.shown);
   const themed = parseColor(greyTextColor(snapshot, stoodOut, palette));
@@ -513,22 +591,30 @@ export function adaptMessageToTheme(
   const pictures: Array<PictureOnNewGround> = [];
   if (body === null) return pictures;
   const snapshots = readSnapshots(body);
+  const view = document.defaultView;
+  const sendersPage = view?.getComputedStyle(document.documentElement).backgroundColor ?? "";
+  set(document.documentElement, "background-color", "transparent");
   const height = body.scrollHeight;
   const paperColors = [...snapshots.values()]
     .filter((snapshot) => snapshot.background.a === 1 && isPageSized(snapshot, height))
     .map((snapshot) => snapshot.background);
   const page: Page = { width: body.scrollWidth, height, paperColors };
   const root: Surface = {
-    original: WHITE,
+    original: over(parseColor(sendersPage), WHITE),
     shown: parseColor(palette.ground),
     treatment: "themed",
     level: 0,
+    onPicture: false,
   };
-  const apply = (element: HTMLElement, parent: Surface) => {
-    const snapshot = snapshots.get(element);
-    if (snapshot === undefined) return;
-    const { surface, paint } = chooseSurface(snapshot, parent, page, palette, options);
+  const apply = (element: HTMLElement, parent: Surface, themed: Surface) => {
+    const read = snapshots.get(element);
+    if (read === undefined) return;
+    const dropsPicture = isPictureAsPaper(read, page.height, palette);
+    if (dropsPicture) set(element, "background-image", "none");
+    const snapshot = dropsPicture ? { ...read, hasBackgroundImage: false } : read;
+    const { surface, paint } = chooseSurface(snapshot, parent, themed, page, palette, options);
     set(element, "background-color", paint);
+    if (paint !== null && snapshot.isGradientColor) set(element, "background-image", "none");
     if (snapshot.hasOwnText) set(element, "color", chooseTextColor(snapshot, surface, palette));
     for (const border of snapshot.borders) {
       const color = chooseBorderColor(border.color, parent, palette);
@@ -543,8 +629,9 @@ export function adaptMessageToTheme(
         groundIsDark: luminance(surface.shown) < 0.5,
       });
     }
-    for (const child of element.children) apply(child as HTMLElement, surface);
+    const nextThemed = surface.treatment === "kept" ? themed : surface;
+    for (const child of element.children) apply(child as HTMLElement, surface, nextThemed);
   };
-  apply(body, root);
+  apply(body, root, root);
   return pictures;
 }
