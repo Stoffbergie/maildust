@@ -37,6 +37,7 @@ It reads the mail Apple Mail already keeps on the Mac, so lists, search and open
 - Engine states the interface must handle: Full Disk Access needed, Mail not running, Automation denied, read-only mode, reconnecting.
 - Mailbridge is a working name.
 - Snooze is Mailbridge's own state, kept by its server; the mail stays in the inbox on the server and every other device. Reminders are not built.
+- The owner's inboxes hold tens of thousands of conversations, so Mailbridge's inbox can start at a saved time, asked once on day one: older mail is treated as settled in Mailbridge (listed under Settled, found by search) while nothing moves on the mail server, the owner's choice in their words: "maybe it has a persistent timestamp stored … for when I installed the app".
 
 ## Brand Commitments
 
