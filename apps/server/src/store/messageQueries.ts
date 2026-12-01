@@ -818,28 +818,52 @@ export function conversationsByIds(
   return conversations;
 }
 
-/** The last inbox conversation count per open store, with the inbox totals it was counted at. */
+/** The last inbox conversation count per open store, with the inbox membership it was counted at. */
 const inboxCounts = new WeakMap<
   OpenMailStore,
-  { readonly totals: string; readonly count: number }
+  { readonly membership: string; readonly count: number }
 >();
 
 /**
+ * Which messages the inboxes hold, as a count and a sum of row ids read from covering indexes in
+ * about a millisecond. It changes when a message enters or leaves an inbox, and never with its
+ * read or flag state.
+ */
+function inboxMembership(store: OpenMailStore, storage: string, labels: string): string {
+  const parts: Array<string> = [];
+  if (storage !== "") {
+    const row = store
+      .statement(
+        `SELECT count(*) AS n, total(ROWID) AS s FROM messages WHERE deleted = 0 AND mailbox IN (${storage})`,
+      )
+      .get();
+    parts.push(row === undefined ? "" : `${numberColumn(row, "n")}:${numberColumn(row, "s")}`);
+  }
+  if (labels !== "") {
+    const row = store
+      .statement(
+        `SELECT count(*) AS n, total(message_id) AS s FROM labels WHERE mailbox_id IN (${labels})`,
+      )
+      .get();
+    parts.push(row === undefined ? "" : `${numberColumn(row, "n")}:${numberColumn(row, "s")}`);
+  }
+  return `${storage}|${labels}|${parts.join("|")}`;
+}
+
+/**
  * How many conversations the unified inbox holds, each counted once. Counting a large Gmail inbox
- * through its labels takes tens of milliseconds, so the count is kept until Mail's own totals for
- * the inbox mailboxes change.
+ * through its labels takes tens of milliseconds, so the count is kept until a message enters or
+ * leaves an inbox; reading or flagging mail never counts again.
  */
 export function inboxConversationCount(store: OpenMailStore, catalog: MailboxCatalog): number {
   const inboxes = catalog.mailboxes.filter(
     (mailbox) => mailbox.visible && mailbox.role === "inbox",
   );
-  const totals = inboxes
-    .map((mailbox) => `${mailbox.rowId}:${mailbox.totalCount}:${mailbox.unreadCount}`)
-    .join(",");
-  const known = inboxCounts.get(store);
-  if (known !== undefined && known.totals === totals) return known.count;
   const storage = idList(inboxes.filter((mailbox) => mailbox.sourceRowId === null));
   const labels = idList(inboxes.filter((mailbox) => mailbox.sourceRowId !== null));
+  const membership = inboxMembership(store, storage, labels);
+  const known = inboxCounts.get(store);
+  if (known !== undefined && known.membership === membership) return known.count;
   const sources: Array<string> = [];
   if (storage !== "") {
     sources.push(
@@ -858,6 +882,6 @@ export function inboxConversationCount(store: OpenMailStore, catalog: MailboxCat
     .statement(`SELECT count(DISTINCT conversation) AS n FROM (${sources.join(" UNION ALL ")})`)
     .get();
   const count = row === undefined ? 0 : numberColumn(row, "n");
-  inboxCounts.set(store, { totals, count });
+  inboxCounts.set(store, { membership, count });
   return count;
 }
