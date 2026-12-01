@@ -16,6 +16,12 @@ import {
   tokenizeTimeWords,
   weekdayOf,
 } from "@mailbridge/shared/timeWords";
+import {
+  QUOTE_CLASS_NAMES,
+  QUOTE_START_IDS,
+  SIGNATURE_CLASS_NAMES,
+  writtenText,
+} from "@mailbridge/shared/quotedMail";
 
 /** Only the top of a message is read: a deadline worth acting on is stated early. */
 const MAX_TEXT_CHARACTERS = 3_000;
@@ -39,6 +45,8 @@ const TRIGGERS = new Set([
 ]);
 const FILLERS = new Set(["on", "the", "is", "date", "this", "at", "of", "be"]);
 const HIDDEN_ELEMENTS = new Set(["style", "script", "head", "title"]);
+const LINE_ELEMENTS = new Set(["br", "p", "div", "tr", "li", "blockquote"]);
+const NEGATIONS = new Set(["not", "never", "no", "nor"]);
 
 export interface DeadlineInput {
   readonly subject: string;
@@ -53,9 +61,21 @@ interface Found {
   readonly next: number;
 }
 
+/** Whether a tag opens a quoted earlier message or the writer's signature. */
+function endsWrittenText(tag: string, name: string): boolean {
+  if (name === "blockquote" && tag.includes('type="cite"')) return true;
+  const marks = [
+    ...QUOTE_CLASS_NAMES,
+    ...SIGNATURE_CLASS_NAMES,
+    ...QUOTE_START_IDS.map((id) => `id="${id}"`),
+  ];
+  return marks.some((mark) => tag.includes(mark));
+}
+
 /**
- * The visible text at the top of an HTML body, in one forward walk: tags are dropped, and the
- * contents of style, script, head and title elements are skipped. Never backtracks.
+ * The visible text at the top of an HTML body, in one forward walk: tags are dropped, the contents
+ * of style, script, head and title elements are skipped, and it ends where a quoted earlier
+ * message or the writer's signature begins. Never backtracks.
  */
 export function leadingTextOfHtml(html: string): string {
   const source = html.slice(0, MAX_HTML_CHARACTERS);
@@ -85,7 +105,8 @@ export function leadingTextOfHtml(html: string): string {
     }
     const tagEnd = source.indexOf(">", index);
     if (tagEnd === -1) break;
-    text += " ";
+    if (endsWrittenText(source.slice(index, tagEnd + 1), name)) break;
+    text += LINE_ELEMENTS.has(name) ? "\n" : " ";
     index = tagEnd + 1;
   }
   return text
@@ -199,6 +220,17 @@ function startsName(token: TimeToken | undefined): boolean {
   return token?.kind === "word" && token.capitalized && monthOf(token) === null;
 }
 
+/** Whether a month and day are written here, whether or not they make a date that counts. */
+function startsMonthDay(tokens: ReadonlyArray<TimeToken>, at: number): boolean {
+  const first = tokens[at];
+  if (monthOf(first) !== null) return tokens[at + 1]?.kind === "number";
+  if (first?.kind !== "number" || first.digits > 2) return false;
+  let monthAt = at + 1;
+  if (isOrdinalSuffix(tokens[monthAt])) monthAt += 1;
+  if (isWord(tokens[monthAt], "of")) monthAt += 1;
+  return monthOf(tokens[monthAt]) !== null;
+}
+
 function readWeekday(tokens: ReadonlyArray<TimeToken>, at: number, received: Date): Found | null {
   const skipsToday = isWord(tokens[at], "next");
   const weekdayAt = skipsToday ? at + 1 : at;
@@ -211,6 +243,7 @@ function readWeekday(tokens: ReadonlyArray<TimeToken>, at: number, received: Dat
     if (stated.day.getDay() !== weekday) return null;
     return stated;
   }
+  if (startsMonthDay(tokens, dateAt)) return null;
   if (startsName(tokens[next])) return null;
   const from = skipsToday ? addDays(received, 1) : received;
   return { day: nextWeekdayOnOrAfter(from, weekday), next };
@@ -232,6 +265,18 @@ function isPlausible(day: Date, now: Date): boolean {
   return ahead >= 0 && ahead <= MAX_DAYS_AHEAD;
 }
 
+/** Whether the words just before a trigger deny it, as in "not due" or "isn't due". */
+function isNegated(tokens: ReadonlyArray<TimeToken>, index: number): boolean {
+  for (const back of [1, 2]) {
+    const token = tokens[index - back];
+    if (token?.kind !== "word") continue;
+    if (NEGATIONS.has(token.text)) return true;
+    const before = tokens[index - back - 1];
+    if (token.text === "t" && before?.kind === "word" && before.text.endsWith("n")) return true;
+  }
+  return false;
+}
+
 function scan(text: string, received: Date, now: Date): Date | null {
   const tokens = tokenizeTimeWords(text, MAX_TOKENS);
   for (let index = 0; index < tokens.length; index += 1) {
@@ -239,7 +284,7 @@ function scan(text: string, received: Date, now: Date): Date | null {
     if (token?.kind !== "word") continue;
     const isTrigger =
       TRIGGERS.has(token.text) || (token.text === "ends" && isWord(tokens[index + 1], "on"));
-    if (!isTrigger) continue;
+    if (!isTrigger || isNegated(tokens, index)) continue;
     const found = readDate(tokens, skipFillers(tokens, index + 1), received);
     if (found !== null && isPlausible(found.day, now)) return found.day;
   }
@@ -263,10 +308,12 @@ function inviteDay(invite: CalendarInvite | undefined): Date | null {
 
 /**
  * The day an email says something is due, in the local time zone, or null. A calendar invite's
- * start decides; otherwise the subject, then the top of the text, are read for a plain phrase
- * such as "due Friday", "renew by December 4" or "expires end of month", where a weekday or
- * "tomorrow" counts from the day the email arrived. A date already past, more than a year away
- * or not right after one of those words is not a deadline: missing one beats inventing one.
+ * start decides; otherwise the subject, then the top of what the writer wrote themselves, above
+ * any quoted earlier message and the signature, are read for a plain phrase such as "due Friday",
+ * "renew by December 4" or "expires end of month", where a weekday or "tomorrow" counts from the
+ * day the email arrived. A date already past, more than a year away, denied ("not due Friday") or
+ * not right after one of those words is not a deadline, and a written date that does not count
+ * never falls back to its weekday: missing one beats inventing one.
  */
 export function findDeadline(input: DeadlineInput): string | null {
   const received = startOfDay(input.receivedAt);
@@ -276,7 +323,8 @@ export function findDeadline(input: DeadlineInput): string | null {
   }
   const fromSubject = scan(input.subject.slice(0, 400), received, input.now);
   if (fromSubject !== null) return localDateKey(fromSubject);
-  const fromText = scan(input.text.slice(0, MAX_TEXT_CHARACTERS), received, input.now);
+  const written = writtenText(input.text.slice(0, MAX_TEXT_CHARACTERS));
+  const fromText = scan(written, received, input.now);
   return fromText === null ? null : localDateKey(fromText);
 }
 

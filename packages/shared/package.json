@@ -54,6 +54,10 @@
     "./snoozeTimes": {
       "types": "./src/snoozeTimes.ts",
       "import": "./src/snoozeTimes.ts"
+    },
+    "./quotedMail": {
+      "types": "./src/quotedMail.ts",
+      "import": "./src/quotedMail.ts"
     }
   },
   "scripts": {
