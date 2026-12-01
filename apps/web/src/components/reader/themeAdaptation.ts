@@ -34,6 +34,8 @@ export interface AdaptOptions {
 export interface PictureOnNewGround {
   readonly image: HTMLImageElement;
   readonly groundIsDark: boolean;
+  /** The colour the picture sat on as sent, to keep behind it when its tone is not known. */
+  readonly backing: string;
 }
 
 interface Rgb {
@@ -58,9 +60,13 @@ type BorderSide = "top" | "right" | "bottom" | "left";
 interface Snapshot {
   readonly background: Rgba;
   readonly hasBackgroundImage: boolean;
+  /** True when its background picture is a small tile repeated across it: a texture. */
+  readonly isTexture: boolean;
   /** True when its colour is drawn as a gradient of that one colour, which a new one replaces. */
   readonly isGradientColor: boolean;
   readonly color: Rgba;
+  /** The text colour as the sender's styles gave it, kept when the text is to look as sent. */
+  readonly colorValue: string;
   readonly borders: ReadonlyArray<{ readonly side: BorderSide; readonly color: Rgba }>;
   readonly fontFamily: string;
   readonly fontWeight: number;
@@ -73,6 +79,17 @@ interface Snapshot {
   readonly showsOnlyPictures: boolean;
   /** The colour of the first text inside it, or null when it holds none. */
   readonly textColor: Rgba | null;
+  /** The block whose same-filled parts make one card with it, with that fill, or null. */
+  readonly card: CardPart | null;
+}
+
+/**
+ * Where a filled block belongs: cells of one table, or children of one parent, that share a fill
+ * are parts of one card, such as a logo row above the text rows of the same white card.
+ */
+interface CardPart {
+  readonly container: Element;
+  readonly fill: string;
 }
 
 /**
@@ -90,6 +107,7 @@ interface Surface {
 }
 
 const WHITE: Rgb = { r: 255, g: 255, b: 255 };
+const BLACK: Rgb = { r: 0, g: 0, b: 0 };
 const TRANSPARENT: Rgba = { r: 0, g: 0, b: 0, a: 0 };
 const BORDER_SIDES: ReadonlyArray<BorderSide> = ["top", "right", "bottom", "left"];
 
@@ -101,6 +119,17 @@ const TINTED_SURFACE_LIGHTNESS = 0.27;
 const TINTED_SURFACE_CHROMA = 0.06;
 /** A block at least this share of the message's height is the page, not a panel on it. */
 const PAGE_HEIGHT_SHARE = 0.5;
+/** A background picture this share of the message's height covers the page: it is paper. */
+const PICTURE_PAGE_SHARE = 0.9;
+/** A repeated background tile no larger than this, in pixels, is a texture. */
+const TEXTURE_MAX_TILE = 64;
+/** At most this many page colours are told apart; a message with more is matched against these. */
+const MAX_PAPER_COLORS = 8;
+/** A gradient longer than this, or with more stops, is a picture: one colour is written briefly. */
+const MAX_GRADIENT_LENGTH = 400;
+const MAX_GRADIENT_STOPS = 8;
+/** How far a colour's lightness moves at each step of the search for a readable one. */
+const LIGHTNESS_STEP = 0.02;
 const PAGE_MIN_WIDTH = 320;
 /** A block this thin is a rule drawn with a background. */
 const RULE_THICKNESS = 3;
@@ -110,15 +139,12 @@ const READABLE_CONTRAST = 4.5;
 /** A panel that stood this little off its page was only a step up from it. */
 const SUBTLE_PANEL_CONTRAST = 1.25;
 const PICTURE_TAGS = new Set(["IMG", "PICTURE", "VIDEO", "CANVAS"]);
-/** Text this dark, or this light, tells which tone the picture behind it was made in. */
-const DARK_TEXT_LUMINANCE = 0.18;
-const LIGHT_TEXT_LUMINANCE = 0.5;
 /** Text smaller than this is a preview line hidden in the message, not text to read. */
 const MIN_SHOWN_TEXT_SIZE = 4;
 const BODY_TEXT_CONTRAST = 7;
 const SOFT_TEXT_CONTRAST = 4;
 /** Text this close to its background was hidden on purpose and stays hidden. */
-const HIDDEN_CONTRAST = 1.3;
+const HIDDEN_CONTRAST = 1.1;
 const HEADING_WEIGHT = 600;
 /** Fonts every Mac has, which a sender names as a fallback and not as a choice. */
 const STOCK_SANS = new Set([
@@ -161,12 +187,30 @@ function parseHexColor(hex: string): Rgba {
   return { r: pair(0), g: pair(1), b: pair(2), a: hasAlpha ? pair(3) / 255 : 1 };
 }
 
+/** A computed `oklch()` or `oklab()` colour, which keeps its own notation in a computed style. */
+function parseOklabFamily(value: string, numbers: ReadonlyArray<string>): Rgba {
+  const number = (index: number) => {
+    const raw = numbers[index] ?? "0";
+    return raw.endsWith("%") ? Number.parseFloat(raw) / 100 : Number.parseFloat(raw);
+  };
+  const lightness = number(0);
+  const isPolar = value.startsWith("oklch(");
+  const chroma = isPolar ? number(1) : Math.hypot(number(1), number(2));
+  const hue = isPolar ? (number(2) * Math.PI) / 180 : Math.atan2(number(2), number(1));
+  const alpha = numbers[3] === undefined ? 1 : number(3);
+  const shown = fromOklch({ l: lightness, c: chroma, h: hue });
+  return { r: shown.r, g: shown.g, b: shown.b, a: alpha };
+}
+
 /** A colour from a theme token, written as hex, or from a computed style, written as `rgb()`. */
 function parseColor(value: string): Rgba {
   const trimmed = value.trim();
   if (/^#[0-9a-f]{3,8}$/i.test(trimmed)) return parseHexColor(trimmed.slice(1));
   const numbers = trimmed.match(/-?[\d.]+(?:e-?\d+)?%?/g);
   if (numbers === null || numbers.length < 3) return TRANSPARENT;
+  if (trimmed.startsWith("oklch(") || trimmed.startsWith("oklab(")) {
+    return parseOklabFamily(trimmed, numbers);
+  }
   const isUnitScale = trimmed.startsWith("color(");
   const channel = (index: number) => {
     const raw = Number.parseFloat(numbers[index] ?? "0");
@@ -191,6 +235,26 @@ function over(top: Rgba, under: Rgb): Rgb {
     g: top.g * top.a + under.g * (1 - top.a),
     b: top.b * top.a + under.b * (1 - top.a),
   };
+}
+
+/** One colour laid over another that may itself be see-through. */
+function layered(top: Rgba, under: Rgba): Rgba {
+  const alpha = top.a + under.a * (1 - top.a);
+  if (alpha === 0) return TRANSPARENT;
+  const channel = (front: number, back: number) =>
+    (front * top.a + back * under.a * (1 - top.a)) / alpha;
+  return {
+    r: channel(top.r, under.r),
+    g: channel(top.g, under.g),
+    b: channel(top.b, under.b),
+    a: alpha,
+  };
+}
+
+/** A colour as it is written: whole channels between 0 and 255. */
+function written(color: Rgb): Rgb {
+  const part = (value: number) => Math.round(Math.min(255, Math.max(0, value)));
+  return { r: part(color.r), g: part(color.g), b: part(color.b) };
 }
 
 function toLinear(channel: number): number {
@@ -260,27 +324,56 @@ function hasOwnText(element: Element): boolean {
   return false;
 }
 
+const COLOR_FUNCTION = /([a-z-]+)\(([^()]*)\)/g;
+
 /**
- * The colour of a gradient drawn in one colour throughout, a way senders set a colour that mail
- * programs leave alone, or null for a picture or a gradient of several colours.
+ * The colour a gradient paints when every stop, laid over the element's own background colour,
+ * comes to the same colour: a way senders set a colour that mail programs leave alone. Null for a
+ * picture, a gradient of several colours, or one too long to be a colour written plainly.
  */
-function singleColorGradient(backgroundImage: string): Rgba | null {
-  if (!backgroundImage.startsWith("linear-gradient(") || backgroundImage.includes("url(")) {
-    return null;
+function singleColorGradient(backgroundImage: string, background: Rgba): Rgba | null {
+  const isShort = backgroundImage.length <= MAX_GRADIENT_LENGTH;
+  if (!isShort || !backgroundImage.startsWith("linear-gradient(")) return null;
+  const inside = backgroundImage.slice("linear-gradient(".length, -1);
+  if (inside.includes("currentcolor")) return null;
+  let shown: Rgba | null = null;
+  let stops = 0;
+  COLOR_FUNCTION.lastIndex = 0;
+  for (
+    let match = COLOR_FUNCTION.exec(inside);
+    match !== null;
+    match = COLOR_FUNCTION.exec(inside)
+  ) {
+    if (match[1] !== "rgb" && match[1] !== "rgba") return null;
+    stops += 1;
+    if (stops > MAX_GRADIENT_STOPS) return null;
+    const layer = layered(parseColor(match[0]), background);
+    const color = { ...written(layer), a: layer.a };
+    if (shown !== null && (!isSameColor(color, shown) || Math.abs(color.a - shown.a) > 0.01)) {
+      return null;
+    }
+    shown = color;
   }
-  const colors = backgroundImage.match(/rgba?\([^)]*\)/g) ?? [];
-  const first = colors[0];
-  if (first === undefined || colors.some((color) => color !== first)) return null;
-  return parseColor(first);
+  return shown;
 }
 
-/** Whether an element shows text of its own, leaving out text hidden as a preview line. */
-function showsText(element: Element, style: CSSStyleDeclaration): boolean {
+/** Whether a background picture is a small tile repeated across the element: a texture. */
+function isTextureTile(style: CSSStyleDeclaration): boolean {
+  if (style.backgroundRepeat !== "repeat") return false;
+  const tile = /^(\d+(?:\.\d+)?)px(?: (\d+(?:\.\d+)?)px)?$/.exec(style.backgroundSize);
+  if (tile === null) return false;
+  const width = Number(tile[1]);
+  const height = Number(tile[2] ?? tile[1]);
+  return width <= TEXTURE_MAX_TILE && height <= TEXTURE_MAX_TILE;
+}
+
+/** Whether an element's own text is shown, leaving out text hidden as a preview line. */
+function isShownText(style: CSSStyleDeclaration): boolean {
   const isHidden =
     style.visibility === "hidden" ||
     style.opacity === "0" ||
     Number.parseFloat(style.fontSize) < MIN_SHOWN_TEXT_SIZE;
-  return !isHidden && hasOwnText(element);
+  return !isHidden;
 }
 
 interface Contents {
@@ -291,59 +384,151 @@ interface Contents {
 
 const NOTHING: Contents = { textColor: null, hasBarePicture: false };
 
-function snapshotOf(
-  element: HTMLElement,
-  style: CSSStyleDeclaration,
-  contents: Contents,
-): Snapshot {
-  const borders = BORDER_SIDES.flatMap((side) => {
+const NO_BORDERS: Snapshot["borders"] = [];
+
+function bordersOf(style: CSSStyleDeclaration): Snapshot["borders"] {
+  if (style.borderStyle === "none") return NO_BORDERS;
+  return BORDER_SIDES.flatMap((side) => {
     const width = Number.parseFloat(style.getPropertyValue(`border-${side}-width`));
     const drawn = width > 0 && style.getPropertyValue(`border-${side}-style`) !== "none";
     if (!drawn) return [];
     return [{ side, color: parseColor(style.getPropertyValue(`border-${side}-color`)) }];
   });
-  const gradientColor = singleColorGradient(style.backgroundImage);
-  const isGradientColor = gradientColor !== null;
-  return {
-    background: gradientColor ?? parseColor(style.backgroundColor),
-    hasBackgroundImage: style.backgroundImage !== "none" && !isGradientColor,
-    isGradientColor,
-    color: parseColor(style.color),
-    borders,
-    fontFamily: style.fontFamily,
-    fontWeight: Number.parseInt(style.fontWeight, 10) || 400,
-    width: element.offsetWidth,
-    height: element.offsetHeight,
-    hasOwnText: hasOwnText(element),
-    isTableCell: element.tagName === "TD" || element.tagName === "TH",
-    showsOnlyPictures: contents.hasBarePicture && contents.textColor === null,
-    textColor: contents.textColor,
-  };
 }
 
-/** Reads every shown element's own styles in one pass, before any of them is changed. */
-function readSnapshots(root: HTMLElement): Map<HTMLElement, Snapshot> {
+function fillKey(color: Rgba): string {
+  const shown = written(color);
+  return `${shown.r},${shown.g},${shown.b},${Math.round(color.a * 100)}`;
+}
+
+/** Stands for a background too long to read per element: it is the sender's picture. */
+const LONG_BACKGROUND = "url(long-background)";
+
+/**
+ * The style rules of a document's sheets, including those inside `@media` and `@supports`. The
+ * frame's rules belong to its own window, so they are told apart by what they hold.
+ */
+function styleRules(document: Document): ReadonlyArray<CSSStyleRule> {
+  const rules: Array<CSSStyleRule> = [];
+  const visit = (list: CSSRuleList) => {
+    for (const rule of list) {
+      if ("selectorText" in rule && "style" in rule) rules.push(rule as CSSStyleRule);
+      else if ("cssRules" in rule) visit((rule as CSSGroupingRule).cssRules);
+    }
+  };
+  for (const sheet of document.styleSheets) {
+    try {
+      visit(sheet.cssRules);
+    } catch {}
+  }
+  return rules;
+}
+
+/**
+ * The selectors of the sender's rules that set a background picture too long to be a colour,
+ * such as a gradient of a thousand stops. Reading such a background's computed value costs its
+ * whole length on every element it applies to, so these are found once, rule by rule, and the
+ * elements they match are taken for pictures without reading it. Null when there are none.
+ */
+function longBackgroundSelector(document: Document): string | null {
+  const selectors: Array<string> = [];
+  for (const rule of styleRules(document)) {
+    const image = rule.style.getPropertyValue("background-image");
+    if (image.length <= MAX_GRADIENT_LENGTH) continue;
+    try {
+      document.documentElement.matches(rule.selectorText);
+      selectors.push(rule.selectorText);
+    } catch {}
+  }
+  return selectors.length === 0 ? null : selectors.join(",");
+}
+
+/** What is read of every shown element, before any of them is changed. */
+interface Reading {
+  readonly snapshots: Map<HTMLElement, Snapshot>;
+  /** For each card's container, which of its fills hold text somewhere in that card. */
+  readonly textByCard: Map<Element, Map<string, boolean>>;
+}
+
+/**
+ * Reads every shown element's own styles in one pass, before any of them is changed, so the
+ * layout is worked out once and never between a change and a read. Each element's computed style
+ * is read once, and its size only when it paints a fill or a picture.
+ */
+function readSnapshots(root: HTMLElement): Reading {
   const view = root.ownerDocument.defaultView;
   const snapshots = new Map<HTMLElement, Snapshot>();
-  if (view === null) return snapshots;
-  const read = (element: HTMLElement): Contents => {
+  const textByCard = new Map<Element, Map<string, boolean>>();
+  if (view === null) return { snapshots, textByCard };
+  const gradients = new Map<string, Rgba | null>();
+  const gradientColorOf = (image: string, background: Rgba): Rgba | null => {
+    if (image.length > MAX_GRADIENT_LENGTH) return null;
+    const key = `${image}|${fillKey(background)}`;
+    const known = gradients.get(key);
+    if (known !== undefined) return known;
+    const found = singleColorGradient(image, background);
+    gradients.set(key, found);
+    return found;
+  };
+  const longBackgrounds = longBackgroundSelector(root.ownerDocument);
+  const backgroundImageOf = (element: HTMLElement, style: CSSStyleDeclaration) => {
+    const isLong = longBackgrounds !== null && element.matches(longBackgrounds);
+    return isLong ? LONG_BACKGROUND : style.backgroundImage;
+  };
+  const read = (element: HTMLElement, table: Element | null): Contents => {
     const style = view.getComputedStyle(element);
     if (style.display === "none") return NOTHING;
-    let textColor = showsText(element, style) ? parseColor(style.color) : null;
+    const ownText = hasOwnText(element);
+    const colorValue = style.color;
+    const color = parseColor(colorValue);
+    let textColor = ownText && isShownText(style) ? color : null;
     let hasBarePicture = PICTURE_TAGS.has(element.tagName);
+    const tableInside = element.tagName === "TABLE" ? element : table;
     for (const child of element.children) {
       if (!("style" in child && "offsetWidth" in child)) continue;
-      const inside = read(child as HTMLElement);
+      const inside = read(child as HTMLElement, tableInside);
       textColor = textColor ?? inside.textColor;
       hasBarePicture = hasBarePicture || inside.hasBarePicture;
     }
-    const snapshot = snapshotOf(element, style, { textColor, hasBarePicture });
-    snapshots.set(element, snapshot);
-    const paintsBackdrop = snapshot.background.a > 0 || snapshot.hasBackgroundImage;
+    const backgroundImage = backgroundImageOf(element, style);
+    const backgroundColor = parseColor(style.backgroundColor);
+    const gradientColor =
+      backgroundImage === "none" ? null : gradientColorOf(backgroundImage, backgroundColor);
+    const isGradientColor = gradientColor !== null;
+    const background = gradientColor ?? backgroundColor;
+    const hasBackgroundImage = backgroundImage !== "none" && !isGradientColor;
+    const paintsBackdrop = background.a > 0 || hasBackgroundImage;
+    const isTableCell = element.tagName === "TD" || element.tagName === "TH";
+    const container = isTableCell ? table : element.parentElement;
+    let card: CardPart | null = null;
+    if (background.a > 0 && container !== null) {
+      card = { container, fill: fillKey(background) };
+      const fills = textByCard.get(container) ?? new Map<string, boolean>();
+      fills.set(card.fill, fills.get(card.fill) === true || textColor !== null);
+      textByCard.set(container, fills);
+    }
+    snapshots.set(element, {
+      background,
+      hasBackgroundImage,
+      isTexture: hasBackgroundImage && isTextureTile(style),
+      isGradientColor,
+      color,
+      colorValue,
+      borders: bordersOf(style),
+      fontFamily: ownText ? style.fontFamily : "",
+      fontWeight: ownText ? Number.parseInt(style.fontWeight, 10) || 400 : 400,
+      width: paintsBackdrop ? element.offsetWidth : 0,
+      height: paintsBackdrop ? element.offsetHeight : 0,
+      hasOwnText: ownText,
+      isTableCell,
+      showsOnlyPictures: hasBarePicture && textColor === null,
+      textColor,
+      card,
+    });
     return { textColor, hasBarePicture: hasBarePicture && !paintsBackdrop };
   };
-  read(root);
-  return snapshots;
+  read(root, null);
+  return { snapshots, textByCard };
 }
 
 interface Page {
@@ -351,6 +536,13 @@ interface Page {
   readonly height: number;
   /** The colours the sender used as paper: every block as wide as a page in one is page too. */
   readonly paperColors: ReadonlyArray<Rgb>;
+  readonly textByCard: Map<Element, Map<string, boolean>>;
+}
+
+/** Whether the card a block is part of holds text in any of its same-filled parts. */
+function cardHoldsText(snapshot: Snapshot, page: Page): boolean {
+  if (snapshot.card === null) return false;
+  return page.textByCard.get(snapshot.card.container)?.get(snapshot.card.fill) === true;
 }
 
 function isPageSized(snapshot: Snapshot, pageHeight: number): boolean {
@@ -358,16 +550,15 @@ function isPageSized(snapshot: Snapshot, pageHeight: number): boolean {
 }
 
 /**
- * Whether a background picture is the sender's paper under text, to give way as paper does:
- * a light picture behind dark text in a dark theme, which would be a light slab on the ground,
- * or a dark page behind light text in a light theme. A picture behind text of its own tone, and
- * a dark band in a light theme, stay as the sender made them.
+ * Whether a background picture is the sender's paper under text, to give way as paper does: one
+ * that covers the page, or a small tile repeated as a texture. Any other picture, such as a hero
+ * photo with a headline on it, is the sender's own and stays, with the text on it as sent.
  */
-function isPictureAsPaper(snapshot: Snapshot, pageHeight: number, palette: ThemePalette): boolean {
+function isPictureAsPaper(snapshot: Snapshot, pageHeight: number): boolean {
   if (!snapshot.hasBackgroundImage || snapshot.textColor === null) return false;
-  const text = luminance(over(snapshot.textColor, WHITE));
-  if (palette.isDark) return text < DARK_TEXT_LUMINANCE;
-  return text > LIGHT_TEXT_LUMINANCE && isPageSized(snapshot, pageHeight);
+  const coversPage =
+    snapshot.height >= pageHeight * PICTURE_PAGE_SHARE && snapshot.width >= PAGE_MIN_WIDTH;
+  return coversPage || snapshot.isTexture;
 }
 
 interface SurfaceChoice {
@@ -406,7 +597,8 @@ function tintedSurface(original: Rgb): Rgb {
  * drawn in grey a grey that stands out as much, and a small black or white control the app's
  * strongest fill. A light tint becomes a dark surface of the same hue in a dark theme. A brand
  * colour, a picture, and a band made for the pictures on it, such as a logo, are kept as they
- * are; a tile narrower than a page behind an icon is part of the panel it is on.
+ * are; a tile narrower than a page behind an icon, and a logo row of a card whose other rows of
+ * the same fill hold its text, are part of the card they are in.
  *
  * A panel on a kept surface, such as a card begun on a brand band, is decided against the
  * nearest re-set surface around it, `themed`, so it takes the same colour as the rest of the
@@ -449,11 +641,11 @@ function chooseSurface(
   }
   const ground = parseColor(palette.ground);
   const isOnGround = base.treatment === "themed" && base.level === 0;
-  const isPaper =
+  const isPaper = () =>
     isOnGround &&
     snapshot.width >= PAGE_MIN_WIDTH &&
     page.paperColors.some((paper) => isSameColor(paper, original));
-  if (isPageSized(snapshot, page.height) || isPaper) {
+  if (isPageSized(snapshot, page.height) || isPaper()) {
     const paint = isSameColor(parent.shown, ground) ? "transparent" : palette.ground;
     return {
       surface: { original, shown: ground, treatment: "themed", level: 0, onPicture: false },
@@ -461,7 +653,10 @@ function chooseSurface(
     };
   }
   const isDarkVariantPanel = options.keepPanels && luminance(original) < 0.5;
-  const isPictureBand = snapshot.showsOnlyPictures && snapshot.width >= PAGE_MIN_WIDTH;
+  const isPictureBand =
+    snapshot.showsOnlyPictures &&
+    snapshot.width >= PAGE_MIN_WIDTH &&
+    !cardHoldsText(snapshot, page);
   if (isDarkVariantPanel || isPictureBand) return kept;
   if (Math.min(snapshot.width, snapshot.height) <= RULE_THICKNESS) {
     const hairlineContrast = contrast(parseColor(palette.hairline), parseColor(palette.ground));
@@ -497,18 +692,42 @@ function chooseSurface(
   };
 }
 
-/** The same hue, moved lighter or darker until it stands `ratio` off the surface. */
-function readableOn(color: Rgb, surface: Rgb, ratio: number): string | null {
-  if (contrast(color, surface) >= ratio) return null;
-  const step = luminance(surface) < 0.5 ? 0.04 : -0.04;
-  const { l, c, h } = toOklch(color);
-  let lightness = l;
-  for (let attempt = 0; attempt < 24; attempt += 1) {
-    lightness = Math.min(1, Math.max(0, lightness + step));
-    const candidate = fromOklch({ l: lightness, c, h });
-    if (contrast(candidate, surface) >= ratio) return css(candidate);
+interface Walk {
+  readonly color: Rgb;
+  readonly reached: boolean;
+  readonly steps: number;
+}
+
+/** The colour's hue, moved one way in lightness until it stands `ratio` off the surface. */
+function walkLightness(start: Oklch, surface: Rgb, ratio: number, direction: 1 | -1): Walk {
+  let lightness = start.l;
+  let color = written(fromOklch(start));
+  for (let steps = 1; lightness > 0 && lightness < 1; steps += 1) {
+    lightness = Math.min(1, Math.max(0, lightness + direction * LIGHTNESS_STEP));
+    color = written(fromOklch({ l: lightness, c: start.c, h: start.h }));
+    if (contrast(color, surface) >= ratio) return { color, reached: true, steps };
   }
-  return css(fromOklch({ l: lightness, c, h }));
+  const end = direction === 1 ? WHITE : BLACK;
+  return { color: end, reached: contrast(end, surface) >= ratio, steps: Number.POSITIVE_INFINITY };
+}
+
+/**
+ * The same hue, moved lighter or darker, whichever reaches it sooner, until it stands `ratio` off
+ * the surface, checked as the colour is written. When neither way reaches it, the way that comes
+ * closest. Null when the colour already stands that far off.
+ */
+function readableOn(color: Rgb, surface: Rgb, ratio: number): string | null {
+  if (contrast(written(color), surface) >= ratio) return null;
+  const start = toOklch(color);
+  const lighter = walkLightness(start, surface, ratio, 1);
+  const darker = walkLightness(start, surface, ratio, -1);
+  if (lighter.reached && darker.reached) {
+    return css(lighter.steps <= darker.steps ? lighter.color : darker.color);
+  }
+  if (lighter.reached) return css(lighter.color);
+  if (darker.reached) return css(darker.color);
+  const lighterStandsOff = contrast(lighter.color, surface) >= contrast(darker.color, surface);
+  return css(lighterStandsOff ? lighter.color : darker.color);
 }
 
 function greyTextColor(snapshot: Snapshot, stoodOut: number, palette: ThemePalette): string {
@@ -519,23 +738,26 @@ function greyTextColor(snapshot: Snapshot, stoodOut: number, palette: ThemePalet
 }
 
 /**
- * The colour for an element's text. Grey text takes the app's text colour that stands as far
- * from its ground as the sender's did; coloured text keeps its hue and stands as far off, up to
- * the app's body text. Either is made readable on the surface it ends up on. On a colour the sender's own is kept, moved only as far as reading
- * it needs; on a picture it is left alone.
+ * The colour for an element's text, always written so it never follows a colour changed above it.
+ * Grey text takes the app's text colour that stands as far from its ground as the sender's did;
+ * coloured text keeps its hue and stands as far off, up to the app's body text. Either is made
+ * readable on the surface it ends up on, as a solid colour, so see-through text is judged on what
+ * is really behind it. On a colour of the sender's, the sender's is kept and moved only as far as
+ * reading it needs; on a picture it is kept as sent.
  */
-function chooseTextColor(snapshot: Snapshot, surface: Surface, palette: ThemePalette) {
-  if (surface.treatment === "kept" && surface.onPicture) return null;
+function chooseTextColor(snapshot: Snapshot, surface: Surface, palette: ThemePalette): string {
+  if (surface.treatment === "kept" && surface.onPicture) return snapshot.colorValue;
   const color = over(snapshot.color, surface.original);
   const stoodOut = contrast(color, surface.original);
   if (surface.treatment === "kept") {
-    return stoodOut < HIDDEN_CONTRAST ? null : readableOn(color, surface.shown, READABLE_CONTRAST);
+    if (stoodOut < HIDDEN_CONTRAST) return snapshot.colorValue;
+    return readableOn(color, surface.shown, READABLE_CONTRAST) ?? css(color);
   }
   if (stoodOut < HIDDEN_CONTRAST) return css(surface.shown);
   if (!isNeutral(color)) {
     const bodyText = contrast(parseColor(palette.text), surface.shown);
     const ratio = Math.max(READABLE_CONTRAST, Math.min(stoodOut, bodyText));
-    return readableOn(color, surface.shown, ratio);
+    return readableOn(color, surface.shown, ratio) ?? css(color);
   }
   const themed = parseColor(greyTextColor(snapshot, stoodOut, palette));
   if (contrast(themed, surface.shown) >= READABLE_CONTRAST) return css(themed);
@@ -583,8 +805,10 @@ function set(element: HTMLElement, property: string, value: string | null) {
  * colours and stock fonts become the app's own. Brand colours, coloured buttons, pictures and
  * chosen fonts stay as the sender made them, with coloured text kept readable.
  *
- * The document has to be laid out, with the sender's colours still in place, when this runs.
- * Returns the pictures now on a ground of the other tone, which may need looking at.
+ * The document has to be laid out, with the sender's colours still in place, when this runs. The
+ * frame takes the app's colour scheme first, so colours a sender wrote for each scheme are read
+ * as they will be shown. Returns the pictures now on a ground of the other tone, which may need
+ * looking at.
  */
 export function adaptMessageToTheme(
   document: Document,
@@ -594,16 +818,21 @@ export function adaptMessageToTheme(
   const body = document.body;
   const pictures: Array<PictureOnNewGround> = [];
   if (body === null) return pictures;
-  const snapshots = readSnapshots(body);
+  set(document.documentElement, "color-scheme", palette.isDark ? "dark" : "light");
   const view = document.defaultView;
   const sendersPage = view?.getComputedStyle(document.documentElement).backgroundColor ?? "";
-  set(document.documentElement, "background-color", "transparent");
-  set(document.documentElement, "color-scheme", palette.isDark ? "dark" : "light");
+  const { snapshots, textByCard } = readSnapshots(body);
   const height = body.scrollHeight;
-  const paperColors = [...snapshots.values()]
-    .filter((snapshot) => snapshot.background.a === 1 && isPageSized(snapshot, height))
-    .map((snapshot) => snapshot.background);
-  const page: Page = { width: body.scrollWidth, height, paperColors };
+  const width = body.scrollWidth;
+  set(document.documentElement, "background-color", "transparent");
+  const paperColors: Array<Rgb> = [];
+  for (const snapshot of snapshots.values()) {
+    if (paperColors.length >= MAX_PAPER_COLORS) break;
+    const isPaper = snapshot.background.a === 1 && isPageSized(snapshot, height);
+    const isNew = !paperColors.some((paper) => isSameColor(paper, snapshot.background));
+    if (isPaper && isNew) paperColors.push(snapshot.background);
+  }
+  const page: Page = { width, height, paperColors, textByCard };
   const root: Surface = {
     original: over(parseColor(sendersPage), WHITE),
     shown: parseColor(palette.ground),
@@ -614,7 +843,7 @@ export function adaptMessageToTheme(
   const apply = (element: HTMLElement, parent: Surface, themed: Surface) => {
     const read = snapshots.get(element);
     if (read === undefined) return;
-    const dropsPicture = isPictureAsPaper(read, page.height, palette);
+    const dropsPicture = isPictureAsPaper(read, page.height);
     if (dropsPicture) set(element, "background-image", "none");
     const snapshot = dropsPicture ? { ...read, hasBackgroundImage: false } : read;
     const { surface, paint } = chooseSurface(snapshot, parent, themed, page, palette, options);
@@ -632,6 +861,7 @@ export function adaptMessageToTheme(
       pictures.push({
         image: element as HTMLImageElement,
         groundIsDark: luminance(surface.shown) < 0.5,
+        backing: css(surface.original),
       });
     }
     const nextThemed = surface.treatment === "kept" ? themed : surface;
