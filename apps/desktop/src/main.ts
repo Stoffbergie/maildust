@@ -41,6 +41,7 @@ import {
 import { handleCopyMessageLink, routeMessageLink } from "./electron/messageLinks.ts";
 import { handleOpenFiles } from "./electron/openFiles.ts";
 import { handleRecentFiles } from "./electron/recentFiles.ts";
+import { handleTextContextMenu } from "./electron/textContextMenu.ts";
 import { handleUiState } from "./electron/uiState.ts";
 import {
   GET_SERVER_CONNECTION_CHANNEL,
@@ -134,6 +135,7 @@ handleLaunchAtLogin(isFromAppMainFrame);
 handleCopyMessageLink(isFromAppMainFrame);
 handleRecentFiles(isFromAppMainFrame);
 handleUnsubscribePages(isFromAppMainFrame);
+handleTextContextMenu();
 Electron.app.on("open-url", (event, url) => {
   event.preventDefault();
   routeAppLink(url);
