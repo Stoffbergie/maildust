@@ -39,9 +39,25 @@ const TRACKING_PIXEL_SIZE = 3;
  * ahead gave it one: the page would move when it arrives.
  */
 function takesSpaceOnArrival(picture: HTMLImageElement): boolean {
-  if (picture.complete || picture.getClientRects().length === 0) return false;
+  const view = picture.ownerDocument.defaultView;
+  if (picture.complete || picture.getClientRects().length === 0 || view === null) return false;
   const box = picture.getBoundingClientRect();
-  return box.width === 0 || box.height === 0;
+  const style = view.getComputedStyle(picture);
+  const edges = (...properties: ReadonlyArray<string>) =>
+    properties.reduce((total, property) => total + parseFloat(style.getPropertyValue(property)), 0);
+  const contentWidth =
+    box.width - edges("border-left-width", "border-right-width", "padding-left", "padding-right");
+  const contentHeight =
+    box.height - edges("border-top-width", "border-bottom-width", "padding-top", "padding-bottom");
+  return contentWidth < 1 || contentHeight < 1;
+}
+
+/** The width a picture's own box gets: the sender's, else the width it has room for now. */
+function fallbackWidth(picture: HTMLImageElement): string {
+  const width = picture.getAttribute("width");
+  if (width !== null && /^\d+$/.test(width)) return `${width}px`;
+  const room = picture.parentElement?.clientWidth ?? 0;
+  return room > 0 ? `${room}px` : "100%";
 }
 
 function hasSize(picture: HTMLImageElement): boolean {
@@ -66,14 +82,14 @@ function sizesKnown(pictures: ReadonlyArray<HTMLImageElement>, stop: AbortSignal
 
 /**
  * Gives a picture whose size never arrived a box of its own, so it paints into kept space when
- * it does arrive: the sender's width, or the full width, at a 2:1 shape no taller than 240px,
+ * it does arrive: the sender's width, or the width it has room for, fixed so a table around it
+ * does not change when it arrives, at a 2:1 shape no taller than 240px,
  * with the picture fitted inside. One that turns out to be a tracking pixel stays empty.
  */
 function keepFallbackBox(picture: HTMLImageElement) {
-  const width = picture.getAttribute("width");
   const setStyle = (property: string, value: string) =>
     picture.style.setProperty(property, value, "important");
-  setStyle("width", width !== null && /^\d+$/.test(width) ? `${width}px` : "100%");
+  setStyle("width", fallbackWidth(picture));
   setStyle("max-width", "100%");
   setStyle("height", "auto");
   setStyle("aspect-ratio", FALLBACK_RATIO);
