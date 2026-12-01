@@ -22,7 +22,9 @@ const LEADING_LONE_MARKS = new RegExp("^(?:\\p{M}|\\u200d)+", "u");
 const MARK = /^\p{M}$/u;
 const JOINER = "\u200d";
 const WHITESPACE = /^\s$/;
-const VISIBLE = new RegExp("[^\\s\\p{Cf}\\p{M}\\u115f\\u1160\\u2800\\u3164\\uffa0]", "u");
+const INVISIBLE_SET = "\\s\\p{Cf}\\p{M}\\u115f\\u1160\\u2800\\u3164\\uffa0";
+const VISIBLE = new RegExp(`[^${INVISIBLE_SET}]`, "u");
+const LEADING_INVISIBLE = new RegExp(`^[${INVISIBLE_SET}]+`, "u");
 const LEADING_TAG = /^\[([^\]]{1,60})\]\s*/;
 const GENERIC_TAGS = new Set([
   "notice",
@@ -324,6 +326,11 @@ function withoutDanglingMarks(text: string): string {
   return withoutDanglingEnd(text.replace(LEADING_LONE_MARKS, ""));
 }
 
+function fromFirstVisible(subject: string): string {
+  if (VISIBLE.test(capped(subject, MAX_SUBJECT_CHARACTERS))) return subject;
+  return subject.replace(LEADING_INVISIBLE, "");
+}
+
 function letterCount(text: string): number {
   return text.match(LETTER)?.length ?? 0;
 }
@@ -337,8 +344,9 @@ function letterCount(text: string): number {
  * visible. Only the first 400 characters are looked at; past that the end is left alone.
  */
 export function rowSubject(subject: string, context: RowSubjectContext): string {
-  const isCut = subject.length > MAX_SUBJECT_CHARACTERS;
-  const head = capped(subject, MAX_SUBJECT_CHARACTERS).replace(SPACES, " ").trim();
+  const text = fromFirstVisible(subject);
+  const isCut = text.length > MAX_SUBJECT_CHARACTERS;
+  const head = capped(text, MAX_SUBJECT_CHARACTERS).replace(SPACES, " ").trim();
   if (!VISIBLE.test(head)) return "";
   const original = isCut ? head.replace(LEADING_LONE_MARKS, "") : withoutDanglingMarks(head);
   const senders = senderWordSets(context);

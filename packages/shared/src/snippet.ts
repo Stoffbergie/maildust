@@ -245,7 +245,9 @@ export function snippetText(text: string): string {
     .filter((line) => line !== "");
   const original = lines.join(" ");
   const unmarked = lines
-    .map((line) => line.replace(EMOJI_SHORTCODE, "$1").replace(MARKDOWN_EMPHASIS, "$2"))
+    .map((line) =>
+      line.replace(EMOJI_SHORTCODE, "$1").replace(MARKDOWN_EMPHASIS, "$2").replace(SPACES, " "),
+    )
     .join("\n");
   const withoutBoilerplate = withoutLeadingBoilerplate(unmarked);
   const withoutGreetingText = withoutGreeting(withoutBoilerplate).replace(SPACES, " ").trim();
