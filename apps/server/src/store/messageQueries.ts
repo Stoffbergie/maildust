@@ -343,6 +343,80 @@ export function inboxUnreadCount(store: OpenMailStore, catalog: MailboxCatalog):
   return { conversations: row === undefined ? 0 : numberColumn(row, "n") };
 }
 
+function inboxSources(catalog: MailboxCatalog) {
+  const inboxes = catalog.mailboxes.filter(
+    (mailbox) => mailbox.visible && mailbox.role === "inbox",
+  );
+  return {
+    storage: idList(inboxes.filter((mailbox) => mailbox.sourceRowId === null)),
+    labels: idList(inboxes.filter((mailbox) => mailbox.sourceRowId !== null)),
+  };
+}
+
+function conversationIds(
+  store: OpenMailStore,
+  sources: ReadonlyArray<string>,
+  params: ReadonlyArray<SQLInputValue>,
+): ReadonlyArray<number> {
+  if (sources.length === 0) return [];
+  return store
+    .statement(`SELECT DISTINCT conversation FROM (${sources.join(" UNION ALL ")})`)
+    .all(...params)
+    .map((row) => numberColumn(row, "conversation"));
+}
+
+/**
+ * The conversations with a message in an inbox that arrived at or after `since`, in Mail's unix
+ * seconds: walked from the date indexes, so only that stretch of mail is read.
+ */
+export function inboxConversationIdsSince(
+  store: OpenMailStore,
+  catalog: MailboxCatalog,
+  since: number,
+): ReadonlyArray<number> {
+  const { storage, labels } = inboxSources(catalog);
+  const sources: Array<string> = [];
+  const params: Array<SQLInputValue> = [];
+  if (storage !== "") {
+    sources.push(
+      `SELECT conversation_id AS conversation FROM messages INDEXED BY ${MAILBOX_DATE_WALK_INDEX}
+       WHERE mailbox IN (${storage}) AND date_received >= ? AND deleted = 0`,
+    );
+    params.push(since);
+  }
+  if (labels !== "") {
+    sources.push(
+      `SELECT m.conversation_id AS conversation FROM messages m INDEXED BY ${DATE_WALK_INDEX}
+       WHERE m.deleted = 0 AND m.date_received >= ?
+         AND EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (${labels}))`,
+    );
+    params.push(since);
+  }
+  return conversationIds(store, sources, params);
+}
+
+/** The conversations with an unread message in an inbox, each once. */
+export function inboxUnreadConversationIds(
+  store: OpenMailStore,
+  catalog: MailboxCatalog,
+): ReadonlyArray<number> {
+  const { storage, labels } = inboxSources(catalog);
+  const sources: Array<string> = [];
+  if (storage !== "") {
+    sources.push(
+      `SELECT conversation_id AS conversation FROM messages INDEXED BY messages_read_deleted_global_message_id_mailbox_read0_deleted0_index
+       WHERE read = 0 AND deleted = 0 AND mailbox IN (${storage})`,
+    );
+  }
+  if (labels !== "") {
+    sources.push(
+      `SELECT m.conversation_id AS conversation FROM labels l JOIN messages m ON m.ROWID = l.message_id
+       WHERE l.mailbox_id IN (${labels}) AND m.read = 0 AND m.deleted = 0`,
+    );
+  }
+  return conversationIds(store, sources, []);
+}
+
 export function listPage(
   store: OpenMailStore,
   catalog: MailboxCatalog,
@@ -688,17 +762,57 @@ function recipientsOf(
     });
 }
 
+/**
+ * Where Mailbridge's inbox starts, in Mail's own unix seconds. `receivedSince` keeps only
+ * conversations whose newest message in the scope arrived at or after it; `settledBefore` adds
+ * the inboxes' older messages to an archive place, where they count as settled.
+ */
+export interface ListOptions {
+  readonly receivedSince?: number;
+  readonly settledBefore?: number;
+}
+
+/** An archive place with the inboxes' messages from before a time added to it. */
+function settledPlan(catalog: MailboxCatalog, accountId: AccountId | undefined, before: number) {
+  const archive = joinFilters(placePlan(catalog, "archive", accountId).filters);
+  const inbox = joinFilters(placePlan(catalog, "inbox", accountId).filters);
+  return {
+    filters: [
+      {
+        sql: `((${archive.sql}) OR ((${inbox.sql}) AND m.date_received < ?))`,
+        params: [...archive.params, ...inbox.params, before],
+      },
+    ],
+    walkIndex: DATE_WALK_INDEX,
+    candidates: [],
+  } satisfies Plan;
+}
+
+function planFor(catalog: MailboxCatalog, scope: ListScope, options: ListOptions): Plan {
+  const isArchivePlace = scope._tag === "place" && scope.role === "archive";
+  if (isArchivePlace && options.settledBefore !== undefined) {
+    return settledPlan(catalog, scope.accountId, options.settledBefore);
+  }
+  return scopePlan(catalog, scope);
+}
+
 export function listConversationPage(
   store: OpenMailStore,
   catalog: MailboxCatalog,
   scope: ListScope,
   page: PageRequest,
+  options: ListOptions = {},
 ): ConversationPage {
-  const plan = scopePlan(catalog, scope);
+  const plan = planFor(catalog, scope, options);
+  const since = options.receivedSince;
+  const walk =
+    since === undefined
+      ? plan
+      : { ...plan, filters: [...plan.filters, { sql: "m.date_received >= ?", params: [since] }] };
   const result = conversationPage(
     store,
     catalog,
-    plan,
+    walk,
     { filters: plan.filters, matches: () => true },
     page,
   );

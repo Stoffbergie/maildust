@@ -25,6 +25,7 @@ import * as MailSignatures from "./signatures/MailSignatures.ts";
 import * as SendPipeline from "./send/SendPipeline.ts";
 import * as MailStore from "./store/MailStore.ts";
 import * as MailStoreWatcher from "./store/MailStoreWatcher.ts";
+import * as InboxStart from "./inboxStart/InboxStart.ts";
 import * as Snoozes from "./snooze/Snoozes.ts";
 import * as Triage from "./snooze/Triage.ts";
 import * as SenderSweep from "./sweep/SenderSweep.ts";
@@ -43,6 +44,12 @@ const layerHandlers = MailRpcGroup.toLayer(
     const sweep = yield* SenderSweep.SenderSweep;
     const triage = yield* Triage.Triage;
     const snoozes = yield* Snoozes.Snoozes;
+    const inboxStart = yield* InboxStart.InboxStart;
+    const readInboxStart = Effect.gen(function* () {
+      const state = yield* inboxStart.state;
+      const conversations = yield* triage.allInboxConversations;
+      return { ...state, conversations };
+    });
     const readNotificationSettings = yield* makeNotificationSettingsReader;
     const blockList = yield* BlockList.BlockList;
     const blockedMail = yield* BlockedMail.BlockedMail;
@@ -99,6 +106,9 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.blockedAdd]: (input) => blockList.add(input.address),
       [MAIL_METHODS.blockedRemove]: (input) => blockList.remove(input.address),
       [MAIL_METHODS.snoozeApply]: (input) => snoozes.apply(input).pipe(Effect.as({})),
+      [MAIL_METHODS.inboxStartGet]: () => readInboxStart,
+      [MAIL_METHODS.inboxStartSet]: (input) =>
+        inboxStart.set(input.startsAt).pipe(Effect.andThen(readInboxStart)),
     });
   }),
 );

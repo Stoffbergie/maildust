@@ -49,6 +49,8 @@ import {
   conversationsByIds,
   flaggedConversationIds,
   inboxConversationCount,
+  inboxConversationIdsSince,
+  inboxUnreadConversationIds,
   inboxUnreadCount,
   listConversationPage,
   listPage,
@@ -82,6 +84,11 @@ const ACCOUNTS_CACHE_MILLIS = 5 * 60 * 1000;
 const NAME_REPAIR_INTERVAL = "15 seconds";
 const RECIPIENT_TO = 0;
 const RECIPIENT_CC = 1;
+
+/** An ISO time as the unix seconds Mail stores received times in. */
+function unixSecondsOf(iso: string): number {
+  return Math.floor(Date.parse(iso) / 1000);
+}
 
 /** How many of a conversation's keys are tried, newest first, to find it again. */
 const MAX_KEYS_TRIED = 25;
@@ -434,13 +441,40 @@ const make = Effect.gen(function* () {
       };
       return yield* database.use((store) => searchPage(store, readCatalog(store), search, page));
     }),
-    listConversations: Effect.fn("MailStoreReal.listConversations")(function* (input) {
+    listConversations: Effect.fn("MailStoreReal.listConversations")(function* (
+      input,
+      options = {},
+    ) {
       const page = yield* decodePage(input.cursor, input.limit);
       yield* checkScope(yield* database.use(readCatalog), input.scope);
+      const listOptions = {
+        ...(options.receivedSince === undefined
+          ? {}
+          : { receivedSince: unixSecondsOf(options.receivedSince) }),
+        ...(options.settledBefore === undefined
+          ? {}
+          : { settledBefore: unixSecondsOf(options.settledBefore) }),
+      };
       return yield* database.use((store) =>
-        listConversationPage(store, readCatalog(store), input.scope, page),
+        listConversationPage(store, readCatalog(store), input.scope, page, listOptions),
       );
     }),
+    inboxConversationIdsSince: Effect.fn("MailStoreReal.inboxConversationIdsSince")(
+      function* (since) {
+        return yield* database.use((store) =>
+          inboxConversationIdsSince(store, readCatalog(store), unixSecondsOf(since)).map((id) =>
+            ConversationId.make(String(id)),
+          ),
+        );
+      },
+    ),
+    inboxUnreadConversationIds: database
+      .use((store) =>
+        inboxUnreadConversationIds(store, readCatalog(store)).map((id) =>
+          ConversationId.make(String(id)),
+        ),
+      )
+      .pipe(Effect.withSpan("MailStoreReal.inboxUnreadConversationIds")),
     searchConversations: Effect.fn("MailStoreReal.searchConversations")(function* (input) {
       const page = yield* decodePage(input.cursor, input.limit);
       const catalog = yield* database.use(readCatalog);

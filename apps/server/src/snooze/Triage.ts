@@ -16,14 +16,22 @@ import * as Layer from "effect/Layer";
 
 import * as MailStore from "../store/MailStore.ts";
 import { type ResolvedEntry, resolveEntries } from "./snoozeRows.ts";
+import { InboxStart } from "../inboxStart/InboxStart.ts";
 import { Snoozes, hasNewMail, markOf } from "./Snoozes.ts";
 
 interface SnoozedConversations {
   readonly conversations: ReadonlyArray<ConversationSummary>;
   readonly nextWake: number;
+  /** Conversations back from a snooze and still marked. */
+  readonly returned: ReadonlyArray<ConversationId>;
 }
 
-const NOTHING_SNOOZED: SnoozedConversations = { conversations: [], nextWake: Infinity };
+const NOTHING_SNOOZED: SnoozedConversations = {
+  conversations: [],
+  nextWake: Infinity,
+  returned: [],
+};
+const UNIFIED_INBOX = { _tag: "unifiedInbox" } as const;
 
 /** How many store pages one inbox page may read while it skips rows shown elsewhere. */
 const MAX_PAGE_READS = 12;
@@ -92,12 +100,16 @@ export class Triage extends Context.Service<
     readonly listConversations: MailStore.MailStore["Service"]["listConversations"];
     readonly countScopes: Effect.Effect<ScopeCounts, MailStoreUnavailableError>;
     readonly countInboxUnread: MailStore.MailStore["Service"]["countInboxUnread"];
+    /** How many conversations the server's inboxes hold, older mail included. */
+    readonly allInboxConversations: MailStore.MailStore["Service"]["countInboxConversations"];
   }
 >()("@mailbridge/server/snooze/Triage") {}
 
 const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
   const snoozes = yield* Snoozes;
+  const inboxStart = yield* InboxStart;
+  const startsAt = Effect.map(inboxStart.state, (state) => state.startsAt);
   const withStore = Effect.provideService(MailStore.MailStore, store);
 
   const resolveIn = (scope: ListScope) =>
@@ -107,17 +119,21 @@ const make = Effect.gen(function* () {
   const ordinaryPage = Effect.fn("Triage.ordinaryPage")(function* (
     input: ListConversationsInput,
     skipped: ReadonlySet<ConversationId>,
+    options: MailStore.InboxStartOptions,
   ) {
     const limit = input.limit ?? DEFAULT_PAGE_SIZE;
     const kept: Array<ConversationSummary> = [];
     let cursor = input.cursor;
     let nextCursor: ConversationPage["nextCursor"] = null;
     for (let reads = 0; reads < MAX_PAGE_READS; reads += 1) {
-      const page = yield* store.listConversations({
-        scope: input.scope,
-        limit: limit - kept.length,
-        ...(cursor === undefined ? {} : { cursor }),
-      });
+      const page = yield* store.listConversations(
+        {
+          scope: input.scope,
+          limit: limit - kept.length,
+          ...(cursor === undefined ? {} : { cursor }),
+        },
+        options,
+      );
       for (const row of page.conversations) {
         if (row.isFlagged || skipped.has(row.conversationId)) continue;
         kept.push(row);
@@ -135,7 +151,12 @@ const make = Effect.gen(function* () {
   ) {
     const { hidden, returned } = sortEntries(yield* resolveIn(scope));
     const skipped = new Set([...hidden, ...returned.map((row) => row.conversationId)]);
-    const ordinary = yield* ordinaryPage(input, skipped);
+    const since = yield* startsAt;
+    const ordinary = yield* ordinaryPage(
+      input,
+      skipped,
+      since === null ? {} : { receivedSince: since },
+    );
     if (input.cursor !== undefined) return ordinary;
     const flaggedIds = (yield* store.flaggedConversationIds(scope)).filter(
       (conversationId) => !hidden.has(conversationId),
@@ -181,19 +202,23 @@ const make = Effect.gen(function* () {
     return { conversations: rows, nextCursor: null };
   });
 
-  const snoozedInUnifiedInbox = resolveIn({ _tag: "unifiedInbox" }).pipe(
+  const snoozedInUnifiedInbox = resolveIn(UNIFIED_INBOX).pipe(
     Effect.map((resolved): SnoozedConversations => {
       const conversations = new Map<ConversationId, ConversationSummary>();
+      const returned = new Set<ConversationId>();
       let nextWake = Infinity;
       for (const { entry, rows } of resolved) {
-        if (entry.state !== "snoozed") continue;
         for (const row of rows) {
           if (hasNewMail(entry, row)) continue;
+          if (entry.state === "returned") {
+            returned.add(row.conversationId);
+            continue;
+          }
           conversations.set(row.conversationId, row);
           nextWake = Math.min(nextWake, Date.parse(entry.wakeAt));
         }
       }
-      return { conversations: [...conversations.values()], nextWake };
+      return { conversations: [...conversations.values()], nextWake, returned: [...returned] };
     }),
     Effect.catchTags({
       AccountNotFoundError: () => Effect.succeed(NOTHING_SNOOZED),
@@ -202,34 +227,69 @@ const make = Effect.gen(function* () {
     }),
   );
 
+  /**
+   * The unified inbox's conversations when it starts at `since`: those with inbox mail since then,
+   * the flagged ones and those back from a snooze, without the snoozed ones. Read from the date
+   * and flag indexes and the snooze book, never by walking the whole inbox.
+   */
+  const visibleSince = Effect.fn("Triage.visibleSince")(function* (
+    since: string,
+    snoozed: SnoozedConversations,
+  ) {
+    const recent = yield* store.inboxConversationIdsSince(since);
+    const flagged = yield* store.flaggedConversationIds(UNIFIED_INBOX).pipe(
+      Effect.catchTags({
+        AccountNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
+        MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
+        InvalidCursorError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
+      }),
+    );
+    const visible = new Set<ConversationId>([...recent, ...flagged, ...snoozed.returned]);
+    for (const row of snoozed.conversations) visible.delete(row.conversationId);
+    return visible;
+  });
+
   return Triage.of({
     listConversations: Effect.fn("Triage.listConversations")(function* (input) {
       const scope = input.scope;
       if (scope._tag === "snoozed") return yield* snoozedPage(input, scope.accountId);
       const inbox = inboxScopeOf(scope);
-      if (inbox === null) return yield* store.listConversations(input);
-      return yield* inboxPage(input, inbox);
+      if (inbox !== null) return yield* inboxPage(input, inbox);
+      const since = yield* startsAt;
+      const isSettled = scope._tag === "place" && scope.role === "archive";
+      if (isSettled && since !== null) {
+        return yield* store.listConversations(input, { settledBefore: since });
+      }
+      return yield* store.listConversations(input);
     }),
     countScopes: Effect.gen(function* () {
       const counts = yield* store.countScopes;
-      const inbox = yield* store.countInboxConversations;
       const snoozed = yield* snoozedInUnifiedInbox;
+      const since = yield* startsAt;
+      const inbox =
+        since === null
+          ? Math.max(0, (yield* store.countInboxConversations) - snoozed.conversations.length)
+          : (yield* visibleSince(since, snoozed)).size;
       const nextWakeAt = Number.isFinite(snoozed.nextWake)
         ? DateTime.formatIso(DateTime.makeUnsafe(snoozed.nextWake))
         : null;
-      return {
-        ...counts,
-        inbox: Math.max(0, inbox - snoozed.conversations.length),
-        snoozed: snoozed.conversations.length,
-        nextWakeAt,
-      };
+      return { ...counts, inbox, snoozed: snoozed.conversations.length, nextWakeAt };
     }).pipe(Effect.withSpan("Triage.countScopes")),
     countInboxUnread: Effect.gen(function* () {
-      const count = yield* store.countInboxUnread;
       const snoozed = yield* snoozedInUnifiedInbox;
-      const unreadSnoozed = snoozed.conversations.filter((row) => row.unreadCount > 0).length;
-      return { conversations: Math.max(0, count.conversations - unreadSnoozed) };
+      const since = yield* startsAt;
+      if (since === null) {
+        const count = yield* store.countInboxUnread;
+        const unreadSnoozed = snoozed.conversations.filter((row) => row.unreadCount > 0).length;
+        return { conversations: Math.max(0, count.conversations - unreadSnoozed) };
+      }
+      const visible = yield* visibleSince(since, snoozed);
+      const unread = yield* store.inboxUnreadConversationIds;
+      return {
+        conversations: unread.filter((conversationId) => visible.has(conversationId)).length,
+      };
     }).pipe(Effect.withSpan("Triage.countInboxUnread")),
+    allInboxConversations: store.countInboxConversations,
   });
 });
 

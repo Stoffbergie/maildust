@@ -12,6 +12,7 @@ import type {
   InboxUnreadCount,
   ConversationPage,
   InvalidCursorError,
+  IsoDateTime,
   ListConversationsInput,
   ListMessagesInput,
   Mailbox,
@@ -34,6 +35,16 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 
+/**
+ * Where Mailbridge's inbox starts, for the lists that depend on it: `receivedSince` keeps an
+ * inbox to conversations whose newest inbox message arrived at or after it, and `settledBefore`
+ * adds the inboxes' older messages to the Settled place.
+ */
+export interface InboxStartOptions {
+  readonly receivedSince?: IsoDateTime;
+  readonly settledBefore?: IsoDateTime;
+}
+
 type ListError =
   | MailStoreUnavailableError
   | MailboxNotFoundError
@@ -55,7 +66,17 @@ export class MailStore extends Context.Service<
     /** One row per conversation in the scope, by Mail's own conversation id. */
     readonly listConversations: (
       input: ListConversationsInput,
+      options?: InboxStartOptions,
     ) => Effect.Effect<ConversationPage, ListError>;
+    /** Conversations with an inbox message that arrived at or after `since`, each once. */
+    readonly inboxConversationIdsSince: (
+      since: IsoDateTime,
+    ) => Effect.Effect<ReadonlyArray<ConversationId>, MailStoreUnavailableError>;
+    /** Conversations with an unread inbox message, each once. */
+    readonly inboxUnreadConversationIds: Effect.Effect<
+      ReadonlyArray<ConversationId>,
+      MailStoreUnavailableError
+    >;
     /** Search grouped into conversations, narrowed in the store by its filters. */
     readonly searchConversations: (
       input: SearchConversationsInput,

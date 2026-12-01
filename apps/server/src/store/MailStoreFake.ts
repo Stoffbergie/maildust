@@ -218,10 +218,15 @@ const conversationPage = Effect.fn("MailStoreFake.conversationPage")(function* (
   matching: ReadonlyArray<FakeMessage>,
   cursor: MessageCursor | undefined,
   limit: number | undefined,
+  receivedSince?: string,
 ) {
   const offset = yield* decodeOffset(cursor);
   const size = limit ?? DEFAULT_PAGE_SIZE;
-  const all = toConversations(matching);
+  const grouped = toConversations(matching);
+  const all =
+    receivedSince === undefined
+      ? grouped
+      : grouped.filter((row) => Date.parse(row.latest.receivedAt) >= Date.parse(receivedSince));
   const slice = all.slice(offset, offset + size);
   const nextOffset = offset + slice.length;
   return {
@@ -317,13 +322,30 @@ const make = Effect.gen(function* () {
       );
       return yield* page(matching, input.cursor, input.limit);
     }),
-    listConversations: Effect.fn("MailStoreFake.listConversations")(function* (input) {
+    listConversations: Effect.fn("MailStoreFake.listConversations")(function* (
+      input,
+      options = {},
+    ) {
       const state = yield* data.read;
       yield* checkScope(state, input.scope);
-      const matching = [...state.messages.values()].filter((message) =>
-        inScope(state, input.scope, message),
+      const scope = input.scope;
+      const settledBefore = options.settledBefore;
+      const isArchivePlace = scope._tag === "place" && scope.role === "archive";
+      const accountId = scope._tag === "place" ? scope.accountId : undefined;
+      const matching = [...state.messages.values()].filter((message) => {
+        if (inScope(state, scope, message)) return true;
+        if (!isArchivePlace || settledBefore === undefined) return false;
+        return (
+          isInPlace(state, message, "inbox", accountId) &&
+          Date.parse(message.summary.receivedAt) < Date.parse(settledBefore)
+        );
+      });
+      const result = yield* conversationPage(
+        matching,
+        input.cursor,
+        input.limit,
+        options.receivedSince,
       );
-      const result = yield* conversationPage(matching, input.cursor, input.limit);
       if (!showsOwnMail(state, input.scope)) return result;
       return {
         ...result,
@@ -371,6 +393,28 @@ const make = Effect.gen(function* () {
         if (inScope(state, { _tag: "unread" }, message)) unread += 1;
       }
       return { flagged, unread };
+    }),
+    inboxConversationIdsSince: Effect.fn("MailStoreFake.inboxConversationIdsSince")(
+      function* (since) {
+        const state = yield* data.read;
+        const found = new Set<ConversationId>();
+        for (const message of state.messages.values()) {
+          const recent = Date.parse(message.summary.receivedAt) >= Date.parse(since);
+          if (recent && isInPlace(state, message, "inbox", undefined)) {
+            found.add(message.summary.conversationId);
+          }
+        }
+        return [...found];
+      },
+    ),
+    inboxUnreadConversationIds: Effect.map(data.read, (state) => {
+      const found = new Set<ConversationId>();
+      for (const message of state.messages.values()) {
+        if (!message.summary.isRead && isInPlace(state, message, "inbox", undefined)) {
+          found.add(message.summary.conversationId);
+        }
+      }
+      return [...found];
     }),
     countInboxConversations: Effect.map(data.read, (state) => {
       const conversations = new Set<string>();
