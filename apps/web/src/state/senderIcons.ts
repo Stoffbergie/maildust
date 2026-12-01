@@ -40,8 +40,11 @@ interface IconRequest {
 const requests = new Map<string, IconRequest>();
 const layouts = new Map<string, PictureLayout | null>();
 const queue: Array<IconRequest> = [];
+const queued = new Set<string>();
 let loading = 0;
 let drawnScale = 0;
+/** Counts display scale changes, so a drawing made for an earlier scale is not shown. */
+let scaleChanges = 0;
 
 function settle(key: string, source: string | null) {
   appAtomRegistry.update(senderIconsAtom, (current) => new Map(current).set(key, source));
@@ -80,14 +83,24 @@ async function drawIcon(request: IconRequest): Promise<string | null> {
   return drawn;
 }
 
+function enqueue(request: IconRequest) {
+  if (queued.has(request.key)) return;
+  queued.add(request.key);
+  queue.push(request);
+}
+
 function pump() {
   while (loading < MAX_LOADING && queue.length > 0) {
     const request = queue.shift();
     if (request === undefined) return;
+    queued.delete(request.key);
     loading += 1;
+    const scaleWhenStarted = scaleChanges;
     drawIcon(request)
       .catch(() => null)
-      .then((drawn) => settle(request.key, drawn))
+      .then((drawn) => {
+        if (scaleWhenStarted === scaleChanges) settle(request.key, drawn);
+      })
       .finally(() => {
         loading -= 1;
         pump();
@@ -104,8 +117,9 @@ function followDisplayScale() {
 }
 
 function redrawAtNewScale() {
+  scaleChanges += 1;
   followDisplayScale();
-  queue.push(...requests.values());
+  for (const request of requests.values()) enqueue(request);
   pump();
 }
 
@@ -121,6 +135,6 @@ export function requestSenderIcon(address: string, size: SenderIconSize) {
   if (drawnScale === 0) followDisplayScale();
   const request: IconRequest = { key, address: normalized, size };
   requests.set(key, request);
-  queue.push(request);
+  enqueue(request);
   pump();
 }
