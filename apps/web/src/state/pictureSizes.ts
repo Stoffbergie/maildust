@@ -202,6 +202,7 @@ export function reservePictureSpace(document: Document): void {
     const isSized = image.hasAttribute("width") && image.hasAttribute("height");
     if (size !== undefined && !isSized) reserve(image, size);
     if (isSized) keepSendersShape(image);
+    if (image.complete && image.naturalWidth > 0) correctHint(image);
   }
   document.addEventListener(
     "load",
