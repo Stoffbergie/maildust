@@ -285,8 +285,18 @@ CASES.push({
   name: "a signature and a quoted message with a linked sheet and a web font",
   html: '<link rel="stylesheet" href="https://held.mailbridge.test/look.css"><p class="look">Quoted message</p>',
   signatureHtml:
-    '<link rel="stylesheet" href="https://held.mailbridge.test/look.css"><p class="look">Signature</p>',
-  ...LINKED_LOOK,
+    '<link rel="stylesheet" href="https://held.mailbridge.test/signature.css"><p class="look">Signature</p>',
+  sheets: {
+    ...LINKED_LOOK.sheets,
+    "https://held.mailbridge.test/signature.css": {
+      css: '@font-face{font-family:"Sender Face";src:url(https://font.mailbridge.test/signature.woff2) format("woff2")}.look{letter-spacing:9px;font-family:"Sender Face",serif}',
+      delayMillis: 0,
+    },
+  },
+  fonts: {
+    ...LINKED_LOOK.fonts,
+    "https://font.mailbridge.test/signature.woff2": new Uint8Array(SENDER_FONT),
+  },
   open: async (page) => {
     await openMessage(page);
     await page.keyboard.press("r");
