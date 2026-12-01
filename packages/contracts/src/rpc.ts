@@ -58,6 +58,7 @@ export const MAIL_METHODS = {
   engineSubscribeStatus: "engine.subscribeStatus",
   engineStartMail: "engine.startMail",
   engineShowMail: "engine.showMail",
+  engineHideMail: "engine.hideMail",
   accountsList: "accounts.list",
   mailboxesList: "mailboxes.list",
   messagesList: "messages.list",
@@ -108,6 +109,17 @@ export const EngineStartMailRpc = Rpc.make(MAIL_METHODS.engineStartMail, {
 
 /** Brings Mail back as a normal app, in front, with its Dock icon and window. */
 export const EngineShowMailRpc = Rpc.make(MAIL_METHODS.engineShowMail, {
+  payload: Schema.Struct({}),
+  success: EngineStatus,
+  error: MailControllerUnavailableError,
+});
+
+/**
+ * Puts a Mail running as a normal app back in the background with no Dock icon: quits it politely,
+ * waits for it to exit and starts it again quietly. A Mail already quiet or not running is left
+ * as it is.
+ */
+export const EngineHideMailRpc = Rpc.make(MAIL_METHODS.engineHideMail, {
   payload: Schema.Struct({}),
   success: EngineStatus,
   error: MailControllerUnavailableError,
@@ -321,6 +333,7 @@ export const MailRpcGroup = RpcGroup.make(
   EngineSubscribeStatusRpc,
   EngineStartMailRpc,
   EngineShowMailRpc,
+  EngineHideMailRpc,
   AccountsListRpc,
   MailboxesListRpc,
   MessagesListRpc,

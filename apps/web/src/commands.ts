@@ -13,7 +13,7 @@ import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { undoLastAction } from "./state/actions";
 import { openDraftIdAtom, startNewMessage, startReply } from "./state/compose";
-import { showAppleMail } from "./state/engine";
+import { appleMailState, toggleAppleMail } from "./state/engine";
 import { visibleMailboxesAtom } from "./state/mail";
 import { findMailboxByRole } from "./state/mailData";
 import { goToPlace, moveSplit } from "./state/places";
@@ -579,7 +579,8 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     title: "Show Apple Mail",
     group: "App",
     keys: [],
-    run: () => void showAppleMail(),
+    state: appleMailState,
+    run: toggleAppleMail,
   },
   {
     id: "palette",

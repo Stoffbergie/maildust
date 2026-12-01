@@ -67,6 +67,16 @@ export class MailScriptError extends Schema.TaggedError<MailScriptError>()("Mail
   }
 }
 
+/** Mail was asked to quit and was still running when the wait ended; it was left as it is. */
+export class MailDidNotQuitError extends Schema.TaggedError<MailDidNotQuitError>()(
+  "MailDidNotQuitError",
+  {},
+) {
+  override get message(): string {
+    return "Mail was asked to quit and did not exit.";
+  }
+}
+
 /** The process-level facts about Mail, read without sending Mail an Apple event. */
 export interface MailProcessState {
   readonly running: boolean;
@@ -108,6 +118,13 @@ export class MailScripting extends Context.Service<
      * script, and fails unless Mail then runs as a normal app.
      */
     readonly showMail: Effect.Effect<void, MailScriptError>;
+    /**
+     * Puts a Mail running as a normal app back in the background with no Dock icon: quits it the
+     * way the Dock's Quit does, waits for it to exit and starts it again quietly, queued behind
+     * every script. A quiet or stopped Mail is left as it is. Only the person's Show Apple Mail
+     * toggle may call it.
+     */
+    readonly hideMail: Effect.Effect<void, MailScriptError | MailDidNotQuitError>;
     /** Whether macOS lets Mailbridge send Mail Apple events, from what scripts saw or a check. */
     readonly automationAccess: Effect.Effect<AutomationAccess>;
     /** True for the read-only backend, which refuses every script and every launch. */
@@ -165,4 +182,14 @@ export function readOnlyRefusal(script: string): MailScriptError {
 /** The wire error a client sees when a script could not run at all. */
 export function toControllerUnavailable(error: MailScriptError): MailControllerUnavailableError {
   return new MailControllerUnavailableError({ reason: controllerReasonFor(error.reason) });
+}
+
+/** The wire error a client sees when putting Mail back in the background failed. */
+export function hideFailureToControllerUnavailable(
+  error: MailScriptError | MailDidNotQuitError,
+): MailControllerUnavailableError {
+  if (error._tag === "MailDidNotQuitError") {
+    return new MailControllerUnavailableError({ reason: "mailDidNotQuit" });
+  }
+  return toControllerUnavailable(error);
 }

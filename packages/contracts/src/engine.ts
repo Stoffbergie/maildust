@@ -13,6 +13,8 @@ export const MailAppState = Schema.Struct({
   running: Schema.Boolean,
   /** Mail only syncs while it runs; with Mail quit the store is readable but goes stale. */
   syncing: Schema.Boolean,
+  /** Running as a normal app with its Dock icon; false while Mail runs quietly or is not running. */
+  normalApp: Schema.Boolean,
 });
 export type MailAppState = typeof MailAppState.Type;
 

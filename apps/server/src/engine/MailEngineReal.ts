@@ -25,6 +25,7 @@ function sameStatus(left: EngineStatus, right: EngineStatus): boolean {
     storeState(left) === storeState(right) &&
     left.mail.running === right.mail.running &&
     left.mail.syncing === right.mail.syncing &&
+    left.mail.normalApp === right.mail.normalApp &&
     left.automation === right.automation &&
     left.searchIndex.state === right.searchIndex.state &&
     left.searchIndex.indexed === right.searchIndex.indexed &&
@@ -44,7 +45,11 @@ const make = Effect.gen(function* () {
     const status: EngineStatus = {
       mode: scripting.readOnly ? "readOnly" : "live",
       store: access,
-      mail: { running: mailProcess.running, syncing: mailProcess.running },
+      mail: {
+        running: mailProcess.running,
+        syncing: mailProcess.running,
+        normalApp: mailProcess.running && !mailProcess.quiet,
+      },
       automation: yield* scripting.automationAccess,
       searchIndex: yield* store.searchIndexStatus,
       conversationOrder: yield* conversationOrder,
@@ -90,11 +95,19 @@ const make = Effect.gen(function* () {
     Effect.withSpan("MailEngineReal.showMail"),
   );
 
+  const hideMail = scripting.hideMail.pipe(
+    Effect.mapError(MailScripting.hideFailureToControllerUnavailable),
+    Effect.ensuring(refresh),
+    Effect.asVoid,
+    Effect.withSpan("MailEngineReal.hideMail"),
+  );
+
   return MailEngine.MailEngine.of({
     status: refresh,
     statusChanges: SubscriptionRef.changes(current),
     ensureMailRunning,
     showMail,
+    hideMail,
   });
 });
 

@@ -23,7 +23,13 @@ import {
   type MailProcessState,
   type MailScript,
 } from "./MailScripting.ts";
-import { MAIL_TARGET, showNormally, startInBackground, type QuietTarget } from "./quietMail.ts";
+import {
+  MAIL_TARGET,
+  putBackQuietly,
+  showNormally,
+  startInBackground,
+  type QuietTarget,
+} from "./quietMail.ts";
 import { keepMailInvisibleScript } from "./scripts/sendScripts.ts";
 
 const DEFAULT_TIMEOUT_MILLIS = 30_000;
@@ -308,6 +314,8 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
 
   const showMail = lock.withPermits(1)(showNormally(spawner, target, processState));
 
+  const hideMail = lock.withPermits(1)(putBackQuietly(spawner, target, processState));
+
   const checkAutomation = spawner
     .string(ChildProcess.make("osascript", ["-l", "JavaScript", "-e", AUTOMATION_CHECK_SOURCE]))
     .pipe(
@@ -347,6 +355,7 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     launchHidden,
     keepMailOutOfSight,
     showMail,
+    hideMail,
     automationAccess,
     readOnly: false,
   });

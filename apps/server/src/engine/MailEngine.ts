@@ -17,5 +17,10 @@ export class MailEngine extends Context.Service<
     readonly ensureMailRunning: Effect.Effect<void, MailControllerUnavailableError>;
     /** Brings Mail back as a normal app, in front, with its Dock icon and window. */
     readonly showMail: Effect.Effect<void, MailControllerUnavailableError>;
+    /**
+     * Puts a Mail running as a normal app back in the background with no Dock icon, by quitting it
+     * and starting it again quietly. Only the person's Show Apple Mail toggle calls it.
+     */
+    readonly hideMail: Effect.Effect<void, MailControllerUnavailableError>;
   }
 >()("@mailbridge/server/engine/MailEngine") {}

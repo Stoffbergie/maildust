@@ -8,7 +8,7 @@ import { mailboxName, orderedMailboxes } from "~/lib/mailboxOrder";
 import { cn } from "~/lib/utils";
 import { draftTitle, draftsAtom, reopenDraft } from "~/state/compose";
 import { desktopSettingsAtom, refreshDesktopSettings } from "~/state/desktopSettings";
-import { visibleMailboxesAtom } from "~/state/mail";
+import { engineStatusAtom, visibleMailboxesAtom } from "~/state/mail";
 import { accounts } from "~/state/mailData";
 import { splitsAtom } from "~/state/places";
 import { mailboxScopeKey } from "~/state/scopes";
@@ -60,6 +60,7 @@ function useCommandItems(): ReadonlyArray<PaletteItem> {
   const splits = useAtomValue(splitsAtom);
   const drafts = useAtomValue(draftsAtom);
   useAtomValue(desktopSettingsAtom);
+  useAtomValue(engineStatusAtom);
   useEffect(() => refreshDesktopSettings(), []);
   const names = shortAccountNames(everyAccount);
   const goCommands = APP_COMMANDS.filter((command) => command.group === "Go to");

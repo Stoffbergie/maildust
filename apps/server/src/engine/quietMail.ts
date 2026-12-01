@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { MailScriptError, type MailProcessState } from "./MailScripting.ts";
+import { MailDidNotQuitError, MailScriptError, type MailProcessState } from "./MailScripting.ts";
 
 type Spawner = ChildProcessSpawner.ChildProcessSpawner["Service"];
 
@@ -20,11 +20,13 @@ const LAUNCHER_TIMEOUT = "25 seconds";
 const LAUNCHER_KILL_AFTER = "2 seconds";
 const SHOW_POLL_INTERVAL = "100 millis";
 const SHOW_POLL_ATTEMPTS = 50;
+const QUIT_POLL_INTERVAL = "100 millis";
+const QUIT_POLL_ATTEMPTS = 100;
 
 /**
  * A JavaScript for Automation program that starts an app in the background and reports how it
- * came up, or reports how a running app looks. Run with `<operation> <bundle id> [<app path>]`;
- * prints one line of JSON.
+ * came up, reports how a running app looks, or asks a running app to quit the way the Dock's Quit
+ * does. Run with `<operation> <bundle id> [<app path>]`; prints one line of JSON.
  *
  * `start` asks for a quiet start through `_kLSOpenOptionUIElementLaunchKey`, an undocumented
  * Launch Services option passed through `NSWorkspaceOpenConfiguration`'s private
@@ -158,12 +160,18 @@ function start(bundleId, appPath) {
   if (keepOffScreen(app, appUrl)) started = "hidden";
   return { started: started, quietOffered: quietOffered, detail: detail, seen: observe(app) };
 }
+function askToQuit(bundleId) {
+  const app = runningApp(bundleId);
+  if (app === null) return { running: false, asked: false };
+  return { running: true, asked: Boolean(app.terminate) };
+}
 function run(argv) {
   const operation = argv[0];
   const bundleId = argv[1];
   const appPath = argv[2] || "";
   if (operation === "start") return JSON.stringify(start(bundleId, appPath));
   if (operation === "inspect") return JSON.stringify(observe(waitForRunningApp(bundleId)));
+  if (operation === "quit") return JSON.stringify(askToQuit(bundleId));
   return "";
 }
 `;
@@ -184,10 +192,16 @@ const StartReply = Schema.Struct({
   seen: Seen,
 });
 
+const QuitReply = Schema.Struct({
+  running: Schema.Boolean,
+  asked: Schema.Boolean,
+});
+
 const decodeStartReply = Schema.decodeUnknownOption(Schema.fromJsonString(StartReply));
 const decodeSeen = Schema.decodeUnknownOption(Schema.fromJsonString(Seen));
+const decodeQuitReply = Schema.decodeUnknownOption(Schema.fromJsonString(QuitReply));
 
-type Operation = "start" | "inspect";
+type Operation = "start" | "inspect" | "quit";
 
 function quietLauncherCommand(operation: Operation, target: QuietTarget) {
   return ChildProcess.make(
@@ -325,4 +339,40 @@ export const showNormally = Effect.fn("quietMail.showNormally")(function* (
   }
   if (!seen.value.running) return yield* startFailure("showMail", "mailNotRunning", null);
   yield* Effect.logInfo(`Showed Mail as a normal app: ${describeSeen(seen.value, false)}.`);
+});
+
+/**
+ * Puts an app running as a normal app back in the background with no Dock icon. macOS cannot take
+ * a running app's Dock icon away, so it asks the app to quit the way the Dock's Quit does, waits
+ * up to ten seconds for it to exit and starts it again with `startInBackground`. An app that is
+ * quiet or not running is left as it is. An app that does not exit is left running, never killed
+ * and never started a second time, and the call fails with `MailDidNotQuitError`.
+ *
+ * The only caller is the person's Show Apple Mail toggle; nothing else may quit Mail.
+ */
+export const putBackQuietly = Effect.fn("quietMail.putBackQuietly")(function* (
+  spawner: Spawner,
+  target: QuietTarget,
+  processState: Effect.Effect<MailProcessState>,
+) {
+  const before = yield* processState;
+  if (!before.running || before.quiet) return;
+  const reply = yield* askLauncher(spawner, "quit", target, decodeQuitReply);
+  if (Option.isNone(reply)) return yield* startFailure("hideMail", "scriptFailed", null);
+  if (reply.value.running && !reply.value.asked) {
+    yield* Effect.logWarning("Mail could not be asked to quit.");
+    return yield* startFailure("hideMail", "scriptFailed", null);
+  }
+  let state = yield* processState;
+  for (let attempt = 0; attempt < QUIT_POLL_ATTEMPTS; attempt += 1) {
+    if (!state.running) break;
+    yield* Effect.sleep(QUIT_POLL_INTERVAL);
+    state = yield* processState;
+  }
+  if (state.running) {
+    yield* Effect.logWarning("Asked Mail to quit, but it is still running; left it as it is.");
+    return yield* new MailDidNotQuitError();
+  }
+  yield* Effect.logInfo("Mail quit; starting it again in the background.");
+  yield* startInBackground(spawner, target, processState);
 });

@@ -27,6 +27,7 @@ import {
 } from "../fake/fakeSeed.ts";
 import {
   AppleScriptErrorNumbers,
+  MailDidNotQuitError,
   MailScriptError,
   MailScripting,
   type MailScript,
@@ -50,6 +51,7 @@ const SCENARIOS = [
   "launchFails",
   "mailHidden",
   "mailQuiet",
+  "mailRefusesQuit",
   "automationDenied",
   "importNeverAppears",
   "sendTimesOut",
@@ -530,6 +532,22 @@ const make = Effect.gen(function* () {
     yield* Ref.update(mailApp, (app) => ({ ...app, running: true, hidden: false, quiet: false }));
   });
 
+  const hideMail = Effect.gen(function* () {
+    const app = yield* Ref.get(mailApp);
+    if (!app.running || app.quiet) return;
+    yield* record("hideMail", quietLauncherCommandText("quit", MAIL_TARGET));
+    if (has("mailRefusesQuit")) return yield* new MailDidNotQuitError();
+    yield* Ref.update(mailApp, (current) => ({ ...current, running: false }));
+    yield* record("launchHidden", quietLauncherCommandText("start", MAIL_TARGET));
+    yield* Ref.update(mailApp, (current) => ({
+      ...current,
+      running: true,
+      hidden: true,
+      quiet: true,
+      viewerMinimised: false,
+    }));
+  });
+
   const automationAccess = Effect.map(Ref.get(mailApp), (app) => {
     if (!app.running) return "unknown";
     return has("automationDenied") ? "denied" : "allowed";
@@ -541,6 +559,7 @@ const make = Effect.gen(function* () {
     launchHidden,
     keepMailOutOfSight,
     showMail,
+    hideMail,
     automationAccess,
     readOnly: false,
   });

@@ -89,6 +89,7 @@ export const MailControllerUnavailableReason = Schema.Literals([
   "timedOut",
   "failed",
   "readOnly",
+  "mailDidNotQuit",
 ]);
 export type MailControllerUnavailableReason = typeof MailControllerUnavailableReason.Type;
 
@@ -108,6 +109,8 @@ export class MailControllerUnavailableError extends Schema.TaggedError<MailContr
         return "Apple Mail could not carry out the request.";
       case "readOnly":
         return "Mailbridge is running read-only, so it does not change mail or send messages.";
+      case "mailDidNotQuit":
+        return "Apple Mail didn't quit. It may be asking you something.";
     }
   }
 }

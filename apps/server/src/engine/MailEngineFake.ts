@@ -37,6 +37,7 @@ const make = Effect.gen(function* () {
       mail: {
         running: pretend !== "mailNotRunning",
         syncing: Duration.toMillis(config.fakeArrivalInterval) > 0,
+        normalApp: false,
       },
       automation: pretend === "automationDenied" ? "denied" : "allowed",
       searchIndex: yield* store.searchIndexStatus,
@@ -56,6 +57,10 @@ const make = Effect.gen(function* () {
         ? Effect.fail(new MailControllerUnavailableError({ reason: "readOnly" }))
         : Effect.void,
     showMail:
+      config.scripting === "readonly"
+        ? Effect.fail(new MailControllerUnavailableError({ reason: "readOnly" }))
+        : Effect.void,
+    hideMail:
       config.scripting === "readonly"
         ? Effect.fail(new MailControllerUnavailableError({ reason: "readOnly" }))
         : Effect.void,

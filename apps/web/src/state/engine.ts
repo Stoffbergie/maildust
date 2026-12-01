@@ -8,6 +8,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
 import { failureOf } from "./loadable";
+import { engineStatusAtom } from "./mail";
 
 const isControllerUnavailable = Schema.is(MailControllerUnavailableError);
 
@@ -31,8 +32,42 @@ export async function startMail(): Promise<void> {
   });
 }
 
-/** Brings Apple Mail back as a normal app, in front, with its Dock icon and window. */
-export async function showAppleMail(): Promise<void> {
+function isAppleMailShown(): boolean | null {
+  const status = appAtomRegistry.get(engineStatusAtom);
+  if (status._tag !== "Success") return null;
+  return status.value.mail.normalApp;
+}
+
+/** Whether Apple Mail runs as a normal app with its Dock icon, for the palette. */
+export function appleMailState(): string | null {
+  const shown = isAppleMailShown();
+  if (shown === null) return null;
+  return shown ? "On" : "Off";
+}
+
+/** Shows Apple Mail as a normal app, or puts it back in the background when it is one. */
+export function toggleAppleMail(): void {
+  if (isAppleMailShown() === true) {
+    void hideAppleMail();
+    return;
+  }
+  void showAppleMail();
+}
+
+async function hideAppleMail(): Promise<void> {
+  const exit = await runMail(
+    MailClient.MailClient.use((client) => client[MAIL_METHODS.engineHideMail]({})),
+  );
+  if (Exit.isSuccess(exit)) return;
+  const error = failureOf(exit);
+  showToast({
+    title: "Couldn't put Apple Mail in the background",
+    description: isControllerUnavailable(error) ? error.message : "Try again in a moment.",
+    tone: "error",
+  });
+}
+
+async function showAppleMail(): Promise<void> {
   const exit = await runMail(
     MailClient.MailClient.use((client) => client[MAIL_METHODS.engineShowMail]({})),
   );

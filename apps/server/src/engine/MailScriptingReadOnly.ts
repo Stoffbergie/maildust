@@ -28,12 +28,17 @@ const make = Effect.gen(function* () {
     Effect.andThen(Effect.fail(readOnlyRefusal("showMail"))),
   );
 
+  const hideMail = Effect.logInfo("Refused to put Mail in the background: read-only mode.").pipe(
+    Effect.andThen(Effect.fail(readOnlyRefusal("hideMail"))),
+  );
+
   return MailScripting.of({
     run,
     processState: readMailProcessState(spawner),
     launchHidden,
     keepMailOutOfSight,
     showMail,
+    hideMail,
     automationAccess: Effect.succeed("unknown"),
     readOnly: true,
   });
