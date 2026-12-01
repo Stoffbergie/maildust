@@ -15,6 +15,10 @@
       "types": "./src/identityGuard.ts",
       "import": "./src/identityGuard.ts"
     },
+    "./messageCopies": {
+      "types": "./src/messageCopies.ts",
+      "import": "./src/messageCopies.ts"
+    },
     "./preSendChecks": {
       "types": "./src/preSendChecks.ts",
       "import": "./src/preSendChecks.ts"

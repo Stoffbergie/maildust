@@ -34,6 +34,8 @@ export const SUMMARY_COLUMNS = `
   m.conversation_id AS conversationId,
   m.mailbox AS mailboxRowId,
   m.subject_prefix AS subjectPrefix,
+  m.subject AS subjectRowId,
+  m.date_sent AS sentAtSeconds,
   s.subject AS subject,
   a.address AS senderAddress,
   a.comment AS senderName,
@@ -52,6 +54,7 @@ export const MEMBER_COLUMNS = `
   m.global_message_id AS globalId,
   m.mailbox AS mailboxRowId,
   m.subject AS subjectRowId,
+  m.date_sent AS sentAtSeconds,
   m.sender AS senderRowId,
   a.address AS senderAddress,
   a.comment AS senderName,
@@ -113,6 +116,18 @@ export function messageKeyFor(header: string | null, globalId: number): MessageK
     return MessageKey.make(`<${bareMessageId(header)}>`);
   }
   return MessageKey.make(`<global-${globalId}${STAND_IN_KEY_DOMAIN}`);
+}
+
+/**
+ * Which message a row is a copy of. Mail gives copies one id per Message-ID, but different
+ * messages can share a Message-ID, so the subject and the date sent are part of it too. A row
+ * whose message has no Message-ID is only ever itself.
+ */
+export function identityOf(row: SqlRow): string {
+  const header = textColumn(row, "messageIdHeader");
+  if (header === null || bareMessageId(header) === "") return `row-${numberColumn(row, "rowId")}`;
+  const globalId = numberColumn(row, "globalId");
+  return `${globalId}.${numberColumn(row, "subjectRowId")}.${numberColumn(row, "sentAtSeconds")}`;
 }
 
 export type KeyLookup =
@@ -185,6 +200,7 @@ export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary 
   return {
     id: MessageId.make(String(rowId)),
     key: messageKeyFor(textColumn(row, "messageIdHeader"), numberColumn(row, "globalId")),
+    identity: identityOf(row),
     conversationId: ConversationId.make(String(numberColumn(row, "conversationId"))),
     accountId: mailbox?.accountId ?? AccountId.make("unknown"),
     mailboxId: MailboxId.make(String(mailboxRowId)),
@@ -214,6 +230,7 @@ export function toMember(
     member: {
       id: MessageId.make(String(numberColumn(row, "rowId"))),
       key: messageKeyFor(textColumn(row, "messageIdHeader"), numberColumn(row, "globalId")),
+      identity: identityOf(row),
       mailboxId: MailboxId.make(String(numberColumn(row, "mailboxRowId"))),
       labels: labelsOf(row),
       isRead: numberColumn(row, "isRead") !== 0,

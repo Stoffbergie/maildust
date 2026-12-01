@@ -24,6 +24,7 @@ import * as FakeMailData from "../fake/FakeMailData.ts";
 import {
   type FakeMailState,
   type FakeMessage,
+  fakeIdentity,
   findMessage,
   isoAt,
   makeRowId,
@@ -80,6 +81,7 @@ function fileSentCopy(
     summary: {
       id: makeRowId(rowId),
       key,
+      identity: fakeIdentity(key, draft.subject, isoAt(nowMillis), rowId),
       conversationId:
         original?.summary.conversationId ?? ConversationId.make(`conv-${draft.accountId}-${rowId}`),
       accountId: draft.accountId,

@@ -17,10 +17,13 @@ import {
   type SearchFilters,
 } from "@mailbridge/contracts";
 
+import { messageCounts, oneCopyEach } from "@mailbridge/shared/messageCopies";
+
 import type { CatalogMailbox, MailboxCatalog } from "./mailboxCatalog.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import {
   encodeCursor,
+  identityOf,
   MEMBER_COLUMNS,
   MEMBER_JOINS,
   numberColumn,
@@ -560,20 +563,33 @@ function distinctSenders(senders: ReadonlyArray<Address>): ReadonlyArray<Address
 }
 
 function toConversation(
-  latestRow: SqlRow,
+  store: OpenMailStore,
+  walkedRow: SqlRow,
   memberRows: ReadonlyArray<SqlRow>,
   catalog: MailboxCatalog,
 ): ConversationSummary {
-  const latest = toSummary(latestRow, catalog);
   const members = memberRows.map((row) => toMember(row, catalog));
+  const shown = oneCopyEach(members, (entry) => ({
+    identity: entry.member.identity,
+    isRead: entry.member.isRead,
+    inScope: true,
+  }));
+  const newestShown = shown[0];
+  const walkedIsShown =
+    newestShown === undefined || Number(newestShown.member.id) === numberColumn(walkedRow, "rowId");
+  const latestRow = walkedIsShown
+    ? walkedRow
+    : (rowById(store, Number(newestShown.member.id)) ?? walkedRow);
+  const latest = toSummary(latestRow, catalog);
+  const counts = messageCounts(members.map((entry) => entry.member));
   return {
     conversationId: latest.conversationId,
     latest,
-    messageCount: members.length,
-    unreadCount: members.filter((entry) => !entry.member.isRead).length,
+    messageCount: counts.messageCount,
+    unreadCount: counts.unreadCount,
     isFlagged: members.some((entry) => entry.member.isFlagged),
     hasAttachments: members.some((entry) => entry.hasAttachments),
-    participants: distinctSenders(members.map((entry) => entry.from)),
+    participants: distinctSenders(shown.map((entry) => entry.from)),
     members: members.slice(0, MAX_CONVERSATION_MEMBERS).map((entry) => entry.member),
   };
 }
@@ -608,7 +624,7 @@ function conversationPage(
       if (newest !== undefined && numberColumn(newest, "rowId") !== numberColumn(row, "rowId")) {
         continue;
       }
-      conversations.push({ summary: toConversation(row, memberRows, catalog), row });
+      conversations.push({ summary: toConversation(store, row, memberRows, catalog), row });
       if (conversations.length > page.limit) break;
     }
   }
@@ -687,24 +703,6 @@ export function searchConversationPage(
   return conversationPage(store, catalog, plan, searchMembers(store, catalog, input), page);
 }
 
-/**
- * One row for each message that has copies in several mailboxes, the unread copy when there is
- * one, so the copy shown is never read while one left out is not.
- */
-function oneCopyEach(rows: ReadonlyArray<SqlRow>): ReadonlyArray<SqlRow> {
-  const kept = new Map<number, SqlRow>();
-  for (const row of rows) {
-    const globalId = numberColumn(row, "globalId");
-    const current = kept.get(globalId);
-    const replacesReadCopy =
-      current !== undefined &&
-      numberColumn(current, "isRead") !== 0 &&
-      numberColumn(row, "isRead") === 0;
-    if (current === undefined || replacesReadCopy) kept.set(globalId, row);
-  }
-  return [...kept.values()];
-}
-
 /** A conversation's messages outside the trash, oldest first, each one once. */
 export function conversationRows(
   store: OpenMailStore,
@@ -716,7 +714,11 @@ export function conversationRows(
     ${SUMMARY_JOINS}
     WHERE m.conversation_id = ? AND m.deleted = 0 AND m.mailbox IN (${idList(storageOutsideTrash(catalog))})
     ORDER BY m.date_received ASC, m.ROWID ASC`;
-  return oneCopyEach(store.statement(sql).all(conversationId));
+  return oneCopyEach(store.statement(sql).all(conversationId), (row) => ({
+    identity: identityOf(row),
+    isRead: numberColumn(row, "isRead") !== 0,
+    inScope: false,
+  }));
 }
 
 export function rowById(store: OpenMailStore, rowId: number): SqlRow | undefined {

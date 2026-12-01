@@ -202,10 +202,6 @@ function EarlierMessage({
   );
 }
 
-function sameMessage(left: MessageSummary, right: MessageSummary): boolean {
-  return left.id === right.id || left.key === right.key;
-}
-
 /**
  * A conversation, oldest first. Earlier messages are one line each and open in place when
  * clicked; the newest and any unread are open. Nothing follows the last message.
@@ -228,8 +224,8 @@ export function Conversation({
   const loadedAt = conversation._tag === "Success" ? conversation.timestamp : 0;
   const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
   const focus = row.latest;
-  const hasFocus = fromServer.some((message) => sameMessage(message, focus));
-  const withFocus = fromServer.map((message) => (sameMessage(message, focus) ? focus : message));
+  const hasFocus = fromServer.some((message) => message.identity === focus.identity);
+  const withFocus = fromServer.map((message) => (message.id === focus.id ? focus : message));
   const messages = (hasFocus ? withFocus : [...fromServer, focus])
     .map((message) => applyPendingToSummary(message, pending, loadedAt))
     .toSorted((left, right) => (left.receivedAt < right.receivedAt ? -1 : 1));

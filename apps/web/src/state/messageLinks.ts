@@ -51,6 +51,7 @@ function rowFor(summary: MessageSummary): ConversationSummary {
       {
         id: summary.id,
         key: summary.key,
+        identity: summary.identity,
         mailboxId: summary.mailboxId,
         labels: summary.labels,
         isRead: summary.isRead,

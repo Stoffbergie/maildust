@@ -78,6 +78,11 @@ export type MessageRef = typeof MessageRef.Type;
 export const MessageSummary = Schema.Struct({
   id: MessageId,
   key: MessageKey,
+  /**
+   * The message this row is a copy of. Copies of one message in several mailboxes share it;
+   * different messages never do, even when they share a Message-ID or have none.
+   */
+  identity: Schema.String,
   conversationId: ConversationId,
   accountId: AccountId,
   mailboxId: MailboxId,

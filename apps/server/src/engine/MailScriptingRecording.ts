@@ -21,6 +21,7 @@ import {
   type FakeMailbox,
   type FakeMailState,
   type FakeMessage,
+  fakeIdentity,
   isoAt,
   makeRowId,
   placementIn,
@@ -343,6 +344,7 @@ const make = Effect.gen(function* () {
         summary: {
           id: makeRowId(rowId),
           key,
+          identity: fakeIdentity(key, headers.get("subject") ?? "", isoAt(nowMillis), rowId),
           conversationId: ConversationId.make(`conv-import-${rowId}`),
           accountId: LOCAL_ACCOUNT_ID,
           mailboxId: mailbox.id,

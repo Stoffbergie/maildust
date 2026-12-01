@@ -15,10 +15,10 @@ import {
   type MailboxId,
   type Mailbox,
   type MessageRef,
-  type MessageSummary,
   type SearchField,
   type SearchFilters,
 } from "@mailbridge/contracts";
+import { messageCounts, oneCopyEach } from "@mailbridge/shared/messageCopies";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -176,19 +176,26 @@ function toConversations(matching: ReadonlyArray<FakeMessage>): ReadonlyArray<Co
   }
   const conversations: Array<ConversationSummary> = [];
   for (const group of groups.values()) {
-    const latest = group[0];
+    const shown = oneCopyEach(group, (message) => ({
+      identity: message.summary.identity,
+      isRead: message.summary.isRead,
+      inScope: true,
+    }));
+    const latest = shown[0];
     if (latest === undefined) continue;
+    const counts = messageCounts(group.map((message) => message.summary));
     conversations.push({
       conversationId: latest.summary.conversationId,
       latest: latest.summary,
-      messageCount: group.length,
-      unreadCount: group.filter((message) => !message.summary.isRead).length,
+      messageCount: counts.messageCount,
+      unreadCount: counts.unreadCount,
       isFlagged: group.some((message) => message.summary.isFlagged),
       hasAttachments: group.some((message) => message.summary.hasAttachments),
-      participants: distinctSenders(group.map((message) => message.summary.from)),
+      participants: distinctSenders(shown.map((message) => message.summary.from)),
       members: group.slice(0, MAX_CONVERSATION_MEMBERS).map((message) => ({
         id: message.summary.id,
         key: message.summary.key,
+        identity: message.summary.identity,
         mailboxId: message.summary.mailboxId,
         labels: message.summary.labels,
         isRead: message.summary.isRead,
@@ -338,19 +345,21 @@ const make = Effect.gen(function* () {
     }),
     getConversation: Effect.fn("MailStoreFake.getConversation")(function* (input) {
       const state = yield* data.read;
-      const byKey = new Map<string, MessageSummary>();
-      for (const message of state.messages.values()) {
-        if (message.summary.conversationId !== input.conversationId) continue;
-        if (mailboxRole(state, message) === "trash") continue;
-        const current = byKey.get(message.summary.key);
-        const replacesReadCopy = current !== undefined && current.isRead && !message.summary.isRead;
-        if (current === undefined || replacesReadCopy) {
-          byKey.set(message.summary.key, message.summary);
-        }
-      }
-      const messages = [...byKey.values()].sort((left, right) =>
-        left.receivedAt < right.receivedAt ? -1 : 1,
-      );
+      const inConversation = [...state.messages.values()]
+        .filter(
+          (message) =>
+            message.summary.conversationId === input.conversationId &&
+            mailboxRole(state, message) !== "trash",
+        )
+        .sort((left, right) => Number(left.summary.id) - Number(right.summary.id));
+      const shown = oneCopyEach(inConversation, (message) => ({
+        identity: message.summary.identity,
+        isRead: message.summary.isRead,
+        inScope: false,
+      }));
+      const messages = shown
+        .map((message) => message.summary)
+        .sort((left, right) => (left.receivedAt < right.receivedAt ? -1 : 1));
       return { conversationId: input.conversationId, messages };
     }),
     countScopes: Effect.map(data.read, (state) => {

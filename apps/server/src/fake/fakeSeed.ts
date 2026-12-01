@@ -150,7 +150,7 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
   smallAccount("acct-side", "Side project", "alex@side.example"),
   {
     account: {
-      id: AccountId.make("acct-local"),
+      id: AccountId.make("on-my-mac"),
       name: "On My Mac",
       kind: "local",
       identities: [],
@@ -332,6 +332,8 @@ interface MessageDraft {
     readonly content?: string;
   }>;
   readonly cc?: ReadonlyArray<Address>;
+  /** A Message-ID of its own, in place of one made from the row id. */
+  readonly key?: MessageKey;
 }
 
 /** Each fake newsletter offers a different mix, so every unsubscribe method has a message. */
@@ -387,7 +389,7 @@ const NEWSLETTER_OFFERS: Readonly<Record<string, UnsubscribeOffer>> = {
 };
 
 function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
-  const key = MessageKey.make(`<fake-${draft.rowId}@mailbridge.example>`);
+  const key = draft.key ?? MessageKey.make(`<fake-${draft.rowId}@mailbridge.example>`);
   const attachments: Array<FakeAttachment> = [];
   for (const [index, file] of (draft.files ?? []).entries()) {
     const data =
@@ -437,11 +439,13 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
       : `${paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("")}${draft.extraHtml ?? ""}`;
   const from: Address = { ...draft.from, name: readableName(draft.from.name, new Map()) };
   const subject = decodeEncodedWords(draft.subject);
+  const sentAt = isoAt(draft.receivedAtMillis - 30_000);
   return {
     bodyDownloaded: draft.bodyDownloaded ?? true,
     summary: {
       id: MessageId.make(String(draft.rowId)),
       key,
+      identity: fakeIdentity(key, subject, sentAt, draft.rowId),
       conversationId: ConversationId.make(draft.conversationKey),
       accountId: draft.account.id,
       mailboxId: draft.mailbox.id,
@@ -458,7 +462,7 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
         : {}),
       labels: draft.labels,
     },
-    sentAt: isoAt(draft.receivedAtMillis - 30_000),
+    sentAt,
     to: draft.to,
     cc: draft.cc ?? [],
     replyTo: [],
@@ -1129,7 +1133,7 @@ function addFeatured(
       lastKey = message.summary.key;
       const localTrash = state.mailboxes.find(
         (candidate) =>
-          candidate.accountId === AccountId.make("acct-local") && candidate.role === "trash",
+          candidate.accountId === AccountId.make("on-my-mac") && candidate.role === "trash",
       );
       if (featured.trashCopy === true && localTrash !== undefined) {
         rowId += 1;
@@ -1147,6 +1151,194 @@ function addFeatured(
         messages.set(copy.summary.id, copy);
       }
     }
+  }
+  return rowId;
+}
+
+const PRIYA: Address = { name: "Priya Natarajan", address: "priya@example.net" };
+const NOAH: Address = { name: "Noah Berger", address: "noah@harbour.example" };
+
+interface OddMessage {
+  readonly accountId: string;
+  readonly role: MailboxRole;
+  readonly from: Address;
+  readonly subject: string;
+  readonly paragraphs: ReadonlyArray<string>;
+  readonly extraHtml?: string;
+  readonly ago: number;
+  readonly isRead: boolean;
+  readonly conversation: string;
+  readonly key?: string;
+  readonly cc?: ReadonlyArray<Address>;
+}
+
+/**
+ * Mail that tests how copies, trash and quotes are shown: a conversation that lives in a trash, one
+ * message delivered to two accounts (read in one, unread in the other), two different messages
+ * that share a Message-ID, a reply with a short last line above its quote, a body that is only a
+ * quote, a sender name with direction overrides, and names written with commas.
+ */
+const ODD_MESSAGES: ReadonlyArray<OddMessage> = [
+  ...[3, 2, 1].map((index) => ({
+    accountId: "acct-work",
+    role: "trash" as const,
+    from: index === 2 ? ({ name: OWNER_NAME, address: "a.rivera@example.net" } as Address) : NOAH,
+    subject: index === 3 ? "Old offsite plans" : "Re: Old offsite plans",
+    paragraphs: [`Offsite plans, message ${4 - index} of 3.`],
+    ago: 4 * DAY + 2 * HOUR + index * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-trash",
+  })),
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: PRIYA,
+    subject: "Quarterly numbers",
+    paragraphs: ["The quarterly numbers are in the shared folder."],
+    ago: 4 * DAY + 2 * HOUR + 10 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-copies",
+    key: "<quarterly@example.net>",
+  },
+  {
+    accountId: "acct-work",
+    role: "inbox",
+    from: PRIYA,
+    subject: "Quarterly numbers",
+    paragraphs: ["The quarterly numbers are in the shared folder."],
+    ago: 4 * DAY + 2 * HOUR + 10 * MINUTE,
+    isRead: false,
+    conversation: "conv-odd-copies",
+    key: "<quarterly@example.net>",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: NOAH,
+    subject: "Test run",
+    paragraphs: ["First test run, from Monday."],
+    ago: 4 * DAY + 2 * HOUR + 30 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-shared-id",
+    key: "<test-run@harbour.example>",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: NOAH,
+    subject: "Test run",
+    paragraphs: ["Second test run, from Tuesday, a different message with the same Message-ID."],
+    ago: 4 * DAY + 2 * HOUR + 20 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-shared-id",
+    key: "<test-run@harbour.example>",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: NOAH,
+    subject: "Re: Test run",
+    paragraphs: ["A reply with no Message-ID at all."],
+    ago: 4 * DAY + 2 * HOUR + 15 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-shared-id",
+    key: "<global-990001@mailbridge.invalid>",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: LENA,
+    subject: "Re: Lease questions",
+    paragraphs: [],
+    extraHtml:
+      '<div>I have answered your questions below.</div><div>Thanks!</div><blockquote type="cite"><div>Can I paint the hallway?</div></blockquote>',
+    ago: 4 * DAY + 2 * HOUR + 40 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-thanks",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: LENA,
+    subject: "Fwd: Building notice",
+    paragraphs: [],
+    extraHtml:
+      '<blockquote type="cite"><div>The water will be off on Thursday from nine to noon.</div></blockquote>',
+    ago: 4 * DAY + 2 * HOUR + 45 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-only-quote",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
+    from: {
+      name: "=?utf-8?Q?Support_=E2=80=AEmoc.lapyap=E2=80=AC?=",
+      address: "support@lookalike.example",
+    },
+    subject: "=?utf-8?Q?Your_account=E2=80=8F=0A_needs_attention?=",
+    paragraphs: ["Please confirm your account."],
+    ago: 4 * DAY + 2 * HOUR + 50 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-override",
+  },
+  ...[
+    { name: "Jane Smith, Jr.", address: "jane.smith@harbour.example" },
+    { name: "Acme, Inc.", address: "billing@acme.example" },
+    { name: "Okafor, Hannah", address: "hannah.okafor@harbour.example" },
+  ].map((from, index) => ({
+    accountId: "acct-personal",
+    role: "inbox" as const,
+    from,
+    subject: index === 0 ? "Supplier review" : "Re: Supplier review",
+    paragraphs: [`Supplier review notes, part ${index + 1}.`],
+    ago: 4 * DAY + 2 * HOUR + (55 - index) * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-commas",
+  })),
+];
+
+function addOddMessages(
+  state: Pick<FakeMailState, "accounts" | "mailboxes">,
+  messages: Map<MessageId, FakeMessage>,
+  random: Random,
+  firstRowId: number,
+  nowMillis: number,
+): number {
+  let rowId = firstRowId;
+  for (const odd of ODD_MESSAGES) {
+    const account = state.accounts.find(
+      (candidate) => candidate.id === AccountId.make(odd.accountId),
+    );
+    const mailbox = state.mailboxes.find(
+      (candidate) => candidate.accountId === account?.id && candidate.role === odd.role,
+    );
+    if (account === undefined || mailbox === undefined) continue;
+    rowId += 1;
+    const placement = placementIn(state, mailbox);
+    const storage =
+      state.mailboxes.find((candidate) => candidate.id === placement.mailboxId) ?? mailbox;
+    const message = buildMessage(random, {
+      rowId,
+      account,
+      mailbox: storage,
+      labels: placement.labels,
+      from: odd.from,
+      to: [ownAddress(account)],
+      cc: odd.cc ?? [],
+      subject: odd.subject,
+      body: odd.paragraphs[0] ?? "",
+      paragraphs: odd.paragraphs,
+      ...(odd.extraHtml === undefined ? {} : { extraHtml: odd.extraHtml }),
+      receivedAtMillis: nowMillis - odd.ago,
+      conversationKey: odd.conversation,
+      inReplyTo: null,
+      isRead: odd.isRead,
+      isFlagged: false,
+      attachmentCount: 0,
+      attachmentsDownloaded: true,
+      ...(odd.key === undefined ? {} : { key: MessageKey.make(odd.key) }),
+    });
+    messages.set(message.summary.id, message);
   }
   return rowId;
 }
@@ -1281,6 +1473,7 @@ export function makeFakeSeed(nowMillis: number): FakeMailState {
 
   rowId = addBulkSender({ accounts, mailboxes }, messages, random, rowId, nowMillis);
   rowId = addFeatured({ accounts, mailboxes }, messages, random, rowId, nowMillis);
+  rowId = addOddMessages({ accounts, mailboxes }, messages, random, rowId, nowMillis);
   return { accounts, mailboxes, messages, nextRowId: rowId + 1, randomState: random.state };
 }
 
@@ -1319,6 +1512,20 @@ export function makeArrival(
   const messages = new Map(state.messages);
   messages.set(message.summary.id, message);
   return [message, { ...state, messages, nextRowId: rowId + 1, randomState: random.state }];
+}
+
+/**
+ * Which message a made-up row is a copy of, the way the store decides it: the Message-ID with the
+ * subject and date sent, and a row with no Message-ID only ever itself.
+ */
+export function fakeIdentity(
+  key: MessageKey,
+  subject: string,
+  sentAt: string,
+  rowId: number,
+): string {
+  if (/@mailbridge\.invalid>$/.test(key)) return `row-${rowId}`;
+  return `${key}.${subject}.${sentAt}`;
 }
 
 export function makeRowId(rowId: number): MessageId {
