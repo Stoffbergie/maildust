@@ -118,6 +118,10 @@ export interface SanitizeOptions {
 const REMOTE_SOURCE = /^https?:\/\//i;
 /** Tags whose text is never part of what a message shows, dropped with their contents. */
 const HIDDEN_TEXT_TAGS = ["script", "style", "textarea", "option", "xmp", "title"];
+/** The "On …, … wrote:" line Mailbridge writes just before the message it quotes. */
+const ATTRIBUTION_BEFORE_QUOTE = /<div>([^<>]*)<\/div>(?=<blockquote type="cite")/g;
+/** The class mail clients give that line, so it folds away with the quote. */
+const ATTRIBUTION_CLASS = "moz-cite-prefix";
 
 function contentIdOf(url: string): string | null {
   const match = /^cid:(.+)$/i.exec(url.trim());
@@ -170,10 +174,15 @@ function pageBlock(attributes: sanitizeHtml.Attributes): sanitizeHtml.Attributes
  * Sanitises a message's HTML for display: no scripts and no event handlers. Remote images, fonts
  * and stylesheets stay, so a message looks the way its sender made it. Images referenced by
  * content id are inlined from the message itself. The document's title is not shown, and its
- * body becomes a block that keeps the page's own colours.
+ * body becomes a block that keeps the page's own colours. A quote keeps its `type="cite"`, and the
+ * line Mailbridge writes before one is marked the way mail clients mark it, so both fold away.
  */
 export function sanitizeMessageHtml(html: string, options: SanitizeOptions): string {
   const { inlineImages } = options;
+  const withAttributionMarked = html.replace(
+    ATTRIBUTION_BEFORE_QUOTE,
+    (_match, attribution: string) => `<div class="${ATTRIBUTION_CLASS}">${attribution}</div>`,
+  );
   const cleanStyle = (attributes: sanitizeHtml.Attributes) => {
     const { style, background, ...rest } = attributes;
     const cleaned: sanitizeHtml.Attributes = { ...rest };
@@ -183,11 +192,12 @@ export function sanitizeMessageHtml(html: string, options: SanitizeOptions): str
     if (backgroundSource !== null) cleaned.background = backgroundSource;
     return cleaned;
   };
-  const sanitized = sanitizeHtml(html, {
+  const sanitized = sanitizeHtml(withAttributionMarked, {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: {
       "*": SHARED_ATTRIBUTES,
       a: ["href", "name", "target", "rel"],
+      blockquote: ["type"],
       img: ["src", "alt"],
       link: ["rel", "href", "type", "media"],
       font: ["face", "size"],
