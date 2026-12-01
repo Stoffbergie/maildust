@@ -16,6 +16,11 @@ export function beginTypeAhead(first: string) {
   }, ABANDON_MILLIS);
 }
 
+/** Keeps the typed text for as long as the reply it is for is still being opened. */
+export function holdTypeAhead() {
+  clearTimeout(abandonTimer);
+}
+
 export function isTypingAhead(): boolean {
   return buffer !== null;
 }
