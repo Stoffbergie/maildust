@@ -18,7 +18,13 @@ import { enlargeImage, setHoveredLink } from "~/state/messageView";
 import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
 
 import { ICON } from "../ui/icons";
-import { FrameSettlementContext, frameSettled, watchSheetArrivals } from "./frameSettlement";
+import {
+  FrameSettlementContext,
+  SETTLE_LIMIT_MILLIS,
+  frameSettled,
+  watchSheetArrivals,
+  withinLimit,
+} from "./frameSettlement";
 import { linkParcels, splitByParcels } from "./parcelLinks";
 import { fitPicturesToGround } from "./pictureTone";
 import { watchPlainTextSelection, watchQuoteSelection } from "./quoteSelection";
@@ -331,15 +337,17 @@ export function HtmlFrame({
       const picturesFitted = fitPicturesToGround(onNewGround.filter(isShown));
       void fitPicturesToGround(onNewGround.filter((picture) => !isShown(picture)));
       setHasQuotes(frameDocumentNode.querySelector(QUOTE_SELECTORS.join(",")) !== null);
+      frameDocumentNode.documentElement.dataset.prepared = "";
       measure();
       return Promise.all([frameSettled(frameDocumentNode), picturesFitted]);
     };
     const isFinished = !isStillParsing(frameDocumentNode) && !sheets.isWaiting();
+    const arrived = whenParsed(frameDocumentNode).then(() => sheets.all());
     const prepared = isFinished
       ? prepare()
-      : whenParsed(frameDocumentNode)
-          .then(() => sheets.all())
-          .then(() => (isCurrent ? prepare() : undefined));
+      : withinLimit(Promise.race([arrived, settlement.whenShown()]), SETTLE_LIMIT_MILLIS).then(() =>
+          isCurrent ? prepare() : undefined,
+        );
     void prepared.then(() => {
       if (isCurrent) measure();
       settled();

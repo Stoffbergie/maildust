@@ -6,11 +6,20 @@ import { createContext } from "react";
  */
 export interface FrameSettlement {
   readonly begin: () => () => void;
+  /** Resolves when the conversation is shown, settled or not: a frame waits no longer. */
+  readonly whenShown: () => Promise<void>;
 }
 
 export const FrameSettlementContext = createContext<FrameSettlement>({
   begin: () => () => undefined,
+  whenShown: () => Promise.resolve(),
 });
+
+/**
+ * How long a message is waited for before it is shown as far as it has got: the reader's limit
+ * for a conversation, and a frame's own limit for the style sheets its work waits on.
+ */
+export const SETTLE_LIMIT_MILLIS = 2_500;
 
 /** How far down a frame its pictures are waited for: what can be on screen when it opens. */
 const FIRST_VIEW_HEIGHT = 1_400;
@@ -34,10 +43,15 @@ function takesSpaceOnArrival(picture: HTMLImageElement): boolean {
   return box.width === 0 || box.height === 0;
 }
 
-function backgroundSource(view: Window, element: Element): string | null {
+/** Every picture in an element's background, which can be several layers. */
+function backgroundSources(view: Window, element: Element): ReadonlyArray<string> {
   const image = view.getComputedStyle(element).backgroundImage;
-  if (image === "none") return null;
-  return /url\(["']?([^"')]+)["']?\)/.exec(image)?.[1] ?? null;
+  if (image === "none") return [];
+  const sources: Array<string> = [];
+  for (const match of image.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)) {
+    if (match[1] !== undefined) sources.push(match[1]);
+  }
+  return sources;
 }
 
 /**
@@ -46,15 +60,15 @@ function backgroundSource(view: Window, element: Element): string | null {
  */
 function firstViewBackgrounds(view: Window, document: Document): ReadonlyArray<string> {
   const sources = new Set<string>();
-  const elements = document.body?.getElementsByTagName("*") ?? [];
-  const count = Math.min(elements.length, MAX_BACKGROUND_CANDIDATES);
-  for (let index = 0; index < count && sources.size < MAX_WAITED_PICTURES; index += 1) {
-    const element = elements[index];
-    if (element === undefined || !isInFirstView(element)) continue;
-    const source = backgroundSource(view, element);
-    if (source !== null) sources.add(source);
+  const page = [document.documentElement, document.body].filter((element) => element !== null);
+  const inside = document.body?.getElementsByTagName("*") ?? [];
+  const elements = [...page, ...Array.from(inside).slice(0, MAX_BACKGROUND_CANDIDATES)];
+  for (const element of elements) {
+    if (sources.size >= MAX_WAITED_PICTURES) break;
+    if (!isInFirstView(element)) continue;
+    for (const source of backgroundSources(view, element)) sources.add(source);
   }
-  return [...sources];
+  return [...sources].slice(0, MAX_WAITED_PICTURES);
 }
 
 /**
@@ -76,6 +90,11 @@ function sheetsOf(document: Document): ReadonlyArray<Element> {
       /@import/i.test(style.textContent ?? ""),
     ),
   ];
+}
+
+/** Resolves when the work does, or at the limit, whichever comes first. */
+export function withinLimit(work: Promise<void>, millis: number): Promise<void> {
+  return Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, millis))]);
 }
 
 export function watchSheetArrivals(document: Document): SheetArrivals {

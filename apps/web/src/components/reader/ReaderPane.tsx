@@ -39,7 +39,11 @@ import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
 import { Conversation } from "./Conversation";
-import { type FrameSettlement, FrameSettlementContext } from "./frameSettlement";
+import {
+  type FrameSettlement,
+  FrameSettlementContext,
+  SETTLE_LIMIT_MILLIS,
+} from "./frameSettlement";
 import { LinkStatus } from "./LinkStatus";
 
 function MoreMenu({
@@ -236,8 +240,6 @@ function EmptyPlace({ listKey }: { readonly listKey: ListKey }) {
   );
 }
 
-/** How long a conversation opened cold may take to settle before it is shown as far as it got. */
-const SETTLE_LIMIT_MILLIS = 2_500;
 /** How long a handoff lasts before the conversation still on screen shows it is on its way out. */
 const OUTGOING_DIM_MILLIS = 150;
 /** The keyboard's neighbours of the open conversation, prepared in full before they are asked for. */
@@ -249,7 +251,8 @@ type LayerRole = "staged" | "shown" | "outgoing" | "fading";
 /**
  * One conversation in the message pane: the one on screen, or one being prepared out of sight.
  * It says it has settled once its data has arrived and every open message in it has its body,
- * fonts, style sheets and first pictures, and takes that back while any of them starts again.
+ * fonts, style sheets and first pictures, and takes that back while any of them starts again,
+ * when its data is being fetched again, or when it leaves the pane.
  * A conversation shown before it settled, because the limit passed, is drawn as far as it got.
  */
 function ConversationLayer({
@@ -268,8 +271,14 @@ function ConversationLayer({
   const [, setSettledCount] = useState(0);
   const [isSettled, setIsSettled] = useState(false);
   const { conversationId } = row;
+  const visible = role !== "staged";
+  const shown = useMemo(() => Promise.withResolvers<void>(), []);
+  useEffect(() => {
+    if (visible) shown.resolve();
+  }, [visible, shown]);
   const settlement = useMemo<FrameSettlement>(
     () => ({
+      whenShown: () => shown.promise,
       begin: () => {
         settling.current += 1;
         if (reported.current) {
@@ -286,15 +295,21 @@ function ConversationLayer({
         };
       },
     }),
-    [conversationId, onSettledChange],
+    [conversationId, onSettledChange, shown],
   );
   useEffect(() => {
+    if (!ready && reported.current) {
+      reported.current = false;
+      setIsSettled(false);
+      onSettledChange(conversationId, false);
+      return;
+    }
     if (!ready || reported.current || settling.current > 0) return;
     reported.current = true;
     setIsSettled(true);
     onSettledChange(conversationId, true);
   });
-  const visible = role !== "staged";
+  useEffect(() => () => onSettledChange(conversationId, false), [conversationId, onSettledChange]);
   const interactive = role === "shown";
   return (
     <div
