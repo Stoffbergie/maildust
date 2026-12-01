@@ -47,7 +47,9 @@ const layerHandlers = MailRpcGroup.toLayer(
     const inboxStart = yield* InboxStart.InboxStart;
     const readInboxStart = Effect.gen(function* () {
       const state = yield* inboxStart.state;
-      const conversations = yield* triage.allInboxConversations;
+      const conversations = yield* triage.allInboxConversations.pipe(
+        Effect.orElseSucceed(() => null),
+      );
       return { ...state, conversations };
     });
     const readNotificationSettings = yield* makeNotificationSettingsReader;

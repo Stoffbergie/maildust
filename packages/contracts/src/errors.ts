@@ -171,11 +171,20 @@ export class SnoozeRefusedError extends Schema.TaggedError<SnoozeRefusedError>()
   }
 }
 
+/** Why where the inbox starts was not changed: it could not be saved, or it is not a time to use. */
+export const InboxStartNotSavedReason = Schema.Literals(["notSaved", "invalid"]);
+export type InboxStartNotSavedReason = typeof InboxStartNotSavedReason.Type;
+
 export class InboxStartNotSavedError extends Schema.TaggedError<InboxStartNotSavedError>()(
   "InboxStartNotSavedError",
-  {},
+  { reason: InboxStartNotSavedReason },
 ) {
   override get message(): string {
-    return "Where the inbox starts could not be saved.";
+    switch (this.reason) {
+      case "notSaved":
+        return "Where the inbox starts could not be saved.";
+      case "invalid":
+        return "That is not a time the inbox can start at.";
+    }
   }
 }

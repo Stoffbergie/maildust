@@ -330,9 +330,11 @@ const make = Effect.gen(function* () {
       yield* checkScope(state, input.scope);
       const scope = input.scope;
       const settledBefore = options.settledBefore;
+      const excluded = new Set(options.settledExcluding ?? []);
       const isArchivePlace = scope._tag === "place" && scope.role === "archive";
       const accountId = scope._tag === "place" ? scope.accountId : undefined;
       const matching = [...state.messages.values()].filter((message) => {
+        if (excluded.has(message.summary.conversationId)) return false;
         if (inScope(state, scope, message)) return true;
         if (!isArchivePlace || settledBefore === undefined) return false;
         return (

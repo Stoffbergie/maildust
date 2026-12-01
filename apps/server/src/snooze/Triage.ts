@@ -9,6 +9,7 @@ import {
   type MailStoreUnavailableError,
   type ScopeCounts,
 } from "@mailbridge/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -17,7 +18,7 @@ import * as Layer from "effect/Layer";
 import * as MailStore from "../store/MailStore.ts";
 import { type ResolvedEntry, resolveEntries } from "./snoozeRows.ts";
 import { InboxStart } from "../inboxStart/InboxStart.ts";
-import { Snoozes, hasNewMail, markOf } from "./Snoozes.ts";
+import { Snoozes, hasNewMail, markOf, returnedAfterNewMail, wokeBelowStart } from "./Snoozes.ts";
 
 interface SnoozedConversations {
   readonly conversations: ReadonlyArray<ConversationSummary>;
@@ -74,13 +75,22 @@ interface Sorted {
 
 /**
  * Splits the book's conversations for an inbox: snoozed ones are hidden unless new mail woke
- * them, and returned ones carry their mark unless new mail made them ordinary.
+ * them, and returned ones carry their mark unless new mail made them ordinary. New mail that
+ * leaves a conversation older than where the inbox starts marks it as back instead, so it shows.
  */
-function sortEntries(resolved: ReadonlyArray<ResolvedEntry>): Sorted {
+function sortEntries(
+  resolved: ReadonlyArray<ResolvedEntry>,
+  startsAt: string | null,
+  nowIso: string,
+): Sorted {
   const hidden = new Set<ConversationId>();
   const returned: Array<ConversationSummary> = [];
   for (const { entry, rows } of resolved) {
     for (const row of rows) {
+      if (wokeBelowStart(entry, row, startsAt)) {
+        returned.push({ ...row, snooze: markOf(returnedAfterNewMail(entry, row, nowIso)) });
+        continue;
+      }
       if (hasNewMail(entry, row)) continue;
       if (entry.state === "snoozed") hidden.add(row.conversationId);
       else returned.push({ ...row, snooze: markOf(entry) });
@@ -149,9 +159,10 @@ const make = Effect.gen(function* () {
     input: ListConversationsInput,
     scope: InboxScope,
   ) {
-    const { hidden, returned } = sortEntries(yield* resolveIn(scope));
-    const skipped = new Set([...hidden, ...returned.map((row) => row.conversationId)]);
     const since = yield* startsAt;
+    const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+    const { hidden, returned } = sortEntries(yield* resolveIn(scope), since, nowIso);
+    const skipped = new Set([...hidden, ...returned.map((row) => row.conversationId)]);
     const ordinary = yield* ordinaryPage(
       input,
       skipped,
@@ -202,13 +213,17 @@ const make = Effect.gen(function* () {
     return { conversations: rows, nextCursor: null };
   });
 
-  const snoozedInUnifiedInbox = resolveIn(UNIFIED_INBOX).pipe(
-    Effect.map((resolved): SnoozedConversations => {
+  const snoozedInUnifiedInbox = Effect.all([resolveIn(UNIFIED_INBOX), startsAt]).pipe(
+    Effect.map(([resolved, since]): SnoozedConversations => {
       const conversations = new Map<ConversationId, ConversationSummary>();
       const returned = new Set<ConversationId>();
       let nextWake = Infinity;
       for (const { entry, rows } of resolved) {
         for (const row of rows) {
+          if (wokeBelowStart(entry, row, since)) {
+            returned.add(row.conversationId);
+            continue;
+          }
           if (hasNewMail(entry, row)) continue;
           if (entry.state === "returned") {
             returned.add(row.conversationId);
@@ -258,7 +273,13 @@ const make = Effect.gen(function* () {
       const since = yield* startsAt;
       const isSettled = scope._tag === "place" && scope.role === "archive";
       if (isSettled && since !== null) {
-        return yield* store.listConversations(input, { settledBefore: since });
+        const snoozed = yield* snoozedInUnifiedInbox;
+        const shown = yield* visibleSince(since, snoozed);
+        const settledExcluding = [
+          ...shown,
+          ...snoozed.conversations.map((row) => row.conversationId),
+        ];
+        return yield* store.listConversations(input, { settledBefore: since, settledExcluding });
       }
       return yield* store.listConversations(input);
     }),

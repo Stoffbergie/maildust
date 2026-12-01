@@ -454,6 +454,9 @@ const make = Effect.gen(function* () {
         ...(options.settledBefore === undefined
           ? {}
           : { settledBefore: unixSecondsOf(options.settledBefore) }),
+        settledExcluding: (options.settledExcluding ?? [])
+          .map(Number)
+          .filter((conversationId) => Number.isInteger(conversationId)),
       };
       return yield* database.use((store) =>
         listConversationPage(store, readCatalog(store), input.scope, page, listOptions),

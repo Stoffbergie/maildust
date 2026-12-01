@@ -777,28 +777,82 @@ function recipientsOf(
 export interface ListOptions {
   readonly receivedSince?: number;
   readonly settledBefore?: number;
+  /** Conversations an archive place with `settledBefore` leaves out: those the inbox or Snoozed shows. */
+  readonly settledExcluding?: ReadonlyArray<number>;
 }
 
-/** An archive place with the inboxes' messages from before a time added to it. */
-function settledPlan(catalog: MailboxCatalog, accountId: AccountId | undefined, before: number) {
-  const archive = joinFilters(placePlan(catalog, "archive", accountId).filters);
-  const inbox = joinFilters(placePlan(catalog, "inbox", accountId).filters);
+function placeMailboxes(
+  catalog: MailboxCatalog,
+  role: PlaceRole,
+  accountId: AccountId | undefined,
+) {
+  const places = catalog.mailboxes.filter(
+    (mailbox) =>
+      mailbox.visible &&
+      mailbox.role === role &&
+      (accountId === undefined || mailbox.accountId === accountId),
+  );
   return {
-    filters: [
+    storage: idList(places.filter((mailbox) => mailbox.sourceRowId === null)),
+    labels: idList(places.filter((mailbox) => mailbox.sourceRowId !== null)),
+  };
+}
+
+/**
+ * An archive place with the inboxes' messages from before a time added to it, leaving out the
+ * conversations the inbox or Snoozed shows, so each conversation is in exactly one of them. The
+ * archive's messages and the inboxes' older ones are candidates read through their own mailboxes,
+ * so a small account pages its own mail instead of walking every account's.
+ */
+function settledPlan(
+  catalog: MailboxCatalog,
+  accountId: AccountId | undefined,
+  before: number,
+  excluding: ReadonlyArray<number>,
+): Plan {
+  const archive = placeMailboxes(catalog, "archive", accountId);
+  const inbox = placeMailboxes(catalog, "inbox", accountId);
+  const filters: Array<Filter> = [
+    {
+      sql: `(m.mailbox IN (${archive.storage})
+        OR EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (${archive.labels}))
+        OR (m.date_received < ? AND (m.mailbox IN (${inbox.storage})
+          OR EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (${inbox.labels})))))`,
+      params: [before],
+    },
+  ];
+  if (excluding.length > 0) {
+    filters.push({
+      sql: "m.conversation_id NOT IN (SELECT value FROM json_each(?))",
+      params: [JSON.stringify(excluding)],
+    });
+  }
+  return {
+    filters,
+    walkIndex: DATE_WALK_INDEX,
+    candidates: [
       {
-        sql: `((${archive.sql}) OR ((${inbox.sql}) AND m.date_received < ?))`,
-        params: [...archive.params, ...inbox.params, before],
+        sql: `SELECT ROWID AS id FROM messages WHERE mailbox IN (${archive.storage})
+          UNION ALL SELECT message_id AS id FROM labels WHERE mailbox_id IN (${archive.labels})
+          UNION ALL SELECT ROWID AS id FROM messages INDEXED BY ${MAILBOX_DATE_WALK_INDEX}
+            WHERE mailbox IN (${inbox.storage}) AND date_received < ?
+          UNION ALL SELECT l.message_id AS id FROM labels l JOIN messages mm ON mm.ROWID = l.message_id
+            WHERE l.mailbox_id IN (${inbox.labels}) AND mm.date_received < ?`,
+        params: [before, before],
       },
     ],
-    walkIndex: DATE_WALK_INDEX,
-    candidates: [],
-  } satisfies Plan;
+  };
 }
 
 function planFor(catalog: MailboxCatalog, scope: ListScope, options: ListOptions): Plan {
   const isArchivePlace = scope._tag === "place" && scope.role === "archive";
   if (isArchivePlace && options.settledBefore !== undefined) {
-    return settledPlan(catalog, scope.accountId, options.settledBefore);
+    return settledPlan(
+      catalog,
+      scope.accountId,
+      options.settledBefore,
+      options.settledExcluding ?? [],
+    );
   }
   return scopePlan(catalog, scope);
 }

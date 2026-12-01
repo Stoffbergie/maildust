@@ -1,5 +1,6 @@
 import {
   ConversationId,
+  MAX_SNOOZE_KEYS,
   IsoDateTime,
   MessageKey,
   SnoozeReason,
@@ -44,6 +45,37 @@ export function hasNewMail(entry: SnoozeEntry, row: ConversationSummary): boolea
   if (known.has(row.latest.key)) return false;
   const since = entry.state === "snoozed" ? entry.snoozedAt : entry.wakeAt;
   return Date.parse(row.latest.receivedAt) > Date.parse(since);
+}
+
+/**
+ * Whether new mail woke the conversation while all its inbox mail is older than where the inbox
+ * starts, as when Mail syncs a reply late. Without a mark it would vanish from the inbox.
+ */
+export function wokeBelowStart(
+  entry: SnoozeEntry,
+  row: ConversationSummary,
+  startsAt: string | null,
+): boolean {
+  if (startsAt === null || !hasNewMail(entry, row)) return false;
+  return Date.parse(row.latest.receivedAt) < Date.parse(startsAt);
+}
+
+/**
+ * The entry kept as back from a snooze, having seen the conversation's messages as they are now:
+ * a snoozed one comes back at `nowIso`, a returned one keeps when it came back.
+ */
+export function returnedAfterNewMail(
+  entry: SnoozeEntry,
+  row: ConversationSummary,
+  nowIso: string,
+): SnoozeEntry {
+  const keys = [...new Set([...row.members.map((member) => member.key), ...entry.keys])];
+  return {
+    ...entry,
+    state: "returned",
+    wakeAt: entry.state === "returned" ? entry.wakeAt : nowIso,
+    keys: keys.slice(0, MAX_SNOOZE_KEYS),
+  };
 }
 
 /**

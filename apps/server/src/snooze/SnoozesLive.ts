@@ -21,6 +21,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import { InboxStart } from "../inboxStart/InboxStart.ts";
 import * as MailStore from "../store/MailStore.ts";
 import * as MailStoreWatcher from "../store/MailStoreWatcher.ts";
 import { resolveEntries } from "./snoozeRows.ts";
@@ -29,6 +30,8 @@ import {
   SnoozeEntry as SnoozeEntrySchema,
   Snoozes,
   hasNewMail,
+  returnedAfterNewMail,
+  wokeBelowStart,
 } from "./Snoozes.ts";
 
 const REAL_FILE_NAME = "snoozed.json";
@@ -114,6 +117,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const watcher = yield* MailStoreWatcher.MailStoreWatcher;
   const store = yield* MailStore.MailStore;
+  const inboxStart = yield* InboxStart;
   const home = yield* Config.String("HOME");
   const directory = `${home}/Library/Application Support/Mailbridge`;
   const fileName = config.adapters.store === "fake" ? SAMPLE_FILE_NAME : REAL_FILE_NAME;
@@ -234,16 +238,25 @@ const make = Effect.gen(function* () {
     const entries = yield* Ref.get(book);
     if (entries.length === 0) return;
     const resolved = yield* resolveEntries(entries, UNIFIED_INBOX);
+    const { startsAt } = yield* inboxStart.state;
+    const nowIso = isoAt(yield* Clock.currentTimeMillis);
     const dropped = new Set<SnoozeEntry>();
+    const kept = new Map<SnoozeEntry, SnoozeEntry>();
     for (const { entry, rows } of resolved) {
       const leftInbox = entry.state === "returned" && rows.length === 0;
+      const belowStart = rows.find((row) => wokeBelowStart(entry, row, startsAt));
       const gotNewMail = rows.some((row) => hasNewMail(entry, row));
-      if (leftInbox || gotNewMail) dropped.add(entry);
+      if (belowStart !== undefined)
+        kept.set(entry, returnedAfterNewMail(entry, belowStart, nowIso));
+      else if (leftInbox || gotNewMail) dropped.add(entry);
     }
-    if (dropped.size === 0) return;
+    if (dropped.size === 0 && kept.size === 0) return;
     yield* commit(
-      entries.filter((entry) => !dropped.has(entry)),
-      [...dropped].flatMap((entry) => entry.keys),
+      entries.flatMap((entry) => {
+        if (dropped.has(entry)) return [];
+        return [kept.get(entry) ?? entry];
+      }),
+      [...dropped, ...kept.keys()].flatMap((entry) => entry.keys),
     );
   }).pipe(changes.withPermits(1));
 
