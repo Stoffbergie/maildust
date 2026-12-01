@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 import {
   type ConfinedResult,
   type ConfinedRun,
+  hookShutdown,
   runConfined,
   sandboxProfile,
 } from "./confinedTool.ts";
@@ -51,6 +52,7 @@ function describe(result: ConfinedResult): string {
  * When the sandbox cannot be applied the tool does not run at all.
  */
 export const makeMacTools = (workDirectory: string, userTemporaryDirectory: string) => {
+  hookShutdown();
   const profile = sandboxProfile(workDirectory, userTemporaryDirectory);
 
   const run = (confined: ConfinedRun) =>

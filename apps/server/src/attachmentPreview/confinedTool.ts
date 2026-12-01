@@ -58,6 +58,8 @@ const WATCHED_RUN = [
 /** Every tool's process group still running, so shutdown can stop them all first. */
 const activeGroups = new Set<number>();
 let shutdownHooked = false;
+/** False once shutdown has begun: from then on no tool is started. */
+let admitting = true;
 
 function killGroup(pid: number) {
   try {
@@ -67,11 +69,13 @@ function killGroup(pid: number) {
 
 /** Kills every running tool's whole process group at once; runs as soon as shutdown begins. */
 export function stopAllTools() {
+  admitting = false;
   for (const pid of activeGroups) killGroup(pid);
   activeGroups.clear();
 }
 
-function hookShutdown() {
+/** Stops every tool as soon as the server is told to stop; called once when the tools are set up. */
+export function hookShutdown() {
   if (shutdownHooked) return;
   shutdownHooked = true;
   for (const signal of ["SIGTERM", "SIGINT"] as const)
@@ -174,6 +178,10 @@ export function runConfined(
 ): Promise<ConfinedResult> {
   hookShutdown();
   return new Promise((resolve) => {
+    if (!admitting || signal.aborted) {
+      resolve({ _tag: "stopped", reason: "failed" });
+      return;
+    }
     const fileSizeBlocks = Math.max(1, Math.ceil(run.fileSizeLimitBytes / FILE_SIZE_BLOCK_BYTES));
     const child = NodeChildProcess.spawn(
       "/bin/sh",

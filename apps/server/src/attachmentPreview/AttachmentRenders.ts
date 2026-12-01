@@ -24,6 +24,7 @@ import * as Semaphore from "effect/Semaphore";
 import { prepareSvg, sniffImage } from "../senderIcon/iconImage.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { attachmentKindOf, extensionOf } from "./attachmentKind.ts";
+import { stopAllTools } from "./confinedTool.ts";
 import { makeMacTools, type PictureFormat } from "./macTools.ts";
 import { packagePicture } from "./packagePicture.ts";
 import { pictureSizeOf } from "./pictureSize.ts";
@@ -200,6 +201,7 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => "/nonexistent-user-temporary-directory"),
     );
   const tools = makeMacTools(workDirectory, userTemporaryDirectory);
+  yield* Effect.addFinalizer(() => Effect.sync(stopAllTools));
 
   /**
    * Gives a tool its own private folder holding only the bytes it works on, named by the server,
