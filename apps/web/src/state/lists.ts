@@ -20,7 +20,9 @@ import { runMail } from "../rpc/runtime";
 import { rememberAddresses } from "./contacts";
 import { failureOf } from "./loadable";
 import { mailboxes } from "./mailData";
+import { inboxSortTime, isInboxSource, isPinned, orderInbox } from "./inboxOrder";
 import { applyPendingToRows, pendingActionsAtom } from "./pending";
+import { applySnoozeOverrides, snoozeOverridesAtom } from "./snoozeOverrides";
 import {
   type ListKey,
   type ListSource,
@@ -104,17 +106,23 @@ export const listStateFamily = Atom.family((listKey: ListKey) => {
   ).pipe(Atom.setIdleTTL(source._tag === "search" ? SEARCH_IDLE_TTL : SCOPE_IDLE_TTL));
 });
 
-/** The list as it should look now: loaded rows with actions still on their way already applied. */
+/**
+ * The list as it should look now: loaded rows with actions and snoozes still on their way already
+ * applied, and an inbox in its triage order, so flagging moves a row to the top at once.
+ */
 export const visibleListFamily = Atom.family((listKey: ListKey) =>
   Atom.make((get) => {
     const state = get(listStateFamily(listKey));
+    const source = listSourceFromKey(listKey);
     const pending = get(pendingActionsAtom);
-    const rows = applyPendingToRows(
-      state.rows,
-      pending,
-      listSourceFromKey(listKey),
+    const afterActions = applyPendingToRows(state.rows, pending, source, state.requestedAt);
+    const afterSnoozes = applySnoozeOverrides(
+      afterActions,
+      get(snoozeOverridesAtom),
+      source,
       state.requestedAt,
     );
+    const rows = isInboxSource(source) ? orderInbox(afterSnoozes) : afterSnoozes;
     if (rows === state.rows) return state;
     return { ...state, rows };
   }),
@@ -135,6 +143,21 @@ function isNewer(left: MessageSummary, right: MessageSummary): boolean {
 }
 
 /**
+ * The page's oldest row in the store's own order. An inbox's first page also carries its flagged
+ * and returned conversations, which can be older than the rest and say nothing about where the
+ * page ends.
+ */
+function oldestPaged(page: ConversationPage): ConversationSummary | undefined {
+  const paged = page.conversations.filter(
+    (row) => !isPinned(row) && row.snooze?._tag !== "returned",
+  );
+  return paged.reduce<ConversationSummary | undefined>((oldest, row) => {
+    if (oldest === undefined) return row;
+    return inboxSortTime(row) < inboxSortTime(oldest) ? row : oldest;
+  }, undefined);
+}
+
+/**
  * Lays a fresh first page over what is already loaded. Rows older than the fresh page stay, so a
  * list scrolled deep keeps its rows and position when something new arrives at the top. A
  * conversation that moved to the top is dropped from below.
@@ -144,7 +167,7 @@ function mergeHead(
   page: ConversationPage,
 ): Pick<ListState, "rows" | "nextCursor"> {
   const loadedBeyondHead = previous.rows.length > page.conversations.length;
-  const oldest = page.conversations.at(-1);
+  const oldest = oldestPaged(page);
   if (page.nextCursor === null || !loadedBeyondHead || oldest === undefined) {
     return { rows: page.conversations, nextCursor: page.nextCursor };
   }
@@ -254,7 +277,7 @@ function belongsToScope(message: MessageSummary, scopeKey: ScopeKey | null): boo
     storageRole !== undefined && HIDDEN_FROM_FLAGGED_AND_UNREAD.has(storageRole);
   if (location.place === "flagged") return message.isFlagged && !hiddenFromFlaggedAndUnread;
   if (location.place === "unread") return !message.isRead && !hiddenFromFlaggedAndUnread;
-  const place = location.place;
+  const place = location.place === "snoozed" ? "inbox" : location.place;
   return [message.mailboxId, ...message.labels].some((id) => roleOf(id) === place);
 }
 
@@ -354,6 +377,22 @@ function dropRemoved(listKey: ListKey, removedIds: ReadonlySet<string>) {
     if (rebuilt !== null) rows.push(rebuilt);
   });
   if (changed) writeState(listKey, { ...state, rows });
+}
+
+/**
+ * Takes conversations out of every loaded list of one kind at once, below the first page too,
+ * for a snooze or a return the server has confirmed.
+ */
+export function dropConversations(
+  conversationIds: ReadonlySet<string>,
+  fromList: (source: ListSource) => boolean,
+) {
+  for (const listKey of Array.from(controllers.keys())) {
+    if (!fromList(listSourceFromKey(listKey))) continue;
+    const state = readState(listKey);
+    const rows = state.rows.filter((row) => !conversationIds.has(row.conversationId));
+    if (rows.length !== state.rows.length) writeState(listKey, { ...state, rows });
+  }
 }
 
 /** Refreshes every live list a change touched; `null` means anything may have changed. */

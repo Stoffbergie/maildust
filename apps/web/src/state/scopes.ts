@@ -20,10 +20,11 @@ const ACCOUNT_SEPARATOR = "@";
  */
 export type ScopeKey = string;
 
-export type PlaceKind = PlaceRole | "flagged" | "unread";
+export type PlaceKind = PlaceRole | "flagged" | "unread" | "snoozed";
 
 export const PLACE_KINDS: ReadonlyArray<PlaceKind> = [
   "inbox",
+  "snoozed",
   "flagged",
   "unread",
   "drafts",
@@ -35,11 +36,12 @@ export const PLACE_KINDS: ReadonlyArray<PlaceKind> = [
 
 export const PLACE_NAMES: Record<PlaceKind, string> = {
   inbox: "Inbox",
+  snoozed: "Snoozed",
   flagged: "Flagged",
   unread: "Unread",
   drafts: "Drafts",
   sent: "Sent",
-  archive: "Archive",
+  archive: "Settled",
   trash: "Trash",
   junk: "Junk",
 };
@@ -96,6 +98,8 @@ export function scopeFromKey(key: ScopeKey): ListScope {
       return { _tag: "flagged", ...accountInput };
     case "unread":
       return { _tag: "unread", ...accountInput };
+    case "snoozed":
+      return { _tag: "snoozed", ...accountInput };
     case "inbox":
       if (location.accountId === null) return { _tag: "unifiedInbox" };
       return { _tag: "place", role: "inbox", ...accountInput };

@@ -27,7 +27,13 @@ const HOUR_MILLIS = 3_600_000;
 const MINUTE_MILLIS = 60_000;
 const MAX_AHEAD_DAYS = 3_660;
 
-type SnoozeChoiceId = "beforeDue" | "inTwoHours" | "tonight" | "tomorrow" | "inThreeDays" | "nextWeek";
+type SnoozeChoiceId =
+  | "beforeDue"
+  | "inTwoHours"
+  | "tonight"
+  | "tomorrow"
+  | "inThreeDays"
+  | "nextWeek";
 
 export interface SnoozeChoice {
   readonly id: SnoozeChoiceId;

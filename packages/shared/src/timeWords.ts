@@ -13,7 +13,12 @@ export type TimeToken =
       /** Whether it was written with a capital first letter. */
       readonly capitalized: boolean;
     }
-  | { readonly kind: "number"; readonly value: number; readonly digits: number; readonly start: number }
+  | {
+      readonly kind: "number";
+      readonly value: number;
+      readonly digits: number;
+      readonly start: number;
+    }
   | { readonly kind: "mark"; readonly text: string; readonly start: number };
 
 const MAX_NUMBER_DIGITS = 4;

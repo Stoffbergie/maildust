@@ -125,9 +125,6 @@ const sortedNewestFirst = (messages: ReadonlyArray<MessageSummary>) =>
       index === 0 || (all[index - 1] as MessageSummary).receivedAt >= message.receivedAt,
   );
 
-const conversationsNewestFirst = (rows: ReadonlyArray<ConversationSummary>) =>
-  sortedNewestFirst(rows.map((row) => row.latest));
-
 /** When an inbox row sorts: when it came back from a snooze, else its newest message. */
 const inboxSortTime = (row: ConversationSummary) =>
   Date.parse(row.snooze?._tag === "returned" ? row.snooze.wakeAt : row.latest.receivedAt);

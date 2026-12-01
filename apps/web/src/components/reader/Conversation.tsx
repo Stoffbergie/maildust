@@ -9,6 +9,7 @@ import { headerDisplayText } from "@mailbridge/shared/encodedWords";
 import { useContext, useLayoutEffect, useState } from "react";
 
 import { displayName, formatAddress } from "~/lib/addresses";
+import { dueLine } from "~/lib/snoozeWords";
 import { cn, formatLongDate, formatReaderDate, formatShortDay } from "~/lib/utils";
 import { accounts } from "~/state/mailData";
 import { accountNamesAtom, ownAddressesAtom } from "~/state/places";
@@ -221,6 +222,19 @@ function EarlierMessage({
  * list's row stands in for it; after that only what the store returns is shown, so a message
  * moved away does not stay.
  */
+/** One quiet line under the subject when the newest message states a deadline still ahead. */
+function DeadlineLine({ newest }: { readonly newest: MessageSummary }) {
+  const detail = useAtomValue(detailAtomFor(newest));
+  const dueOn = detail._tag === "Success" ? detail.value.deadline?.dueOn : undefined;
+  const line = dueOn === undefined ? null : dueLine(dueOn);
+  if (line === null) return null;
+  return (
+    <p className="text-meta text-secondary" data-deadline={dueOn}>
+      {line}
+    </p>
+  );
+}
+
 export function Conversation({
   row,
   listKey,
@@ -281,6 +295,7 @@ export function Conversation({
       <h2 className="select-text text-balance text-subject text-fg" data-reader-subject="">
         {shownSubject === "" ? "(No subject)" : shownSubject}
       </h2>
+      <DeadlineLine newest={newest} />
       {messages.map((message, index) => {
         const next = messages[index + 1];
         if (isOpen(message)) {

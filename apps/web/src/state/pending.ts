@@ -199,3 +199,28 @@ export function applyPendingToMailboxes(
     };
   });
 }
+
+/**
+ * How many conversations moves still on their way take out of the inbox, counted once each, for
+ * reads that started before Mail confirmed them.
+ */
+export function movedOutOfInbox(
+  pending: ReadonlyArray<PendingAction>,
+  mailboxes: ReadonlyArray<Mailbox>,
+  readStartedAt: number,
+): number {
+  const inboxIds = new Set(
+    mailboxes.filter((mailbox) => mailbox.role === "inbox").map((mailbox) => mailbox.id),
+  );
+  const conversations = new Set<string>();
+  for (const entry of pending) {
+    if (!isMoveAction(entry.action) || !isActiveFor(entry, readStartedAt)) continue;
+    if (entry.destination?.role === "inbox") continue;
+    for (const target of entry.targets) {
+      const wasInInbox =
+        inboxIds.has(target.mailboxId) || target.labels.some((label) => inboxIds.has(label));
+      if (wasInInbox) conversations.add(target.conversationId);
+    }
+  }
+  return conversations.size;
+}
