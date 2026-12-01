@@ -157,20 +157,6 @@ const MAX_PREPARED_MESSAGES = 20;
 /** Nor is one whose newest message is larger than this, in characters of HTML. */
 const MAX_PREPARED_BODY_CHARACTERS = 250_000;
 
-/**
- * Whether a conversation is small enough to lay out ahead, as a neighbour: laying out a very long
- * thread or a very large message ahead costs more memory than the moment it saves when opened.
- * One whose data has not arrived counts as small.
- */
-export function isLightEnoughToPrepare(row: ConversationSummary): boolean {
-  if (row.messageCount > MAX_PREPARED_MESSAGES) return false;
-  const conversation = appAtomRegistry.get(conversationFamily(row.conversationId));
-  const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
-  const detail = appAtomRegistry.get(detailAtomFor(newestMessage(row.latest, fromServer)));
-  if (detail._tag !== "Success") return true;
-  return (detail.value.body.html?.length ?? 0) <= MAX_PREPARED_BODY_CHARACTERS;
-}
-
 /** Starts loading a conversation and its newest message, for a row the keyboard is near. */
 export function prefetchConversation(row: ConversationSummary) {
   appAtomRegistry.get(detailAtomFor(row.latest));
@@ -250,6 +236,41 @@ const readinessFamily = Atom.family((key: string) => {
  * Whether a conversation and the message it shows open as its newest have arrived, with that
  * message's pictures sized, so it can be drawn whole and stay where it is drawn.
  */
+const lightnessFamily = Atom.family((key: string) => {
+  const { conversationId, latest, messageCount } = JSON.parse(key) as {
+    readonly conversationId: ConversationId;
+    readonly latest: MessageSummary;
+    readonly messageCount: number;
+  };
+  return Atom.make((get) => {
+    if (messageCount > MAX_PREPARED_MESSAGES) return false;
+    const conversation = get(conversationFamily(conversationId));
+    if (conversation._tag === "Initial") return false;
+    const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
+    const detail = get(
+      messageDetailFamily(messageRefKey(refOf(newestMessage(latest, fromServer)))),
+    );
+    if (detail._tag !== "Success") return detail._tag === "Failure";
+    return (detail.value.body.html?.length ?? 0) <= MAX_PREPARED_BODY_CHARACTERS;
+  });
+});
+
+/**
+ * Whether a conversation is small enough to lay out ahead, as a neighbour: laying out a very long
+ * thread or a very large message ahead costs more memory than the moment it saves when opened.
+ * It follows the conversation's data as it arrives, and counts as not small until it has.
+ */
+export function lightEnoughToPrepareAtom(row: ConversationSummary | null) {
+  if (row === null) return alwaysReadyAtom;
+  return lightnessFamily(
+    JSON.stringify({
+      conversationId: row.conversationId,
+      latest: row.latest,
+      messageCount: row.messageCount,
+    }),
+  );
+}
+
 export function conversationReadyAtom(row: ConversationSummary | null) {
   if (row === null) return alwaysReadyAtom;
   return readinessFamily(
