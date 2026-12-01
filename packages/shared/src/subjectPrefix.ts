@@ -49,21 +49,18 @@ const FORWARD_WORDS = [
 ];
 
 const GATEWAY_TAG = /^\[(ext|external|external email|extern|externe?|caution)\]\s*/i;
-const COUNT = "(?:\\s*(?:\\[\\d+\\]|\\(\\d+\\)|\\^\\d+))?";
+const COUNT = "\\s*(?:(?:\\[\\d+\\]|\\(\\d+\\)|\\^\\d+)\\s*)?";
 const PREFIX = new RegExp(
-  `^(?:${[...REPLY_WORDS, ...FORWARD_WORDS].join("|")})${COUNT}\\s*[:：]\\s*`,
+  `^(?:${[...REPLY_WORDS, ...FORWARD_WORDS].join("|")})${COUNT}[:：]\\s*`,
   "iu",
 );
 const LIST_TAG = /^\[[^\]]{1,40}\]\s*/;
 
 /** One reply prefix at the start of a subject, such as "Re:", "AW:" or "Re[2]:". */
-export const REPLY_PREFIX = new RegExp(`^(?:${REPLY_WORDS.join("|")})${COUNT}\\s*[:：]\\s*`, "iu");
+export const REPLY_PREFIX = new RegExp(`^(?:${REPLY_WORDS.join("|")})${COUNT}[:：]\\s*`, "iu");
 
 /** One forward prefix at the start of a subject, such as "Fwd:", "FW:" or "TR:". */
-export const FORWARD_PREFIX = new RegExp(
-  `^(?:${FORWARD_WORDS.join("|")})${COUNT}\\s*[:：]\\s*`,
-  "iu",
-);
+export const FORWARD_PREFIX = new RegExp(`^(?:${FORWARD_WORDS.join("|")})${COUNT}[:：]\\s*`, "iu");
 const MAX_PASSES = 20;
 
 export type SubjectPrefixKind = "reply" | "forward";
