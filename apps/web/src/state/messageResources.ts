@@ -43,8 +43,10 @@ const MAX_SHEETS_PER_MESSAGE = 6;
 const MAX_FONTS_PER_MESSAGE = 12;
 /** How long a message never prepared before waits for its style sheets and fonts. */
 const RESOURCE_WAIT_MILLIS = 900;
-const IMPORT = /@import\s+url\(\s*"([^"]+)"\s*\)\s*;?/gi;
-const FONT_FACE = /@font-face\s*\{[^}]*\}/gi;
+/** An import as the server writes it, at the start of what is left of a sheet. */
+const LEADING_IMPORT = /^@import\s+url\(\s*"([^"]+)"\s*\)[^;]*;/i;
+/** Marks the empty style elements a frame's markup carries, filled in through the DOM. */
+const STYLE_SLOT = "data-message-style";
 const FORMAT_PREFERENCE = ["woff2", "woff", "opentype", "truetype"];
 /**
  * The local server's answer for an address that is not a style sheet or could not be fetched.
@@ -129,34 +131,72 @@ function bestSource(source: string): string | null {
   return candidates[0]?.url ?? null;
 }
 
-/** Splits CSS into its rules without fonts, its fonts, and the sheets it imports. */
+/** A group of CSS rules: a sheet, or a rule that holds rules, such as `@media` or `@supports`. */
+interface RuleGroup {
+  readonly cssRules: CSSRuleList;
+  deleteRule(index: number): void;
+}
+
+/** The style sheets CSS imports where imports apply: before any other rule. Reading, never editing. */
+function leadingImports(css: string): ReadonlyArray<string> {
+  const found: Array<string> = [];
+  let rest = css;
+  for (;;) {
+    rest = rest.replace(/^(?:\s+|\/\*[\s\S]*?\*\/|@charset\s+"[^"]*"\s*;)+/i, "");
+    const match = LEADING_IMPORT.exec(rest);
+    if (match === null) return found;
+    found.push(match[1] ?? "");
+    rest = rest.slice(match[0].length);
+  }
+}
+
+function fontSpecOf(rule: CSSFontFaceRule): FontSpec | null {
+  const url = bestSource(rule.style.getPropertyValue("src"));
+  if (url === null) return null;
+  return {
+    family: unquoted(rule.style.getPropertyValue("font-family")),
+    url,
+    weight: rule.style.getPropertyValue("font-weight") || "normal",
+    style: rule.style.getPropertyValue("font-style") || "normal",
+    stretch: rule.style.getPropertyValue("font-stretch") || "normal",
+    unicodeRange: rule.style.getPropertyValue("unicode-range") || "U+0-10FFFF",
+  };
+}
+
+/**
+ * Takes every font from the web out of a group of rules, at any depth, and notes it, so the frame
+ * can be given it as bytes. A font the message carries inside itself stays.
+ */
+function takeOutWebFonts(group: RuleGroup, found: Array<FontSpec>) {
+  for (let index = group.cssRules.length - 1; index >= 0; index -= 1) {
+    const rule = group.cssRules[index];
+    if (rule instanceof CSSFontFaceRule) {
+      const spec = fontSpecOf(rule);
+      if (spec !== null) found.unshift(spec);
+      const carriesItsOwn = /url\(\s*["']?data:/i.test(rule.style.getPropertyValue("src"));
+      if (!carriesItsOwn) group.deleteRule(index);
+      continue;
+    }
+    if (rule instanceof CSSGroupingRule) takeOutWebFonts(rule, found);
+  }
+}
+
+/**
+ * Reads CSS with the browser's own CSS parser, which loads nothing, and gives back its rules
+ * without fonts from the web, serialised from the rules, with those fonts and what it imports.
+ */
 function readCss(css: string): Sheet {
-  const imports = [...css.matchAll(IMPORT)].map((match) => match[1] ?? "").filter(Boolean);
+  const imports = leadingImports(css);
   const parsed = new CSSStyleSheet();
   try {
-    parsed.replaceSync(css.replace(IMPORT, ""));
+    parsed.replaceSync(css);
   } catch {
     return { text: "", fonts: [], imports };
   }
-  const rules: Array<string> = [];
   const declared: Array<FontSpec> = [];
-  for (const rule of parsed.cssRules) {
-    if (!(rule instanceof CSSFontFaceRule)) {
-      rules.push(rule.cssText);
-      continue;
-    }
-    const url = bestSource(rule.style.getPropertyValue("src"));
-    if (url === null) continue;
-    declared.push({
-      family: unquoted(rule.style.getPropertyValue("font-family")),
-      url,
-      weight: rule.style.getPropertyValue("font-weight") || "normal",
-      style: rule.style.getPropertyValue("font-style") || "normal",
-      stretch: rule.style.getPropertyValue("font-stretch") || "normal",
-      unicodeRange: rule.style.getPropertyValue("unicode-range") || "U+0-10FFFF",
-    });
-  }
-  return { text: rules.join("\n"), fonts: declared, imports };
+  takeOutWebFonts(parsed, declared);
+  const text = [...parsed.cssRules].map((rule) => rule.cssText).join("\n");
+  return { text, fonts: declared, imports };
 }
 
 /** Everything a kept sheet holds, in characters: its rules, its imports and its fonts. */
@@ -271,9 +311,7 @@ function styleTexts(document: Document): ReadonlyArray<string> {
 /** The style sheets a parsed message links to and imports, in the order they apply. */
 function linkedSheets(document: Document): ReadonlyArray<string> {
   const found: Array<string> = [];
-  for (const css of styleTexts(document)) {
-    for (const match of css.matchAll(IMPORT)) found.push(match[1] ?? "");
-  }
+  for (const css of styleTexts(document)) found.push(...leadingImports(css));
   for (const link of document.querySelectorAll("link")) {
     const isSheet = (link.getAttribute("rel") ?? "")
       .toLowerCase()
@@ -292,34 +330,37 @@ function withinWait(work: Promise<unknown>): Promise<void> {
 
 /**
  * Fetches, through the local server, the style sheets a parsed message links to and the fonts its
- * text uses, and keeps them, so the message's frame has them the moment it is written. Resolves
- * when they are kept, or after a short wait for a message that was never prepared.
+ * text uses, and keeps them, so the message's frame has them the moment it is written. Resolves,
+ * and the message counts as prepared, once all of them are held or the short wait has passed.
  */
 export function prepareResources(html: string, document: Document): Promise<void> {
   const fingerprint = bodyFingerprint(html);
   const inFlight = preparing.get(fingerprint);
   if (inFlight !== undefined) return inFlight;
+  const linked = linkedSheets(document);
+  let used: ReadonlyArray<FontSpec> = [];
   const work = (async () => {
-    const linked = linkedSheets(document);
     await Promise.all(linked.map(fetchSheet));
     const imported = linked.flatMap((url) => sheets.get(url)?.imports ?? []);
     await Promise.all(imported.slice(0, MAX_SHEETS_PER_MESSAGE).map(fetchSheet));
-    const ownFonts = styleTexts(document).flatMap((css) => readCss(css.replace(IMPORT, "")).fonts);
+    const ownFonts = styleTexts(document).flatMap((css) => readCss(css).fonts);
     const linkedFonts = linked.flatMap((url) =>
       (sheetWithImports(url) ?? []).flatMap((sheet) => sheet.fonts),
     );
-    const used = fontsForText([...ownFonts, ...linkedFonts], document.body?.textContent ?? "");
-    plans.set(fingerprint, { sheets: linked, fonts: used }, 1);
+    used = fontsForText([...ownFonts, ...linkedFonts], document.body?.textContent ?? "");
     await Promise.all(used.map((spec) => fetchFont(spec.url)));
   })();
-  const prepared = withinWait(work).finally(() => preparing.delete(fingerprint));
+  const prepared = withinWait(work).finally(() => {
+    plans.set(fingerprint, { sheets: linked, fonts: used }, 1);
+    preparing.delete(fingerprint);
+  });
   preparing.set(fingerprint, prepared);
   return prepared;
 }
 
-/** Keeps a style element's text from ending the element early. */
-function escapeStyle(css: string): string {
-  return css.replace(/<\/style/gi, "<\\/style");
+/** Prepares a body no one else is preparing, such as a signature or a quoted message. */
+export function prepareFrameResources(html: string): Promise<void> {
+  return prepareResources(html, new DOMParser().parseFromString(html, "text/html"));
 }
 
 function isStyleSheetLink(link: Element): boolean {
@@ -330,60 +371,82 @@ function isStyleSheetLink(link: Element): boolean {
 function heldSheetText(url: string): string | null {
   const parts = sheetWithImports(url);
   if (parts === null) return null;
-  return escapeStyle(parts.map((part) => part.text).join("\n"));
+  return parts.map((part) => part.text).join("\n");
 }
 
-/** A message's own CSS with held imports written in, and remote imports and fonts taken out. */
+/** A message's own CSS with the held sheets it imports first and its fonts from the web out. */
 function localCss(css: string): string {
-  return css
-    .replace(FONT_FACE, (face) => (/url\(\s*["']?data:/i.test(face) ? face : ""))
-    .replace(IMPORT, (_statement, url: string) => heldSheetText(url) ?? "");
+  const imported = leadingImports(css).flatMap((url) => {
+    const held = heldSheetText(url);
+    return held === null ? [] : [held];
+  });
+  return [...imported, readCss(css).text].join("\n");
+}
+
+/** A style a frame is given through the DOM, never through its markup. */
+export interface FrameStyle {
+  readonly css: string;
+  readonly media: string | null;
 }
 
 /**
- * A message's HTML as its frame is given it: every style sheet it links to or imports that is
- * held now is written in, keeping the link's media condition, and every other link, import and
- * font from the web is taken out, so nothing that changes the layout is fetched once the message
- * is shown. The fonts its text uses that are held come with it, to give the frame as bytes. A
+ * A message's HTML as its frame is given it. Each of its style elements, and each link to a style
+ * sheet that is held now, becomes an empty style element in the markup, and its CSS, read with
+ * the browser's CSS parser and without fonts from the web, comes apart from it, to attach through
+ * the DOM once the markup is written, so no CSS text is ever read as markup. Every other link is
+ * taken out. The fonts its text uses that are held come with it, to give the frame as bytes. A
  * message written without a sheet stays without it for that showing.
  */
 export function framedHtml(html: string): {
   readonly html: string;
+  readonly styles: ReadonlyArray<FrameStyle>;
   readonly fonts: ReadonlyArray<ReadyFont>;
 } {
   const template = document.createElement("template");
   template.innerHTML = html;
-  const content = template.content;
-  for (const style of content.querySelectorAll("style")) {
-    style.textContent = localCss(style.textContent ?? "");
-  }
-  for (const link of content.querySelectorAll("link")) {
-    const href = link.getAttribute("href") ?? "";
-    const held = isStyleSheetLink(link) ? heldSheetText(href) : null;
-    if (held === null) {
-      link.remove();
+  const styles: Array<FrameStyle> = [];
+  const slotFor = (element: Element, css: string) => {
+    const slot = document.createElement("style");
+    slot.setAttribute(STYLE_SLOT, String(styles.length));
+    styles.push({ css, media: element.getAttribute("media") });
+    element.replaceWith(slot);
+  };
+  for (const element of template.content.querySelectorAll("style, link")) {
+    if (element.localName === "style") {
+      slotFor(element, localCss(element.textContent ?? ""));
       continue;
     }
-    const style = document.createElement("style");
-    const media = link.getAttribute("media");
-    if (media !== null) style.setAttribute("media", media);
-    style.textContent = held;
-    link.replaceWith(style);
+    const held = isStyleSheetLink(element)
+      ? heldSheetText(element.getAttribute("href") ?? "")
+      : null;
+    if (held === null) element.remove();
+    else slotFor(element, held);
   }
   const plan = plans.get(bodyFingerprint(html));
   const ready = (plan?.fonts ?? []).flatMap((spec) => {
     const bytes = fonts.get(spec.url);
     return bytes === undefined ? [] : [{ spec, bytes }];
   });
-  return { html: template.innerHTML, fonts: ready };
+  return { html: template.innerHTML, styles, fonts: ready };
+}
+
+/** Fills a written frame's empty style elements with their CSS, through the DOM. */
+export function attachStyles(document: Document, styles: ReadonlyArray<FrameStyle>) {
+  for (const slot of document.querySelectorAll(`style[${STYLE_SLOT}]`)) {
+    const style = styles[Number(slot.getAttribute(STYLE_SLOT))];
+    slot.removeAttribute(STYLE_SLOT);
+    if (style === undefined) continue;
+    if (style.media !== null) slot.setAttribute("media", style.media);
+    slot.textContent = style.css;
+  }
 }
 
 /**
- * The preparation still under way for a body, which its frame waits for before it is written;
- * null once the body has been prepared, or when nothing is preparing it.
+ * The preparation of a body, which its frame waits for before it is written; null once the body
+ * has been prepared. A body nothing is preparing yet, such as a signature, starts now.
  */
 export function whenPrepared(html: string): Promise<void> | null {
   const fingerprint = bodyFingerprint(html);
   if (plans.get(fingerprint) !== undefined) return null;
-  return preparing.get(fingerprint) ?? null;
+  return preparing.get(fingerprint) ?? prepareFrameResources(html);
 }
