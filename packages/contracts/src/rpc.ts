@@ -25,7 +25,9 @@ import {
   MessageNotFoundError,
   SendNotFoundError,
   SnoozeRefusedError,
+  InboxStartNotSavedError,
 } from "./errors.ts";
+import { InboxStart, SetInboxStartInput } from "./inboxStart.ts";
 import {
   Conversation,
   ConversationInput,
@@ -96,6 +98,8 @@ export const MAIL_METHODS = {
   blockedAdd: "blocked.add",
   blockedRemove: "blocked.remove",
   snoozeApply: "snooze.apply",
+  inboxStartGet: "inboxStart.get",
+  inboxStartSet: "inboxStart.set",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -375,6 +379,20 @@ export const SnoozeApplyRpc = Rpc.make(MAIL_METHODS.snoozeApply, {
   error: Schema.Union([MailStoreUnavailableError, SnoozeRefusedError]),
 });
 
+/** Where Mailbridge's inbox starts, whether the day-one question was answered, and the full count. */
+export const InboxStartGetRpc = Rpc.make(MAIL_METHODS.inboxStartGet, {
+  payload: Schema.Struct({}),
+  success: InboxStart,
+  error: MailStoreUnavailableError,
+});
+
+/** Saves where the inbox starts, then applies it and tells every client. */
+export const InboxStartSetRpc = Rpc.make(MAIL_METHODS.inboxStartSet, {
+  payload: SetInboxStartInput,
+  success: InboxStart,
+  error: Schema.Union([MailStoreUnavailableError, InboxStartNotSavedError]),
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -409,4 +427,6 @@ export const MailRpcGroup = RpcGroup.make(
   BlockedAddRpc,
   BlockedRemoveRpc,
   SnoozeApplyRpc,
+  InboxStartGetRpc,
+  InboxStartSetRpc,
 );

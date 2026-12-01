@@ -170,3 +170,12 @@ export class SnoozeRefusedError extends Schema.TaggedError<SnoozeRefusedError>()
     }
   }
 }
+
+export class InboxStartNotSavedError extends Schema.TaggedError<InboxStartNotSavedError>()(
+  "InboxStartNotSavedError",
+  {},
+) {
+  override get message(): string {
+    return "Where the inbox starts could not be saved.";
+  }
+}
