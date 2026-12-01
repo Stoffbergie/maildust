@@ -1,4 +1,5 @@
 import type { ConversationSummary } from "@mailbridge/contracts";
+import { headerDisplayText } from "@mailbridge/shared/encodedWords";
 import { rowSubject } from "@mailbridge/shared/rowSubject";
 import { CalendarIcon, CheckIcon, FlagIcon, PaperclipIcon, SquarePenIcon } from "lucide-react";
 import { memo } from "react";
@@ -30,14 +31,16 @@ function participantsLabel(row: ConversationSummary): string {
 }
 
 function subjectLine(row: ConversationSummary): string {
-  const subject = row.latest.subject;
+  const subject = headerDisplayText(row.latest.subject);
   if (subject === "") return "(No subject)";
   const inSentOrDrafts = row.recipients !== undefined;
   const senderNames: Array<string> = [];
   if (!inSentOrDrafts && row.latest.fromDisplay !== undefined) {
     senderNames.push(row.latest.fromDisplay);
   }
-  if (!inSentOrDrafts && row.latest.from.name !== null) senderNames.push(row.latest.from.name);
+  if (!inSentOrDrafts && row.latest.from.name !== null) {
+    senderNames.push(headerDisplayText(row.latest.from.name));
+  }
   const cleaned = rowSubject(subject, {
     senderNames,
     senderAddress: inSentOrDrafts ? null : row.latest.from.address,

@@ -30,9 +30,16 @@ export interface ReadyFont {
   readonly bytes: ArrayBuffer;
 }
 
+/**
+ * What comes before a sheet's rules, in order: `@layer` statements, which set the order of its
+ * layers, and the sheets it imports, which apply where they stand among them.
+ */
+type PreludePart =
+  | { readonly kind: "layer"; readonly text: string }
+  | { readonly kind: "import"; readonly url: string };
+
 interface Sheet {
-  /** The `@layer` statements before the sheet's imports, which set the order of its layers. */
-  readonly layers: string;
+  readonly prelude: ReadonlyArray<PreludePart>;
   /** The sheet's other rules without its fonts, which a frame is given as bytes instead. */
   readonly text: string;
   readonly fonts: ReadonlyArray<FontSpec>;
@@ -54,6 +61,8 @@ const MAX_FONTS_PER_MESSAGE = 12;
 const RESOURCE_WAIT_MILLIS = 900;
 /** An import as the server writes it, at the start of what is left of a sheet. */
 const LEADING_IMPORT = /^@import\s+url\(\s*"([^"]+)"\s*\)[^;]*;/i;
+/** A layer statement, which may stand among the imports. */
+const LEADING_LAYER = /^@layer\s+[^;{}]+;/i;
 /** Marks the empty style elements a frame's markup carries, filled in through the DOM. */
 const STYLE_SLOT = "data-message-style";
 const FORMAT_PREFERENCE = ["woff2", "woff", "opentype", "truetype"];
@@ -146,17 +155,31 @@ interface RuleGroup {
   deleteRule(index: number): void;
 }
 
-/** The style sheets CSS imports where imports apply: before any other rule. Reading, never editing. */
-function leadingImports(css: string): ReadonlyArray<string> {
-  const found: Array<string> = [];
+/**
+ * The order of what comes before CSS's rules, where imports apply: its layer statements and the
+ * sheets it imports. Reading, never editing; the statements' text comes from the CSS parser.
+ */
+function leadingOrder(css: string): ReadonlyArray<"layer" | { readonly url: string }> {
+  const found: Array<"layer" | { readonly url: string }> = [];
   let rest = css;
   for (;;) {
-    rest = rest.replace(/^(?:\s+|\/\*[\s\S]*?\*\/|@charset\s+"[^"]*"\s*;|@layer\s+[^;{}]+;)+/i, "");
+    rest = rest.replace(/^(?:\s+|\/\*[\s\S]*?\*\/|@charset\s+"[^"]*"\s*;)+/i, "");
+    const layer = LEADING_LAYER.exec(rest);
+    if (layer !== null) {
+      found.push("layer");
+      rest = rest.slice(layer[0].length);
+      continue;
+    }
     const match = LEADING_IMPORT.exec(rest);
     if (match === null) return found;
-    found.push(match[1] ?? "");
+    found.push({ url: match[1] ?? "" });
     rest = rest.slice(match[0].length);
   }
+}
+
+/** The style sheets CSS imports, in order. */
+function leadingImports(css: string): ReadonlyArray<string> {
+  return leadingOrder(css).flatMap((part) => (part === "layer" ? [] : [part.url]));
 }
 
 function fontSpecOf(
@@ -213,25 +236,43 @@ function takeOutWebFonts(
  * without fonts from the web, serialised from the rules, with those fonts and what it imports.
  */
 function readCss(css: string): Sheet {
+  const order = leadingOrder(css);
   const imports = leadingImports(css);
   const parsed = new CSSStyleSheet();
   try {
     parsed.replaceSync(css);
   } catch {
-    return { layers: "", text: "", fonts: [], imports };
+    return { prelude: [], text: "", fonts: [], imports };
   }
   const declared: Array<FontSpec> = [];
   takeOutWebFonts(parsed, declared);
   const rules = [...parsed.cssRules];
   const firstOther = rules.findIndex((rule) => !(rule instanceof CSSLayerStatementRule));
-  const layerCount = firstOther === -1 ? rules.length : firstOther;
-  const serialised = (part: ReadonlyArray<CSSRule>) => part.map((rule) => rule.cssText).join("\n");
+  const layerStatements = rules.slice(0, firstOther === -1 ? rules.length : firstOther);
+  let nextLayer = 0;
+  const prelude = order.flatMap((part): Array<PreludePart> => {
+    if (part !== "layer") return [{ kind: "import", url: part.url }];
+    const statement = layerStatements[nextLayer];
+    nextLayer += 1;
+    return statement === undefined ? [] : [{ kind: "layer", text: statement.cssText }];
+  });
   return {
-    layers: serialised(rules.slice(0, layerCount)),
-    text: serialised(rules.slice(layerCount)),
+    prelude,
+    text: rules
+      .slice(layerStatements.length)
+      .map((rule) => rule.cssText)
+      .join("\n"),
     fonts: declared,
     imports,
   };
+}
+
+/** CSS from its prelude, with each import written in where it stands, and its rules. */
+function composedCss(sheet: Sheet, importedText: (url: string) => string | null): string {
+  const parts = sheet.prelude.map((part) =>
+    part.kind === "layer" ? part.text : (importedText(part.url) ?? ""),
+  );
+  return [...parts, sheet.text].filter((part) => part !== "").join("\n");
 }
 
 /** Everything a kept sheet holds, in characters: its rules, its imports and its fonts. */
@@ -249,7 +290,11 @@ function retainedSize(sheet: Sheet): number {
       spec.conditions.reduce((length, condition) => length + condition.text.length, 0),
     0,
   );
-  return sheet.layers.length + sheet.text.length + imports + declared + 1;
+  const prelude = sheet.prelude.reduce(
+    (total, part) => total + (part.kind === "layer" ? part.text.length : part.url.length),
+    0,
+  );
+  return prelude + sheet.text.length + imports + declared + 1;
 }
 
 function answered(response: Response, type: string): boolean {
@@ -340,23 +385,38 @@ function fontsForText(declared: ReadonlyArray<FontSpec>, text: string): Readonly
   return declared.filter(covers).slice(0, MAX_FONTS_PER_MESSAGE);
 }
 
-function styleTexts(document: Document): ReadonlyArray<string> {
-  return [...document.querySelectorAll("style")].map((element) => element.textContent ?? "");
+/** A style sheet a message uses, and the media its link or style element limits it to. */
+interface SheetUse {
+  readonly url: string;
+  readonly media: string | null;
+}
+
+/** The sheets a parsed message imports from its own style and links to, with their media. */
+function sheetUses(document: Document): ReadonlyArray<SheetUse> {
+  const uses: Array<SheetUse> = [];
+  for (const style of document.querySelectorAll("style")) {
+    const media = style.getAttribute("media");
+    for (const url of leadingImports(style.textContent ?? "")) uses.push({ url, media });
+  }
+  for (const link of document.querySelectorAll("link")) {
+    const href = link.getAttribute("href") ?? "";
+    if (isStyleSheetLink(link) && /^https:\/\//i.test(href)) {
+      uses.push({ url: href, media: link.getAttribute("media") });
+    }
+  }
+  return uses.filter((use) => use.url !== "");
+}
+
+/** A font limited, as well, to the media its sheet is limited to. */
+function withinMedia(spec: FontSpec, media: string | null): FontSpec {
+  const unlimited = media === null || media.trim() === "" || media.trim().toLowerCase() === "all";
+  if (unlimited) return spec;
+  return { ...spec, conditions: [{ kind: "media", text: media }, ...spec.conditions] };
 }
 
 /** The style sheets a parsed message links to and imports, in the order they apply. */
-function linkedSheets(document: Document): ReadonlyArray<string> {
-  const found: Array<string> = [];
-  for (const css of styleTexts(document)) found.push(...leadingImports(css));
-  for (const link of document.querySelectorAll("link")) {
-    const isSheet = (link.getAttribute("rel") ?? "")
-      .toLowerCase()
-      .split(/\s+/)
-      .includes("stylesheet");
-    const href = link.getAttribute("href") ?? "";
-    if (isSheet && /^https:\/\//i.test(href)) found.push(href);
-  }
-  return [...new Set(found.filter(Boolean))].slice(0, MAX_SHEETS_PER_MESSAGE);
+function linkedSheets(uses: ReadonlyArray<SheetUse>): ReadonlyArray<string> {
+  return [...new Set(uses.map((use) => use.url))].slice(0, MAX_SHEETS_PER_MESSAGE);
 }
 
 function withinWait(work: Promise<unknown>): Promise<void> {
@@ -373,15 +433,22 @@ export function prepareResources(html: string, document: Document): Promise<void
   const fingerprint = bodyFingerprint(html);
   const inFlight = preparing.get(fingerprint);
   if (inFlight !== undefined) return inFlight;
-  const linked = linkedSheets(document);
+  const uses = sheetUses(document);
+  const linked = linkedSheets(uses);
   let used: ReadonlyArray<FontSpec> = [];
   const work = (async () => {
     await Promise.all(linked.map(fetchSheet));
     const imported = linked.flatMap((url) => sheets.get(url)?.imports ?? []);
     await Promise.all(imported.slice(0, MAX_SHEETS_PER_MESSAGE).map(fetchSheet));
-    const ownFonts = styleTexts(document).flatMap((css) => readCss(css).fonts);
-    const linkedFonts = linked.flatMap((url) =>
-      (sheetWithImports(url) ?? []).flatMap((sheet) => sheet.fonts),
+    const ownFonts = [...document.querySelectorAll("style")].flatMap((style) =>
+      readCss(style.textContent ?? "").fonts.map((spec) =>
+        withinMedia(spec, style.getAttribute("media")),
+      ),
+    );
+    const linkedFonts = uses.flatMap((use) =>
+      (sheetWithImports(use.url) ?? []).flatMap((sheet) =>
+        sheet.fonts.map((spec) => withinMedia(spec, use.media)),
+      ),
     );
     used = fontsForText([...ownFonts, ...linkedFonts], document.body?.textContent ?? "");
     await Promise.all(used.map((spec) => fetchFont(spec.url)));
@@ -410,22 +477,15 @@ function isStyleSheetLink(link: Element): boolean {
 function heldSheetText(url: string): string | null {
   const sheet = sheets.get(url);
   if (sheet === undefined) return null;
-  const imported = sheet.imports.flatMap((address) => {
+  return composedCss(sheet, (address) => {
     const found = sheets.get(address);
-    if (found === undefined) return [];
-    return [[found.layers, found.text].filter((part) => part !== "").join("\n")];
+    return found === undefined ? null : composedCss(found, () => null);
   });
-  return [sheet.layers, ...imported, sheet.text].filter((part) => part !== "").join("\n");
 }
 
 /** A message's own CSS with the held sheets it imports first and its fonts from the web out. */
 function localCss(css: string): string {
-  const imported = leadingImports(css).flatMap((url) => {
-    const held = heldSheetText(url);
-    return held === null ? [] : [held];
-  });
-  const own = readCss(css);
-  return [own.layers, ...imported, own.text].filter((part) => part !== "").join("\n");
+  return composedCss(readCss(css), heldSheetText);
 }
 
 /** A style a frame is given through the DOM, never through its markup. */

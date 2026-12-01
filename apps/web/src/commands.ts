@@ -13,6 +13,7 @@ import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { undoLastAction } from "./state/actions";
 import { openDraftIdAtom, startNewMessage, startReply } from "./state/compose";
+import { showAppleMail } from "./state/engine";
 import { visibleMailboxesAtom } from "./state/mail";
 import { findMailboxByRole } from "./state/mailData";
 import { goToPlace, moveSplit } from "./state/places";
@@ -22,7 +23,12 @@ import {
   openMessageHasCode,
   openOpenAction,
 } from "./state/quickActions";
-import { conversationFamily, detailAtomFor, newestMessage } from "./state/reader";
+import {
+  conversationFamily,
+  conversationViewKey,
+  detailAtomFor,
+  newestMessage,
+} from "./state/reader";
 import { thoughtfulReplyKind } from "./state/replyKind";
 import { canCopyMessageLink, copyLinkToOpenMessage } from "./state/messageLinks";
 import { openDetailMight } from "./state/openMessage";
@@ -41,11 +47,12 @@ import {
 } from "./state/messageView";
 import { sweepOpenSender } from "./state/sweep";
 import { openMessageOffersUnsubscribe, unsubscribeFromOpen } from "./state/unsubscribe";
-import { PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
+import { type ListKey, PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
 import { startSearch } from "./state/search";
 import {
   acknowledgeOpenConversation,
   actOnRows,
+  currentListKeyAtom,
   clearPicked,
   extendPickedTo,
   moveFocus,
@@ -67,6 +74,7 @@ import {
   shortcutsOpenAtom,
   toggleSidebar,
 } from "./state/ui";
+import { INTERFACE_FONTS, chooseInterfaceFont, interfaceFontState } from "./state/interfaceFont";
 
 export type CommandGroup = "Move around" | "Conversations" | "Write" | "Go to" | "App";
 
@@ -104,11 +112,20 @@ async function messageDetail(message: MessageRef): Promise<MessageDetail | null>
   return result._tag === "Success" ? result.value : null;
 }
 
+/** The list a conversation is seen from: the one it was opened from, or the list on screen. */
+function listKeyFor(row: ConversationSummary): ListKey {
+  const open = appAtomRegistry.get(openConversationAtom);
+  if (open !== null && open.row.conversationId === row.conversationId) return open.listKey;
+  return appAtomRegistry.get(currentListKeyAtom);
+}
+
 /** True when the text was selected in one of this conversation's messages. */
 function isQuoteIn(row: ConversationSummary, selection: QuoteSelection): boolean {
   const messageId = messageRefFromKey(selection.message).id;
   if (row.members.some((member) => member.id === messageId)) return true;
-  const conversation = appAtomRegistry.get(conversationFamily(row.conversationId));
+  const conversation = appAtomRegistry.get(
+    conversationFamily(conversationViewKey(row.conversationId, listKeyFor(row))),
+  );
   if (conversation._tag !== "Success") return false;
   return conversation.value.messages.some((message) => message.id === messageId);
 }
@@ -119,9 +136,12 @@ function isQuoteIn(row: ConversationSummary, selection: QuoteSelection): boolean
  */
 async function newestDetailOf(row: ConversationSummary): Promise<MessageDetail | null> {
   const conversation = await Effect.runPromiseExit(
-    AtomRegistry.getResult(appAtomRegistry, conversationFamily(row.conversationId)),
+    AtomRegistry.getResult(
+      appAtomRegistry,
+      conversationFamily(conversationViewKey(row.conversationId, listKeyFor(row))),
+    ),
   );
-  const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
+  const fromServer = conversation._tag === "Success" ? conversation.value.messages : null;
   return messageDetail(newestMessage(row.latest, fromServer));
 }
 
@@ -555,6 +575,13 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     run: () => void toggleLaunchAtLogin(),
   },
   {
+    id: "show-apple-mail",
+    title: "Show Apple Mail",
+    group: "App",
+    keys: [],
+    run: () => void showAppleMail(),
+  },
+  {
     id: "palette",
     title: "Command palette",
     group: "App",
@@ -569,6 +596,14 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     keys: [],
     run: () => setShortcutsOpen(true),
   },
+  ...INTERFACE_FONTS.map((font): AppCommand => ({
+    id: `font:${font.id}`,
+    title: `Font: ${font.name}`,
+    group: "App",
+    keys: [],
+    state: () => interfaceFontState(font.id),
+    run: () => void chooseInterfaceFont(font.id),
+  })),
 ];
 
 /** Shortcuts that only exist inside the composer, for the reference. */

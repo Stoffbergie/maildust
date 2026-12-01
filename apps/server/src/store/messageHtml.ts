@@ -1,7 +1,9 @@
-import { parse, serialize } from "parse5";
 import sanitizeHtml from "sanitize-html";
 
-const ALLOWED_TAGS = [
+import { repairedHtml } from "./htmlRepair.ts";
+
+/** The elements a message may keep; everything else is removed, or kept as text. */
+export const ALLOWED_TAGS = [
   "a",
   "abbr",
   "address",
@@ -65,7 +67,7 @@ const ALLOWED_TAGS = [
   "wbr",
 ];
 
-const SHARED_ATTRIBUTES = [
+export const SHARED_ATTRIBUTES = [
   "style",
   "class",
   "id",
@@ -120,6 +122,27 @@ const REMOTE_SOURCE = /^https?:\/\//i;
 const CSS_ESCAPES = /\\[0-9a-f]{1,6}\s?|\\./gi;
 /** Tags whose text is never part of what a message shows, dropped with their contents. */
 const HIDDEN_TEXT_TAGS = ["script", "style", "textarea", "option", "xmp", "title"];
+/** A line of plain text in a div just before a quote, where Mailbridge writes its attribution. */
+const LINE_BEFORE_QUOTE = /<div>([^<>]*)<\/div>(?=<blockquote type="cite")/g;
+/**
+ * The attribution Mailbridge wrote before it marked the line itself: "On Tue, Dec 1, 2026, 4:35 PM,
+ * Name <address> wrote:", with the date as the composer formats it, weekday, month, day, year and
+ * time, and the address in angle brackets.
+ */
+const MAILBRIDGE_ATTRIBUTION =
+  /^On [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4},? (?:at )?\d{1,2}:\d{2}(?:[ \u00a0\u202f]?[AP]M)?, [^<>]+ <[^\s<>@]+@[^\s<>]+> wrote:$/;
+const MAX_ATTRIBUTION_LENGTH = 300;
+/** The class mail clients give that line, so it folds away with the quote. */
+const ATTRIBUTION_CLASS = "moz-cite-prefix";
+
+/**
+ * Whether a line is exactly the attribution Mailbridge wrote, as replies sent before carry it.
+ * The line's text is compared, not its markup, so a name the composer escaped still matches.
+ */
+function isMailbridgeAttribution(markup: string): boolean {
+  if (markup.length > MAX_ATTRIBUTION_LENGTH) return false;
+  return MAILBRIDGE_ATTRIBUTION.test(decodeEntities(markup));
+}
 
 function contentIdOf(url: string): string | null {
   const match = /^cid:(.+)$/i.exec(url.trim());
@@ -194,32 +217,36 @@ function pageBlock(attributes: sanitizeHtml.Attributes): sanitizeHtml.Attributes
   return { ...rest, style: `${background}${style ?? ""}` };
 }
 
-/**
- * The message's HTML as a browser builds it. Mail is often malformed, such as closing a cell
- * that is not open, and a browser repairs it by the HTML standard's rules; the sanitiser's own
- * parser repairs it differently and can move part of a design out of the table that holds it.
- * Parsing by the standard first gives the sanitiser well-formed markup with the browser's tree.
- * It is parsed in standards mode, as the reader's frame shows every message, whatever doctype
- * the message names. A message that is only a fragment stays one: its parts come back without
- * the page the parser puts around them.
- */
-function asBrowserBuildsIt(html: string): string {
-  const withoutDoctype = html.replace(/^\s*<!doctype[^>]*>/i, "");
-  const document = parse(`<!DOCTYPE html>${withoutDoctype}`);
-  if (/<body[\s>]/i.test(html)) return serialize(document);
-  const root = document.childNodes.find((node) => node.nodeName === "html");
-  if (root === undefined || !("childNodes" in root)) return serialize(document);
-  return root.childNodes.map((part) => ("childNodes" in part ? serialize(part) : "")).join("");
-}
+/** The attributes a message's elements may keep: the shared ones, and these on their own tags. */
+export const ALLOWED_ATTRIBUTES: Record<string, Array<string>> = {
+  "*": SHARED_ATTRIBUTES,
+  a: ["href", "name", "target", "rel"],
+  blockquote: ["type"],
+  img: ["src", "alt"],
+  link: ["rel", "href", "type", "media"],
+  font: ["face", "size"],
+  ol: ["start", "type"],
+  li: ["value"],
+  table: ["background"],
+  td: ["background"],
+  th: ["background"],
+};
 
 /**
  * Sanitises a message's HTML for display: no scripts and no event handlers. Remote images, fonts
  * and stylesheets stay, so a message looks the way its sender made it. Images referenced by
  * content id are inlined from the message itself. The document's title is not shown, and its
- * body becomes a block that keeps the page's own colours.
+ * body becomes a block that keeps the page's own colours. A quote keeps its `type="cite"`, and the
+ * attribution an older Mailbridge reply wrote before one is marked the way mail clients mark it,
+ * so both fold away.
  */
-export function sanitizeMessageHtml(html: string, options: SanitizeOptions): string {
+export function sanitizeMessageHtml(html: string, options: SanitizeOptions): string | null {
   const { inlineImages } = options;
+  const withAttributionMarked = html.replace(LINE_BEFORE_QUOTE, (line, text: string) =>
+    isMailbridgeAttribution(text) ? `<div class="${ATTRIBUTION_CLASS}">${text}</div>` : line,
+  );
+  const repaired = repairedHtml(withAttributionMarked);
+  if (repaired === null) return null;
   const cleanStyle = (attributes: sanitizeHtml.Attributes) => {
     const { style, background, ...rest } = attributes;
     const cleaned: sanitizeHtml.Attributes = { ...rest };
@@ -229,20 +256,9 @@ export function sanitizeMessageHtml(html: string, options: SanitizeOptions): str
     if (backgroundSource !== null) cleaned.background = backgroundSource;
     return cleaned;
   };
-  const sanitized = sanitizeHtml(asBrowserBuildsIt(html), {
+  const sanitized = sanitizeHtml(repaired, {
     allowedTags: ALLOWED_TAGS,
-    allowedAttributes: {
-      "*": SHARED_ATTRIBUTES,
-      a: ["href", "name", "target", "rel"],
-      img: ["src", "alt"],
-      link: ["rel", "href", "type", "media"],
-      font: ["face", "size"],
-      ol: ["start", "type"],
-      li: ["value"],
-      table: ["background"],
-      td: ["background"],
-      th: ["background"],
-    },
+    allowedAttributes: ALLOWED_ATTRIBUTES,
     allowedSchemes: ["http", "https", "mailto", "tel"],
     allowedSchemesByTag: { img: ["data", "http", "https"], link: ["http", "https"] },
     allowProtocolRelative: false,

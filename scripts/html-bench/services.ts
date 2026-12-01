@@ -77,6 +77,15 @@ function spawnGroup(
 
 const STOP_WAIT_MILLIS = 3_000;
 
+/**
+ * The home the bench's server keeps its own data under: `BENCH_SERVER_HOME` when it is set, so a
+ * run does not share a data folder with the app the owner is running.
+ */
+function serverHome(): Record<string, string> {
+  const home = process.env.BENCH_SERVER_HOME;
+  return home === undefined || home === "" ? {} : { HOME: home };
+}
+
 function exited(child: NodeChildProcess.ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
   return new Promise((resolve) => child.once("exit", () => resolve()));
@@ -133,6 +142,7 @@ export async function startServices(
       MAILBRIDGE_TOKEN: token,
       MAILBRIDGE_MODE: mode,
       MAILBRIDGE_FAKE_ARRIVAL_SECONDS: "0",
+      ...serverHome(),
     },
     "server",
   );

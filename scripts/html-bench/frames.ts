@@ -32,6 +32,8 @@ interface Case {
   readonly signatureHtml?: string;
   /** Signatures for the accounts: the first account gets the first, every other the last. */
   readonly signaturesByAccount?: ReadonlyArray<string>;
+  /** How many messages the made-up message's conversation is answered with, its list row saying one. */
+  readonly conversationLength?: number;
   /** How long the made-up message's detail is held back on its way from the server. */
   readonly detailDelayMillis?: number;
   /** How the case gets to what it checks; by default it opens the message. */
@@ -93,6 +95,7 @@ async function run(build: string, testCase: Case) {
         const server = socket.connectToServer();
         const details = new Set<string>();
         const signatureRequests = new Set<string>();
+        const conversationRequests = new Set<string>();
         socket.onMessage((message) => {
           const request = JSON.parse(String(message)) as {
             _tag?: string;
@@ -101,6 +104,9 @@ async function run(build: string, testCase: Case) {
           };
           if (request._tag === "Request" && request.tag === "messages.detail") {
             details.add(String(request.id));
+          }
+          if (request._tag === "Request" && request.tag === "messages.conversation") {
+            conversationRequests.add(String(request.id));
           }
           if (request._tag === "Request" && request.tag === "signatures.list") {
             signatureRequests.add(String(request.id));
@@ -119,6 +125,34 @@ async function run(build: string, testCase: Case) {
             details.has(String(answer.requestId)) &&
             text.includes(CARRIER_SUBJECT) &&
             answer.exit?.value?.body !== undefined;
+          const length = testCase.conversationLength;
+          if (
+            length !== undefined &&
+            answer._tag === "Exit" &&
+            conversationRequests.has(String(answer.requestId)) &&
+            text.includes(CARRIER_SUBJECT)
+          ) {
+            const result = (
+              answer.exit as {
+                value?: { messages: Array<{ id: string; key: string; isRead: boolean }> };
+              }
+            ).value;
+            const first = result?.messages[0];
+            if (result !== undefined && first !== undefined) {
+              const copies = Array.from(
+                { length: length - result.messages.length },
+                (_, index) => ({
+                  ...first,
+                  id: `${first.id}${index + 100}`,
+                  key: `<copy-${index}-${first.key.replace(/[<>]/g, "")}>`,
+                  isRead: true,
+                }),
+              );
+              result.messages = [...copies, ...result.messages];
+              socket.send(JSON.stringify(answer));
+              return;
+            }
+          }
           const signatureHtmls =
             testCase.signaturesByAccount ??
             (testCase.signatureHtml === undefined ? undefined : [testCase.signatureHtml]);
@@ -473,6 +507,119 @@ CASES.push(
     },
   },
 );
+
+CASES.push(
+  {
+    name: "a layer statement after an import keeps its place in the layer order",
+    html: '<style>@import url("https://held.mailbridge.test/library.css"); @layer page; @layer page { #order { letter-spacing: 8px } }</style><p id="order">Layer order</p>',
+    sheets: {
+      "https://held.mailbridge.test/library.css": {
+        css: "@layer library { #order { letter-spacing: 2px } }",
+        delayMillis: 0,
+      },
+    },
+    check: async (page, log) => {
+      log(
+        "letter spacing, which the later layer sets to 8px",
+        await page.evaluate(() => {
+          const frame = document.querySelector("[data-reader-scroll][data-role=shown] iframe");
+          const element = (frame as HTMLIFrameElement | null)?.contentDocument?.getElementById(
+            "order",
+          );
+          return element === null || element === undefined
+            ? null
+            : getComputedStyle(element).letterSpacing;
+        }),
+      );
+    },
+  },
+  {
+    name: "a print-only sheet's font is not given to the frame on screen",
+    html: '<link rel="stylesheet" media="print" href="https://held.mailbridge.test/print-font.css"><p class="look">Print font</p>',
+    sheets: {
+      "https://held.mailbridge.test/print-font.css": {
+        css: '@font-face{font-family:"Print Face";src:url(https://font.mailbridge.test/print.woff2) format("woff2")}.look{font-family:"Print Face",serif}',
+        delayMillis: 0,
+      },
+    },
+    fonts: { "https://font.mailbridge.test/print.woff2": new Uint8Array(SENDER_FONT) },
+    check: async (page, log) => {
+      log(
+        "faces named Print Face in the frame",
+        await page.evaluate(() => {
+          const frame = document.querySelector("[data-reader-scroll][data-role=shown] iframe");
+          const frameDocument = (frame as HTMLIFrameElement | null)?.contentDocument;
+          if (frameDocument === null || frameDocument === undefined) return null;
+          return [...frameDocument.fonts]
+            .filter((face) => face.family.replaceAll('"', "") === "Print Face")
+            .map((face) => face.status);
+        }),
+      );
+    },
+  },
+);
+
+CASES.push({
+  name: "a neighbour whose list row matched one message of a long conversation",
+  html: "<p>Short message in a long conversation</p>",
+  conversationLength: 25,
+  sheets: {},
+  open: async (page) => {
+    const rows = await page.$$eval("[data-list-pane] [data-conversation-row]", (all) =>
+      all
+        .map((row) => ({
+          id: row.getAttribute("data-conversation-id"),
+          text: row.textContent ?? "",
+          top: row.getBoundingClientRect().top,
+        }))
+        .sort((left, right) => left.top - right.top),
+    );
+    const index = rows.findIndex((row) => row.text.includes(CARRIER_SUBJECT));
+    const above = rows[index - 1];
+    const carrier = rows[index];
+    if (above === undefined || above.id === null || carrier === undefined) {
+      throw new Error("No row above the made-up message.");
+    }
+    await page.evaluate((id) => {
+      (window as unknown as { carrierId: string | null }).carrierId = id;
+    }, carrier.id);
+    await page.locator(`[data-conversation-row][data-conversation-id="${above.id}"]`).click();
+    await page.waitForTimeout(5_000);
+  },
+  check: async (page, log) => {
+    log(
+      "the long conversation as a neighbour",
+      await page.evaluate(() => {
+        const id = (window as unknown as { carrierId: string | null }).carrierId;
+        const layers = [...document.querySelectorAll("[data-reader-scroll][data-role=staged]")];
+        const carrier = layers.find(
+          (layer) => layer.querySelector(`[data-conversation="${id}"]`) !== null,
+        );
+        return {
+          listedAs: document
+            .querySelector(`[data-conversation-row][data-conversation-id="${id}"]`)
+            ?.textContent?.slice(0, 40),
+          laidOut: carrier !== undefined,
+          frames: carrier?.querySelectorAll("iframe").length ?? 0,
+          rows: carrier?.querySelectorAll("[data-message-id]").length ?? 0,
+        };
+      }),
+    );
+    await page.keyboard.press("j");
+    await page.waitForTimeout(3_000);
+    log(
+      "messages it shows once opened",
+      await page.evaluate(
+        () =>
+          (
+            document
+              .querySelector("[data-reader-scroll][data-role=shown]")
+              ?.textContent?.match(/Juniper Books/g) ?? []
+          ).length,
+      ),
+    );
+  },
+});
 
 const build = process.argv[2] ?? "current";
 const only = process.argv[3];

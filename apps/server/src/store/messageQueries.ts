@@ -17,6 +17,9 @@ import {
   type SearchFilters,
 } from "@mailbridge/contracts";
 
+import { headerDisplayText } from "@mailbridge/shared/encodedWords";
+
+import { encodedHeaders } from "./encodedHeaders.ts";
 import type { CatalogMailbox, MailboxCatalog } from "./mailboxCatalog.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import {
@@ -24,6 +27,7 @@ import {
   MEMBER_COLUMNS,
   MEMBER_JOINS,
   numberColumn,
+  readableName,
   textColumn,
   SUMMARY_COLUMNS,
   SUMMARY_JOINS,
@@ -31,6 +35,7 @@ import {
   toSummary,
   type SqlRow,
 } from "./messageRows.ts";
+import { repairKey } from "./storedNames.ts";
 
 /**
  * Below this many candidate rows a query reads them all and sorts; above it, walking a date index
@@ -64,6 +69,11 @@ function idList(mailboxes: ReadonlyArray<CatalogMailbox>): string {
 
 function visibleStorage(catalog: MailboxCatalog) {
   return catalog.mailboxes.filter((mailbox) => mailbox.visible && mailbox.sourceRowId === null);
+}
+
+/** Every visible mailbox but the trash, where mail is looked for outside a trash view. */
+function storageOutsideTrash(catalog: MailboxCatalog) {
+  return visibleStorage(catalog).filter((mailbox) => mailbox.role !== "trash");
 }
 
 function sumOf(mailboxes: ReadonlyArray<CatalogMailbox>, count: "totalCount" | "unreadCount") {
@@ -126,7 +136,7 @@ function placePlan(
 function scopePlan(catalog: MailboxCatalog, scope: ListScope | undefined): Plan {
   if (scope === undefined) {
     return {
-      filters: [{ sql: `m.mailbox IN (${idList(visibleStorage(catalog))})`, params: [] }],
+      filters: [{ sql: `m.mailbox IN (${idList(storageOutsideTrash(catalog))})`, params: [] }],
       walkIndex: DATE_WALK_INDEX,
       candidates: [],
     };
@@ -348,15 +358,52 @@ export function bodyMatchQuery(query: string): string | null {
   return words.map((word) => `"${word}"*`).join(" ");
 }
 
-function idsAsJson(
+function idsOf(rows: ReadonlyArray<SqlRow>): Array<number> {
+  return rows.map((row) => numberColumn(row, "id"));
+}
+
+/**
+ * Subjects that match the query as Mail stored them or as the list shows them: a subject Mail
+ * left encoded matches by its decoded text.
+ */
+function matchingSubjectIds(store: OpenMailStore, query: string): ReadonlyArray<number> {
+  const stored = idsOf(
+    store
+      .statement("SELECT ROWID AS id FROM subjects WHERE subject LIKE ? ESCAPE '\\'")
+      .all(likePattern(query)),
+  );
+  const needle = query.toLocaleLowerCase();
+  const decoded: Array<number> = [];
+  for (const [id, shown] of encodedHeaders(store).subjects) {
+    if (shown.includes(needle)) decoded.push(id);
+  }
+  return [...new Set([...stored, ...decoded])];
+}
+
+/**
+ * Addresses whose address or name matches the query, the name as Mail stored it or as the list
+ * shows it: decoded, or repaired when Mail half decoded it.
+ */
+function matchingSenderIds(
   store: OpenMailStore,
-  sql: string,
-  params: ReadonlyArray<SQLInputValue>,
-): string | null {
-  const statement = store.statement(sql);
-  const ids = statement.all(...params).map((row) => numberColumn(row, "id"));
-  if (ids.length === 0) return null;
-  return JSON.stringify(ids);
+  catalog: MailboxCatalog,
+  query: string,
+): ReadonlyArray<number> {
+  const stored = idsOf(
+    store
+      .statement(
+        "SELECT ROWID AS id FROM addresses WHERE address LIKE ?1 ESCAPE '\\' OR comment LIKE ?1 ESCAPE '\\'",
+      )
+      .all(likePattern(query)),
+  );
+  const needle = query.toLocaleLowerCase();
+  const decoded: Array<number> = [];
+  for (const [id, name] of encodedHeaders(store).names) {
+    const repaired = catalog.nameRepairs.get(repairKey(name.address, name.stored));
+    const shown = repaired === undefined ? name.shown : headerDisplayText(repaired);
+    if (shown.toLocaleLowerCase().includes(needle)) decoded.push(id);
+  }
+  return [...new Set([...stored, ...decoded])];
 }
 
 /** Filters that narrow a search in the store; each one given must hold. */
@@ -400,16 +447,12 @@ function searchPlan(
   catalog: MailboxCatalog,
   input: SearchRequest,
 ): Plan | null {
-  const pattern = likePattern(input.query);
   const matchers: Array<Filter> = [];
   const candidates: Array<Filter> = [];
   if (input.fields.includes("subject")) {
-    const subjectIds = idsAsJson(
-      store,
-      "SELECT ROWID AS id FROM subjects WHERE subject LIKE ? ESCAPE '\\'",
-      [pattern],
-    );
-    if (subjectIds !== null) {
+    const matching = matchingSubjectIds(store, input.query);
+    const subjectIds = JSON.stringify(matching);
+    if (matching.length > 0) {
       matchers.push({ sql: "m.subject IN (SELECT value FROM json_each(?))", params: [subjectIds] });
       candidates.push({
         sql: "SELECT ROWID AS id FROM messages WHERE subject IN (SELECT value FROM json_each(?))",
@@ -418,12 +461,9 @@ function searchPlan(
     }
   }
   if (input.fields.includes("sender")) {
-    const senderIds = idsAsJson(
-      store,
-      "SELECT ROWID AS id FROM addresses WHERE address LIKE ?1 ESCAPE '\\' OR comment LIKE ?1 ESCAPE '\\'",
-      [pattern],
-    );
-    if (senderIds !== null) {
+    const matching = matchingSenderIds(store, catalog, input.query);
+    const senderIds = JSON.stringify(matching);
+    if (matching.length > 0) {
       matchers.push({ sql: "m.sender IN (SELECT value FROM json_each(?))", params: [senderIds] });
       candidates.push({
         sql: "SELECT ROWID AS id FROM messages WHERE sender IN (SELECT value FROM json_each(?))",
@@ -481,17 +521,12 @@ function searchMembers(
   catalog: MailboxCatalog,
   input: SearchRequest,
 ): MemberSelection {
-  const pattern = likePattern(input.query);
   const empty = new Set<number>();
   const subjectIds = input.fields.includes("subject")
-    ? idSet(store, "SELECT ROWID AS id FROM subjects WHERE subject LIKE ? ESCAPE '\\'", [pattern])
+    ? new Set(matchingSubjectIds(store, input.query))
     : empty;
   const senderIds = input.fields.includes("sender")
-    ? idSet(
-        store,
-        "SELECT ROWID AS id FROM addresses WHERE address LIKE ?1 ESCAPE '\\' OR comment LIKE ?1 ESCAPE '\\'",
-        [pattern],
-      )
+    ? new Set(matchingSenderIds(store, catalog, input.query))
     : empty;
   const bodyQuery = input.fields.includes("body") ? bodyMatchQuery(input.query) : null;
   const bodyIds =
@@ -559,7 +594,7 @@ function toConversation(
   catalog: MailboxCatalog,
 ): ConversationSummary {
   const latest = toSummary(latestRow, catalog);
-  const members = memberRows.map(toMember);
+  const members = memberRows.map((row) => toMember(row, catalog));
   return {
     conversationId: latest.conversationId,
     latest,
@@ -631,15 +666,20 @@ function showsOwnMail(catalog: MailboxCatalog, scope: ListScope): boolean {
   return mailbox?.role === "sent" || mailbox?.role === "drafts";
 }
 
-function recipientsOf(store: OpenMailStore, messageRowId: number): ReadonlyArray<Address> {
+function recipientsOf(
+  store: OpenMailStore,
+  catalog: MailboxCatalog,
+  messageRowId: number,
+): ReadonlyArray<Address> {
   return store
     .statement(RECIPIENTS_SQL)
     .all(messageRowId)
     .flatMap((row) => {
       const address = textColumn(row, "address");
       if (address === null || address === "") return [];
-      const name = textColumn(row, "name");
-      return [{ address, name: name === null || name.trim() === "" ? null : name }];
+      return [
+        { address, name: readableName(address, textColumn(row, "name"), catalog.nameRepairs) },
+      ];
     });
 }
 
@@ -662,7 +702,7 @@ export function listConversationPage(
     ...result,
     conversations: result.conversations.map((conversation) => ({
       ...conversation,
-      recipients: recipientsOf(store, Number(conversation.latest.id)),
+      recipients: recipientsOf(store, catalog, Number(conversation.latest.id)),
     })),
   };
 }
@@ -678,15 +718,28 @@ export function searchConversationPage(
   return conversationPage(store, catalog, plan, searchMembers(store, catalog, input), page);
 }
 
+/** Whether a list shows a trash: a trash place, or one trash mailbox. */
+function isTrashScope(catalog: MailboxCatalog, scope: ListScope | undefined): boolean {
+  if (scope === undefined) return false;
+  if (scope._tag === "place") return scope.role === "trash";
+  if (scope._tag !== "mailbox") return false;
+  return catalog.byRowId.get(Number(scope.mailboxId))?.role === "trash";
+}
+
+/** A conversation's messages, oldest first. Trashed messages show only from a trash. */
 export function conversationRows(
   store: OpenMailStore,
   catalog: MailboxCatalog,
   conversationId: number,
+  scope: ListScope | undefined,
 ) {
+  const storage = isTrashScope(catalog, scope)
+    ? visibleStorage(catalog)
+    : storageOutsideTrash(catalog);
   const sql = `SELECT ${SUMMARY_COLUMNS}
     FROM messages m INDEXED BY messages_conversation_id_index
     ${SUMMARY_JOINS}
-    WHERE m.conversation_id = ? AND m.deleted = 0 AND m.mailbox IN (${idList(visibleStorage(catalog))})
+    WHERE m.conversation_id = ? AND m.deleted = 0 AND m.mailbox IN (${idList(storage)})
     ORDER BY m.date_received ASC, m.ROWID ASC`;
   return store.statement(sql).all(conversationId);
 }

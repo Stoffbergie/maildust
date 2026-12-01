@@ -391,6 +391,15 @@ async function openApp(browser: Browser, appUrl: string, colorScheme: "dark" | "
   });
   const page = await context.newPage();
   await page.addInitScript(installProbe);
+  const fontIndex = process.argv.indexOf("--font");
+  if (fontIndex !== -1) {
+    await page.addInitScript(
+      (font) => {
+        localStorage.setItem("mailbridge:ui:interface.font", JSON.stringify(font));
+      },
+      process.argv[fontIndex + 1] ?? "hanken",
+    );
+  }
   if (process.argv.includes("--console")) {
     page.on("console", (message) => console.log(`    page: ${message.text().slice(0, 160)}`));
   }

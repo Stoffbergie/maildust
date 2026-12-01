@@ -2,7 +2,7 @@ import type { ConversationId, MessageDetail } from "@mailbridge/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { conversationFamily, detailAtomFor, newestMessage } from "./reader";
+import { conversationFamily, conversationViewKey, detailAtomFor, newestMessage } from "./reader";
 import { openConversationAtom } from "./selection";
 
 /** How long a command waits for the open conversation's message before it gives up. */
@@ -23,9 +23,9 @@ export const openDetailAtom = Atom.make((get): OpenDetail => {
   const open = get(openConversationAtom);
   if (open === null) return { _tag: "none" };
   const { conversationId } = open.row;
-  const conversation = get(conversationFamily(conversationId));
+  const conversation = get(conversationFamily(conversationViewKey(conversationId, open.listKey)));
   if (conversation._tag === "Initial") return { _tag: "loading", conversationId };
-  const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
+  const fromServer = conversation._tag === "Success" ? conversation.value.messages : null;
   const detail = get(detailAtomFor(newestMessage(open.row.latest, fromServer)));
   if (detail._tag === "Initial") return { _tag: "loading", conversationId };
   if (detail._tag === "Failure") return { _tag: "missing", conversationId };

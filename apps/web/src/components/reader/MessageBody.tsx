@@ -1,11 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import hankenLatinExtended from "@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-ext-wght-normal.woff2?inline";
-import hankenLatin from "@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2?inline";
 import type { MessageBody as MessageBodyContent, ParcelTracking } from "@mailbridge/contracts";
 import { type MessageKind, type MessageLook, messageLook } from "@mailbridge/shared/messageLook";
 import type { MessageRefKey } from "~/state/scopes";
 import { CloudDownloadIcon, EllipsisIcon } from "lucide-react";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as React from "react";
 
 import { htmlToText } from "~/lib/html";
@@ -20,6 +18,7 @@ import {
   whenPrepared,
 } from "~/state/messageResources";
 import { reservePictureSpace } from "~/state/pictureSizes";
+import { type FrameFontFace, interfaceFontAtom } from "~/state/interfaceFont";
 import { enlargeImage, setHoveredLink } from "~/state/messageView";
 
 import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
@@ -88,44 +87,23 @@ function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-interface AppFontPart {
-  readonly bytes: Uint8Array<ArrayBuffer>;
-  readonly unicodeRange: string;
-}
-
-function bytesOf(dataUrl: string): Uint8Array<ArrayBuffer> {
-  const text = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
-  const bytes = new Uint8Array(text.length);
-  for (let index = 0; index < text.length; index += 1) bytes[index] = text.charCodeAt(index);
-  return bytes;
-}
-
-/** The app's typeface, read once, so each frame can be given it ready to use. */
-const APP_FONT_PARTS: ReadonlyArray<AppFontPart> = [
-  {
-    bytes: bytesOf(hankenLatin),
-    unicodeRange:
-      "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
-  },
-  {
-    bytes: bytesOf(hankenLatinExtended),
-    unicodeRange:
-      "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF",
-  },
-];
-
 /**
- * Gives a frame the app's typeface and the message's own fonts that are kept, each only where its
- * `@media` and `@supports` conditions hold for the frame as it is written. A face made from bytes
+ * Gives a frame the interface's typeface, for mail set in the app's type, and the message's own
+ * fonts that are kept, each only where its `@media` and `@supports` conditions hold for the frame
+ * as it is written. A face made from bytes
  * is ready the moment it is made, so text set in it is drawn in it from the first paint; a font in
  * the frame's style sheet would load after the frame is shown.
  */
-function giveFonts(document: Document, messageFonts: ReadonlyArray<ReadyFont>) {
+function giveFonts(
+  document: Document,
+  interfaceFaces: ReadonlyArray<FrameFontFace>,
+  messageFonts: ReadonlyArray<ReadyFont>,
+) {
   const view = document.defaultView as (Window & typeof globalThis) | null;
   if (view === null) return;
   document.fonts.clear();
-  for (const part of APP_FONT_PARTS) {
-    const face = new view.FontFace("Hanken Grotesk", part.bytes, {
+  for (const part of interfaceFaces) {
+    const face = new view.FontFace(part.family, part.bytes, {
       weight: "100 900",
       unicodeRange: part.unicodeRange,
     });
@@ -179,7 +157,7 @@ function themePalette(scheme: ColorScheme): ThemePalette {
     strong: token("--fg"),
     soft: token("--icon"),
     quiet: token("--secondary"),
-    fontFamily: '"Hanken Grotesk", system-ui, sans-serif',
+    fontFamily: token("--font-sans"),
     isDark: scheme === "dark",
   };
 }
@@ -199,21 +177,24 @@ function frameScheme(treatment: Treatment, look: MessageLook, scheme: ColorSchem
  * paper it was made for.
  */
 function frameDocument(html: string, treatment: Treatment, colorScheme: ColorScheme): string {
-  const hideQuotes = QUOTE_SELECTORS.map(
-    (selector) => `body:not(.${SHOW_QUOTES_CLASS}) ${selector}`,
-  ).join(",");
+  const lineBreaksBeforeQuotes = QUOTE_SELECTORS.filter((selector) => !selector.includes("~")).map(
+    (selector) => `br:has(+ ${selector})`,
+  );
+  const hideQuotes = [...QUOTE_SELECTORS, ...lineBreaksBeforeQuotes]
+    .map((selector) => `body:not(.${SHOW_QUOTES_CLASS}) ${selector}`)
+    .join(",");
   const darkVariant = treatment === "asSent" && colorScheme === "dark";
   const paper = darkVariant ? token("--soft") : SENDER_DEFAULTS.paper;
   const ground = treatment === "theme" ? "transparent" : paper;
   const text = darkVariant ? token("--fg-body") : SENDER_DEFAULTS.text;
   const typeface =
     treatment === "theme"
-      ? 'font:15px/25px "Hanken Grotesk",system-ui,sans-serif'
+      ? `font:15px/25px ${token("--font-sans")}`
       : 'font:14px/1.4 -apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif';
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>
 :root{color-scheme:${colorScheme}}
 html{margin:0;padding:0;background:${ground}}
-body{margin:0;padding:0;background:transparent}
+body{margin:0;padding:0;background:transparent;display:flow-root}
 ${hideQuotes}{display:none!important}
 body{${typeface};color:${text};overflow-wrap:break-word;-webkit-font-smoothing:antialiased;font-synthesis:none}
 p:first-child{margin-top:0}
@@ -295,6 +276,15 @@ function forwardKeys(event: KeyboardEvent) {
   if (forwarded.defaultPrevented) event.preventDefault();
 }
 
+/** Whether a frame shows no text and no picture, as when folding hid its whole body. */
+function showsNothing(frameDocumentNode: Document): boolean {
+  const body = frameDocumentNode.body;
+  if (body === null) return true;
+  if (body.innerText.trim() !== "") return false;
+  const media = Array.from(body.querySelectorAll("img, video, svg"));
+  return media.every((element) => element.getClientRects().length === 0);
+}
+
 export function HtmlFrame({
   html,
   foldQuotes = true,
@@ -329,6 +319,7 @@ export function HtmlFrame({
   const [quotesShown, setQuotesShown] = useState(!foldQuotes);
   const quotesShownNow = useRef(quotesShown);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const interfaceFont = useAtomValue(interfaceFontAtom);
   const preparing = useMemo(() => whenPrepared(html), [html]);
   const [preparedHtml, setPreparedHtml] = useState<string | null>(null);
   const canWrite = preparing === null || preparedHtml === html;
@@ -356,7 +347,11 @@ export function HtmlFrame({
     frameDocumentNode.write(content);
     frameDocumentNode.close();
     attachStyles(frameDocumentNode, local.styles);
-    giveFonts(frameDocumentNode, local.fonts);
+    giveFonts(
+      frameDocumentNode,
+      treatment === "theme" ? interfaceFont.frameFaces : [],
+      local.fonts,
+    );
     const stopHidingFailures = hideFailedPictures(frameDocumentNode);
     const sheets = watchSheetArrivals(frameDocumentNode);
     const teardown = new AbortController();
@@ -397,7 +392,11 @@ export function HtmlFrame({
       const isShown = (picture: PictureOnNewGround) => picture.image.getClientRects().length > 0;
       void fitPicturesToGround(onNewGround.filter(isShown));
       void fitPicturesToGround(onNewGround.filter((picture) => !isShown(picture)));
-      setHasQuotes(frameDocumentNode.querySelector(QUOTE_SELECTORS.join(",")) !== null);
+      const quotes = frameDocumentNode.querySelector(QUOTE_SELECTORS.join(","));
+      setHasQuotes(quotes !== null);
+      if (quotes !== null && !quotesShownNow.current && showsNothing(frameDocumentNode)) {
+        setQuotesShown(true);
+      }
       frameDocumentNode.documentElement.dataset.prepared = "";
       measure();
       return frameSettled(frameDocumentNode, teardown.signal);
@@ -462,6 +461,7 @@ export function HtmlFrame({
   }, [
     content,
     local,
+    interfaceFont,
     treatment,
     shownKind,
     look,
@@ -597,16 +597,55 @@ function textBlocks(text: string): ReadonlyArray<TextBlock> {
 
 const QUOTE_HEADER = /^(On .+ wrote:|-+ ?Original Message ?-+|From: .+)$/;
 
-/** Splits plain text at the first quoted block, so what follows can fold away. */
-function splitQuoted(text: string): { readonly own: string; readonly quoted: string } {
+/** A stretch of plain text: the writer's own lines, or a quoted run that can fold away. */
+interface TextPart {
+  readonly quoted: boolean;
+  readonly text: string;
+  /** The line it starts on, which names it. */
+  readonly start: number;
+}
+
+const LEADING_BLANK_LINES = /^(?:[ \t]*\n)+/;
+const TRAILING_BLANK_LINES = /(?:\n[ \t]*)+$/;
+
+/** The writer's own lines without blank lines at the end, or at the start of the message. */
+function trimBlankLines(text: string, startsMessage: boolean): string {
+  const withoutTrailing = text.replace(TRAILING_BLANK_LINES, "");
+  if (!startsMessage) return withoutTrailing;
+  return withoutTrailing.replace(LEADING_BLANK_LINES, "");
+}
+
+/**
+ * Splits plain text into the writer's own lines and quoted runs, each run with the attribution
+ * line directly above it, so only the quotes fold away and anything written between or after them
+ * stays. Text with nothing of its own is not split: folding would hide all of it.
+ */
+function splitQuoted(text: string): ReadonlyArray<TextPart> {
   const lines = text.split("\n");
-  const start = lines.findIndex(
+  const quotedLines = lines.map(
     (line, index) =>
       line.startsWith(">") ||
       (QUOTE_HEADER.test(line.trim()) && (lines[index + 1] ?? "").startsWith(">")),
   );
-  if (start <= 0) return { own: text, quoted: "" };
-  return { own: lines.slice(0, start).join("\n").trimEnd(), quoted: lines.slice(start).join("\n") };
+  const parts: Array<{ quoted: boolean; lines: Array<string>; start: number }> = [];
+  lines.forEach((line, index) => {
+    const quoted = quotedLines[index] ?? false;
+    const last = parts.at(-1);
+    if (last !== undefined && last.quoted === quoted) last.lines.push(line);
+    else parts.push({ quoted, lines: [line], start: index });
+  });
+  const textParts: Array<TextPart> = parts
+    .map((part) => ({
+      quoted: part.quoted,
+      text: part.quoted
+        ? part.lines.join("\n")
+        : trimBlankLines(part.lines.join("\n"), part.start === 0),
+      start: part.start,
+    }))
+    .filter((part) => part.quoted || part.text.trim() !== "");
+  const hasOwnText = textParts.some((part) => !part.quoted);
+  if (!hasOwnText) return [{ quoted: false, text, start: 0 }];
+  return textParts;
 }
 
 function TextBlocks({
@@ -642,7 +681,8 @@ function PlainText({
   readonly parcels: ReadonlyArray<ParcelTracking>;
   readonly quoteAs: MessageRefKey;
 }) {
-  const { own, quoted } = splitQuoted(text);
+  const parts = splitQuoted(text);
+  const firstQuoted = parts.findIndex((part) => part.quoted);
   const [shown, setShown] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -655,13 +695,17 @@ function PlainText({
       className="select-text whitespace-pre-wrap break-words text-body text-fg-body"
       data-body="text"
     >
-      <TextBlocks text={own} parcels={parcels} />
-      {quoted === "" ? null : (
-        <>
-          <QuoteToggle shown={shown} onToggle={() => setShown(!shown)} />
-          {shown ? <TextBlocks text={quoted} parcels={parcels} /> : null}
-        </>
-      )}
+      {parts.map((part, index) => {
+        if (!part.quoted) return <TextBlocks key={part.start} text={part.text} parcels={parcels} />;
+        return (
+          <Fragment key={part.start}>
+            {index === firstQuoted ? (
+              <QuoteToggle shown={shown} onToggle={() => setShown(!shown)} />
+            ) : null}
+            {shown ? <TextBlocks text={part.text} parcels={parcels} /> : null}
+          </Fragment>
+        );
+      })}
     </div>
   );
 }

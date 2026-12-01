@@ -5,6 +5,7 @@ import type {
   MessageDetail,
   MessageSummary,
 } from "@mailbridge/contracts";
+import { headerDisplayText } from "@mailbridge/shared/encodedWords";
 import { useContext, useLayoutEffect, useState } from "react";
 
 import { displayName, formatAddress } from "~/lib/addresses";
@@ -16,12 +17,13 @@ import {
   bodySizedAtomFor,
   conversationFamily,
   conversationMessages,
+  conversationViewKey,
   detailAtomFor,
 } from "~/state/reader";
 import { plainReadingAtom, switchedLookAtom } from "~/state/messageView";
 import { conversationOrderAtom } from "~/state/mail";
 import { linkedMessageAtom } from "~/state/messageLinks";
-import { messageRefKey, refOf } from "~/state/scopes";
+import { type ListKey, messageRefKey, refOf } from "~/state/scopes";
 import { openConversationAtom } from "~/state/selection";
 
 import { ExactTime } from "../ExactTime";
@@ -202,7 +204,9 @@ function EarlierMessage({
       <span className={cn("shrink-0", summary.isRead ? "text-fg-read" : "font-medium text-fg")}>
         {senderName(summary.from, own)}
       </span>
-      <span className="min-w-0 flex-1 truncate text-secondary">{summary.snippet}</span>
+      <span className="min-w-0 flex-1 truncate text-secondary">
+        {summary.snippet === "" ? "No text" : summary.snippet}
+      </span>
       <ExactTime iso={summary.receivedAt} className="tabular shrink-0 text-meta text-secondary">
         {formatShortDay(summary.receivedAt)}
       </ExactTime>
@@ -213,16 +217,23 @@ function EarlierMessage({
 /**
  * A conversation in the order Mail shows it: newest first, right under the subject, or oldest
  * first. Earlier messages are one line each and open in place when clicked; the newest and any
- * unread are open. Nothing follows the last message.
+ * unread are open. Nothing follows the last message. Until the conversation has loaded the
+ * list's row stands in for it; after that only what the store returns is shown, so a message
+ * moved away does not stay.
  */
 export function Conversation({
   row,
+  listKey,
   onProgrammaticScroll,
 }: {
   readonly row: ConversationSummary;
+  /** The list it was opened from, which decides whether trashed messages show. */
+  readonly listKey: ListKey;
   readonly onProgrammaticScroll: () => void;
 }) {
-  const conversation = useAtomValue(conversationFamily(row.conversationId));
+  const conversation = useAtomValue(
+    conversationFamily(conversationViewKey(row.conversationId, listKey)),
+  );
   const open = useAtomValue(openConversationAtom);
   const unreadAtOpen =
     open !== null && open.row.conversationId === row.conversationId ? open.unreadAtOpen : null;
@@ -231,14 +242,15 @@ export function Conversation({
   const everyAccount = useAtomValue(accounts.atom).value ?? [];
   const names = useAtomValue(accountNamesAtom);
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const loadedAt = conversation._tag === "Success" ? conversation.timestamp : 0;
-  const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
+  const loaded = conversation._tag === "Success";
+  const loadedAt = loaded ? conversation.timestamp : 0;
   const focus = row.latest;
-  const oldestFirst = conversationMessages(focus, fromServer).map((message) =>
-    applyPendingToSummary(message, pending, loadedAt),
+  const oldestFirst = conversationMessages(focus, loaded ? conversation.value.messages : null).map(
+    (message) => applyPendingToSummary(message, pending, loadedAt),
   );
   const messages = newestFirst ? oldestFirst.toReversed() : oldestFirst;
   const newest = oldestFirst.at(-1) ?? focus;
+  const shownSubject = headerDisplayText(focus.subject);
   const linkedMessage = useAtomValue(linkedMessageAtom);
   const accountName = everyAccount.length > 1 ? (names.get(focus.accountId) ?? null) : null;
 
@@ -267,7 +279,7 @@ export function Conversation({
   return (
     <div ref={anchor} className="flex flex-col" data-conversation={row.conversationId}>
       <h2 className="select-text text-balance text-subject text-fg" data-reader-subject="">
-        {focus.subject === "" ? "(No subject)" : focus.subject}
+        {shownSubject === "" ? "(No subject)" : shownSubject}
       </h2>
       {messages.map((message, index) => {
         const next = messages[index + 1];

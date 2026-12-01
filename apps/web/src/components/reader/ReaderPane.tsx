@@ -277,17 +277,20 @@ const ConversationLayer = memo(function ConversationLayer({
   row,
   role,
   isNeighbour,
+  listKey,
   onSettledChange,
 }: {
   readonly row: ConversationSummary;
+  /** The list it was opened from, or is next to in, whose copies it shows. */
+  readonly listKey: ListKey;
   readonly role: LayerRole;
   /** Prepared only because it is next to the one opened, so laid out only if it is small. */
   readonly isNeighbour: boolean;
   readonly onSettledChange: (conversationId: ConversationId, settled: boolean) => void;
 }) {
-  const isLight = useAtomValue(lightEnoughToPrepareAtom(isNeighbour ? row : null));
+  const isLight = useAtomValue(lightEnoughToPrepareAtom(isNeighbour ? row : null, listKey));
   const canLayOut = !isNeighbour || isLight;
-  const ready = useAtomValue(conversationReadyAtom(row)) && canLayOut;
+  const ready = useAtomValue(conversationReadyAtom(row, listKey)) && canLayOut;
   const settling = useRef(0);
   const reported = useRef(false);
   const programmaticScrollAt = useRef(0);
@@ -356,6 +359,7 @@ const ConversationLayer = memo(function ConversationLayer({
         <FrameSettlementContext value={settlement}>
           <Conversation
             row={row}
+            listKey={listKey}
             onProgrammaticScroll={() => {
               programmaticScrollAt.current = performance.now();
             }}
@@ -396,15 +400,17 @@ function neighboursOf(
  * it is prepared, the one still on screen takes no clicks, and after a moment it dims, so the pane
  * never seems to show the conversation the keyboard and the commands now act on. Once the shown
  * one has settled or passed the limit and has been painted, its neighbours in the list are
- * prepared the same way, so moving to one shows it at once. The pane is empty only when the list it belongs to is ready and
- * has nothing in it.
+ * prepared the same way, so moving to one shows it at once. The pane is empty only when the list
+ * it belongs to is ready and has nothing in it.
  */
 export function ReaderPane() {
-  const requested = useAtomValue(openConversationAtom)?.row ?? null;
+  const open = useAtomValue(openConversationAtom);
+  const requested = open?.row ?? null;
   const listKey = useAtomValue(currentListKeyAtom);
+  const openedFrom = open?.listKey ?? listKey;
   const list = useAtomValue(visibleListFamily(listKey));
   const rows = useAtomValue(resolvedSelectionAtom).rows;
-  const ready = useAtomValue(conversationReadyAtom(requested));
+  const ready = useAtomValue(conversationReadyAtom(requested, openedFrom));
   const [shown, setShown] = useState<ConversationSummary | null>(null);
   const [settledIds, setSettledIds] = useState<ReadonlySet<ConversationId>>(new Set());
   const [overdueId, setOverdueId] = useState<ConversationId | null>(null);
@@ -470,7 +476,7 @@ export function ReaderPane() {
   return (
     <section
       aria-label="Message"
-      className="relative flex h-full min-w-0 flex-1 flex-col"
+      className="reader-ground relative flex h-full min-w-0 flex-1 flex-col"
       data-reader={empty ? "empty" : "open"}
     >
       <Actions row={showing} settling={handingOff} />
@@ -489,6 +495,7 @@ export function ReaderPane() {
               row={row}
               role={roleOf(id)}
               isNeighbour={id !== requestedId && id !== showing?.conversationId}
+              listKey={id === requestedId || id === showing?.conversationId ? openedFrom : listKey}
               onSettledChange={markSettled}
             />
           );

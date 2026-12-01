@@ -7,6 +7,10 @@
       "types": "./src/connectionUrl.ts",
       "import": "./src/connectionUrl.ts"
     },
+    "./encodedWords": {
+      "types": "./src/encodedWords.ts",
+      "import": "./src/encodedWords.ts"
+    },
     "./identityGuard": {
       "types": "./src/identityGuard.ts",
       "import": "./src/identityGuard.ts"
@@ -14,6 +18,10 @@
     "./messageLook": {
       "types": "./src/messageLook.ts",
       "import": "./src/messageLook.ts"
+    },
+    "./pictureHeader": {
+      "types": "./src/pictureHeader.ts",
+      "import": "./src/pictureHeader.ts"
     },
     "./preSendChecks": {
       "types": "./src/preSendChecks.ts",
