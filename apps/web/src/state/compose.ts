@@ -492,6 +492,11 @@ export function startReply(
     readonly selection?: string | null;
     /** The place or mailbox the row was seen in, when the screen may have moved on since. */
     readonly scopeKey?: ScopeKey;
+    /**
+     * The conversation's inbox messages as the page showed them when the reply was asked for, or
+     * null when the page had none loaded; sending then settles nothing.
+     */
+    readonly inboxAtReply?: ReadonlyArray<MessageKey> | null;
   } = {},
 ) {
   const { summary } = detail;
@@ -542,10 +547,12 @@ export function startReply(
       references,
     },
     quoted: quoteFor(kind, detail, options.selection ?? null),
+    ...(kind === "forward" || options.inboxAtReply === undefined || options.inboxAtReply === null
+      ? {}
+      : { inboxAtReply: options.inboxAtReply }),
   };
   openDraft(draft);
   if (kind === "forward") void attachOriginalFiles(draft.id, detail);
-  else void rememberInboxAtReply(draft.id, summary.conversationId);
 }
 
 function readConversationInbox(
@@ -556,12 +563,6 @@ function readConversationInbox(
       client[MAIL_METHODS.messagesConversation]({ conversationId }),
     ),
   ).then((exit) => (Exit.isFailure(exit) ? null : inInboxOnly(exit.value.messages)));
-}
-
-async function rememberInboxAtReply(draftId: string, conversationId: ConversationId) {
-  const inInbox = await readConversationInbox(conversationId);
-  if (inInbox === null || readDraft(draftId) === undefined) return;
-  updateDraft(draftId, { inboxAtReply: inInbox.map((message) => message.key) });
 }
 
 async function attachOriginalFiles(draftId: string, detail: MessageDetail) {
@@ -936,7 +937,8 @@ async function settleAfterSend(draftId: string) {
   const draft = readDraft(draftId);
   if (draft === undefined || draft.settleOnSend !== true || draft.conversationRow === null) return;
   updateDraft(draftId, { settleOnSend: false });
-  const seen = new Set(draft.inboxAtReply ?? []);
+  if (draft.inboxAtReply === undefined) return;
+  const seen = new Set(draft.inboxAtReply);
   const inInbox = await readConversationInbox(draft.conversationRow.conversationId);
   if (inInbox === null || inInbox.length === 0) return;
   if (inInbox.some((message) => !seen.has(message.key))) return;

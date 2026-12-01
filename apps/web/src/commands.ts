@@ -1,6 +1,7 @@
 import type {
   ConversationSummary,
   MessageDetail,
+  MessageKey,
   MessageRef,
   ReplyKind,
 } from "@mailbridge/contracts";
@@ -45,7 +46,7 @@ import {
   toggleSwitchedLook,
   togglePlainReading,
 } from "./state/messageView";
-import { sweepOpenSender } from "./state/sweep";
+import { inInboxOnly, sweepOpenSender } from "./state/sweep";
 import { askToUnsubscribe, openMessageOffersUnsubscribe } from "./state/unsubscribe";
 import { askToDelete } from "./state/blocking";
 import { type ListKey, PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
@@ -146,6 +147,18 @@ async function newestDetailOf(row: ConversationSummary): Promise<MessageDetail |
   return messageDetail(newestMessage(row.latest, fromServer));
 }
 
+/**
+ * The conversation's inbox messages as the page has them loaded now, or null when it has not
+ * loaded the conversation: what a reply begun now may settle.
+ */
+function loadedInboxKeys(row: ConversationSummary): ReadonlyArray<MessageKey> | null {
+  const conversation = appAtomRegistry.get(
+    conversationFamily(conversationViewKey(row.conversationId, listKeyFor(row))),
+  );
+  if (conversation._tag !== "Success") return null;
+  return inInboxOnly(conversation.value.messages).map((message) => message.key);
+}
+
 /** What the keyboard's commands act on now, as one key: the picked rows, or the open one. */
 function commandTargetKey(): string {
   return targetRows()
@@ -228,6 +241,7 @@ export function replyToFocused(kind: ReplyKind, how: "thoughtful" | "asAsked" = 
     startReply(replyKind, detail, row, {
       selection: quote === null ? null : quote.text,
       scopeKey,
+      inboxAtReply: loadedInboxKeys(row),
     });
   });
 }
