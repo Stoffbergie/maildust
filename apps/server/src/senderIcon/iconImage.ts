@@ -72,7 +72,6 @@ const SCRIPT_CAPABLE_ELEMENTS = new Set([
   "listener",
 ]);
 const PICTURE_ELEMENTS = new Set(["image", "feimage"]);
-const REFERENCE_ATTRIBUTES = new Set(["href", "xlink:href"]);
 const CSS_SPACE = new Set([" ", "\t", "\n", "\r", "\f", "'", '"']);
 
 function localName(name: string): string {
@@ -120,16 +119,14 @@ function rootProportions(attributes: ReadonlyMap<string, string>): PixelSize | n
 }
 
 /**
- * Whether text can bring a picture in: an embedded data address, or a `url()` to anything but a
- * fragment of this file. In a style sheet an import, an image set or an escape, which could spell
- * either, counts too.
+ * Whether text reaches outside the SVG: a `url()` to anything but a fragment of this file, an
+ * embedded data address, or a backslash, which only a CSS escape spelling one of those would
+ * need. In a style sheet an import or an image set counts too.
  */
-function bringsPicture(text: string, isStyleSheet: boolean): boolean {
+function reachesOutside(text: string, isStyleSheet: boolean): boolean {
   const lowered = text.toLowerCase();
-  if (lowered.includes("data:")) return true;
-  const isRisky =
-    lowered.includes("@import") || lowered.includes("image-set") || lowered.includes("\\");
-  if (isStyleSheet && isRisky) return true;
+  if (lowered.includes("\\") || lowered.includes("data:")) return true;
+  if (isStyleSheet && (lowered.includes("@import") || lowered.includes("image-set"))) return true;
   let found = lowered.indexOf("url(");
   while (found !== -1) {
     let position = found + 4;
@@ -143,15 +140,17 @@ function bringsPicture(text: string, isStyleSheet: boolean): boolean {
 type AttributeVerdict = "keep" | "drop" | "refuse";
 
 /**
- * Event handlers, script addresses and references outside the file are dropped. Anything that
- * brings in a picture refuses the whole SVG: its pictures would skip the size limits, and the
- * logo without them would be incomplete.
+ * Event handlers and script addresses are dropped. A reference outside the file refuses the whole
+ * SVG, judged without regard to namespace prefixes: an `href` that is not a fragment of this file,
+ * or a value that reaches outside. The app draws an SVG only as an image, where nothing outside
+ * loads, so such an SVG would be drawn incomplete; refusing it lets the site's next source win.
  */
 function attributeVerdict(name: string, value: string): AttributeVerdict {
-  const lowered = name.toLowerCase();
-  if (lowered.startsWith("on") || /javascript:/i.test(value)) return "drop";
-  if (bringsPicture(value, lowered === "style")) return "refuse";
-  if (REFERENCE_ATTRIBUTES.has(lowered) && !value.trim().startsWith("#")) return "drop";
+  const local = localName(name);
+  if (local.startsWith("on")) return "drop";
+  if (local === "href") return value.trim().startsWith("#") ? "keep" : "refuse";
+  if (reachesOutside(value, local === "style")) return "refuse";
+  if (/javascript:/i.test(value)) return "drop";
   return "keep";
 }
 
@@ -217,10 +216,11 @@ export interface PreparedSvg {
  * sized. The document's first element must be an `svg` root whose shape can be read, checked
  * before anything is left out; it is given a large size in that shape so the app draws it from as
  * many pixels as the display needs. Script-capable elements, event handlers, script addresses,
- * references outside the file, comments, declarations and processing instructions are left out.
- * An SVG that brings in any picture, embedded or not, is refused, so the site's next source is
- * used. The route also serves it with a policy that forbids script, so this is the second of two
- * locks. The work grows with the file's length and nothing else.
+ * comments, declarations and processing instructions are left out. An SVG that could not be drawn
+ * whole as an image is refused, so the site's next source is used: one that brings in a picture or
+ * refers to anything outside itself, or that would be served larger than the byte limit. The
+ * route also serves it with a policy that forbids script, so this is the second of two locks. The
+ * work grows with the file's length and nothing else.
  */
 export function prepareSvg(svg: Uint8Array): PreparedSvg | null {
   if (svg.byteLength > MAX_PICTURE_BYTES) return null;
@@ -284,7 +284,7 @@ export function prepareSvg(svg: Uint8Array): PreparedSvg | null {
       text(value) {
         if (refused || rootClosed || !rootSeen || droppedDepth > 0) return;
         const isStyleSheet = localName(openElements.at(-1) ?? "") === "style";
-        if (isStyleSheet && bringsPicture(value, true)) {
+        if (isStyleSheet && reachesOutside(value, true)) {
           refused = true;
           return;
         }
@@ -295,7 +295,9 @@ export function prepareSvg(svg: Uint8Array): PreparedSvg | null {
   );
   if (refused || proportions === null) return null;
   while (openElements.length > 0) closeInnermost();
-  return { bytes: new TextEncoder().encode(output.join("")), proportions };
+  const bytes = new TextEncoder().encode(output.join(""));
+  if (bytes.byteLength > MAX_PICTURE_BYTES) return null;
+  return { bytes, proportions };
 }
 
 /**
