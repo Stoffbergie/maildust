@@ -11,6 +11,7 @@ import type { AppleAccount } from "./appleAccounts.ts";
 import type { SentIdentity } from "./sentIdentities.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import { numberColumn, textColumn } from "./messageRows.ts";
+import { storedNameRepairs } from "./storedNames.ts";
 
 export interface MailboxRow {
   readonly rowId: number;
@@ -40,6 +41,8 @@ export interface MailboxCatalog {
   readonly byRowId: ReadonlyMap<number, CatalogMailbox>;
   /** Accounts in the order their first mailbox appears. */
   readonly accounts: ReadonlyArray<{ readonly id: AccountId; readonly scheme: string }>;
+  /** Display names Mail stored half decoded, as their messages give them, by `repairKey`. */
+  readonly nameRepairs: ReadonlyMap<string, string>;
 }
 
 const GMAIL_ROOTS = new Set(["[gmail]", "[google mail]"]);
@@ -112,6 +115,25 @@ function roleFor(path: ReadonlyArray<string>, isGmail: boolean): MailboxRole {
   return ROLE_BY_TOP_LEVEL_NAME[first] ?? "other";
 }
 
+/**
+ * One trash for each account: the first trash-named mailbox in Mail's order, which is where
+ * Delete moves mail. Any other mailbox with a trash name is an ordinary folder.
+ */
+function oneTrashEach(mailboxes: ReadonlyArray<CatalogMailbox>): ReadonlyArray<CatalogMailbox> {
+  const trashByAccount = new Map<string, CatalogMailbox>();
+  for (const mailbox of mailboxes) {
+    if (mailbox.role === "trash" && !trashByAccount.has(mailbox.accountId)) {
+      trashByAccount.set(mailbox.accountId, mailbox);
+    }
+  }
+  return mailboxes.map((mailbox) => {
+    if (mailbox.role !== "trash" || trashByAccount.get(mailbox.accountId) === mailbox) {
+      return mailbox;
+    }
+    return { ...mailbox, role: "other" };
+  });
+}
+
 const IMPORT_FOLDER = /^import(-\d+)?$/i;
 
 export function isImportedMailbox(mailbox: CatalogMailbox, mailboxName: string): boolean {
@@ -161,10 +183,12 @@ export function buildCatalog(rows: ReadonlyArray<MailboxRow>): MailboxCatalog {
       unreadCount: Math.max(0, row.unreadCount),
     });
   }
+  const withOneTrash = oneTrashEach(mailboxes);
   return {
-    mailboxes,
-    byRowId: new Map(mailboxes.map((mailbox) => [mailbox.rowId, mailbox])),
+    mailboxes: withOneTrash,
+    byRowId: new Map(withOneTrash.map((mailbox) => [mailbox.rowId, mailbox])),
     accounts,
+    nameRepairs: new Map(),
   };
 }
 
@@ -267,7 +291,8 @@ export function readCatalog(store: OpenMailStore): MailboxCatalog {
       deletedCount: numberColumn(row, "deletedCount"),
       sourceRowId: row.sourceRowId === null ? null : numberColumn(row, "sourceRowId"),
     }));
-  const catalog = buildCatalog(rows);
+  const mailboxes = buildCatalog(rows);
+  const catalog = { ...mailboxes, nameRepairs: storedNameRepairs(store) };
   catalogs.set(store, { version, catalog });
   return catalog;
 }

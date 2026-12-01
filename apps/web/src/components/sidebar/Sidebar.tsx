@@ -30,12 +30,7 @@ function PlaceRow({ entry, active }: { readonly entry: PlaceEntry; readonly acti
     >
       <span className="min-w-0 flex-1 truncate">{entry.label}</span>
       {entry.count > 0 ? (
-        <span
-          className={cn(
-            "tabular font-normal",
-            entry.countIsUnread ? "text-amber-text" : "text-muted",
-          )}
-        >
+        <span className={cn("tabular font-normal", entry.countIsUnread ? "text-fg" : "text-muted")}>
           {formatCount(entry.count)}
         </span>
       ) : null}

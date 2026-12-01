@@ -17,6 +17,7 @@
     "@mailbridge/shared": "workspace:*",
     "bplist-parser": "catalog:",
     "effect": "catalog:",
+    "htmlparser2": "catalog:",
     "mailparser": "catalog:",
     "nodemailer": "catalog:",
     "parse5": "catalog:",

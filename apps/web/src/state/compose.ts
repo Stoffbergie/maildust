@@ -30,6 +30,7 @@ import {
   formatAddressList,
   isValidAddress,
   sameAddress,
+  shortName,
 } from "../lib/addresses";
 import { escapeHtml, htmlToText, quoteText, textToHtml } from "../lib/html";
 import { parseMailtoLink } from "../lib/links";
@@ -416,12 +417,6 @@ function originalBody(detail: MessageDetail): { readonly html: string; readonly 
   return { html, text };
 }
 
-function firstName(address: Address): string {
-  const name = displayName(address);
-  if (name.includes("@")) return name.slice(0, name.indexOf("@"));
-  return name.split(" ")[0] ?? name;
-}
-
 function quoteFor(
   kind: ReplyKind,
   detail: MessageDetail,
@@ -441,7 +436,7 @@ function quoteFor(
       ...(detail.cc.length > 0 ? [`Cc: ${formatAddressList(detail.cc)}`] : []),
     ];
     return {
-      author: firstName(summary.from),
+      author: shortName(summary.from),
       header: "Forwarded message",
       html: `<div>${lines.map(escapeHtml).join("<br>")}</div><br>${body.html}`,
       text: `${lines.join("\n")}\n\n${body.text}`,
@@ -449,10 +444,10 @@ function quoteFor(
   }
   const header = `On ${sentAt}, ${formatAddress(summary.from)} wrote:`;
   return {
-    author: firstName(summary.from),
+    author: shortName(summary.from),
     partial,
     header,
-    html: `<div>${escapeHtml(header)}</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">${body.html}</blockquote>`,
+    html: `<div class="moz-cite-prefix">${escapeHtml(header)}</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">${body.html}</blockquote>`,
     text: `${header}\n${quoteText(body.text)}`,
   };
 }
@@ -628,7 +623,7 @@ function buildDraft(draft: ComposeDraft): Draft | null {
   const quotedHtml = draft.quoted === null ? "" : `<br>${draft.quoted.html}`;
   const quotedText = draft.quoted === null ? "" : `\n\n${draft.quoted.text}`;
   const signature = signatureFor(draft.accountId);
-  const signatureHtml = signature === null ? "" : `<br><div>${signature.html}</div>`;
+  const signatureHtml = signature === null ? "" : `<div>${signature.html}</div>`;
   const signatureText = signature === null ? "" : `\n\n${signature.text}`;
   return {
     accountId: draft.accountId,

@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { conversationFamily, detailAtomFor, newestMessage } from "./reader";
+import { conversationFamily, conversationViewKey, detailAtomFor, newestMessage } from "./reader";
 import { resolvedSelectionAtom } from "./selection";
 
 /** Rows above the keyboard's row that are warmed: the rest of the screen above it. */
@@ -76,7 +76,8 @@ function touch(key: string) {
  * style sheets and fonts, and holds them until the warm data is over its limit.
  */
 async function warmOne(row: ConversationSummary, startedIn: number) {
-  const conversationAtom = conversationFamily(row.conversationId);
+  const listKey = appAtomRegistry.get(resolvedSelectionAtom).listKey;
+  const conversationAtom = conversationFamily(conversationViewKey(row.conversationId, listKey));
   const releaseConversation = appAtomRegistry.mount(conversationAtom);
   const conversation = await Effect.runPromiseExit(
     AtomRegistry.getResult(appAtomRegistry, conversationAtom),
@@ -85,7 +86,7 @@ async function warmOne(row: ConversationSummary, startedIn: number) {
     releaseConversation();
     return;
   }
-  const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
+  const fromServer = conversation._tag === "Success" ? conversation.value.messages : null;
   const detailAtom = detailAtomFor(newestMessage(row.latest, fromServer));
   const releaseDetail = appAtomRegistry.mount(detailAtom);
   const detail = await Effect.runPromiseExit(AtomRegistry.getResult(appAtomRegistry, detailAtom));
@@ -96,7 +97,9 @@ async function warmOne(row: ConversationSummary, startedIn: number) {
   }
   const body = detail._tag === "Success" ? detail.value.body : null;
   const size =
-    (body?.html?.length ?? 0) + (body?.text?.length ?? 0) + fromServer.length * SUMMARY_CHARACTERS;
+    (body?.html?.length ?? 0) +
+    (body?.text?.length ?? 0) +
+    (fromServer?.length ?? 0) * SUMMARY_CHARACTERS;
   hold(
     warmKey(row),
     () => {

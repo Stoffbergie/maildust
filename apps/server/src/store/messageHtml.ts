@@ -122,6 +122,27 @@ const REMOTE_SOURCE = /^https?:\/\//i;
 const CSS_ESCAPES = /\\[0-9a-f]{1,6}\s?|\\./gi;
 /** Tags whose text is never part of what a message shows, dropped with their contents. */
 const HIDDEN_TEXT_TAGS = ["script", "style", "textarea", "option", "xmp", "title"];
+/** A line of plain text in a div just before a quote, where Mailbridge writes its attribution. */
+const LINE_BEFORE_QUOTE = /<div>([^<>]*)<\/div>(?=<blockquote type="cite")/g;
+/**
+ * The attribution Mailbridge wrote before it marked the line itself: "On Tue, Dec 1, 2026, 4:35 PM,
+ * Name <address> wrote:", with the date as the composer formats it, weekday, month, day, year and
+ * time, and the address in angle brackets.
+ */
+const MAILBRIDGE_ATTRIBUTION =
+  /^On [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4},? (?:at )?\d{1,2}:\d{2}(?:[ \u00a0\u202f]?[AP]M)?, [^<>]+ <[^\s<>@]+@[^\s<>]+> wrote:$/;
+const MAX_ATTRIBUTION_LENGTH = 300;
+/** The class mail clients give that line, so it folds away with the quote. */
+const ATTRIBUTION_CLASS = "moz-cite-prefix";
+
+/**
+ * Whether a line is exactly the attribution Mailbridge wrote, as replies sent before carry it.
+ * The line's text is compared, not its markup, so a name the composer escaped still matches.
+ */
+function isMailbridgeAttribution(markup: string): boolean {
+  if (markup.length > MAX_ATTRIBUTION_LENGTH) return false;
+  return MAILBRIDGE_ATTRIBUTION.test(decodeEntities(markup));
+}
 
 function contentIdOf(url: string): string | null {
   const match = /^cid:(.+)$/i.exec(url.trim());
@@ -200,6 +221,7 @@ function pageBlock(attributes: sanitizeHtml.Attributes): sanitizeHtml.Attributes
 export const ALLOWED_ATTRIBUTES: Record<string, Array<string>> = {
   "*": SHARED_ATTRIBUTES,
   a: ["href", "name", "target", "rel"],
+  blockquote: ["type"],
   img: ["src", "alt"],
   link: ["rel", "href", "type", "media"],
   font: ["face", "size"],
@@ -214,12 +236,17 @@ export const ALLOWED_ATTRIBUTES: Record<string, Array<string>> = {
  * Sanitises a message's HTML for display: no scripts and no event handlers. Remote images, fonts
  * and stylesheets stay, so a message looks the way its sender made it. Images referenced by
  * content id are inlined from the message itself. The document's title is not shown, and its
- * body becomes a block that keeps the page's own colours.
+ * body becomes a block that keeps the page's own colours. A quote keeps its `type="cite"`, and the
+ * attribution an older Mailbridge reply wrote before one is marked the way mail clients mark it,
+ * so both fold away.
  */
 export function sanitizeMessageHtml(html: string, options: SanitizeOptions): string | null {
-  const repaired = repairedHtml(html);
-  if (repaired === null) return null;
   const { inlineImages } = options;
+  const withAttributionMarked = html.replace(LINE_BEFORE_QUOTE, (line, text: string) =>
+    isMailbridgeAttribution(text) ? `<div class="${ATTRIBUTION_CLASS}">${text}</div>` : line,
+  );
+  const repaired = repairedHtml(withAttributionMarked);
+  if (repaired === null) return null;
   const cleanStyle = (attributes: sanitizeHtml.Attributes) => {
     const { style, background, ...rest } = attributes;
     const cleaned: sanitizeHtml.Attributes = { ...rest };

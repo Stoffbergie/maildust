@@ -65,6 +65,8 @@ export type SearchMessagesInput = typeof SearchMessagesInput.Type;
 
 export const ConversationInput = Schema.Struct({
   conversationId: ConversationId,
+  /** The list it is opened from. Only a trash list shows the conversation's trashed messages. */
+  scope: Schema.optionalKey(ListScope),
 });
 export type ConversationInput = typeof ConversationInput.Type;
 

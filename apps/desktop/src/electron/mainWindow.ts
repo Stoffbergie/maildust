@@ -130,7 +130,7 @@ function createMainWindow(windowOptions: MainWindowOptions, show: boolean): Elec
     minHeight: MINIMUM_SIZE.height,
     show: false,
     title: "Mailbridge",
-    backgroundColor: dark ? "#1b1b1d" : "#ffffff",
+    backgroundColor: dark ? "#0a0a0a" : "#fcfcfc",
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: WINDOW_BUTTONS_LEFT, y: TOP_LINE_CENTER - WINDOW_BUTTON_SIZE / 2 },
     webPreferences: {

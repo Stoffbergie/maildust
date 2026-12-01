@@ -18,7 +18,16 @@ import { mailRuntime, runMail } from "../rpc/runtime";
 import { rememberAddresses } from "./contacts";
 import { bodyFingerprint, prepareResources } from "./messageResources";
 import { sizePictures } from "./pictureSizes";
-import { type MessageRefKey, messageRefFromKey, messageRefKey, refOf } from "./scopes";
+import {
+  type ListKey,
+  type MessageRefKey,
+  type ScopeKey,
+  listSourceFromKey,
+  messageRefFromKey,
+  messageRefKey,
+  refOf,
+  scopeFromKey,
+} from "./scopes";
 
 /**
  * How long a message or conversation nothing holds stays loaded. The reader holds what it shows
@@ -30,7 +39,7 @@ const WARM_TTL = "20 seconds";
 type DetailKey = MessageRefKey;
 
 const liveDetails = new Set<DetailKey>();
-const liveConversations = new Set<ConversationId>();
+const liveConversations = new Set<ConversationViewKey>();
 
 /**
  * The body each loaded message has been prepared for: its pictures sized and its style sheets
@@ -103,13 +112,30 @@ export const messageDetailFamily = Atom.family((key: DetailKey) =>
     .pipe(Atom.setIdleTTL(WARM_TTL)),
 );
 
-export const conversationFamily = Atom.family((conversationId: ConversationId) =>
+/** A conversation as one list sees it: by its id and the scope of that list. */
+export type ConversationViewKey = string;
+
+export function conversationViewKey(
+  conversationId: ConversationId,
+  listKey: ListKey,
+): ConversationViewKey {
+  return JSON.stringify([conversationId, listSourceFromKey(listKey).scopeKey]);
+}
+
+function parseViewKey(key: ConversationViewKey) {
+  const [conversationId, scopeKey] = JSON.parse(key) as [ConversationId, ScopeKey | null];
+  return { conversationId, scopeKey };
+}
+
+export const conversationFamily = Atom.family((viewKey: ConversationViewKey) =>
   mailRuntime
     .atom((get) => {
-      liveConversations.add(conversationId);
-      get.addFinalizer(() => liveConversations.delete(conversationId));
+      liveConversations.add(viewKey);
+      get.addFinalizer(() => liveConversations.delete(viewKey));
+      const { conversationId, scopeKey } = parseViewKey(viewKey);
+      const scopeInput = scopeKey === null ? {} : { scope: scopeFromKey(scopeKey) };
       return MailClient.MailClient.use((client) =>
-        client[MAIL_METHODS.messagesConversation]({ conversationId }),
+        client[MAIL_METHODS.messagesConversation]({ conversationId, ...scopeInput }),
       );
     })
     .pipe(Atom.setIdleTTL(WARM_TTL)),
@@ -126,15 +152,17 @@ function olderFirst(left: MessageSummary, right: MessageSummary): number {
 
 /**
  * A conversation's messages, oldest first, with the row's own copy of the message it shows for
- * the conversation in place of the server's.
+ * the conversation in place of the server's. Until the conversation has loaded, the row's message
+ * stands in for it; after that only what the store returns is shown.
  */
 export function conversationMessages(
   focus: MessageSummary,
-  fromServer: ReadonlyArray<MessageSummary>,
+  fromServer: ReadonlyArray<MessageSummary> | null,
 ): ReadonlyArray<MessageSummary> {
-  const hasFocus = fromServer.some((message) => sameMessage(message, focus));
-  const withFocus = fromServer.map((message) => (sameMessage(message, focus) ? focus : message));
-  return (hasFocus ? withFocus : [...fromServer, focus]).toSorted(olderFirst);
+  if (fromServer === null) return [focus];
+  return fromServer
+    .map((message) => (sameMessage(message, focus) ? focus : message))
+    .toSorted(olderFirst);
 }
 
 /**
@@ -143,7 +171,7 @@ export function conversationMessages(
  */
 export function newestMessage(
   focus: MessageSummary,
-  fromServer: ReadonlyArray<MessageSummary>,
+  fromServer: ReadonlyArray<MessageSummary> | null,
 ): MessageSummary {
   return conversationMessages(focus, fromServer).at(-1) ?? focus;
 }
@@ -161,9 +189,9 @@ const MAX_PREPARED_MESSAGES = 20;
 const MAX_PREPARED_BODY_CHARACTERS = 250_000;
 
 /** Starts loading a conversation and its newest message, for a row the keyboard is near. */
-export function prefetchConversation(row: ConversationSummary) {
+export function prefetchConversation(row: ConversationSummary, listKey: ListKey) {
   appAtomRegistry.get(detailAtomFor(row.latest));
-  appAtomRegistry.get(conversationFamily(row.conversationId));
+  appAtomRegistry.get(conversationFamily(conversationViewKey(row.conversationId, listKey)));
 }
 
 function detailIsAffected(key: DetailKey, change: Extract<MailChange, { _tag: "changed" }>) {
@@ -182,14 +210,16 @@ export function refreshReaderForChange(change: Extract<MailChange, { _tag: "chan
       appAtomRegistry.refresh(messageDetailFamily(key));
     }
   }
-  for (const conversationId of Array.from(liveConversations)) {
-    appAtomRegistry.refresh(conversationFamily(conversationId));
+  for (const viewKey of Array.from(liveConversations)) {
+    appAtomRegistry.refresh(conversationFamily(viewKey));
   }
 }
 
 export function refreshConversation(conversationId: ConversationId) {
-  if (liveConversations.has(conversationId)) {
-    appAtomRegistry.refresh(conversationFamily(conversationId));
+  for (const viewKey of Array.from(liveConversations)) {
+    if (parseViewKey(viewKey).conversationId === conversationId) {
+      appAtomRegistry.refresh(conversationFamily(viewKey));
+    }
   }
 }
 
@@ -221,14 +251,14 @@ export function bodySizedAtomFor(message: Pick<MessageSummary, "id" | "key" | "m
 const alwaysReadyAtom = Atom.make(true);
 
 const readinessFamily = Atom.family((key: string) => {
-  const { conversationId, latest } = JSON.parse(key) as {
-    readonly conversationId: ConversationId;
+  const { viewKey, latest } = JSON.parse(key) as {
+    readonly viewKey: ConversationViewKey;
     readonly latest: MessageSummary;
   };
   return Atom.make((get) => {
-    const conversation = get(conversationFamily(conversationId));
+    const conversation = get(conversationFamily(viewKey));
     if (conversation._tag === "Initial") return false;
-    const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
+    const fromServer = conversation._tag === "Success" ? conversation.value.messages : null;
     const newest = messageRefKey(refOf(newestMessage(latest, fromServer)));
     if (get(messageDetailFamily(newest))._tag === "Initial") return false;
     return get(bodySizedFamily(newest));
@@ -240,14 +270,14 @@ const readinessFamily = Atom.family((key: string) => {
  * message's pictures sized, so it can be drawn whole and stay where it is drawn.
  */
 const lightnessFamily = Atom.family((key: string) => {
-  const { conversationId, latest } = JSON.parse(key) as {
-    readonly conversationId: ConversationId;
+  const { viewKey, latest } = JSON.parse(key) as {
+    readonly viewKey: ConversationViewKey;
     readonly latest: MessageSummary;
   };
   return Atom.make((get) => {
-    const conversation = get(conversationFamily(conversationId));
+    const conversation = get(conversationFamily(viewKey));
     if (conversation._tag === "Initial") return false;
-    const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
+    const fromServer = conversation._tag === "Success" ? conversation.value.messages : null;
     const messages = conversationMessages(latest, fromServer);
     if (messages.length > MAX_PREPARED_MESSAGES) return false;
     const newest = messages.at(-1) ?? latest;
@@ -268,16 +298,22 @@ const lightnessFamily = Atom.family((key: string) => {
  * It counts what the conversation will show: every message in it, and the bodies of those that
  * open. It follows the conversation's data as it arrives, and counts as not small until it has.
  */
-export function lightEnoughToPrepareAtom(row: ConversationSummary | null) {
+export function lightEnoughToPrepareAtom(row: ConversationSummary | null, listKey: ListKey) {
   if (row === null) return alwaysReadyAtom;
   return lightnessFamily(
-    JSON.stringify({ conversationId: row.conversationId, latest: row.latest }),
+    JSON.stringify({
+      viewKey: conversationViewKey(row.conversationId, listKey),
+      latest: row.latest,
+    }),
   );
 }
 
-export function conversationReadyAtom(row: ConversationSummary | null) {
+export function conversationReadyAtom(row: ConversationSummary | null, listKey: ListKey) {
   if (row === null) return alwaysReadyAtom;
   return readinessFamily(
-    JSON.stringify({ conversationId: row.conversationId, latest: row.latest }),
+    JSON.stringify({
+      viewKey: conversationViewKey(row.conversationId, listKey),
+      latest: row.latest,
+    }),
   );
 }
