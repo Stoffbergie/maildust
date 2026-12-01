@@ -183,6 +183,14 @@ let movesBack: Promise<void> = Promise.resolve();
 /** Puts back what an action moved, when undone. */
 export type MoveBack = () => Promise<void>;
 
+/** What an action Mail answered did: how many messages it confirmed, and how to put them back. */
+export interface Collected {
+  readonly applied: number;
+  readonly moveBack: MoveBack | null;
+}
+
+const NOTHING_COLLECTED: Collected = { applied: 0, moveBack: null };
+
 /** Runs a step that puts mail back after the steps already putting mail back. */
 export function queueMoveBack(moveBack: MoveBack) {
   movesBack = movesBack.then(moveBack).catch(() => undefined);
@@ -299,13 +307,13 @@ export async function actOnMessages(
     /** The place or mailbox the messages were seen in, when it is not the one on screen. */
     readonly scopeKey?: ScopeKey;
     /**
-     * Hands back the step that puts the moved mail back instead of offering Undo, for an action
-     * that is undone together with others.
+     * Hands back how many messages Mail confirmed and the step that puts them back instead of
+     * offering Undo, for an action that is undone together with others.
      */
     readonly collectUndo?: boolean;
   } = {},
-): Promise<MoveBack | null> {
-  if (allTargets.length === 0) return null;
+): Promise<Collected> {
+  if (allTargets.length === 0) return NOTHING_COLLECTED;
   const id = nextPendingId++;
   const firstTarget = allTargets[0];
   const destination = firstTarget === undefined ? null : resolveDestination(action, firstTarget);
@@ -330,7 +338,7 @@ export async function actOnMessages(
   }
   if (outcomes.length === 0) {
     replacePending(id, null);
-    return null;
+    return NOTHING_COLLECTED;
   }
   const targets = allTargets.slice(0, outcomes.length);
   const appliedIds = new Set<string>();
@@ -380,12 +388,15 @@ export async function actOnMessages(
       tone: "error",
     });
   }
-  if (options.quiet) return null;
-  if (options.collectUndo === true) return moveBackFor(targets, outcomes, scopeKey);
+  const collected: Collected = {
+    applied: appliedIds.size,
+    moveBack: options.collectUndo === true ? moveBackFor(targets, outcomes, scopeKey) : null,
+  };
+  if (options.quiet || options.collectUndo === true) return collected;
   const allApplied = failure === null && failedReasons.length === 0;
   const label = allApplied ? options.label : undefined;
   offerUndo(action, targets, outcomes, scopeKey, label);
-  return null;
+  return collected;
 }
 
 export function undoLastAction() {

@@ -40,12 +40,13 @@ import { formatLongDate, randomId } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
-import { clearUndo, controllerProblemAtom, setUndo } from "./actions";
+import { actOnMessages, clearUndo, controllerProblemAtom, setUndo } from "./actions";
 import { failureOf } from "./loadable";
 import { accounts } from "./mailData";
 import { fetchAttachment } from "./reader";
-import { type ScopeKey, currentScopeAtom, locationOf, refOf } from "./scopes";
-import { actOnRows } from "./selection";
+import { type ScopeKey, currentScopeAtom, locationOf, placeScopeKey, refOf } from "./scopes";
+import { stepPastRows } from "./selection";
+import { conversationsEmptiedBy, inInboxOnly } from "./sweep";
 import { signatureFor } from "./signatures";
 
 export interface ComposeAttachment {
@@ -710,15 +711,15 @@ function applySendStatus(draftId: string, status: SendStatus) {
       updateDraft(draftId, { status: { _tag: "sending", sendId: status.sendId, state } });
       return;
     case "accepted":
-      settleAfterSend(draftId);
+      void settleAfterSend(draftId);
       finishAccepted(draftId, status.sendId);
       return;
     case "delivered":
-      settleAfterSend(draftId);
+      void settleAfterSend(draftId);
       finishDelivered(draftId);
       return;
     case "unconfirmed":
-      settleAfterSend(draftId);
+      void settleAfterSend(draftId);
       finishUnconfirmed(draftId);
       return;
     case "failed":
@@ -903,16 +904,26 @@ export function settlesOnSend(draft: ComposeDraft): boolean {
 
 /**
  * Replying settles: once Mail has taken the reply, the conversation it answered is settled too,
- * as it was when the reply began. It happens once, however often the send reports in, and never
- * for a send that failed.
+ * as far as its messages are in an inbox then; a conversation with none settles nothing. It
+ * happens once, however often the send reports in, and never for a send that failed.
  */
-function settleAfterSend(draftId: string) {
+async function settleAfterSend(draftId: string) {
   const draft = readDraft(draftId);
   if (draft === undefined || draft.settleOnSend !== true || draft.conversationRow === null) return;
   updateDraft(draftId, { settleOnSend: false });
-  actOnRows({ _tag: "archive" }, [draft.conversationRow], {
-    openNextAs: "app",
-    ...(draft.conversationScope === undefined ? {} : { scopeKey: draft.conversationScope }),
+  const { conversationId } = draft.conversationRow;
+  const exit = await runMail(
+    MailClient.MailClient.use((client) =>
+      client[MAIL_METHODS.messagesConversation]({ conversationId }),
+    ),
+  );
+  if (Exit.isFailure(exit)) return;
+  const inInbox = inInboxOnly(exit.value.messages);
+  if (inInbox.length === 0) return;
+  stepPastRows(conversationsEmptiedBy(new Set(inInbox.map((message) => message.id))), "app");
+  void actOnMessages({ _tag: "archive" }, inInbox, {
+    label: "Settled",
+    scopeKey: placeScopeKey("inbox", null),
   });
 }
 

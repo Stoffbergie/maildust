@@ -54,6 +54,20 @@ export function asSummary(ref: MessageRef, template: MessageSummary): MessageSum
   };
 }
 
+/** The messages that are in an inbox now, as their own mailbox or as an Inbox label. */
+export function inInboxOnly(
+  messages: ReadonlyArray<MessageSummary>,
+): ReadonlyArray<MessageSummary> {
+  const all = appAtomRegistry.get(mailboxes.atom).value ?? [];
+  const inboxIds = new Set<string>(
+    all.filter((mailbox) => mailbox.role === "inbox").map((mailbox) => mailbox.id),
+  );
+  return messages.filter(
+    (message) =>
+      inboxIds.has(message.mailboxId) || message.labels.some((label) => inboxIds.has(label)),
+  );
+}
+
 /** The rows on screen a sweep empties: every message in them is one it takes. */
 export function conversationsEmptiedBy(ids: ReadonlySet<string>): ReadonlySet<ConversationId> {
   const { rows } = appAtomRegistry.get(resolvedSelectionAtom);

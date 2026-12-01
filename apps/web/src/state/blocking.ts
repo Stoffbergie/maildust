@@ -17,7 +17,13 @@ import { type MoveBack, actOnMessages, clearUndo, queueMoveBack, setUndo } from 
 import { loadCorrespondents } from "./correspondents";
 import { failureOf } from "./loadable";
 import { accounts } from "./mailData";
-import { type BlockableSender, type DeleteQuestion, ask, closeQuestion } from "./questions";
+import {
+  type BlockableSender,
+  type DeleteQuestion,
+  ask,
+  closeQuestion,
+  questionTarget,
+} from "./questions";
 import { conversationFamily, conversationViewKey } from "./reader";
 import { currentScopeAtom, memberSummary, refOf } from "./scopes";
 import { actOnRows, currentListKeyAtom, stepPastRows, targetRows } from "./selection";
@@ -124,9 +130,10 @@ async function blockableAmong(
 export async function askToDelete() {
   const rows = targetRows();
   if (rows.length === 0) return;
+  const target = questionTarget();
   const scopeKey = appAtomRegistry.get(currentScopeAtom);
   const blockable = await blockableAmong(rows);
-  ask({ _tag: "delete", rows, scopeKey, blockable });
+  ask({ _tag: "delete", rows, scopeKey, blockable }, target);
 }
 
 /** Moves the conversations to Trash, as a delete always has, with Undo. */
@@ -135,21 +142,31 @@ export function deleteOnly(question: DeleteQuestion) {
   actOnRows({ _tag: "trash" }, question.rows, { scopeKey: question.scopeKey });
 }
 
-function setBlocked(address: string, blocked: boolean) {
+function block(address: string) {
   return runMail(
-    MailClient.MailClient.use((client) =>
-      blocked
-        ? client[MAIL_METHODS.blockedAdd]({ address })
-        : client[MAIL_METHODS.blockedRemove]({ address }),
-    ),
+    MailClient.MailClient.use((client) => client[MAIL_METHODS.blockedAdd]({ address })),
   );
+}
+
+function removeBlock(address: string) {
+  return runMail(
+    MailClient.MailClient.use((client) => client[MAIL_METHODS.blockedRemove]({ address })),
+  );
+}
+
+function errorWords(error: unknown): string | undefined {
+  return error instanceof Error ? error.message : undefined;
 }
 
 /** Unblocks a sender chosen from the command palette. */
 export async function unblock(sender: BlockedSender) {
-  const exit = await setBlocked(sender.address, false);
+  const exit = await removeBlock(sender.address);
   if (Exit.isFailure(exit)) {
-    showToast({ title: `Couldn't unblock ${sender.address}`, tone: "error" });
+    showToast({
+      title: `Couldn't unblock ${sender.address}`,
+      description: errorWords(failureOf(exit)),
+      tone: "error",
+    });
     return;
   }
   appAtomRegistry.set(blockedSendersAtom, exit.value.senders);
@@ -157,8 +174,10 @@ export async function unblock(sender: BlockedSender) {
 }
 
 /**
- * Deletes the conversations, blocks their sender and settles the sender's other inbox mail, as
- * one step that Undo takes back: the mail returns and the sender is unblocked.
+ * Deletes the conversations, then blocks their sender and settles the sender's other inbox mail,
+ * as one step that Undo takes back: the mail returns, and the sender is unblocked when this step
+ * blocked them. Nothing is blocked when the delete did not happen, and the toast says only what
+ * Mail confirmed.
  */
 export async function deleteAndBlock(question: DeleteQuestion) {
   const sender = question.blockable;
@@ -167,17 +186,6 @@ export async function deleteAndBlock(question: DeleteQuestion) {
     return;
   }
   closeQuestion();
-  const blocked = await setBlocked(sender.address, true);
-  if (Exit.isFailure(blocked)) {
-    const error = failureOf(blocked);
-    deleteOnly(question);
-    showToast({
-      title: `Couldn't block ${sender.name}`,
-      description: error instanceof Error ? error.message : undefined,
-      tone: "error",
-    });
-    return;
-  }
   const trashed = question.rows.flatMap((row) =>
     row.members.map((member) => memberSummary(row, member)),
   );
@@ -188,18 +196,34 @@ export async function deleteAndBlock(question: DeleteQuestion) {
     senderMessage === null
       ? []
       : found.filter((ref) => !trashedIds.has(ref.id)).map((ref) => asSummary(ref, senderMessage));
-  const leaving = new Set(question.rows.map((row) => row.conversationId));
-  for (const conversationId of conversationsEmptiedBy(new Set(others.map((ref) => ref.id)))) {
-    leaving.add(conversationId);
+  stepPastRows(
+    new Set(question.rows.map((row) => row.conversationId)),
+    "user",
+    question.rows.at(-1)?.conversationId ?? null,
+  );
+  const deleted = await actOnMessages({ _tag: "trash" }, trashed, {
+    scopeKey: question.scopeKey,
+    collectUndo: true,
+  });
+  if (deleted.applied === 0) return;
+  const movesBack: Array<MoveBack> = [];
+  if (deleted.moveBack !== null) movesBack.push(deleted.moveBack);
+  const blocked = await block(sender.address);
+  if (Exit.isFailure(blocked)) {
+    offerUndoAll(`Deleted. Couldn't block ${sender.name}`, movesBack);
+    showToast({
+      title: `Couldn't block ${sender.name}`,
+      description: errorWords(failureOf(blocked)),
+      tone: "error",
+    });
+    return;
   }
-  stepPastRows(leaving, "user", question.rows.at(-1)?.conversationId ?? null);
-  const [trashBack, settleBack] = await Promise.all([
-    actOnMessages({ _tag: "trash" }, trashed, { scopeKey: question.scopeKey, collectUndo: true }),
-    actOnMessages({ _tag: "archive" }, others, { collectUndo: true }),
-  ]);
-  const movesBack = [trashBack, settleBack].filter((moveBack) => moveBack !== null);
+  const madeTheBlock = blocked.value.added;
+  stepPastRows(conversationsEmptiedBy(new Set(others.map((ref) => ref.id))), "app");
+  const settled = await actOnMessages({ _tag: "archive" }, others, { collectUndo: true });
+  if (settled.moveBack !== null) movesBack.push(settled.moveBack);
   offerUndoAll(`Deleted. ${sender.name} is blocked`, movesBack, () => {
-    void setBlocked(sender.address, false);
+    if (madeTheBlock) void removeBlock(sender.address);
   });
 }
 

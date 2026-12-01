@@ -16,7 +16,7 @@ import { runMail } from "../rpc/runtime";
 import { actOnMessages, clearUndo, queueMoveBack, setUndo } from "./actions";
 import { failureOf } from "./loadable";
 import { actOnOpenDetail, openDetailMight } from "./openMessage";
-import { type UnsubscribeQuestion, ask, closeQuestion } from "./questions";
+import { type UnsubscribeQuestion, ask, closeQuestion, questionTarget } from "./questions";
 import { currentScopeAtom, memberSummary, refOf } from "./scopes";
 import {
   acknowledgeOpenConversation,
@@ -24,7 +24,7 @@ import {
   stepPastRows,
   targetRows,
 } from "./selection";
-import { asSummary, conversationsEmptiedBy, findSenderMail } from "./sweep";
+import { asSummary, conversationsEmptiedBy, findSenderMail, inInboxOnly } from "./sweep";
 
 const TOAST_ID = "unsubscribe";
 
@@ -144,16 +144,20 @@ async function askAbout(detail: MessageDetail) {
   if (open === null || row === undefined || row.conversationId !== detail.summary.conversationId) {
     return;
   }
+  const target = questionTarget();
   const memberIds = new Set<string>(row.members.map((member) => member.id));
   const found = (await findSenderMail(refOf(detail.summary))) ?? [];
-  ask({
-    _tag: "unsubscribe",
-    detail,
-    row,
-    scopeKey: appAtomRegistry.get(currentScopeAtom),
-    senderName: detail.summary.fromDisplay ?? displayName(detail.summary.from),
-    others: found.filter((ref) => !memberIds.has(ref.id)),
-  });
+  ask(
+    {
+      _tag: "unsubscribe",
+      detail,
+      row,
+      scopeKey: appAtomRegistry.get(currentScopeAtom),
+      senderName: detail.summary.fromDisplay ?? displayName(detail.summary.from),
+      others: found.filter((ref) => !memberIds.has(ref.id)),
+    },
+    target,
+  );
 }
 
 /** Unsubscribes and leaves the mail where it is. The outcome is said in a few words. */
@@ -180,19 +184,17 @@ function unsubscribedWords(finished: Finished, senderName: string): string {
 }
 
 /**
- * Settles this conversation and the sender's other inbox mail at once, then unsubscribes. One
- * toast says both; Undo brings the mail back but cannot take the unsubscribe back.
+ * Settles this conversation's inbox mail and the sender's other inbox mail at once, then
+ * unsubscribes. One toast says both, counting what Mail settled; Undo brings the mail back but
+ * cannot take the unsubscribe back.
  */
 export async function unsubscribeAndSettle(question: UnsubscribeQuestion) {
   closeQuestion();
   const { row, detail } = question;
-  const conversation = row.members.map((member) => memberSummary(row, member));
+  const conversation = inInboxOnly(row.members.map((member) => memberSummary(row, member)));
   const others = question.others.map((ref) => asSummary(ref, detail.summary));
-  const leaving = new Set([row.conversationId]);
-  for (const conversationId of conversationsEmptiedBy(new Set(others.map((ref) => ref.id)))) {
-    leaving.add(conversationId);
-  }
-  stepPastRows(leaving, "user", row.conversationId);
+  const leavingIds = new Set<string>([...conversation, ...others].map((message) => message.id));
+  stepPastRows(conversationsEmptiedBy(leavingIds), "user", row.conversationId);
   const settling = Promise.all([
     actOnMessages({ _tag: "archive" }, conversation, {
       scopeKey: question.scopeKey,
@@ -200,19 +202,22 @@ export async function unsubscribeAndSettle(question: UnsubscribeQuestion) {
     }),
     actOnMessages({ _tag: "archive" }, others, { collectUndo: true }),
   ]);
-  const [attempt, movesBack] = await Promise.all([attemptUnsubscribe(detail), settling]);
-  const undoSteps = movesBack.filter((moveBack) => moveBack !== null);
-  const settled = `${pluralize(conversation.length + others.length, "email")} settled`;
+  const [attempt, results] = await Promise.all([attemptUnsubscribe(detail), settling]);
+  const undoSteps = results.flatMap((result) =>
+    result.moveBack === null ? [] : [result.moveBack],
+  );
+  const settledCount = results.reduce((total, result) => total + result.applied, 0);
+  const settled = settledCount === 0 ? "" : `. ${pluralize(settledCount, "email")} settled`;
   const run = () => {
     clearUndo(run);
     for (const moveBack of undoSteps) queueMoveBack(moveBack);
   };
-  if (undoSteps.length > 0) setUndo({ label: settled, run });
+  if (undoSteps.length > 0) setUndo({ label: `${pluralize(settledCount, "email")} settled`, run });
   const undoAction = undoSteps.length > 0 ? { label: "Undo", run } : undefined;
   if (attempt._tag === "failed") {
     showToast({
       id: TOAST_ID,
-      title: `Not unsubscribed. ${settled}`,
+      title: `Not unsubscribed${settled}`,
       description: attempt.description,
       tone: "error",
       action: undoAction,
@@ -220,7 +225,7 @@ export async function unsubscribeAndSettle(question: UnsubscribeQuestion) {
     return;
   }
   const { finished } = attempt;
-  const title = `${unsubscribedWords(finished, question.senderName)}. ${settled}`;
+  const title = `${unsubscribedWords(finished, question.senderName)}${settled}`;
   if (finished.outcome._tag === "needsYou") {
     showToast({
       id: TOAST_ID,
