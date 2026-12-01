@@ -31,6 +31,12 @@ function linkTargetOf(editor: Editor): LinkTarget {
   return { range: { from: link.from, to: link.to }, selection, href };
 }
 
+function returnToText(editor: Editor, target: LinkTarget, onClose: () => void) {
+  editor.view.focus();
+  onClose();
+  editor.commands.setTextSelection(target.selection);
+}
+
 function isInside(range: Range, editor: Editor): boolean {
   const { from, to } = editor.state.selection;
   return from >= range.from && to <= range.to;
@@ -62,19 +68,22 @@ export function LinkCard({
     function closeWhenCaretLeaves() {
       if (!isInside(target.range, editor)) onClose();
     }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      returnToText(editor, target, onClose);
+    }
+    const editorElement = editor.view.dom;
     editor.on("selectionUpdate", closeWhenCaretLeaves);
     editor.on("update", onClose);
+    editorElement.addEventListener("keydown", closeOnEscape);
     return () => {
       editor.off("selectionUpdate", closeWhenCaretLeaves);
       editor.off("update", onClose);
+      editorElement.removeEventListener("keydown", closeOnEscape);
     };
   }, [editor, target, onClose]);
-
-  function returnToText() {
-    editor.view.focus();
-    onClose();
-    editor.commands.setTextSelection(target.selection);
-  }
 
   function removeLink() {
     editor.view.focus();
@@ -94,7 +103,7 @@ export function LinkCard({
       return;
     }
     if (result._tag === "empty") {
-      if (target.href === null) returnToText();
+      if (target.href === null) returnToText(editor, target, onClose);
       else removeLink();
       return;
     }
@@ -126,7 +135,7 @@ export function LinkCard({
       modal={false}
       onOpenChange={(open, details) => {
         if (open) return;
-        if (details.reason === "escape-key") returnToText();
+        if (details.reason === "escape-key") returnToText(editor, target, onClose);
         else onClose();
       }}
     >
