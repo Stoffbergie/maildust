@@ -22,6 +22,9 @@ import * as DateTime from "effect/DateTime";
 import { listSenderName } from "../senderName/senderDisplayName.ts";
 import { ATTACHMENT_CONVERSATIONS } from "./fakeAttachmentMail.ts";
 import { pdfFile } from "./fakeFiles.ts";
+import type { BehaviourRole } from "../store/appleAccounts.ts";
+import { assignRoles } from "../store/mailboxCatalog.ts";
+import type { RoleHints } from "../store/mailboxRoleHints.ts";
 import { readableName } from "../store/messageRows.ts";
 
 export interface FakeAttachment {
@@ -90,6 +93,34 @@ function smallAccount(id: string, name: string, address: string): AccountSeed {
   };
 }
 
+/**
+ * A small account whose mailbox roles are worked out the way the real store works them out, from
+ * the names and from the account's Mailbox Behaviours, so the fake shows what each rule does.
+ */
+function accountFromMail(
+  id: string,
+  name: string,
+  address: string,
+  paths: ReadonlyArray<ReadonlyArray<string>>,
+  behaviours: ReadonlyArray<readonly [BehaviourRole, string]> = [],
+): AccountSeed {
+  const hints: RoleHints = { behaviours: new Map(behaviours), specialUse: new Map() };
+  const roles = assignRoles(
+    paths.map((path) => ({ accountId: id, path })),
+    { isGmail: () => false, hints: () => hints },
+  );
+  return {
+    account: {
+      id: AccountId.make(id),
+      name,
+      kind: "imap",
+      identities: [{ name: "Alex Rivera", address }],
+    },
+    mailboxes: paths.map((path, index) => ({ path, role: roles[index] ?? "other" })),
+    share: 0.05,
+  };
+}
+
 const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
   {
     account: {
@@ -147,9 +178,28 @@ const ACCOUNT_SEEDS: ReadonlyArray<AccountSeed> = [
     ],
   },
   smallAccount("acct-studio", "Studio", "alex@studio.example"),
-  smallAccount("acct-family", "Family", "alex@family.example"),
-  smallAccount("acct-club", "Climbing club", "alex@club.example"),
-  smallAccount("acct-side", "Side project", "alex@side.example"),
+  accountFromMail("acct-family", "Family", "alex@family.example", [
+    ["INBOX"],
+    ["Archiv"],
+    ["Gesendet"],
+    ["Entwürfe"],
+    ["Papierkorb"],
+    ["Spam"],
+  ]),
+  accountFromMail("acct-club", "Climbing club", "alex@club.example", [
+    ["INBOX"],
+    ["Sent Messages"],
+    ["Drafts"],
+    ["Deleted Messages"],
+    ["Junk"],
+  ]),
+  accountFromMail(
+    "acct-side",
+    "Side project",
+    "alex@side.example",
+    [["INBOX"], ["Archive"], ["Kept"], ["Sent"], ["Drafts"], ["Trash"], ["Junk"]],
+    [["archive", "Kept"]],
+  ),
   {
     account: {
       id: AccountId.make("on-my-mac"),
@@ -278,7 +328,7 @@ class Random {
   }
 }
 
-function mailboxIdFor(accountId: AccountId, path: ReadonlyArray<string>): MailboxId {
+export function mailboxIdFor(accountId: AccountId, path: ReadonlyArray<string>): MailboxId {
   return MailboxId.make(`${accountId}/${path.map(encodeURIComponent).join("/")}`);
 }
 

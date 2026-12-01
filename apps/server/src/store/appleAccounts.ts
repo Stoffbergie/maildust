@@ -256,3 +256,56 @@ export function readAppleAccounts(
   }
   return accounts;
 }
+
+/**
+ * The Mailbox Behaviours keys Mail keeps on an account, as seen on macOS 27.2.1. Each holds the
+ * mailbox's path, or a path ending in a special-use token such as `[Gmail]/\AllMail`. Mail keeps
+ * no such key for Sent or Junk here, so those are not read.
+ */
+const BEHAVIOUR_KEYS = {
+  archive: "ArchiveMailboxName",
+  trash: "TrashMailboxName",
+  drafts: "DraftsMailboxName",
+} as const;
+
+export type BehaviourRole = keyof typeof BEHAVIOUR_KEYS;
+
+/**
+ * The mailbox each account's Mailbox Behaviours name for Archive, Trash and Drafts, when the
+ * account or its parent account keeps the setting. The database is opened read-only.
+ */
+export function readMailboxBehaviours(
+  databasePath: string,
+  identifiers: ReadonlyArray<string>,
+): ReadonlyMap<string, ReadonlyMap<BehaviourRole, string>> {
+  const behaviours = new Map<string, ReadonlyMap<BehaviourRole, string>>();
+  if (identifiers.length === 0) return behaviours;
+  const database = new DatabaseSync(databasePath, { readOnly: true, timeout: 1_000 });
+  try {
+    const ownersQuery = database.prepare(
+      "SELECT account.Z_PK AS pk, account.ZPARENTACCOUNT AS parentPk FROM ZACCOUNT account WHERE account.ZIDENTIFIER = ?",
+    );
+    const propertyQuery = database.prepare(
+      "SELECT ZVALUE AS value FROM ZACCOUNTPROPERTY WHERE ZOWNER = ? AND ZKEY = ?",
+    );
+    for (const identifier of identifiers) {
+      const row = ownersQuery.get(identifier);
+      if (row === undefined) continue;
+      const parentPk = numberOrNull(row.parentPk);
+      const owners = parentPk === null ? [Number(row.pk)] : [Number(row.pk), parentPk];
+      const found = new Map<BehaviourRole, string>();
+      for (const [role, key] of Object.entries(BEHAVIOUR_KEYS) as Array<[BehaviourRole, string]>) {
+        for (const owner of owners) {
+          const value = textOrNull(propertyValue(propertyQuery.get(owner, key)?.value));
+          if (value === null) continue;
+          found.set(role, value);
+          break;
+        }
+      }
+      if (found.size > 0) behaviours.set(identifier, found);
+    }
+  } finally {
+    database.close();
+  }
+  return behaviours;
+}

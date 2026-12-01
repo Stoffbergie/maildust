@@ -30,7 +30,16 @@ export const MessageActionInput = Schema.Struct({
 });
 export type MessageActionInput = typeof MessageActionInput.Type;
 
-export const MessageActionFailureReason = Schema.Literals(["notFound", "rejected", "timedOut"]);
+/**
+ * `noMailbox`: the message's account has no mailbox for the action, such as no Archive or no
+ * Trash, and none could be made. Mail was not asked to move it.
+ */
+export const MessageActionFailureReason = Schema.Literals([
+  "notFound",
+  "rejected",
+  "timedOut",
+  "noMailbox",
+]);
 export type MessageActionFailureReason = typeof MessageActionFailureReason.Type;
 
 /**

@@ -11,6 +11,7 @@ import type { AppleAccount } from "./appleAccounts.ts";
 import type { SentIdentity } from "./sentIdentities.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import { numberColumn, textColumn } from "./messageRows.ts";
+import { NO_HINTS, type RoleHints, readRoleHints } from "./mailboxRoleHints.ts";
 import { storedNameRepairs } from "./storedNames.ts";
 
 export interface MailboxRow {
@@ -57,23 +58,100 @@ const ROLE_BY_GMAIL_NAME: Readonly<Record<string, MailboxRole>> = {
   spam: "junk",
 };
 
-const ROLE_BY_TOP_LEVEL_NAME: Readonly<Record<string, MailboxRole>> = {
-  inbox: "inbox",
-  sent: "sent",
-  "sent messages": "sent",
-  "sent items": "sent",
-  "sent mail": "sent",
-  drafts: "drafts",
-  trash: "trash",
-  bin: "trash",
-  "deleted messages": "trash",
-  "deleted items": "trash",
-  junk: "junk",
-  "junk email": "junk",
-  "junk e-mail": "junk",
-  spam: "junk",
-  archive: "archive",
+/**
+ * Top-level names that give a mailbox its role when Mail records nothing better: English as
+ * iCloud, IMAP hosts and Exchange name them, and the common German, French, Spanish, Portuguese,
+ * Italian and Dutch names.
+ */
+const NAMES_BY_ROLE: Readonly<Record<Exclude<MailboxRole, "other">, ReadonlyArray<string>>> = {
+  inbox: ["inbox"],
+  archive: [
+    "archive",
+    "archives",
+    "archiv",
+    "archivo",
+    "archivos",
+    "arquivo",
+    "archivio",
+    "archief",
+  ],
+  trash: [
+    "trash",
+    "bin",
+    "deleted messages",
+    "deleted items",
+    "papierkorb",
+    "gelöschte elemente",
+    "gelöschte objekte",
+    "corbeille",
+    "éléments supprimés",
+    "papelera",
+    "elementos eliminados",
+    "lixeira",
+    "lixo",
+    "itens excluídos",
+    "cestino",
+    "posta eliminata",
+    "elementi eliminati",
+    "prullenbak",
+    "verwijderde items",
+  ],
+  junk: [
+    "junk",
+    "junk email",
+    "junk e-mail",
+    "junk-e-mail",
+    "spam",
+    "courrier indésirable",
+    "courriers indésirables",
+    "correo no deseado",
+    "lixo eletrônico",
+    "posta indesiderata",
+    "ongewenste e-mail",
+  ],
+  sent: [
+    "sent",
+    "sent messages",
+    "sent items",
+    "sent mail",
+    "gesendet",
+    "gesendete elemente",
+    "gesendete objekte",
+    "envoyés",
+    "éléments envoyés",
+    "enviados",
+    "elementos enviados",
+    "itens enviados",
+    "inviati",
+    "posta inviata",
+    "elementi inviati",
+    "verzonden",
+    "verzonden items",
+  ],
+  drafts: ["drafts", "entwürfe", "brouillons", "borradores", "rascunhos", "bozze", "concepten"],
 };
+
+const ROLE_BY_TOP_LEVEL_NAME: ReadonlyMap<string, MailboxRole> = new Map(
+  Object.entries(NAMES_BY_ROLE).flatMap(([role, names]) =>
+    names.map((name) => [name, role as MailboxRole] as const),
+  ),
+);
+
+/** Special-use tokens Mail writes at the end of a Mailbox Behaviours path, by the role they mean. */
+const ROLE_BY_TOKEN: ReadonlyMap<string, MailboxRole> = new Map([
+  ["\\allmail", "archive"],
+  ["\\all", "archive"],
+  ["\\archive", "archive"],
+  ["\\trash", "trash"],
+  ["\\drafts", "drafts"],
+  ["\\junk", "junk"],
+  ["\\spam", "junk"],
+  ["\\sent", "sent"],
+]);
+
+function normalisedName(name: string): string {
+  return name.normalize("NFC").toLowerCase();
+}
 
 function decodeSegment(segment: string): string {
   try {
@@ -96,11 +174,11 @@ export function parseMailboxUrl(url: string) {
 }
 
 /**
- * A mailbox's role from its path. In a Gmail account only `INBOX` and the folders under the
+ * A mailbox's role from its name. In a Gmail account only `INBOX` and the folders under the
  * `[Gmail]` root have roles; a label the user named "Archive" or "Sent" is just a label.
  */
-function roleFor(path: ReadonlyArray<string>, isGmail: boolean): MailboxRole {
-  const lowered = path.map((segment) => segment.toLowerCase());
+function roleByName(path: ReadonlyArray<string>, isGmail: boolean): MailboxRole {
+  const lowered = path.map(normalisedName);
   const [first, second] = lowered;
   if (
     lowered.length === 2 &&
@@ -112,7 +190,69 @@ function roleFor(path: ReadonlyArray<string>, isGmail: boolean): MailboxRole {
   }
   if (lowered.length !== 1 || first === undefined) return "other";
   if (isGmail) return first === "inbox" ? "inbox" : "other";
-  return ROLE_BY_TOP_LEVEL_NAME[first] ?? "other";
+  return ROLE_BY_TOP_LEVEL_NAME.get(first) ?? "other";
+}
+
+/** The role the account's Mailbox Behaviours give this path, by exact path or by token. */
+function roleByBehaviour(path: ReadonlyArray<string>, hints: RoleHints): MailboxRole | null {
+  const joined = normalisedName(path.join("/"));
+  for (const [role, value] of hints.behaviours) {
+    const segments = value.split("/");
+    const last = segments.at(-1) ?? "";
+    if (!last.startsWith("\\")) {
+      if (normalisedName(value) === joined) return role;
+      continue;
+    }
+    const tokenRole = ROLE_BY_TOKEN.get(last.toLowerCase());
+    const parent = normalisedName(segments.slice(0, -1).join("/"));
+    const pathParent = normalisedName(path.slice(0, -1).join("/"));
+    if (tokenRole === role && parent === pathParent) {
+      if (hints.specialUse.get(path.join("/")) === tokenRole) return role;
+    }
+  }
+  return null;
+}
+
+interface RankedRole {
+  readonly role: MailboxRole;
+  /** 0 from Mail's Mailbox Behaviours, 1 from a special-use flag, 2 from the name. */
+  readonly rank: number;
+}
+
+function rankedRole(path: ReadonlyArray<string>, isGmail: boolean, hints: RoleHints): RankedRole {
+  const byBehaviour = roleByBehaviour(path, hints);
+  if (byBehaviour !== null) return { role: byBehaviour, rank: 0 };
+  const bySpecialUse = hints.specialUse.get(path.join("/"));
+  if (bySpecialUse !== undefined) return { role: bySpecialUse, rank: 1 };
+  return { role: roleByName(path, isGmail), rank: 2 };
+}
+
+/**
+ * Each mailbox's role within its account: from Mail's Mailbox Behaviours first, then the IMAP
+ * special-use flags Mail recorded, then the name. When better evidence names a mailbox for a
+ * role, other mailboxes that only have the role's name are ordinary folders.
+ */
+export function assignRoles(
+  mailboxes: ReadonlyArray<{ readonly accountId: string; readonly path: ReadonlyArray<string> }>,
+  options: {
+    readonly isGmail: (accountId: string) => boolean;
+    readonly hints: (accountId: string) => RoleHints;
+  },
+): ReadonlyArray<MailboxRole> {
+  const ranked = mailboxes.map((mailbox) =>
+    rankedRole(mailbox.path, options.isGmail(mailbox.accountId), options.hints(mailbox.accountId)),
+  );
+  const bestRank = new Map<string, number>();
+  ranked.forEach((entry, index) => {
+    if (entry.role === "other") return;
+    const key = `${mailboxes[index]?.accountId}\u0000${entry.role}`;
+    bestRank.set(key, Math.min(bestRank.get(key) ?? entry.rank, entry.rank));
+  });
+  return ranked.map((entry, index) => {
+    if (entry.role === "other" || entry.role === "inbox") return entry.role;
+    const key = `${mailboxes[index]?.accountId}\u0000${entry.role}`;
+    return bestRank.get(key) === entry.rank ? entry.role : "other";
+  });
 }
 
 /**
@@ -151,7 +291,10 @@ function isVisible(scheme: string, path: ReadonlyArray<string>): boolean {
   return !LOCAL_INTERNAL_MAILBOXES.test(path[0] ?? "");
 }
 
-export function buildCatalog(rows: ReadonlyArray<MailboxRow>): MailboxCatalog {
+export function buildCatalog(
+  rows: ReadonlyArray<MailboxRow>,
+  hints: ReadonlyMap<string, RoleHints> = new Map(),
+): MailboxCatalog {
   const mailboxes: Array<CatalogMailbox> = [];
   const accounts: Array<{ id: AccountId; scheme: string }> = [];
   const seenAccounts = new Set<string>();
@@ -162,8 +305,17 @@ export function buildCatalog(rows: ReadonlyArray<MailboxRow>): MailboxCatalog {
       gmailAccounts.add(parsed.accountId);
     }
   }
-  for (const { row, parsed } of parsedRows) {
-    if (parsed === null || parsed.accountId === "") continue;
+  const placed = parsedRows.flatMap(({ row, parsed }) =>
+    parsed === null || parsed.accountId === "" ? [] : [{ row, parsed }],
+  );
+  const roles = assignRoles(
+    placed.map(({ parsed }) => ({ accountId: parsed.accountId, path: parsed.path })),
+    {
+      isGmail: (accountId) => gmailAccounts.has(accountId),
+      hints: (accountId) => hints.get(accountId) ?? NO_HINTS,
+    },
+  );
+  for (const [index, { row, parsed }] of placed.entries()) {
     const visible = isVisible(parsed.scheme, parsed.path);
     const accountId = AccountId.make(parsed.accountId);
     if (visible && !seenAccounts.has(parsed.accountId)) {
@@ -176,7 +328,7 @@ export function buildCatalog(rows: ReadonlyArray<MailboxRow>): MailboxCatalog {
       accountId,
       scheme: parsed.scheme,
       path: parsed.path,
-      role: roleFor(parsed.path, gmailAccounts.has(parsed.accountId)),
+      role: roles[index] ?? "other",
       visible,
       sourceRowId: row.sourceRowId,
       totalCount: Math.max(0, row.totalCount - row.deletedCount),
@@ -291,7 +443,15 @@ export function readCatalog(store: OpenMailStore): MailboxCatalog {
       deletedCount: numberColumn(row, "deletedCount"),
       sourceRowId: row.sourceRowId === null ? null : numberColumn(row, "sourceRowId"),
     }));
-  const mailboxes = buildCatalog(rows);
+  const accountIds = [
+    ...new Set(
+      rows.flatMap((row) => {
+        const parsed = parseMailboxUrl(row.url);
+        return parsed === null || parsed.scheme === "local" ? [] : [parsed.accountId];
+      }),
+    ),
+  ];
+  const mailboxes = buildCatalog(rows, readRoleHints(store.location.versionRoot, accountIds));
   const catalog = { ...mailboxes, nameRepairs: storedNameRepairs(store) };
   catalogs.set(store, { version, catalog });
   return catalog;
