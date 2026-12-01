@@ -120,25 +120,20 @@ const REMOTE_SOURCE = /^https?:\/\//i;
 const HIDDEN_TEXT_TAGS = ["script", "style", "textarea", "option", "xmp", "title"];
 /** A line of plain text in a div just before a quote, where Mailbridge writes its attribution. */
 const LINE_BEFORE_QUOTE = /<div>([^<>]*)<\/div>(?=<blockquote type="cite")/g;
-/** "…, Name <address> wrote:" or "…, address wrote:", as Mailbridge ends that line. */
-const ADDRESS_BEFORE_WROTE = /(?:&lt;[^\s&<>@]+@[^\s&<>]+&gt;|, [^\s,<>&@]+@[^\s,<>&]+) wrote:$/;
+/**
+ * The attribution Mailbridge wrote before it marked the line itself: "On Tue, Dec 1, 2026, 4:35 PM,
+ * Name <address> wrote:", with the date as the composer formats it, weekday, month, day, year and
+ * time, and the address in angle brackets.
+ */
+const MAILBRIDGE_ATTRIBUTION =
+  /^On [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{4},? (?:at )?\d{1,2}:\d{2}(?:[ \u00a0\u202f]?[AP]M)?, [^<>&]+ &lt;[^\s<>&@]+@[^\s<>&]+&gt; wrote:$/;
 const MAX_ATTRIBUTION_LENGTH = 300;
 /** The class mail clients give that line, so it folds away with the quote. */
 const ATTRIBUTION_CLASS = "moz-cite-prefix";
 
-/**
- * Whether a line is Mailbridge's own attribution, "On <date>, <name> <address> wrote:", as
- * replies sent before the app marked it carry it. The date is written in the sender's locale, so
- * only its year and time are looked for.
- */
+/** Whether a line is exactly the attribution Mailbridge wrote, as replies sent before carry it. */
 function isMailbridgeAttribution(line: string): boolean {
-  return (
-    line.length <= MAX_ATTRIBUTION_LENGTH &&
-    line.startsWith("On ") &&
-    /\d{4}/.test(line) &&
-    /\d:\d\d/.test(line) &&
-    ADDRESS_BEFORE_WROTE.test(line)
-  );
+  return line.length <= MAX_ATTRIBUTION_LENGTH && MAILBRIDGE_ATTRIBUTION.test(line);
 }
 
 function contentIdOf(url: string): string | null {
