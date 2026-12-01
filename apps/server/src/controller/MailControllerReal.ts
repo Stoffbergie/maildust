@@ -459,6 +459,10 @@ const make = Effect.gen(function* () {
       }
       const summary = found.value;
       const source = sourceMailboxFor(ref, summary, mailboxes);
+      if (input.onlyFromInbox === true && source?.role !== "inbox") {
+        outcomes.set(index, { _tag: "failed", ref, reason: "notFound" });
+        return;
+      }
       const destination = destinationFor(action, summary, mailboxes);
       if (
         source === undefined ||

@@ -199,8 +199,9 @@ export async function unsubscribeAndSettle(question: UnsubscribeQuestion) {
     actOnMessages({ _tag: "archive" }, conversation, {
       scopeKey: question.scopeKey,
       collectUndo: true,
+      onlyFromInbox: true,
     }),
-    actOnMessages({ _tag: "archive" }, others, { collectUndo: true }),
+    actOnMessages({ _tag: "archive" }, others, { collectUndo: true, onlyFromInbox: true }),
   ]);
   const [attempt, results] = await Promise.all([attemptUnsubscribe(detail), settling]);
   const undoSteps = results.flatMap((result) =>

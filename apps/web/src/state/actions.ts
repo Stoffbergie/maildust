@@ -118,6 +118,7 @@ async function sendInChunks(
   targets: ReadonlyArray<MessageSummary>,
   scopeKey: ScopeKey,
   onProgress: ((done: number, total: number) => void) | undefined,
+  onlyFromInbox: boolean,
 ): Promise<ChunkedResult> {
   const outcomes: Array<MessageActionOutcome> = [];
   for (let start = 0; start < targets.length; start += MAX_ACTION_MESSAGES) {
@@ -127,6 +128,7 @@ async function sendInChunks(
         client[MAIL_METHODS.messagesAct]({
           action,
           messages: chunk.map((message) => refInScope(message, scopeKey)),
+          ...(onlyFromInbox ? { onlyFromInbox } : {}),
         }),
       ),
     );
@@ -311,6 +313,8 @@ export async function actOnMessages(
      * offering Undo, for an action that is undone together with others.
      */
     readonly collectUndo?: boolean;
+    /** Leaves alone, uncounted, any message Mail finds outside an inbox when it acts. */
+    readonly onlyFromInbox?: boolean;
   } = {},
 ): Promise<Collected> {
   if (allTargets.length === 0) return NOTHING_COLLECTED;
@@ -332,6 +336,7 @@ export async function actOnMessages(
     allTargets,
     scopeKey,
     options.onProgress,
+    options.onlyFromInbox === true,
   );
   if (failure !== null) {
     reportFailure(action, allTargets.length - outcomes.length, failure);
@@ -372,6 +377,10 @@ export async function actOnMessages(
     messageKeys: targets.map((target) => target.key),
   });
   const leftBehind = leftBehindBy(targets, outcomes, scopeKey);
+  const reportedReasons =
+    options.onlyFromInbox === true
+      ? failedReasons.filter((reason) => reason !== "notFound")
+      : failedReasons;
   if (leftBehind.length > 0) {
     showToast({
       title: failureTitle(action, failedReasons.length),
@@ -379,10 +388,10 @@ export async function actOnMessages(
       tone: "error",
       action: { label: "Put back", run: () => putBack(leftBehind) },
     });
-  } else if (failedReasons.length > 0) {
+  } else if (reportedReasons.length > 0) {
     showToast({
-      title: failureTitle(action, failedReasons.length),
-      description: failedReasons.includes("notFound")
+      title: failureTitle(action, reportedReasons.length),
+      description: reportedReasons.includes("notFound")
         ? "Some messages are no longer in that mailbox."
         : "Mail did not accept the change.",
       tone: "error",
