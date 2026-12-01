@@ -386,6 +386,9 @@ export function prepareResources(html: string, document: Document): Promise<void
     used = fontsForText([...ownFonts, ...linkedFonts], document.body?.textContent ?? "");
     await Promise.all(used.map((spec) => fetchFont(spec.url)));
   })();
+  void work.then(() => {
+    plans.set(fingerprint, { sheets: linked, fonts: used }, 1);
+  });
   const prepared = withinWait(work).finally(() => {
     plans.set(fingerprint, { sheets: linked, fonts: used }, 1);
     preparing.delete(fingerprint);
