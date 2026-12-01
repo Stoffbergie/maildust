@@ -30,6 +30,8 @@ const SHARP_ICON_PIXELS = 108;
 const MAX_PAGE_IMAGE_ASPECT = 1.1;
 const GRAVATAR_PIXELS = 160;
 const MAX_SITE_CANDIDATES = 4;
+/** Within the lookup's own limit, so the best icon found by then is kept rather than lost. */
+const SITE_SEARCH_BUDGET = "9 seconds";
 const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 
@@ -346,46 +348,55 @@ function isSharp(found: Option.Option<FoundImage>): boolean {
   return Option.isSome(found) && pixelsOf(found.value) >= SHARP_ICON_PIXELS;
 }
 
-/** Tries the addresses in order, one at a time, and stops at the first sharp image. */
-const sharpestOf = Effect.fn("SenderIcons.sharpestOf")(function* (
+/** The sharpest image one search has found so far, kept when the search runs out of time. */
+class SearchProgress {
+  best = Option.none<FoundImage>();
+
+  /** Keeps the image if it is the sharpest yet, and says whether that is sharp enough to stop. */
+  consider(found: Option.Option<FoundImage>): boolean {
+    this.best = sharpest([this.best, found]);
+    return isSharp(this.best);
+  }
+}
+
+/** Tries the addresses in order, one at a time, and says whether a sharp image turned up. */
+const tryEach = Effect.fn("SenderIcons.tryEach")(function* (
   client: PublicHttpClient,
   urls: ReadonlyArray<string>,
+  progress: SearchProgress,
 ) {
-  let best = Option.none<FoundImage>();
   for (const url of urls) {
-    best = sharpest([best, yield* fetchFound(client, url)]);
-    if (isSharp(best)) return best;
+    if (progress.consider(yield* fetchFound(client, url))) return true;
   }
-  return best;
+  return false;
 });
 
-const manifestIcon = Effect.fn("SenderIcons.manifestIcon")(function* (
+const tryManifest = Effect.fn("SenderIcons.tryManifest")(function* (
   client: PublicHttpClient,
   manifestUrl: string | null,
+  progress: SearchProgress,
 ) {
-  if (manifestUrl === null) return Option.none<FoundImage>();
+  if (manifestUrl === null) return false;
   const manifest = yield* fetchLimited(client, manifestUrl, MAX_MANIFEST_BYTES);
-  if (Option.isNone(manifest)) return Option.none<FoundImage>();
+  if (Option.isNone(manifest)) return false;
   const text = new TextDecoder().decode(manifest.value.bytes);
-  return yield* sharpestOf(client, manifestIcons(text, manifest.value.url));
+  return yield* tryEach(client, manifestIcons(text, manifest.value.url), progress);
 });
 
-const pageImageIcon = Effect.fn("SenderIcons.pageImageIcon")(function* (
+const tryPageImage = Effect.fn("SenderIcons.tryPageImage")(function* (
   client: PublicHttpClient,
   pageImage: string | null,
+  progress: SearchProgress,
 ) {
-  if (pageImage === null) return Option.none<FoundImage>();
+  if (pageImage === null) return false;
   const found = yield* fetchFound(client, pageImage);
-  return Option.filter(found, isSquare);
+  return progress.consider(Option.filter(found, isSquare));
 });
 
-/**
- * The website's sharpest icon: the icons its home page links, then those its manifest lists, then
- * the usual fixed addresses and the page's own square image, stopping at the first sharp one.
- */
-export const websiteIcon = Effect.fn("SenderIcons.website")(function* (
+const searchWebsite = Effect.fn("SenderIcons.searchWebsite")(function* (
   client: PublicHttpClient,
   organisation: string,
+  progress: SearchProgress,
 ) {
   const page = yield* homePage(client, organisation);
   const html = Option.match(page, {
@@ -397,16 +408,28 @@ export const websiteIcon = Effect.fn("SenderIcons.website")(function* (
     onSome: (found) => found.url,
   });
   const declarations = siteDeclarations(html, pageUrl);
-  const linked = yield* sharpestOf(client, declarations.icons);
-  if (isSharp(linked)) return Option.map(linked, (found) => found.image);
-  const listed = sharpest([linked, yield* manifestIcon(client, declarations.manifest)]);
-  if (isSharp(listed)) return Option.map(listed, (found) => found.image);
+  if (yield* tryEach(client, declarations.icons, progress)) return;
+  if (yield* tryManifest(client, declarations.manifest, progress)) return;
   const origin = new URL(pageUrl).origin;
   const fallbacks = [`${origin}/apple-touch-icon.png`, `${origin}/favicon.ico`].filter(
     (url) => !declarations.icons.includes(url),
   );
-  const fixed = sharpest([listed, yield* sharpestOf(client, fallbacks)]);
-  if (isSharp(fixed)) return Option.map(fixed, (found) => found.image);
-  const pageImage = yield* pageImageIcon(client, declarations.pageImage);
-  return Option.map(sharpest([fixed, pageImage]), (found) => found.image);
+  if (yield* tryEach(client, fallbacks, progress)) return;
+  yield* tryPageImage(client, declarations.pageImage, progress);
+});
+
+/**
+ * The website's sharpest icon: the icons its home page links, then those its manifest lists, then
+ * the usual fixed addresses and the page's own square image, stopping at the first sharp one.
+ * When the search runs out of time, the sharpest image found by then is the answer.
+ */
+export const websiteIcon = Effect.fn("SenderIcons.website")(function* (
+  client: PublicHttpClient,
+  organisation: string,
+) {
+  const progress = new SearchProgress();
+  yield* searchWebsite(client, organisation, progress).pipe(
+    Effect.timeoutOption(SITE_SEARCH_BUDGET),
+  );
+  return Option.map(progress.best, (found) => found.image);
 });
