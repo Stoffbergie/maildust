@@ -256,11 +256,11 @@ How a message's HTML is shown is decided from the message itself, the same way e
 
 - **Written**: mail a person wrote. It carries a mail program's marks (Gmail, Outlook, Apple Mail and others) and no more than one sign of a design, or it has no sign of a design and at most one table. It is set in the app's theme: Hanken at 15/25, the text steps, the ground; every font but a fixed-width one becomes Hanken.
 - **Notice**: a notification that is mostly text in a simple layout, with one sign of a design at most, and that one only a fixed-width column or a few small pictures. It is set in the app's theme too.
-- **Designed**: everything else, which is anything with a brand or dark background, a background picture, a large picture, a downloaded font or a filled button, or two signs together. It is shown as sent.
+- **Designed**: everything else, which is anything with a brand or dark background, a background picture, a large picture, a downloaded font or a filled button, or two signs together. It is set in the app's theme as well, keeping its own type: the owner asked for every message to match the theme by default.
 
 In the theme, the sender's paper becomes the ground, panels the soft fills, grey text the text steps and rules the hairlines; coloured text keeps its hue at a readable lightness, and a dark logo on a clear background is flipped so it does not vanish. As sent, the message sits on its own paper, its page colour or white, full width with the reader's 8px radius and a hairline edge, 22px under the sender line and 26px over the attachments, in its own type and spacing. A design with its own dark variant is shown in it when the app is dark, on the soft fill where it paints no page of its own; anything else stays light, so the sender's dark text never lands on the app's dark ground.
 
-"Show as sent" and "Match my theme" in the More menu flip the open conversation the other way, whichever way the message was shown. The signature preview is always written mail; the quoted message in a reply follows the same rule as the reader.
+"Show as sent" in the More menu shows the open conversation as its sender made it, and "Match my theme" puts it back. The signature preview is always written mail; the quoted message in a reply follows the same rule as the reader.
 
 ### Ready when shown
 

@@ -1,5 +1,4 @@
 import type { ConversationId } from "@mailbridge/contracts";
-import { messageLook } from "@mailbridge/shared/messageLook";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -25,10 +24,7 @@ export const plainReadingAtom = Atom.make<{ readonly ids: ReadonlySet<Conversati
   ids: new Set<ConversationId>(),
 }).pipe(Atom.keepAlive);
 
-/**
- * Conversations the user asked to see the other way from how the app shows them: a designed
- * message in the app's theme, or written mail as it was sent.
- */
+/** Conversations the user asked to see as their senders made them, not in the app's theme. */
 export const switchedLookAtom = Atom.make<{ readonly ids: ReadonlySet<ConversationId> }>({
   ids: new Set<ConversationId>(),
 }).pipe(Atom.keepAlive);
@@ -52,20 +48,19 @@ function showsSwitchedLook(): boolean {
   return open !== null && appAtomRegistry.get(switchedLookAtom).ids.has(open.row.conversationId);
 }
 
-/** Shows the open conversation the other way: as sent, or in the app's theme. */
+/** Shows the open conversation as sent, or back in the app's theme. */
 export function toggleSwitchedLook() {
   toggleOpenConversationIn(switchedLookAtom);
 }
 
 /**
- * Whether the open message is shown as its sender made it, or null when it has no HTML. A
- * designed message is shown as sent and anything else in the app's theme, unless switched.
+ * Whether the open message is shown as its sender made it, or null when it has no HTML. Every
+ * message is shown in the app's theme unless the owner switched its conversation.
  */
 export function openMessageShownAsSent(): boolean | null {
   const html = openLatestDetail()?.body.html ?? null;
   if (html === null || html.trim() === "") return null;
-  const designed = messageLook(html).kind === "designed";
-  return showsSwitchedLook() ? !designed : designed;
+  return showsSwitchedLook();
 }
 
 export function openMessageHasHtml(): boolean {

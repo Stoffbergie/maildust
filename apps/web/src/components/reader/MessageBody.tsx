@@ -136,16 +136,16 @@ function giveFonts(
 }
 
 /**
- * How a message's HTML is set. `theme` writes it in the app's type and colours: mail a person
- * wrote, and notices that are mostly text. `asSent` shows a designed message the way its sender
- * made it, on its own paper, in its own dark variant when it has one and the app is dark.
+ * How a message's HTML is set. `theme` writes it in the app's colours, which is how every message
+ * is shown: written mail and notices in the app's type too, a designed message in its own type.
+ * `asSent` shows a message the way its sender made it, on its own paper, in its own dark variant
+ * when it has one and the app is dark; the owner asks for it per conversation.
  */
 type Treatment = "theme" | "asSent";
 
-function treatmentOf(kind: MessageKind, switched: boolean): Treatment {
-  const natural: Treatment = kind === "designed" ? "asSent" : "theme";
-  if (!switched) return natural;
-  return natural === "asSent" ? "theme" : "asSent";
+function treatmentOf(switched: boolean): Treatment {
+  if (switched) return "asSent";
+  return "theme";
 }
 
 /** What a message falls back to where it sets nothing itself, as its sender saw it. */
@@ -321,7 +321,7 @@ export function HtmlFrame({
     [parcelsKey],
   );
   const shownKind = kind ?? look.kind;
-  const treatment = treatmentOf(shownKind, switched);
+  const treatment = treatmentOf(switched);
   const colorScheme = frameScheme(treatment, look, scheme);
   const [height, setHeight] = useState(MIN_FRAME_HEIGHT);
   const [hasQuotes, setHasQuotes] = useState(false);
