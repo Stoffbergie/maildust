@@ -11,14 +11,14 @@ import { showToast } from "../lib/toasts";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
 import { failureOf } from "./loadable";
-import { openLatestDetail } from "./openMessage";
+import { openDetailMight, whenOpenDetail } from "./openMessage";
 import { refOf } from "./scopes";
 import { acknowledgeOpenConversation } from "./selection";
 
 const TOAST_ID = "unsubscribe";
 
 export function openMessageOffersUnsubscribe(): boolean {
-  return openLatestDetail()?.unsubscribe !== undefined;
+  return openDetailMight((detail) => detail.unsubscribe !== undefined);
 }
 
 function errorText(error: unknown): string {
@@ -104,9 +104,9 @@ function report(finished: Finished) {
  * the user, it is one click away.
  */
 export async function unsubscribeFromOpen() {
-  const detail = openLatestDetail();
+  const detail = await whenOpenDetail();
   if (detail?.unsubscribe === undefined) return;
-  acknowledgeOpenConversation();
+  acknowledgeOpenConversation(detail.summary.conversationId);
   showToast({ id: TOAST_ID, title: "Unsubscribing…", timeout: 0 });
   const exit = await runServer(detail);
   if (Exit.isFailure(exit)) {

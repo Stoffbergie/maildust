@@ -15,7 +15,7 @@ import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
 import { actOnMessages } from "./actions";
 import { mailboxes } from "./mailData";
-import { openLatestDetail } from "./openMessage";
+import { whenOpenDetail } from "./openMessage";
 import { refOf } from "./scopes";
 import { openConversationAtom, resolvedSelectionAtom, stepPastRows } from "./selection";
 
@@ -59,7 +59,7 @@ function conversationsEmptiedBy(ids: ReadonlySet<string>): ReadonlySet<Conversat
  * action that undo takes back. A large sender shows how far it has got.
  */
 export async function sweepOpenSender() {
-  const detail = openLatestDetail();
+  const detail = await whenOpenDetail();
   const open = appAtomRegistry.get(openConversationAtom);
   if (detail === null || open === null) return;
   const sender = displayName(detail.summary.from);

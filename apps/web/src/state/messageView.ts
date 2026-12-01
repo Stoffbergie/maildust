@@ -47,7 +47,7 @@ function toggleOpenConversationIn(
   });
 }
 
-export function showsSwitchedLook(): boolean {
+function showsSwitchedLook(): boolean {
   const open = appAtomRegistry.get(openConversationAtom);
   return open !== null && appAtomRegistry.get(switchedLookAtom).ids.has(open.row.conversationId);
 }

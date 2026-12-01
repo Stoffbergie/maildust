@@ -24,7 +24,7 @@ import {
 import { detailAtomFor } from "./state/reader";
 import { thoughtfulReplyKind } from "./state/replyKind";
 import { canCopyMessageLink, copyLinkToOpenMessage } from "./state/messageLinks";
-import { openLatestDetail } from "./state/openMessage";
+import { openDetailMight, whenOpenDetail } from "./state/openMessage";
 import {
   hasDesktopSettings,
   loginState,
@@ -50,6 +50,7 @@ import {
   moveFocus,
   moveFocusToEdge,
   openFocused,
+  openRowId,
   resolvedSelectionAtom,
   selectAll,
   targetRows,
@@ -108,6 +109,15 @@ async function quotedDetail(
 }
 
 /**
+ * The message a conversation shows open as its newest. For the open conversation that is waited
+ * for when it has not arrived; another conversation's row names its own newest message.
+ */
+function newestDetailOf(row: ConversationSummary): Promise<MessageDetail | null> {
+  if (openRowId() === row.conversationId) return whenOpenDetail();
+  return messageDetail(row.latest);
+}
+
+/**
  * Opens the composer to answer the open conversation. A reply asked for from the keyboard goes
  * to everyone who was on the message; `asAsked` keeps a reply to the sender alone, for the Reply
  * button. Text selected in one of its messages is quoted alone, as a reply to that message.
@@ -118,11 +128,11 @@ export function replyToFocused(kind: ReplyKind, how: "thoughtful" | "asAsked" = 
     takeTypeAhead();
     return;
   }
-  acknowledgeOpenConversation();
+  acknowledgeOpenConversation(row.conversationId);
   const scopeKey = appAtomRegistry.get(currentScopeAtom);
   const selection = kind === "forward" ? null : selectedQuote();
   void quotedDetail(row, selection).then(async (quoted) => {
-    const detail = quoted ?? (await messageDetail(row.latest));
+    const detail = quoted ?? (await newestDetailOf(row));
     if (detail === null) {
       takeTypeAhead();
       return;
@@ -312,7 +322,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     keys: [["Y"]],
     needsConversation: true,
     available: openMessageHasCode,
-    run: copyOpenCode,
+    run: () => void copyOpenCode(),
   },
   {
     id: "open-action",
@@ -321,7 +331,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     keys: [["L"]],
     needsConversation: true,
     available: openMessageHasAction,
-    run: openOpenAction,
+    run: () => void openOpenAction(),
   },
   {
     id: "unsubscribe",
@@ -338,7 +348,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     group: "Conversations",
     keys: [["W"]],
     needsConversation: true,
-    available: () => openLatestDetail() !== null,
+    available: () => openDetailMight(() => true),
     run: () => void sweepOpenSender(),
   },
   {

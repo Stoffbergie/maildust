@@ -11,7 +11,7 @@ import { showToast } from "../lib/toasts";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
-import { openLatestDetail } from "./openMessage";
+import { openDetailMight, whenOpenDetail } from "./openMessage";
 import { refOf } from "./scopes";
 import { openConversation } from "./selection";
 
@@ -19,13 +19,13 @@ import { openConversation } from "./selection";
 export const linkedMessageAtom = Atom.make<MessageId | null>(null).pipe(Atom.keepAlive);
 
 export function canCopyMessageLink(): boolean {
-  return window.mailbridgeDesktop !== undefined && openLatestDetail() !== null;
+  return window.mailbridgeDesktop !== undefined && openDetailMight(() => true);
 }
 
 /** Puts a link to the open message on the clipboard; opening it anywhere on the Mac comes back here. */
 export async function copyLinkToOpenMessage() {
   const desktop = window.mailbridgeDesktop;
-  const detail = openLatestDetail();
+  const detail = await whenOpenDetail();
   if (desktop === undefined || detail === null) return;
   const { summary } = detail;
   const title = summary.subject === "" ? "Email" : summary.subject;

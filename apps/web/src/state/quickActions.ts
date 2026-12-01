@@ -4,7 +4,7 @@ import { Atom } from "effect/reactivity";
 import { openWebLink } from "../lib/links";
 import { showToast } from "../lib/toasts";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { openLatestDetail } from "./openMessage";
+import { openDetailMight, whenOpenDetail } from "./openMessage";
 import { acknowledgeOpenConversation } from "./selection";
 
 const COPIED_MILLIS = 1_600;
@@ -17,7 +17,7 @@ let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 export async function copyCode(detail: MessageDetail) {
   const code = detail.quickActions?.code ?? null;
   if (code === null) return;
-  acknowledgeOpenConversation();
+  acknowledgeOpenConversation(detail.summary.conversationId);
   try {
     await navigator.clipboard.writeText(code.value);
   } catch {
@@ -32,24 +32,26 @@ export async function copyCode(detail: MessageDetail) {
 export function openMainAction(detail: MessageDetail) {
   const action = detail.quickActions?.action ?? null;
   if (action === null) return;
-  acknowledgeOpenConversation();
+  acknowledgeOpenConversation(detail.summary.conversationId);
   openWebLink(action.url);
 }
 
 export function openMessageHasCode(): boolean {
-  return (openLatestDetail()?.quickActions?.code ?? null) !== null;
+  return openDetailMight((detail) => (detail.quickActions?.code ?? null) !== null);
 }
 
 export function openMessageHasAction(): boolean {
-  return (openLatestDetail()?.quickActions?.action ?? null) !== null;
+  return openDetailMight((detail) => (detail.quickActions?.action ?? null) !== null);
 }
 
-export function copyOpenCode() {
-  const detail = openLatestDetail();
-  if (detail !== null) void copyCode(detail);
+/** Copies the open conversation's code, once its message has arrived. */
+export async function copyOpenCode() {
+  const detail = await whenOpenDetail();
+  if (detail !== null) await copyCode(detail);
 }
 
-export function openOpenAction() {
-  const detail = openLatestDetail();
+/** Opens the open conversation's one button, once its message has arrived. */
+export async function openOpenAction() {
+  const detail = await whenOpenDetail();
   if (detail !== null) openMainAction(detail);
 }

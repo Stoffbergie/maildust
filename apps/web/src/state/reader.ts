@@ -88,6 +88,39 @@ export const conversationFamily = Atom.family((conversationId: ConversationId) =
     .pipe(Atom.setIdleTTL(WARM_TTL)),
 );
 
+function sameMessage(left: MessageSummary, right: MessageSummary): boolean {
+  return left.id === right.id || (left.key === right.key && left.accountId === right.accountId);
+}
+
+function olderFirst(left: MessageSummary, right: MessageSummary): number {
+  if (left.receivedAt !== right.receivedAt) return left.receivedAt < right.receivedAt ? -1 : 1;
+  return Number(left.id) - Number(right.id);
+}
+
+/**
+ * A conversation's messages, oldest first, with the row's own copy of the message it shows for
+ * the conversation in place of the server's.
+ */
+export function conversationMessages(
+  focus: MessageSummary,
+  fromServer: ReadonlyArray<MessageSummary>,
+): ReadonlyArray<MessageSummary> {
+  const hasFocus = fromServer.some((message) => sameMessage(message, focus));
+  const withFocus = fromServer.map((message) => (sameMessage(message, focus) ? focus : message));
+  return (hasFocus ? withFocus : [...fromServer, focus]).toSorted(olderFirst);
+}
+
+/**
+ * The message a conversation shows open as its newest, whichever way it is ordered: the one a
+ * reply, the code and link keys and a copied link use unless the user points at another.
+ */
+export function newestMessage(
+  focus: MessageSummary,
+  fromServer: ReadonlyArray<MessageSummary>,
+): MessageSummary {
+  return conversationMessages(focus, fromServer).at(-1) ?? focus;
+}
+
 export function detailAtomFor(message: Pick<MessageSummary, "id" | "key" | "mailboxId">) {
   return messageDetailFamily(messageRefKey(refOf(message)));
 }
@@ -152,25 +185,27 @@ export function bodySizedAtomFor(message: Pick<MessageSummary, "id" | "key" | "m
 const alwaysReadyAtom = Atom.make(true);
 
 const readinessFamily = Atom.family((key: string) => {
-  const { conversationId, ref } = JSON.parse(key) as {
+  const { conversationId, latest } = JSON.parse(key) as {
     readonly conversationId: ConversationId;
-    readonly ref: MessageRefKey;
+    readonly latest: MessageSummary;
   };
   return Atom.make((get) => {
     const conversation = get(conversationFamily(conversationId));
-    const detail = get(messageDetailFamily(ref));
-    if (conversation._tag === "Initial" || detail._tag === "Initial") return false;
-    return get(bodySizedFamily(ref));
+    if (conversation._tag === "Initial") return false;
+    const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
+    const newest = messageRefKey(refOf(newestMessage(latest, fromServer)));
+    if (get(messageDetailFamily(newest))._tag === "Initial") return false;
+    return get(bodySizedFamily(newest));
   });
 });
 
 /**
- * Whether a conversation and its newest message have arrived, with that message's pictures sized,
- * so it can be drawn whole and stay where it is drawn.
+ * Whether a conversation and the message it shows open as its newest have arrived, with that
+ * message's pictures sized, so it can be drawn whole and stay where it is drawn.
  */
 export function conversationReadyAtom(row: ConversationSummary | null) {
   if (row === null) return alwaysReadyAtom;
   return readinessFamily(
-    JSON.stringify({ conversationId: row.conversationId, ref: messageRefKey(refOf(row.latest)) }),
+    JSON.stringify({ conversationId: row.conversationId, latest: row.latest }),
   );
 }

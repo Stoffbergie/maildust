@@ -12,7 +12,12 @@ import { cn, formatLongDate, formatReaderDate, formatShortDay } from "~/lib/util
 import { accounts } from "~/state/mailData";
 import { accountNamesAtom, ownAddressesAtom } from "~/state/places";
 import { applyPendingToSummary, pendingActionsAtom } from "~/state/pending";
-import { bodySizedAtomFor, conversationFamily, detailAtomFor } from "~/state/reader";
+import {
+  bodySizedAtomFor,
+  conversationFamily,
+  conversationMessages,
+  detailAtomFor,
+} from "~/state/reader";
 import { plainReadingAtom, switchedLookAtom } from "~/state/messageView";
 import { conversationOrderAtom } from "~/state/mail";
 import { linkedMessageAtom } from "~/state/messageLinks";
@@ -205,10 +210,6 @@ function EarlierMessage({
   );
 }
 
-function sameMessage(left: MessageSummary, right: MessageSummary): boolean {
-  return left.id === right.id || (left.key === right.key && left.accountId === right.accountId);
-}
-
 /**
  * A conversation in the order Mail shows it: newest first, right under the subject, or oldest
  * first. Earlier messages are one line each and open in place when clicked; the newest and any
@@ -233,15 +234,11 @@ export function Conversation({
   const loadedAt = conversation._tag === "Success" ? conversation.timestamp : 0;
   const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
   const focus = row.latest;
-  const hasFocus = fromServer.some((message) => sameMessage(message, focus));
-  const withFocus = fromServer.map((message) => (sameMessage(message, focus) ? focus : message));
-  const messages = (hasFocus ? withFocus : [...fromServer, focus])
-    .map((message) => applyPendingToSummary(message, pending, loadedAt))
-    .toSorted((left, right) => {
-      const olderFirst = left.receivedAt < right.receivedAt ? -1 : 1;
-      return newestFirst ? -olderFirst : olderFirst;
-    });
-  const newest = (newestFirst ? messages[0] : messages.at(-1)) ?? focus;
+  const oldestFirst = conversationMessages(focus, fromServer).map((message) =>
+    applyPendingToSummary(message, pending, loadedAt),
+  );
+  const messages = newestFirst ? oldestFirst.toReversed() : oldestFirst;
+  const newest = oldestFirst.at(-1) ?? focus;
   const linkedMessage = useAtomValue(linkedMessageAtom);
   const accountName = everyAccount.length > 1 ? (names.get(focus.accountId) ?? null) : null;
 
