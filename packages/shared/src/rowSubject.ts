@@ -3,6 +3,10 @@ import { FORWARD_PREFIX, REPLY_PREFIX } from "./subjectPrefix.ts";
 const MAX_PASSES = 12;
 const MIN_LETTERS = 3;
 const MIN_NAME_CHARACTERS = 3;
+/** Far longer than any real subject, sender name or address; the row shows about 45 characters. */
+const MAX_SUBJECT_CHARACTERS = 400;
+const MAX_NAME_CHARACTERS = 200;
+const MAX_ADDRESS_CHARACTERS = 320;
 
 const SPACES = /\s+/g;
 const KEYCAP = "[0-9#*]\\ufe0f?\\u20e3";
@@ -14,9 +18,11 @@ const LEADING_DECORATION = new RegExp(
   `^(?:${KEYCAP}|${BULLET}|${DECORATION}|${MARKS_AND_JOINERS}|${EMOJI_TAGS})+`,
   "u",
 );
-const LEADING_LONE_MARKS = new RegExp("^(?:\\p{M}|\\u200d|\\ufe0f)+", "u");
-const TRAILING_JOINERS = /\u200d+$/u;
-const TRAILING_LONE_MARKS = new RegExp("(?:^|\\s)(?:\\p{M}|\\ufe0f)+$", "u");
+const LEADING_LONE_MARKS = new RegExp("^(?:\\p{M}|\\u200d)+", "u");
+const MARK = /^\p{M}$/u;
+const JOINER = "\u200d";
+const WHITESPACE = /^\s$/;
+const VISIBLE = new RegExp("[^\\s\\p{Cf}\\p{M}\\u115f\\u1160\\u2800\\u3164\\uffa0]", "u");
 const LEADING_TAG = /^\[([^\]]{1,60})\]\s*/;
 const GENERIC_TAGS = new Set([
   "notice",
@@ -33,7 +39,7 @@ const LABEL_THEN_REST = /^(.{2,60}?)(?:\s*:\s+|\s+[·|–—-]\s+)(.+)$/u;
 const REST_THEN_TAIL = /^(.+\S)(?:\s*:\s+|\s+[·|–—-]\s+)(.{2,60})$/u;
 const TRAILING_PARENTHESES = /^(.+\S)\s+\(([^()]{4,40})\)$/u;
 const ATTRIBUTION_WORD = /^(?:from|by)\s+/i;
-const COMPANY_SUFFIX = /,?\s+(?:inc\.?|ltd\.?|llc|limited|gmbh|\(pty\)\s*ltd\.?)$/i;
+const COMPANY_SUFFIX = /,? (?:inc\.?|ltd\.?|llc|limited|gmbh|\(pty\) ?ltd\.?)$/i;
 const SECOND_LEVEL_LABELS = new Set(["co", "com", "org", "net", "ac", "gov", "edu"]);
 
 const MONTHS: ReadonlyArray<ReadonlyArray<string>> = [
@@ -103,7 +109,7 @@ function sameWords(label: ReadonlyArray<string>, name: ReadonlyArray<string>): b
 
 function domainNames(address: string | null): ReadonlyArray<string> {
   if (address === null) return [];
-  const domain = address.split("@")[1];
+  const domain = address.slice(0, MAX_ADDRESS_CHARACTERS).split("@")[1];
   if (domain === undefined) return [];
   const labels = domain.toLowerCase().split(".").slice(0, -1);
   const last = labels.at(-1);
@@ -115,7 +121,7 @@ function domainNames(address: string | null): ReadonlyArray<string> {
 }
 
 function nameVariants(name: string): ReadonlyArray<string> {
-  const unquoted = name
+  const unquoted = capped(name, MAX_NAME_CHARACTERS)
     .replace(SPACES, " ")
     .trim()
     .replace(/^['"]|['"]$/g, "")
@@ -277,15 +283,45 @@ function withoutOwnDate(subject: string, receivedAt: Date): string {
   return head;
 }
 
+/** The first `limit` characters, never ending inside a surrogate pair. */
+function capped(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const lastKept = text.charCodeAt(limit - 1);
+  const endsInsidePair = lastKept >= 0xd800 && lastKept <= 0xdbff;
+  return text.slice(0, endsInsidePair ? limit - 1 : limit);
+}
+
+function isMarkOrJoiner(character: string): boolean {
+  return character === JOINER || MARK.test(character);
+}
+
+/**
+ * Accents, selectors and joiners at the end with nothing to attach to: a trailing joiner, or a run
+ * of marks after a space or at the start. One backward scan over the characters.
+ */
+function withoutDanglingEnd(text: string): string {
+  const characters = Array.from(text.trimEnd());
+  let end = characters.length;
+  while (end > 0) {
+    const last = characters[end - 1] ?? "";
+    if (last === JOINER) {
+      end -= 1;
+      continue;
+    }
+    if (!MARK.test(last)) break;
+    let runStart = end - 1;
+    while (runStart > 0 && isMarkOrJoiner(characters[runStart - 1] ?? "")) runStart -= 1;
+    const before = characters[runStart - 1];
+    if (before !== undefined && !WHITESPACE.test(before)) break;
+    end = runStart;
+    while (end > 0 && WHITESPACE.test(characters[end - 1] ?? "")) end -= 1;
+  }
+  return characters.slice(0, end).join("");
+}
+
 /** Without accents, selectors or joiners left at either end with nothing to attach to. */
 function withoutDanglingMarks(text: string): string {
-  let rest = text.replace(LEADING_LONE_MARKS, "");
-  for (let pass = 0; pass < MAX_PASSES; pass += 1) {
-    const before = rest;
-    rest = rest.replace(TRAILING_JOINERS, "").replace(TRAILING_LONE_MARKS, "").trimEnd();
-    if (rest === before) break;
-  }
-  return rest;
+  return withoutDanglingEnd(text.replace(LEADING_LONE_MARKS, ""));
 }
 
 function letterCount(text: string): number {
@@ -297,10 +333,14 @@ function letterCount(text: string): number {
  * the message: no reply prefixes (a lone forward keeps one), no leading emoji, no tag or label
  * that repeats the sender, no sender attribution at the end and no trailing date that is the
  * day it arrived. What remains keeps its wording and case; the original comes back whenever
- * cleaning would leave fewer than three letters.
+ * cleaning would leave fewer than three letters, and nothing comes back when nothing in it is
+ * visible. Only the first 400 characters are looked at; past that the end is left alone.
  */
 export function rowSubject(subject: string, context: RowSubjectContext): string {
-  const original = withoutDanglingMarks(subject.replace(SPACES, " ").trim());
+  const isCut = subject.length > MAX_SUBJECT_CHARACTERS;
+  const head = capped(subject, MAX_SUBJECT_CHARACTERS).replace(SPACES, " ").trim();
+  if (!VISIBLE.test(head)) return "";
+  const original = isCut ? head.replace(LEADING_LONE_MARKS, "") : withoutDanglingMarks(head);
   const senders = senderWordSets(context);
   let rest = original;
   let forward: string | null = null;
@@ -320,8 +360,10 @@ export function rowSubject(subject: string, context: RowSubjectContext): string 
     if (rest === before) break;
   }
   rest = withoutLeadingSender(rest, senders);
-  rest = withoutTrailingSender(rest, senders);
-  rest = withoutDanglingMarks(withoutOwnDate(rest, context.receivedAt));
+  if (!isCut) {
+    rest = withoutTrailingSender(rest, senders);
+    rest = withoutDanglingMarks(withoutOwnDate(rest, context.receivedAt));
+  }
   if (letterCount(rest) < MIN_LETTERS) return original;
   if (forward !== null && context.messageCount === 1) return `${forward} ${rest}`;
   return rest;
