@@ -41,33 +41,46 @@ export function withFileAccess<A>(path: string, use: (access: RandomAccess) => A
   }
 }
 
+/** macOS's flag refusing a symbolic link anywhere in the path; Node does not name it. */
+const O_NOFOLLOW_ANY = 0x20000000;
+
+function sameFile(left: NodeFS.Stats, right: NodeFS.Stats): boolean {
+  return left.dev === right.dev && left.ino === right.ino;
+}
+
 /**
- * Reads a file a confined tool wrote, trusting nothing about it: the job folder must still be the
- * folder the server made, the file is opened without following a link and without waiting on a
- * pipe, and the open file must be a regular file with one name, on the job folder's volume and no
- * larger than the limit. Anything else reads as nothing.
+ * Reads a file a confined tool wrote, trusting nothing about it. Node cannot open a file relative
+ * to an open folder, so the job folder is held open instead, and its path must name that same
+ * folder before the file is opened and again after it is read. The file is opened refusing a link
+ * anywhere in its path and without waiting on a pipe, and must be a regular file with one name, on
+ * the folder's volume and no larger than the limit. Anything else reads as nothing. The sandbox
+ * already keeps the tool from replacing the folder itself; this is the second lock.
  */
 export function readToolOutput(
   jobDirectory: string,
   name: string,
   limitBytes: number,
 ): Uint8Array | null {
-  let descriptor: number | null = null;
+  let folder: number | null = null;
+  let file: number | null = null;
   try {
-    const job = NodeFS.lstatSync(jobDirectory);
-    if (!job.isDirectory()) return null;
-    const flags =
-      NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW | NodeFS.constants.O_NONBLOCK;
-    descriptor = NodeFS.openSync(`${jobDirectory}/${name}`, flags);
-    const info = NodeFS.fstatSync(descriptor);
-    const isPlainFile = info.isFile() && info.nlink === 1 && info.dev === job.dev;
+    const folderFlags = NodeFS.constants.O_RDONLY | NodeFS.constants.O_DIRECTORY | O_NOFOLLOW_ANY;
+    folder = NodeFS.openSync(jobDirectory, folderFlags);
+    const held = NodeFS.fstatSync(folder);
+    if (!sameFile(held, NodeFS.lstatSync(jobDirectory))) return null;
+    const fileFlags = NodeFS.constants.O_RDONLY | NodeFS.constants.O_NONBLOCK | O_NOFOLLOW_ANY;
+    file = NodeFS.openSync(`${jobDirectory}/${name}`, fileFlags);
+    const info = NodeFS.fstatSync(file);
+    const isPlainFile = info.isFile() && info.nlink === 1 && info.dev === held.dev;
     if (!isPlainFile || info.size > limitBytes) return null;
     const buffer = Buffer.alloc(info.size);
-    const count = NodeFS.readSync(descriptor, buffer, 0, info.size, 0);
+    const count = NodeFS.readSync(file, buffer, 0, info.size, 0);
+    if (!sameFile(held, NodeFS.lstatSync(jobDirectory))) return null;
     return new Uint8Array(buffer.buffer, buffer.byteOffset, count);
   } catch {
     return null;
   } finally {
-    if (descriptor !== null) NodeFS.closeSync(descriptor);
+    if (file !== null) NodeFS.closeSync(file);
+    if (folder !== null) NodeFS.closeSync(folder);
   }
 }
