@@ -328,7 +328,9 @@ const make = Effect.gen(function* () {
       const matching = [...state.messages.values()].filter(
         (message) =>
           !isImported(state, message) &&
-          (scope === undefined || inScope(state, scope, message)) &&
+          (scope === undefined
+            ? mailboxRole(state, message) !== "trash"
+            : inScope(state, scope, message)) &&
           matchesQuery(message, input.query, fields) &&
           matchesFilters(message, input.filters),
       );
@@ -336,11 +338,19 @@ const make = Effect.gen(function* () {
     }),
     getConversation: Effect.fn("MailStoreFake.getConversation")(function* (input) {
       const state = yield* data.read;
-      const messages: Array<MessageSummary> = [];
+      const byKey = new Map<string, MessageSummary>();
       for (const message of state.messages.values()) {
-        if (message.summary.conversationId === input.conversationId) messages.push(message.summary);
+        if (message.summary.conversationId !== input.conversationId) continue;
+        if (mailboxRole(state, message) === "trash") continue;
+        const current = byKey.get(message.summary.key);
+        const replacesReadCopy = current !== undefined && current.isRead && !message.summary.isRead;
+        if (current === undefined || replacesReadCopy) {
+          byKey.set(message.summary.key, message.summary);
+        }
       }
-      messages.sort((left, right) => (left.receivedAt < right.receivedAt ? -1 : 1));
+      const messages = [...byKey.values()].sort((left, right) =>
+        left.receivedAt < right.receivedAt ? -1 : 1,
+      );
       return { conversationId: input.conversationId, messages };
     }),
     countScopes: Effect.map(data.read, (state) => {

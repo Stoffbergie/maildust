@@ -66,6 +66,11 @@ function visibleStorage(catalog: MailboxCatalog) {
   return catalog.mailboxes.filter((mailbox) => mailbox.visible && mailbox.sourceRowId === null);
 }
 
+/** Every visible mailbox but the trash, where mail is looked for outside a trash view. */
+function storageOutsideTrash(catalog: MailboxCatalog) {
+  return visibleStorage(catalog).filter((mailbox) => mailbox.role !== "trash");
+}
+
 function sumOf(mailboxes: ReadonlyArray<CatalogMailbox>, count: "totalCount" | "unreadCount") {
   return mailboxes.reduce((total, mailbox) => total + mailbox[count], 0);
 }
@@ -126,7 +131,7 @@ function placePlan(
 function scopePlan(catalog: MailboxCatalog, scope: ListScope | undefined): Plan {
   if (scope === undefined) {
     return {
-      filters: [{ sql: `m.mailbox IN (${idList(visibleStorage(catalog))})`, params: [] }],
+      filters: [{ sql: `m.mailbox IN (${idList(storageOutsideTrash(catalog))})`, params: [] }],
       walkIndex: DATE_WALK_INDEX,
       candidates: [],
     };
@@ -678,6 +683,25 @@ export function searchConversationPage(
   return conversationPage(store, catalog, plan, searchMembers(store, catalog, input), page);
 }
 
+/**
+ * One row for each message that has copies in several mailboxes, the unread copy when there is
+ * one, so the copy shown is never read while one left out is not.
+ */
+function oneCopyEach(rows: ReadonlyArray<SqlRow>): ReadonlyArray<SqlRow> {
+  const kept = new Map<number, SqlRow>();
+  for (const row of rows) {
+    const globalId = numberColumn(row, "globalId");
+    const current = kept.get(globalId);
+    const replacesReadCopy =
+      current !== undefined &&
+      numberColumn(current, "isRead") !== 0 &&
+      numberColumn(row, "isRead") === 0;
+    if (current === undefined || replacesReadCopy) kept.set(globalId, row);
+  }
+  return [...kept.values()];
+}
+
+/** A conversation's messages outside the trash, oldest first, each one once. */
 export function conversationRows(
   store: OpenMailStore,
   catalog: MailboxCatalog,
@@ -686,9 +710,9 @@ export function conversationRows(
   const sql = `SELECT ${SUMMARY_COLUMNS}
     FROM messages m INDEXED BY messages_conversation_id_index
     ${SUMMARY_JOINS}
-    WHERE m.conversation_id = ? AND m.deleted = 0 AND m.mailbox IN (${idList(visibleStorage(catalog))})
+    WHERE m.conversation_id = ? AND m.deleted = 0 AND m.mailbox IN (${idList(storageOutsideTrash(catalog))})
     ORDER BY m.date_received ASC, m.ROWID ASC`;
-  return store.statement(sql).all(conversationId);
+  return oneCopyEach(store.statement(sql).all(conversationId));
 }
 
 export function rowById(store: OpenMailStore, rowId: number): SqlRow | undefined {

@@ -201,7 +201,7 @@ function EarlierMessage({
 }
 
 function sameMessage(left: MessageSummary, right: MessageSummary): boolean {
-  return left.id === right.id || (left.key === right.key && left.accountId === right.accountId);
+  return left.id === right.id || left.key === right.key;
 }
 
 /**
