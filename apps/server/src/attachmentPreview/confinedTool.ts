@@ -34,7 +34,50 @@ const CPU_SECONDS = 8;
 const WALL_MILLIS = 10_000;
 const MEMORY_CHECK_MILLIS = 150;
 const FILE_SIZE_BLOCK_BYTES = 512;
-const LIMITS_THEN_RUN = 'ulimit -t "$1" && ulimit -f "$2" && shift 2 && exec "$@"';
+const CPU_LIMIT_EXIT = 128 + 24;
+const FILE_SIZE_LIMIT_EXIT = 128 + 25;
+
+/**
+ * Sets the kernel limits, starts the tool, and watches the server: the moment the server is gone,
+ * however it went, the tool is killed. It answers with the tool's own exit status.
+ */
+const WATCHED_RUN = [
+  'ulimit -t "$1" && ulimit -f "$2" || exit 125',
+  'server="$3"',
+  "shift 3",
+  '"$@" &',
+  "tool=$!",
+  '( while kill -0 "$server" 2>/dev/null; do sleep 1; done; kill -KILL "$tool" 2>/dev/null ) </dev/null >/dev/null 2>&1 &',
+  "watcher=$!",
+  'wait "$tool"',
+  "status=$?",
+  'kill "$watcher" 2>/dev/null',
+  'exit "$status"',
+].join("\n");
+
+/** Every tool's process group still running, so shutdown can stop them all first. */
+const activeGroups = new Set<number>();
+let shutdownHooked = false;
+
+function killGroup(pid: number) {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {}
+}
+
+/** Kills every running tool's whole process group at once; runs as soon as shutdown begins. */
+export function stopAllTools() {
+  for (const pid of activeGroups) killGroup(pid);
+  activeGroups.clear();
+}
+
+function hookShutdown() {
+  if (shutdownHooked) return;
+  shutdownHooked = true;
+  for (const signal of ["SIGTERM", "SIGINT"] as const)
+    process.prependListener(signal, stopAllTools);
+  process.on("exit", stopAllTools);
+}
 
 function quoted(path: string): string {
   return `"${path.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
@@ -54,36 +97,66 @@ function escapedForPattern(path: string): string {
   return path.replace(/[.^$|()[\]{}*+?\\]/g, "\\$&");
 }
 
+const HEX = "[0-9A-F]";
+const NAME_CHARACTER = "[0-9A-Za-z]";
+
 /**
- * The sandbox a tool runs in: nothing is allowed unless named. It may run only its own binary,
- * read the system's libraries, fonts and colour profiles, read and write inside its job folder,
- * and create the UUID-named scratch file `sips` insists on making directly in the user's
- * temporary folder. It cannot reach the network, start another program, or read anything else.
+ * A UUID in capitals, each character's class written out, since the sandbox's patterns mishandle
+ * `{n}` and refuse a long string.
+ */
+const UUID_PATTERN = [8, 4, 4, 4, 12].map((length) => HEX.repeat(length)).join("-");
+
+/**
+ * The sandbox a tool runs in, written out from nothing allowed. Each rule was found by running
+ * `sips` and `textutil` on every sample type and kept only if a job's output differed from an
+ * unconfined run without it:
+ * - running the tool's own binary, and reading it;
+ * - reading and writing the contents of its job folder, but not replacing the folder itself;
+ * - looking up the folders above the job folder and the user's temporary folder;
+ * - the two scratch names `sips` always uses directly in the user's temporary folder, a capital
+ *   UUID and a dot, that UUID and six letters or digits, matched exactly;
+ * - reading `/`, `/var` and `/usr/bin`, which resolving any path needs;
+ * - reading the system fonts, for a PDF that names a font it does not carry;
+ * - reading the ApplicationServices framework, the system appearance bundle, the video decoder
+ *   plug-ins and the ICU data, which drawing pages, `textutil` and HEIC decoding read;
+ * - Mach service lookups and IOKit connections by any name, which HEIC decoding needs and whose
+ *   names the sandbox does not report, so they could not be narrowed.
+ * Nothing else: no network, no other program, no sysctl, no shared memory, no other file.
  */
 export function sandboxProfile(workDirectory: string, userTemporaryDirectory: string): string {
-  const metadata = [
-    ...ancestorsOf(`${workDirectory}/job`),
-    ...ancestorsOf(`${userTemporaryDirectory}/x`),
-  ];
-  const anyPart = "[^/]+";
-  const uuidShaped = [anyPart, anyPart, anyPart, anyPart, anyPart].join("-");
+  const metadata = [...ancestorsOf(`${workDirectory}/job`), userTemporaryDirectory];
+  const temporary = escapedForPattern(userTemporaryDirectory);
   return [
     "(version 1)",
     "(deny default)",
-    '(import "system.sb")',
     '(allow process-exec file-read* (literal (param "TOOL")))',
-    '(allow file-read* (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share") (subpath "/Library/Fonts") (subpath "/Library/ColorSync") (subpath "/private/var/db/timezone"))',
-    '(allow file-read-metadata (literal "/") (literal "/private") (literal "/private/var") (literal "/Library") (literal "/usr") (literal "/usr/bin") (literal "/System"))',
+    '(allow file-read* (literal (param "JOB")))',
+    '(allow file-read* file-write* (require-all (subpath (param "JOB")) (require-not (literal (param "JOB")))))',
     `(allow file-read-metadata ${[...new Set(metadata)].map((path) => `(literal ${quoted(path)})`).join(" ")})`,
-    '(allow file-read* file-write* (subpath (param "JOB")))',
-    `(allow file-read* file-write* (regex #"^${escapedForPattern(userTemporaryDirectory)}/${uuidShaped}$"))`,
+    `(allow file-read* file-write* (regex #"^${temporary}/${UUID_PATTERN}$"))`,
+    `(allow file-read* file-write* (regex #"^${temporary}/\\.${UUID_PATTERN}-${NAME_CHARACTER.repeat(6)}$"))`,
+    '(allow file-read* (literal "/") (literal "/var") (literal "/usr/bin"))',
+    '(allow file-read* (subpath "/System/Library/Fonts"))',
+    '(allow file-read* (subpath "/System/Library/Frameworks/ApplicationServices.framework") (subpath "/System/Library/CoreServices/SystemAppearance.bundle") (subpath "/System/Library/Video/Plug-Ins") (subpath "/usr/share/icu"))',
+    "(allow mach-lookup)",
+    "(allow iokit-open)",
   ].join("\n");
 }
 
-function residentKilobytes(pid: number): Promise<number> {
+/** The resident memory of every process in a group, the tool and its watchers together. */
+function groupResidentKilobytes(group: number): Promise<number> {
   return new Promise((resolve) => {
-    NodeChildProcess.execFile(PS, ["-o", "rss=", "-p", String(pid)], (error, stdout) => {
-      resolve(error === null ? Number(stdout.trim()) || 0 : 0);
+    NodeChildProcess.execFile(PS, ["-axo", "pgid=,rss="], (error, stdout) => {
+      if (error !== null) {
+        resolve(0);
+        return;
+      }
+      let total = 0;
+      for (const line of stdout.split("\n")) {
+        const [pgid, rss] = line.trim().split(/\s+/);
+        if (Number(pgid) === group) total += Number(rss) || 0;
+      }
+      resolve(total);
     });
   });
 }
@@ -99,16 +172,18 @@ export function runConfined(
   run: ConfinedRun,
   signal: AbortSignal,
 ): Promise<ConfinedResult> {
+  hookShutdown();
   return new Promise((resolve) => {
     const fileSizeBlocks = Math.max(1, Math.ceil(run.fileSizeLimitBytes / FILE_SIZE_BLOCK_BYTES));
     const child = NodeChildProcess.spawn(
       "/bin/sh",
       [
         "-c",
-        LIMITS_THEN_RUN,
+        WATCHED_RUN,
         "sh",
         String(CPU_SECONDS),
         String(fileSizeBlocks),
+        String(process.pid),
         SANDBOX_EXEC,
         "-p",
         profile,
@@ -129,22 +204,18 @@ export function runConfined(
     let outputBytes = 0;
     let stopped: StopReason | null = null;
     let settled = false;
+    const group = child.pid;
+    if (group !== undefined) activeGroups.add(group);
 
-    const killGroup = () => {
-      if (child.pid === undefined) return;
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {}
-    };
     const stop = (reason: StopReason) => {
       if (stopped !== null) return;
       stopped = reason;
-      killGroup();
+      if (group !== undefined) killGroup(group);
     };
     const wallTimer = setTimeout(() => stop("time"), WALL_MILLIS);
     const memoryTimer = setInterval(() => {
-      if (child.pid === undefined) return;
-      void residentKilobytes(child.pid).then((kilobytes) => {
+      if (group === undefined) return;
+      void groupResidentKilobytes(group).then((kilobytes) => {
         if (kilobytes * 1024 > run.memoryLimitBytes) stop("memory");
       });
     }, MEMORY_CHECK_MILLIS);
@@ -165,7 +236,10 @@ export function runConfined(
       clearTimeout(wallTimer);
       clearInterval(memoryTimer);
       signal.removeEventListener("abort", onAbort);
-      killGroup();
+      if (group !== undefined) {
+        killGroup(group);
+        activeGroups.delete(group);
+      }
       resolve(result);
     };
     child.on("error", () => finish({ _tag: "stopped", reason: "failed" }));
@@ -179,11 +253,11 @@ export function runConfined(
         finish({ _tag: "stopped", reason: stopped });
         return;
       }
-      if (exitSignal === "SIGXCPU") {
+      if (exitSignal === "SIGXCPU" || code === CPU_LIMIT_EXIT) {
         finish({ _tag: "stopped", reason: "cpu" });
         return;
       }
-      if (exitSignal === "SIGXFSZ") {
+      if (exitSignal === "SIGXFSZ" || code === FILE_SIZE_LIMIT_EXIT) {
         finish({ _tag: "stopped", reason: "fileSize" });
         return;
       }
