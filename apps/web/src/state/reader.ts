@@ -152,9 +152,12 @@ export function detailAtomFor(message: Pick<MessageSummary, "id" | "key" | "mail
   return messageDetailFamily(messageRefKey(refOf(message)));
 }
 
-/** A conversation longer than this is kept warm as data and laid out only when it is opened. */
+/**
+ * A conversation that shows more messages than this is kept warm as data and laid out only when
+ * it is opened: all of its messages, not only those the list matched.
+ */
 const MAX_PREPARED_MESSAGES = 20;
-/** Nor is one whose newest message is larger than this, in characters of HTML. */
+/** Nor is one whose messages that open are larger than this, together, in characters of HTML. */
 const MAX_PREPARED_BODY_CHARACTERS = 250_000;
 
 /** Starts loading a conversation and its newest message, for a row the keyboard is near. */
@@ -237,37 +240,38 @@ const readinessFamily = Atom.family((key: string) => {
  * message's pictures sized, so it can be drawn whole and stay where it is drawn.
  */
 const lightnessFamily = Atom.family((key: string) => {
-  const { conversationId, latest, messageCount } = JSON.parse(key) as {
+  const { conversationId, latest } = JSON.parse(key) as {
     readonly conversationId: ConversationId;
     readonly latest: MessageSummary;
-    readonly messageCount: number;
   };
   return Atom.make((get) => {
-    if (messageCount > MAX_PREPARED_MESSAGES) return false;
     const conversation = get(conversationFamily(conversationId));
     if (conversation._tag === "Initial") return false;
     const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
-    const detail = get(
-      messageDetailFamily(messageRefKey(refOf(newestMessage(latest, fromServer)))),
-    );
-    if (detail._tag !== "Success") return detail._tag === "Failure";
-    return (detail.value.body.html?.length ?? 0) <= MAX_PREPARED_BODY_CHARACTERS;
+    const messages = conversationMessages(latest, fromServer);
+    if (messages.length > MAX_PREPARED_MESSAGES) return false;
+    const newest = messages.at(-1) ?? latest;
+    const opened = messages.filter((message) => message.id === newest.id || !message.isRead);
+    let characters = 0;
+    for (const message of opened) {
+      const detail = get(messageDetailFamily(messageRefKey(refOf(message))));
+      if (detail._tag === "Initial") return false;
+      if (detail._tag === "Success") characters += detail.value.body.html?.length ?? 0;
+    }
+    return characters <= MAX_PREPARED_BODY_CHARACTERS;
   });
 });
 
 /**
  * Whether a conversation is small enough to lay out ahead, as a neighbour: laying out a very long
  * thread or a very large message ahead costs more memory than the moment it saves when opened.
- * It follows the conversation's data as it arrives, and counts as not small until it has.
+ * It counts what the conversation will show: every message in it, and the bodies of those that
+ * open. It follows the conversation's data as it arrives, and counts as not small until it has.
  */
 export function lightEnoughToPrepareAtom(row: ConversationSummary | null) {
   if (row === null) return alwaysReadyAtom;
   return lightnessFamily(
-    JSON.stringify({
-      conversationId: row.conversationId,
-      latest: row.latest,
-      messageCount: row.messageCount,
-    }),
+    JSON.stringify({ conversationId: row.conversationId, latest: row.latest }),
   );
 }
 
