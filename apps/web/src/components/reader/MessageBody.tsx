@@ -194,7 +194,7 @@ function frameDocument(html: string, treatment: Treatment, colorScheme: ColorSch
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>
 :root{color-scheme:${colorScheme}}
 html{margin:0;padding:0;background:${ground}}
-body{margin:0;padding:0;background:transparent}
+body{margin:0;padding:0;background:transparent;display:flow-root}
 ${hideQuotes}{display:none!important}
 body{${typeface};color:${text};overflow-wrap:break-word;-webkit-font-smoothing:antialiased;font-synthesis:none}
 p:first-child{margin-top:0}
