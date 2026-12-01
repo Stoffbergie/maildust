@@ -15,6 +15,13 @@ export interface FontSpec {
   readonly style: string;
   readonly stretch: string;
   readonly unicodeRange: string;
+  /** The `@media` and `@supports` conditions around the font, all of which must hold to use it. */
+  readonly conditions: ReadonlyArray<FontCondition>;
+}
+
+export interface FontCondition {
+  readonly kind: "media" | "supports";
+  readonly text: string;
 }
 
 /** A font ready to hand to a frame: its declaration and its bytes. */
@@ -24,7 +31,9 @@ export interface ReadyFont {
 }
 
 interface Sheet {
-  /** The sheet's rules without its fonts, which a frame is given as bytes instead. */
+  /** The `@layer` statements before the sheet's imports, which set the order of its layers. */
+  readonly layers: string;
+  /** The sheet's other rules without its fonts, which a frame is given as bytes instead. */
   readonly text: string;
   readonly fonts: ReadonlyArray<FontSpec>;
   readonly imports: ReadonlyArray<string>;
@@ -142,7 +151,7 @@ function leadingImports(css: string): ReadonlyArray<string> {
   const found: Array<string> = [];
   let rest = css;
   for (;;) {
-    rest = rest.replace(/^(?:\s+|\/\*[\s\S]*?\*\/|@charset\s+"[^"]*"\s*;)+/i, "");
+    rest = rest.replace(/^(?:\s+|\/\*[\s\S]*?\*\/|@charset\s+"[^"]*"\s*;|@layer\s+[^;{}]+;)+/i, "");
     const match = LEADING_IMPORT.exec(rest);
     if (match === null) return found;
     found.push(match[1] ?? "");
@@ -150,7 +159,10 @@ function leadingImports(css: string): ReadonlyArray<string> {
   }
 }
 
-function fontSpecOf(rule: CSSFontFaceRule): FontSpec | null {
+function fontSpecOf(
+  rule: CSSFontFaceRule,
+  conditions: ReadonlyArray<FontCondition>,
+): FontSpec | null {
   const url = bestSource(rule.style.getPropertyValue("src"));
   if (url === null) return null;
   return {
@@ -160,24 +172,39 @@ function fontSpecOf(rule: CSSFontFaceRule): FontSpec | null {
     style: rule.style.getPropertyValue("font-style") || "normal",
     stretch: rule.style.getPropertyValue("font-stretch") || "normal",
     unicodeRange: rule.style.getPropertyValue("unicode-range") || "U+0-10FFFF",
+    conditions,
   };
+}
+
+/** The condition a group of rules adds for what is inside it, if it is one a frame can check. */
+function conditionOf(rule: CSSGroupingRule): FontCondition | null {
+  if (rule instanceof CSSMediaRule) return { kind: "media", text: rule.media.mediaText };
+  if (rule instanceof CSSSupportsRule) return { kind: "supports", text: rule.conditionText };
+  return null;
 }
 
 /**
  * Takes every font from the web out of a group of rules, at any depth, and notes it, so the frame
  * can be given it as bytes. A font the message carries inside itself stays.
  */
-function takeOutWebFonts(group: RuleGroup, found: Array<FontSpec>) {
+function takeOutWebFonts(
+  group: RuleGroup,
+  found: Array<FontSpec>,
+  conditions: ReadonlyArray<FontCondition> = [],
+) {
   for (let index = group.cssRules.length - 1; index >= 0; index -= 1) {
     const rule = group.cssRules[index];
     if (rule instanceof CSSFontFaceRule) {
-      const spec = fontSpecOf(rule);
+      const spec = fontSpecOf(rule, conditions);
       if (spec !== null) found.unshift(spec);
       const carriesItsOwn = /url\(\s*["']?data:/i.test(rule.style.getPropertyValue("src"));
       if (!carriesItsOwn) group.deleteRule(index);
       continue;
     }
-    if (rule instanceof CSSGroupingRule) takeOutWebFonts(rule, found);
+    if (rule instanceof CSSGroupingRule) {
+      const condition = conditionOf(rule);
+      takeOutWebFonts(rule, found, condition === null ? conditions : [...conditions, condition]);
+    }
   }
 }
 
@@ -191,12 +218,20 @@ function readCss(css: string): Sheet {
   try {
     parsed.replaceSync(css);
   } catch {
-    return { text: "", fonts: [], imports };
+    return { layers: "", text: "", fonts: [], imports };
   }
   const declared: Array<FontSpec> = [];
   takeOutWebFonts(parsed, declared);
-  const text = [...parsed.cssRules].map((rule) => rule.cssText).join("\n");
-  return { text, fonts: declared, imports };
+  const rules = [...parsed.cssRules];
+  const firstOther = rules.findIndex((rule) => !(rule instanceof CSSLayerStatementRule));
+  const layerCount = firstOther === -1 ? rules.length : firstOther;
+  const serialised = (part: ReadonlyArray<CSSRule>) => part.map((rule) => rule.cssText).join("\n");
+  return {
+    layers: serialised(rules.slice(0, layerCount)),
+    text: serialised(rules.slice(layerCount)),
+    fonts: declared,
+    imports,
+  };
 }
 
 /** Everything a kept sheet holds, in characters: its rules, its imports and its fonts. */
@@ -210,10 +245,11 @@ function retainedSize(sheet: Sheet): number {
       spec.weight.length +
       spec.style.length +
       spec.stretch.length +
-      spec.unicodeRange.length,
+      spec.unicodeRange.length +
+      spec.conditions.reduce((length, condition) => length + condition.text.length, 0),
     0,
   );
-  return sheet.text.length + imports + declared + 1;
+  return sheet.layers.length + sheet.text.length + imports + declared + 1;
 }
 
 function answered(response: Response, type: string): boolean {
@@ -350,6 +386,9 @@ export function prepareResources(html: string, document: Document): Promise<void
     used = fontsForText([...ownFonts, ...linkedFonts], document.body?.textContent ?? "");
     await Promise.all(used.map((spec) => fetchFont(spec.url)));
   })();
+  void work.then(() => {
+    plans.set(fingerprint, { sheets: linked, fonts: used }, 1);
+  });
   const prepared = withinWait(work).finally(() => {
     plans.set(fingerprint, { sheets: linked, fonts: used }, 1);
     preparing.delete(fingerprint);
@@ -369,9 +408,14 @@ function isStyleSheetLink(link: Element): boolean {
 
 /** A held sheet with the sheets it imports, as one text; null when it is not held now. */
 function heldSheetText(url: string): string | null {
-  const parts = sheetWithImports(url);
-  if (parts === null) return null;
-  return parts.map((part) => part.text).join("\n");
+  const sheet = sheets.get(url);
+  if (sheet === undefined) return null;
+  const imported = sheet.imports.flatMap((address) => {
+    const found = sheets.get(address);
+    if (found === undefined) return [];
+    return [[found.layers, found.text].filter((part) => part !== "").join("\n")];
+  });
+  return [sheet.layers, ...imported, sheet.text].filter((part) => part !== "").join("\n");
 }
 
 /** A message's own CSS with the held sheets it imports first and its fonts from the web out. */
@@ -380,7 +424,8 @@ function localCss(css: string): string {
     const held = heldSheetText(url);
     return held === null ? [] : [held];
   });
-  return [...imported, readCss(css).text].join("\n");
+  const own = readCss(css);
+  return [own.layers, ...imported, own.text].filter((part) => part !== "").join("\n");
 }
 
 /** A style a frame is given through the DOM, never through its markup. */

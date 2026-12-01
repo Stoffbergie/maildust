@@ -199,9 +199,17 @@ function pageBlock(attributes: sanitizeHtml.Attributes): sanitizeHtml.Attributes
  * that is not open, and a browser repairs it by the HTML standard's rules; the sanitiser's own
  * parser repairs it differently and can move part of a design out of the table that holds it.
  * Parsing by the standard first gives the sanitiser well-formed markup with the browser's tree.
+ * It is parsed in standards mode, as the reader's frame shows every message, whatever doctype
+ * the message names. A message that is only a fragment stays one: its parts come back without
+ * the page the parser puts around them.
  */
 function asBrowserBuildsIt(html: string): string {
-  return serialize(parse(html));
+  const withoutDoctype = html.replace(/^\s*<!doctype[^>]*>/i, "");
+  const document = parse(`<!DOCTYPE html>${withoutDoctype}`);
+  if (/<body[\s>]/i.test(html)) return serialize(document);
+  const root = document.childNodes.find((node) => node.nodeName === "html");
+  if (root === undefined || !("childNodes" in root)) return serialize(document);
+  return root.childNodes.map((part) => ("childNodes" in part ? serialize(part) : "")).join("");
 }
 
 /**

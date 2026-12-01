@@ -12,7 +12,13 @@ import { htmlToText } from "~/lib/html";
 import { isWebLink, openWebLink } from "~/lib/links";
 import { cn } from "~/lib/utils";
 import { startMessageFromLink } from "~/state/compose";
-import { type ReadyFont, attachStyles, framedHtml, whenPrepared } from "~/state/messageResources";
+import {
+  type FontCondition,
+  type ReadyFont,
+  attachStyles,
+  framedHtml,
+  whenPrepared,
+} from "~/state/messageResources";
 import { reservePictureSpace } from "~/state/pictureSizes";
 import { enlargeImage, setHoveredLink } from "~/state/messageView";
 
@@ -109,9 +115,10 @@ const APP_FONT_PARTS: ReadonlyArray<AppFontPart> = [
 ];
 
 /**
- * Gives a frame the app's typeface and the message's own fonts that are kept. A face made from
- * bytes is ready the moment it is made, so text set in it is drawn in it from the first paint; a
- * font in the frame's style sheet would load after the frame is shown.
+ * Gives a frame the app's typeface and the message's own fonts that are kept, each only where its
+ * `@media` and `@supports` conditions hold for the frame as it is written. A face made from bytes
+ * is ready the moment it is made, so text set in it is drawn in it from the first paint; a font in
+ * the frame's style sheet would load after the frame is shown.
  */
 function giveFonts(document: Document, messageFonts: ReadonlyArray<ReadyFont>) {
   const view = document.defaultView as (Window & typeof globalThis) | null;
@@ -124,7 +131,12 @@ function giveFonts(document: Document, messageFonts: ReadonlyArray<ReadyFont>) {
     });
     document.fonts.add(face);
   }
+  const holds = (condition: FontCondition) =>
+    condition.kind === "media"
+      ? view.matchMedia(condition.text).matches
+      : view.CSS.supports(condition.text);
   for (const { spec, bytes } of messageFonts) {
+    if (!spec.conditions.every(holds)) continue;
     try {
       const face = new view.FontFace(spec.family, bytes, {
         weight: spec.weight,

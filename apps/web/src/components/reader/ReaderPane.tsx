@@ -21,7 +21,7 @@ import { openMessageShownAsSent, plainReadingAtom, switchedLookAtom } from "~/st
 import { openLatestDetailAtom } from "~/state/openMessage";
 import { visibleListFamily } from "~/state/lists";
 import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
-import { conversationReadyAtom, isLightEnoughToPrepare } from "~/state/reader";
+import { conversationReadyAtom, lightEnoughToPrepareAtom } from "~/state/reader";
 import {
   acknowledgeOpenConversation,
   actOnRows,
@@ -276,13 +276,18 @@ type LayerRole = "staged" | "shown" | "outgoing" | "fading";
 const ConversationLayer = memo(function ConversationLayer({
   row,
   role,
+  isNeighbour,
   onSettledChange,
 }: {
   readonly row: ConversationSummary;
   readonly role: LayerRole;
+  /** Prepared only because it is next to the one opened, so laid out only if it is small. */
+  readonly isNeighbour: boolean;
   readonly onSettledChange: (conversationId: ConversationId, settled: boolean) => void;
 }) {
-  const ready = useAtomValue(conversationReadyAtom(row));
+  const isLight = useAtomValue(lightEnoughToPrepareAtom(isNeighbour ? row : null));
+  const canLayOut = !isNeighbour || isLight;
+  const ready = useAtomValue(conversationReadyAtom(row)) && canLayOut;
   const settling = useRef(0);
   const reported = useRef(false);
   const programmaticScrollAt = useRef(0);
@@ -347,7 +352,7 @@ const ConversationLayer = memo(function ConversationLayer({
         acknowledgeOpenConversation(conversationId);
       }}
     >
-      {ready || visible ? (
+      {(ready || visible) && canLayOut ? (
         <FrameSettlementContext value={settlement}>
           <Conversation
             row={row}
@@ -380,9 +385,9 @@ function neighboursOf(
 ): ReadonlyArray<ConversationSummary> {
   const index = rows.findIndex((candidate) => candidate.conversationId === row.conversationId);
   if (index === -1) return [];
-  return NEIGHBOUR_OFFSETS.map((offset) => rows[index + offset])
-    .filter((neighbour) => neighbour !== undefined)
-    .filter(isLightEnoughToPrepare);
+  return NEIGHBOUR_OFFSETS.map((offset) => rows[index + offset]).filter(
+    (neighbour) => neighbour !== undefined,
+  );
 }
 
 /**
@@ -479,7 +484,13 @@ export function ReaderPane() {
           const row = rowFor(id);
           if (row === null) return null;
           return (
-            <ConversationLayer key={id} row={row} role={roleOf(id)} onSettledChange={markSettled} />
+            <ConversationLayer
+              key={id}
+              row={row}
+              role={roleOf(id)}
+              isNeighbour={id !== requestedId && id !== showing?.conversationId}
+              onSettledChange={markSettled}
+            />
           );
         })}
       </div>
