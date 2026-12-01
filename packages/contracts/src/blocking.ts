@@ -15,6 +15,14 @@ export const BlockedSenders = Schema.Struct({
 });
 export type BlockedSenders = typeof BlockedSenders.Type;
 
+/** The block list after a block, and whether this block added the address. */
+export const BlockSenderResult = Schema.Struct({
+  senders: Schema.Array(BlockedSender),
+  /** False when the address was already blocked. */
+  added: Schema.Boolean,
+});
+export type BlockSenderResult = typeof BlockSenderResult.Type;
+
 export const BlockSenderInput = Schema.Struct({
   /** An exact address, never a domain. It is kept in lower case. */
   address: EmailAddress,
@@ -35,5 +43,14 @@ export class BlockRefusedError extends Schema.TaggedError<BlockRefusedError>()(
       case "notAnAddress":
         return "Only an exact email address can be blocked.";
     }
+  }
+}
+
+export class BlockListNotSavedError extends Schema.TaggedError<BlockListNotSavedError>()(
+  "BlockListNotSavedError",
+  {},
+) {
+  override get message(): string {
+    return "The block list could not be saved, so nothing changed.";
   }
 }

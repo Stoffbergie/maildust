@@ -1,5 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { BlockRefusedError, BlockedSender, type BlockedSenders } from "@mailbridge/contracts";
+import {
+  BlockListNotSavedError,
+  BlockRefusedError,
+  BlockedSender,
+  type BlockedSenders,
+} from "@mailbridge/contracts";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -22,7 +27,9 @@ const encodeBlockFile = Schema.encodeEffect(BlockJson);
 
 interface Storage {
   readonly load: Effect.Effect<ReadonlyArray<BlockedSender>>;
-  readonly save: (senders: ReadonlyArray<BlockedSender>) => Effect.Effect<void>;
+  readonly save: (
+    senders: ReadonlyArray<BlockedSender>,
+  ) => Effect.Effect<void, BlockListNotSavedError>;
 }
 
 /** An exact address: one @ with something on each side, no spaces, and not absurdly long. */
@@ -67,12 +74,14 @@ const makeBlockList = Effect.fn("makeBlockList")(function* (storage: Storage) {
     return yield* writes.withPermits(1)(
       Effect.gen(function* () {
         const current = yield* Ref.get(senders);
-        if (current.some((sender) => sender.address === address)) return listOf(current);
+        if (current.some((sender) => sender.address === address)) {
+          return { ...listOf(current), added: false };
+        }
         const blockedAt = DateTime.formatIso(yield* DateTime.now);
         const next = [...current, { address, blockedAt }];
-        yield* Ref.set(senders, next);
         yield* storage.save(next);
-        return listOf(next);
+        yield* Ref.set(senders, next);
+        return { ...listOf(next), added: true };
       }),
     );
   });
@@ -84,8 +93,8 @@ const makeBlockList = Effect.fn("makeBlockList")(function* (storage: Storage) {
         const current = yield* Ref.get(senders);
         const next = current.filter((sender) => sender.address !== address);
         if (next.length === current.length) return listOf(current);
-        yield* Ref.set(senders, next);
         yield* storage.save(next);
+        yield* Ref.set(senders, next);
         return listOf(next);
       }),
     );
@@ -124,7 +133,11 @@ export const layerFile = Layer.effect(
           yield* fileSystem.writeFileString(temporary, text);
           yield* fileSystem.rename(temporary, path);
         },
-        Effect.catch(() => Effect.logWarning("The block list could not be saved.")),
+        Effect.catch((error) =>
+          Effect.logWarning("The block list could not be saved.", error).pipe(
+            Effect.andThen(Effect.fail(new BlockListNotSavedError())),
+          ),
+        ),
       ),
     });
   }),

@@ -1,6 +1,8 @@
 import type {
   BlockedSenders,
+  BlockListNotSavedError,
   BlockRefusedError,
+  BlockSenderResult,
   MailStoreUnavailableError,
 } from "@mailbridge/contracts";
 import * as Context from "effect/Context";
@@ -16,9 +18,13 @@ export class BlockList extends Context.Service<
     readonly list: Effect.Effect<BlockedSenders>;
     /** When each blocked address was blocked, in milliseconds, by address. */
     readonly blockedSince: Effect.Effect<ReadonlyMap<string, number>>;
+    /** Saves the list first; when saving fails nothing changes and the failure is returned. */
     readonly add: (
       address: string,
-    ) => Effect.Effect<BlockedSenders, BlockRefusedError | MailStoreUnavailableError>;
-    readonly remove: (address: string) => Effect.Effect<BlockedSenders>;
+    ) => Effect.Effect<
+      BlockSenderResult,
+      BlockRefusedError | BlockListNotSavedError | MailStoreUnavailableError
+    >;
+    readonly remove: (address: string) => Effect.Effect<BlockedSenders, BlockListNotSavedError>;
   }
 >()("@mailbridge/server/blocking/BlockList") {}

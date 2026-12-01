@@ -3,7 +3,13 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { MessageActionInput, MessageActionResult } from "./actions.ts";
-import { BlockRefusedError, BlockSenderInput, BlockedSenders } from "./blocking.ts";
+import {
+  BlockListNotSavedError,
+  BlockRefusedError,
+  BlockSenderInput,
+  BlockSenderResult,
+  BlockedSenders,
+} from "./blocking.ts";
 import { AttachmentId } from "./baseSchemas.ts";
 import { MailChange } from "./changes.ts";
 import { EngineStatus } from "./engine.ts";
@@ -340,18 +346,20 @@ export const BlockedListRpc = Rpc.make(MAIL_METHODS.blockedList, {
 
 /**
  * Blocks an exact address: new mail from it that reaches an inbox goes to Trash. One of the
- * owner's own addresses is refused. Blocking an address already blocked keeps its first date.
+ * owner's own addresses is refused. Blocking an address already blocked keeps its first date and
+ * answers `added: false`. Nothing changes when the list cannot be saved.
  */
 export const BlockedAddRpc = Rpc.make(MAIL_METHODS.blockedAdd, {
   payload: BlockSenderInput,
-  success: BlockedSenders,
-  error: Schema.Union([BlockRefusedError, MailStoreUnavailableError]),
+  success: BlockSenderResult,
+  error: Schema.Union([BlockRefusedError, BlockListNotSavedError, MailStoreUnavailableError]),
 });
 
 /** Unblocks an address. An address that is not blocked is left as it is. */
 export const BlockedRemoveRpc = Rpc.make(MAIL_METHODS.blockedRemove, {
   payload: BlockSenderInput,
   success: BlockedSenders,
+  error: BlockListNotSavedError,
 });
 
 export const MailRpcGroup = RpcGroup.make(
