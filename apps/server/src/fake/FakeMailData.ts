@@ -84,7 +84,8 @@ const make = Effect.gen(function* () {
       yield* modify((current) => {
         const replies = config.fakeArrivalConversations;
         const replyTo = replies[current.nextRowId % Math.max(1, replies.length)] ?? null;
-        const [message, next] = makeArrival(current, now, replyTo);
+        const datedAt = now - Duration.toMillis(config.fakeArrivalAge);
+        const [message, next] = makeArrival(current, datedAt, replyTo);
         return [
           undefined,
           next,

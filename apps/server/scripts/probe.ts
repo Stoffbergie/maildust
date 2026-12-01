@@ -1678,7 +1678,10 @@ const exercise = Effect.fn("probe.exercise")(function* (mode: ProbeMode, home: s
 });
 
 /** After the book was damaged: it is set aside, the server starts empty, and snoozes save again. */
-const checkDamagedBook = Effect.fn("probe.checkDamagedBook")(function* (home: string) {
+const checkDamagedBook = Effect.fn("probe.checkDamagedBook")(function* (
+  home: string,
+  before: NonNullable<Effect.Success<ReturnType<typeof snoozeBeforeRestart>>>,
+) {
   const client = yield* RpcClient.make(MailRpcGroup);
   const files = NodeFs.readdirSync(snoozeBookDirectory(home));
   const setAside = files.filter((name) => name.startsWith("snoozed-sample.json.unreadable-"));
@@ -1710,6 +1713,38 @@ const checkDamagedBook = Effect.fn("probe.checkDamagedBook")(function* (home: st
     "an unreadable snooze book is set aside, not overwritten, and the server starts empty",
     keptDamage && snoozed.length === 0 && saved?._tag === "Success",
     `${setAside.join(", ")}; ${snoozed.length} snoozed at start`,
+  );
+  const startsAt = isoIn(-7 * DAY_MILLIS);
+  yield* client[MAIL_METHODS.inboxStartSet]({ startsAt });
+  yield* client[MAIL_METHODS.snoozeApply]({
+    command: { _tag: "snooze", wakeAt: isoIn(3_600_000), reason: { _tag: "time" } },
+    targets: [snoozeTarget(before.oldOne)],
+  });
+  const ahead = yield* client[MAIL_METHODS.inboxStartSet]({ startsAt: isoIn(2 * DAY_MILLIS) }).pipe(
+    Effect.result,
+  );
+  const nonsense = yield* client[MAIL_METHODS.inboxStartSet]({ startsAt: "bad" }).pipe(Effect.exit);
+  const unchanged = yield* client[MAIL_METHODS.inboxStartGet]({});
+  check(
+    "a start that is not a real time, or is days ahead, is refused and changes nothing",
+    ahead._tag === "Failure" &&
+      (ahead.failure as { readonly reason?: string }).reason === "invalid" &&
+      nonsense._tag === "Failure" &&
+      unchanged.startsAt === startsAt,
+  );
+  yield* Effect.sleep("8 seconds");
+  const inbox = yield* readAll(client, UNIFIED_INBOX);
+  const woken = inbox.find((row) => row.conversationId === before.oldOne.conversationId);
+  const stillSnoozed = yield* readSnoozed(client);
+  check(
+    "a reply synced late and dated before the start wakes an old snoozed thread into the inbox, marked",
+    woken?.snooze?._tag === "returned" &&
+      woken.messageCount > before.oldOne.messageCount &&
+      isOlderThan(woken, startsAt) &&
+      !stillSnoozed.some((row) => row.conversationId === before.oldOne.conversationId),
+    woken === undefined
+      ? "not in the inbox"
+      : `${woken.snooze?._tag ?? "unmarked"}, ${woken.messageCount} messages, latest ${woken.latest.receivedAt}`,
   );
 });
 
@@ -1768,6 +1803,18 @@ const checkAfterRestart = Effect.fn("probe.checkAfterRestart")(function* (
   yield* Effect.sleep("9 seconds");
   const afterReply = yield* readInbox(client);
   const oldNow = afterReply.find((row) => row.conversationId === before.oldOne.conversationId);
+  const settledNow = yield* readAll(client, { _tag: "place", role: "archive" }, 40);
+  const shownNow = new Set([
+    ...(yield* readAll(client, UNIFIED_INBOX)).map((row) => row.conversationId),
+    ...(yield* readSnoozed(client)).map((row) => row.conversationId),
+  ]);
+  check(
+    "Settled lists nothing the inbox or Snoozed shows, a thread with a recent reply included",
+    settledNow.length > 0 &&
+      settledNow.every((row) => !shownNow.has(row.conversationId)) &&
+      !settledNow.some((row) => row.conversationId === before.oldOne.conversationId),
+    `${settledNow.length} Settled rows, ${shownNow.size} shown in Inbox or Snoozed`,
+  );
   check(
     "a new message in an old conversation brings it into the inbox",
     !oldShownAtStart && oldNow !== undefined && oldNow.latest.key !== before.oldOne.latest.key,
@@ -1942,15 +1989,20 @@ async function checkSnoozeRestart(options: ProbeOptions, home: string): Promise<
   );
   NodeFs.writeFileSync(
     NodePath.join(snoozeBookDirectory(home), "inbox-start-sample.json"),
-    '{"startsAt": "20',
+    '{"startsAt":"bad","decided":true}',
   );
   const thirdPort = await freePort();
   const thirdOrigin = `http://127.0.0.1:${thirdPort}`;
-  const third = startServer(options, thirdPort, token, { HOME: home });
+  const third = startServer(options, thirdPort, token, {
+    HOME: home,
+    MAILBRIDGE_FAKE_ARRIVAL_SECONDS: "6",
+    MAILBRIDGE_FAKE_ARRIVAL_AGE_MINUTES: String(10 * 24 * 60),
+    MAILBRIDGE_FAKE_ARRIVAL_CONVERSATION: before.oldOne.conversationId,
+  });
   try {
     await waitForHealth(thirdOrigin);
     await Effect.runPromise(
-      checkDamagedBook(home).pipe(
+      checkDamagedBook(home, before).pipe(
         Effect.scoped,
         Effect.provide(makeClientLayer(makeSocketUrl(thirdOrigin, token))),
       ),

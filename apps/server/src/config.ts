@@ -39,6 +39,8 @@ export class ServerConfig extends Context.Service<
     readonly fakeArrivalInterval: Duration.Duration;
     /** Conversations the fake store's arrivals reply into in turn, instead of starting new ones. */
     readonly fakeArrivalConversations: ReadonlyArray<string>;
+    /** How long before now a fake arrival is dated, as when Mail syncs old mail late. */
+    readonly fakeArrivalAge: Duration.Duration;
   }
 >()("@mailbridge/server/config/ServerConfig") {}
 
@@ -73,6 +75,9 @@ const readConfig = Effect.fn("ServerConfig.read")(function* (
   const arrivalConversation = yield* Config.String("MAILBRIDGE_FAKE_ARRIVAL_CONVERSATION").pipe(
     Config.withDefault(""),
   );
+  const arrivalAgeMinutes = yield* Config.Int("MAILBRIDGE_FAKE_ARRIVAL_AGE_MINUTES").pipe(
+    Config.withDefault(0),
+  );
   return ServerConfig.of({
     host: LOOPBACK_HOST,
     port,
@@ -85,6 +90,7 @@ const readConfig = Effect.fn("ServerConfig.read")(function* (
     },
     scripting,
     fakeArrivalInterval: Duration.seconds(Math.max(0, arrivalSeconds)),
+    fakeArrivalAge: Duration.minutes(Math.max(0, arrivalAgeMinutes)),
     fakeArrivalConversations: arrivalConversation
       .split(",")
       .map((conversationId) => conversationId.trim())
