@@ -1669,8 +1669,9 @@ const exerciseSnoozeRefusals = Effect.fn("probe.exerciseSnoozeRefusals")(functio
 });
 
 /**
- * Mailbox roles come from Mail's Mailbox Behaviours, then names in several languages; an IMAP
- * account with no archive gets one made the first time it settles, once; On My Mac never does.
+ * Mailbox roles come from the names the app always knew, then fill gaps from Mail's Mailbox
+ * Behaviours and names in other languages; an IMAP account with no archive gets one made the
+ * first time it settles, once; On My Mac never does.
  */
 const exerciseMailboxRoles = Effect.fn("probe.exerciseMailboxRoles")(function* (
   client: MailClient,
@@ -1693,9 +1694,9 @@ const exerciseMailboxRoles = Effect.fn("probe.exerciseMailboxRoles")(function* (
       roleOf(before, "acct-family", "Spam") === "junk",
   );
   check(
-    "Mail's Mailbox Behaviours outrank a mailbox named Archive",
+    "Mail's Mailbox Behaviours name the archive no name gave, by its exact path",
     roleOf(before, "acct-side", "Kept") === "archive" &&
-      roleOf(before, "acct-side", "Archive") === "other",
+      roleOf(before, "acct-side", "kept") === "other",
   );
   const archivesOf = (mailboxes: ReadonlyArray<Mailbox>, accountId: string) =>
     mailboxes.filter((mailbox) => mailbox.accountId === accountId && mailbox.role === "archive");

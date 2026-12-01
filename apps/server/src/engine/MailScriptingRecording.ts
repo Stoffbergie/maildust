@@ -36,7 +36,12 @@ import {
   type ScriptMailbox,
 } from "./MailScripting.ts";
 import { MAIL_TARGET, quietLauncherCommandText } from "./quietMail.ts";
-import { MAILBOX_NOT_MADE, MESSAGE_APPLIED } from "./scripts/messageActionScripts.ts";
+import {
+  ARCHIVE_USED,
+  MADE_ARCHIVE_NAME,
+  MAILBOX_NOT_MADE,
+  MESSAGE_APPLIED,
+} from "./scripts/messageActionScripts.ts";
 import {
   FAILED_BEFORE_SEND_ERROR,
   SENDER_REJECTED_ERROR,
@@ -249,12 +254,14 @@ const make = Effect.gen(function* () {
 
   const applyMessageAction = (intent: MessageActionIntent) =>
     data.modify((original) => {
-      const made = madeDestination(original, intent);
-      if (made === "notMade") {
+      const lookedUp = archiveFor(original, intent);
+      if (lookedUp === "notMade") {
         return [`${MAILBOX_NOT_MADE} ${HANDLER_FAILED_ERROR}`, original, undefined] as const;
       }
       const state =
-        made === null ? original : { ...original, mailboxes: [...original.mailboxes, made] };
+        lookedUp === null || !lookedUp.made
+          ? original
+          : { ...original, mailboxes: [...original.mailboxes, lookedUp.chosen] };
       const sourceMailbox = findMailbox(state, intent.source);
       const messages = new Map(state.messages);
       let nextRowId = state.nextRowId;
@@ -287,7 +294,8 @@ const make = Effect.gen(function* () {
           case "trash":
           case "archive":
           case "move": {
-            const destination = destinationFor(state, intent, summary.accountId);
+            const destination =
+              lookedUp?.chosen ?? destinationFor(state, intent, summary.accountId);
             if (destination === undefined) return String(AppleScriptErrorNumbers.noSuchObject);
             if (refusesMoveOutOfTrash(sourceMailbox, destination)) {
               return String(HANDLER_FAILED_ERROR);
@@ -320,27 +328,42 @@ const make = Effect.gen(function* () {
               removedMessageIds: removedIds,
               messageKeys: touchedKeys,
             };
-      return [outcomes.join("\n"), { ...state, messages, nextRowId }, change] as const;
+      const lines =
+        lookedUp === null
+          ? outcomes
+          : [`${ARCHIVE_USED} ${lookedUp.chosen.path.join("/")}`, ...outcomes];
+      return [lines.join("\n"), { ...state, messages, nextRowId }, change] as const;
     });
 
   /**
-   * The mailbox a script makes before moving into it: null when it needs none or it already
-   * exists, the new mailbox otherwise, or `notMade` when the scenario refuses to make it.
+   * The archive a looked-up archive script settles into, as Mail would find it: the first
+   * candidate path the account has, else an "Archive" made for it, or `notMade` when the scenario
+   * refuses to make one. Null for a script that names its destination.
    */
-  const madeDestination = (
+  const archiveFor = (
     state: FakeMailState,
     intent: MessageActionIntent,
-  ): FakeMailbox | "notMade" | null => {
-    const destination = intent.destination;
-    if (!intent.createsDestination || destination === null) return null;
-    if (findMailbox(state, destination) !== undefined) return null;
+  ): { readonly chosen: FakeMailbox; readonly made: boolean } | "notMade" | null => {
+    const lookup = intent.archiveLookup;
+    if (lookup === null) return null;
+    for (const candidate of lookup.candidates) {
+      const found = findMailbox(state, {
+        accountId: lookup.accountId,
+        path: candidate.split("/"),
+        isLocal: false,
+      });
+      if (found !== undefined) return { chosen: found, made: false };
+    }
     if (has("makeMailboxFails")) return "notMade";
     return {
-      id: mailboxIdFor(destination.accountId, destination.path),
-      accountId: destination.accountId,
-      path: destination.path,
-      displayName: destination.path.at(-1) ?? "",
-      role: "archive",
+      chosen: {
+        id: mailboxIdFor(lookup.accountId, [MADE_ARCHIVE_NAME]),
+        accountId: lookup.accountId,
+        path: [MADE_ARCHIVE_NAME],
+        displayName: MADE_ARCHIVE_NAME,
+        role: "archive",
+      },
+      made: true,
     };
   };
 

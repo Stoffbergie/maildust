@@ -20,6 +20,7 @@ import {
   mailboxIdFor,
   makeRowId,
 } from "../fake/fakeSeed.ts";
+import { ARCHIVE_NAMES } from "../store/mailboxCatalog.ts";
 import * as MailController from "./MailController.ts";
 
 const SCRIPTING_LATENCY = "120 millis";
@@ -44,7 +45,12 @@ function targetMailboxId(
     case "archive":
     case "trash": {
       const found = byRole(action._tag);
-      return found === "none" ? "missing" : found;
+      if (found !== "none") return found;
+      if (action._tag === "archive") {
+        const named = archiveByName(state, message.summary.accountId);
+        if (named !== undefined) return named.id;
+      }
+      return "missing";
     }
     case "move": {
       const target = state.mailboxes.find((mailbox) => mailbox.id === action.mailboxId);
@@ -79,6 +85,17 @@ function isInInbox(state: FakeMailState, message: FakeMessage): boolean {
   return inboxIds.has(mailboxId) || labels.some((label) => inboxIds.has(label));
 }
 
+/** A mailbox whose name the catalogue knows for an archive, though the store lists none as one. */
+function archiveByName(state: FakeMailState, accountId: FakeMessage["summary"]["accountId"]) {
+  const names = new Set(ARCHIVE_NAMES.map((name) => name.toLowerCase()));
+  return state.mailboxes.find(
+    (mailbox) =>
+      mailbox.accountId === accountId &&
+      mailbox.path.length === 1 &&
+      names.has((mailbox.path[0] ?? "").toLowerCase()),
+  );
+}
+
 /** Accounts that Mail gives an Archive the first time something is archived there. */
 const MAKES_ARCHIVE = new Set(["icloud", "imap"]);
 
@@ -96,7 +113,7 @@ function withArchivesMade(
     const hasArchive = mailboxes.some(
       (mailbox) => mailbox.accountId === accountId && mailbox.role === "archive",
     );
-    if (hasArchive) continue;
+    if (hasArchive || archiveByName({ ...state, mailboxes }, accountId) !== undefined) continue;
     mailboxes.push({
       id: mailboxIdFor(accountId, ["Archive"]),
       accountId,

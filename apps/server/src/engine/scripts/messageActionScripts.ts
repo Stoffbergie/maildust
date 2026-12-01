@@ -17,25 +17,53 @@ export const MESSAGE_APPLIED = "ok";
 /** What the script returns, followed by the error number, when it could not make the mailbox. */
 export const MAILBOX_NOT_MADE = "mailboxNotMade";
 
+/** The first line of a script that looked the archive up, followed by the mailbox it used. */
+export const ARCHIVE_USED = "archive";
+
+/** The name Mail gives an archive it makes. */
+export const MADE_ARCHIVE_NAME = "Archive";
+
+/** Where a settle looks for an account's archive in Mail before making one. */
+export interface ArchiveLookup {
+  readonly accountId: ScriptMailbox["accountId"];
+  /** Paths to look for, in order: the account's configured archive, then every archive name. */
+  readonly candidates: ReadonlyArray<string>;
+}
+
 /**
- * Not yet run against Mail. Makes the mailbox at the top of its account when the account has
- * no mailbox of that name, as Mail does the first time something is archived there, using the
- * dictionary's `make new mailbox` inside a `tell` of the account so it is made on the server and
- * not On My Mac. The check runs in the same script, in Mail's turn, so a second one is never made.
+ * Not yet run against Mail. Finds the account's archive by looking, in Mail's turn, for each
+ * candidate path in order, and makes an "Archive" at the top of the account only when none
+ * exists, as Mail does the first time something is archived there. `make new mailbox` runs
+ * inside a `tell` of the account, so the mailbox is made on the server and not On My Mac. The
+ * script's first line names the archive it used.
  */
-function makeMailboxLines(mailbox: ScriptMailbox): ReadonlyArray<string> {
+function archiveLookupLines(lookup: ArchiveLookup): ReadonlyArray<string> {
+  const account = accountSpecifier({ accountId: lookup.accountId, path: [], isLocal: false });
+  const candidates = lookup.candidates.map(quoteText).join(", ");
   return [
-    "try",
+    `set targetAccount to ${account}`,
+    'set archiveName to ""',
+    `repeat with candidateName in {${candidates}}`,
     ...indent(1, [
-      `if not (exists ${mailboxSpecifier(mailbox)}) then`,
+      'if archiveName is "" then',
       ...indent(1, [
-        `tell ${accountSpecifier(mailbox)} to make new mailbox with properties {name:${quoteText(mailboxPathText(mailbox.path))}}`,
+        "if exists mailbox (contents of candidateName) of targetAccount then set archiveName to (contents of candidateName)",
       ]),
       "end if",
     ]),
-    "on error number errorNumber",
-    ...indent(1, [`return "${MAILBOX_NOT_MADE} " & (errorNumber as text)`]),
-    "end try",
+    "end repeat",
+    'if archiveName is "" then',
+    ...indent(1, [
+      "try",
+      ...indent(1, [
+        `tell targetAccount to make new mailbox with properties {name:${quoteText(MADE_ARCHIVE_NAME)}}`,
+        `set archiveName to ${quoteText(MADE_ARCHIVE_NAME)}`,
+      ]),
+      "on error number errorNumber",
+      ...indent(1, [`return "${MAILBOX_NOT_MADE} " & (errorNumber as text)`]),
+      "end try",
+    ]),
+    "end if",
   ];
 }
 
@@ -78,7 +106,9 @@ function commandFor(
   action: MessageAction["_tag"],
   message: string,
   destination: ScriptMailbox | null,
+  lookedUp: boolean,
 ): string {
+  if (lookedUp) return `move (${message}) to mailbox archiveName of targetAccount`;
   switch (action) {
     case "markRead":
       return markReadCommand(message);
@@ -108,16 +138,19 @@ export function messageActionScript(options: {
   readonly source: ScriptMailbox;
   readonly messageIds: ReadonlyArray<string>;
   readonly destination: ScriptMailbox | null;
-  /** Makes the destination first when its account has none at that path; never On My Mac. */
-  readonly createsDestination?: boolean;
+  /** For an archive into an account whose archive the store has not listed: where to look. */
+  readonly archiveLookup?: ArchiveLookup | null;
 }): MailScript {
-  const destination = options.destination;
-  const createsDestination =
-    options.createsDestination === true && destination !== null && !destination.isLocal;
+  const archiveLookup = options.archiveLookup ?? null;
   const perMessage = options.messageIds.flatMap((messageId) => [
     "try",
     ...indent(1, [
-      commandFor(options.action, messageSpecifier(options.source, messageId), options.destination),
+      commandFor(
+        options.action,
+        messageSpecifier(options.source, messageId),
+        options.destination,
+        archiveLookup !== null,
+      ),
       `set end of outcomes to "${MESSAGE_APPLIED}"`,
     ]),
     "on error number errorNumber",
@@ -127,8 +160,10 @@ export function messageActionScript(options: {
   const source = lines(
     'tell application "Mail"',
     indent(1, [
-      ...(createsDestination && destination !== null ? makeMailboxLines(destination) : []),
-      "set outcomes to {}",
+      ...(archiveLookup === null ? [] : archiveLookupLines(archiveLookup)),
+      archiveLookup === null
+        ? "set outcomes to {}"
+        : `set outcomes to {"${ARCHIVE_USED} " & archiveName}`,
       ...perMessage,
       "set AppleScript's text item delimiters to linefeed",
       "return outcomes as text",
@@ -144,7 +179,7 @@ export function messageActionScript(options: {
       source: options.source,
       messageIds: options.messageIds,
       destination: options.destination,
-      createsDestination,
+      archiveLookup,
     },
   };
 }

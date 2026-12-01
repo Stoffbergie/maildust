@@ -7,6 +7,8 @@ import {
 } from "@mailbridge/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+
+import type { ArchiveLookup } from "./scripts/messageActionScripts.ts";
 import * as Schema from "effect/Schema";
 
 /** Where a message lives as Mail's scripting sees it: a mailbox path, inside an account or on this Mac. */
@@ -25,8 +27,8 @@ export type MailScriptIntent =
       readonly source: ScriptMailbox;
       readonly messageIds: ReadonlyArray<string>;
       readonly destination: ScriptMailbox | null;
-      /** Makes the destination in its account first when the account has no mailbox at its path. */
-      readonly createsDestination: boolean;
+      /** For an archive the store has not listed: the paths to look for before making one. */
+      readonly archiveLookup: ArchiveLookup | null;
     }
   | { readonly _tag: "importMailbox"; readonly packagePath: string }
   | { readonly _tag: "keepMailInvisible" }

@@ -28,16 +28,21 @@ import {
 import * as MailScriptingLayer from "../engine/MailScriptingLayer.ts";
 import { isScriptableMessageId } from "../engine/scripts/appleScriptText.ts";
 import {
+  ARCHIVE_USED,
+  type ArchiveLookup,
   MAILBOX_NOT_MADE,
   MESSAGE_APPLIED,
   messageActionScript,
 } from "../engine/scripts/messageActionScripts.ts";
+import { ARCHIVE_NAMES } from "../store/mailboxCatalog.ts";
 import * as MailStore from "../store/MailStore.ts";
 import * as MailController from "./MailController.ts";
 
 const SCRIPT_BASE_TIMEOUT_MILLIS = 10_000;
 const SCRIPT_TIMEOUT_PER_MESSAGE_MILLIS = 1_000;
 const CONFIRM_TIMEOUT_MILLIS = 2_000;
+/** How long a settle waits for the store to list an archive the script found or made. */
+const ARCHIVE_LISTED_TIMEOUT_MILLIS = 6_000;
 const CONFIRM_POLL_INTERVAL = "25 millis";
 /** How long the first leg of a Gmail archive may take to show the message in Trash. */
 const GMAIL_TRASH_TIMEOUT_MILLIS = 5_000;
@@ -51,8 +56,10 @@ interface PlannedMessage {
   readonly summary: MessageSummary;
   readonly source: Mailbox;
   readonly destination: Mailbox | null;
-  /** The account's Archive, made by the same script, when the account has none yet. */
-  readonly creating: ScriptMailbox | null;
+  /** Where the script looks for the account's archive, or makes one, when the store lists none. */
+  readonly lookup: ArchiveLookup | null;
+  /** The archive the script used, once it has run. */
+  readonly archivePath: ReadonlyArray<string> | null;
   /** True for a Gmail archive, which passes through Trash. */
   readonly twoMoves: boolean;
 }
@@ -60,7 +67,7 @@ interface PlannedMessage {
 interface ScriptGroup {
   readonly source: Mailbox;
   readonly destination: Mailbox | null;
-  readonly creating: ScriptMailbox | null;
+  readonly lookup: ArchiveLookup | null;
   readonly messages: Array<PlannedMessage>;
   /** Set for a Gmail archive: the account's Trash, which the message passes through. */
   readonly via: Mailbox | null;
@@ -71,6 +78,8 @@ type GroupResult = ReadonlyArray<{
   readonly result: MessageActionFailureReason | "sent";
   /** Where a failure left the message, when that is not where it was. */
   readonly leftIn?: MessageSummary;
+  /** The archive a looked-up archive script moved it to. */
+  readonly archivePath?: ReadonlyArray<string>;
 }>;
 
 function isInMailbox(summary: MessageSummary, mailboxId: MailboxId): boolean {
@@ -115,27 +124,31 @@ function mailboxWithRole(
 type Destination =
   | { readonly _tag: "none" }
   | { readonly _tag: "mailbox"; readonly mailbox: Mailbox }
-  | { readonly _tag: "create"; readonly mailbox: ScriptMailbox }
+  | { readonly _tag: "lookUp"; readonly lookup: ArchiveLookup }
   | { readonly _tag: "missing" }
   | { readonly _tag: "rejected" };
 
 /**
- * The name Mail gives an account's archive when it makes one, by kind of account. Exchange keeps
- * its own Archive, Gmail archives into All Mail, and On My Mac is never given mailboxes.
+ * Accounts Mail gives an Archive the first time something is archived there. Exchange keeps its
+ * own Archive, Gmail archives into All Mail, and On My Mac is never given mailboxes.
  */
-const ARCHIVE_NAME_BY_KIND: Partial<Record<Account["kind"], string>> = {
-  icloud: "Archive",
-  imap: "Archive",
-};
+const MAKES_ARCHIVE = new Set<Account["kind"]>(["icloud", "imap"]);
 
-function archiveToMake(
+/**
+ * Where to look for an archive the store does not list yet: the path the account's Mailbox
+ * Behaviours name, then every name the catalogue knows for an archive. Null when the account is
+ * not one Mail makes an archive for.
+ */
+function archiveLookupFor(
   accountId: Mailbox["accountId"],
   accounts: ReadonlyArray<Account>,
-): ScriptMailbox | null {
+  configuredArchives: ReadonlyMap<Mailbox["accountId"], string>,
+): ArchiveLookup | null {
   const kind = accounts.find((account) => account.id === accountId)?.kind;
-  const name = kind === undefined ? undefined : ARCHIVE_NAME_BY_KIND[kind];
-  if (name === undefined) return null;
-  return { accountId, path: [name], isLocal: false };
+  if (kind === undefined || !MAKES_ARCHIVE.has(kind)) return null;
+  const configured = configuredArchives.get(accountId);
+  const names = configured === undefined ? ARCHIVE_NAMES : [configured, ...ARCHIVE_NAMES];
+  return { accountId, candidates: [...new Set(names)] };
 }
 
 function destinationFor(
@@ -143,6 +156,7 @@ function destinationFor(
   summary: MessageSummary,
   mailboxes: ReadonlyMap<MailboxId, Mailbox>,
   accounts: ReadonlyArray<Account>,
+  configuredArchives: ReadonlyMap<Mailbox["accountId"], string>,
 ): Destination {
   switch (action._tag) {
     case "markRead":
@@ -155,9 +169,12 @@ function destinationFor(
       const role = action._tag === "trash" ? "trash" : "archive";
       const mailbox = mailboxWithRole(mailboxes, summary.accountId, role);
       if (mailbox !== undefined) return { _tag: "mailbox", mailbox };
-      const toMake = role === "archive" ? archiveToMake(summary.accountId, accounts) : null;
-      if (toMake === null) return { _tag: "missing" };
-      return { _tag: "create", mailbox: toMake };
+      const lookup =
+        role === "archive"
+          ? archiveLookupFor(summary.accountId, accounts, configuredArchives)
+          : null;
+      if (lookup === null) return { _tag: "missing" };
+      return { _tag: "lookUp", lookup };
     }
     case "move": {
       const mailbox = mailboxes.get(action.mailboxId);
@@ -197,9 +214,7 @@ function isSettled(action: Action, planned: PlannedMessage, now: MessageSummary)
     case "trash":
     case "archive":
     case "move": {
-      if (planned.destination === null) {
-        return planned.creating !== null && !isInMailbox(now, planned.source.id);
-      }
+      if (planned.destination === null) return false;
       if (!isInMailbox(now, planned.destination.id)) return false;
       if (!isInMailbox(now, planned.source.id)) return true;
       return now.mailboxId === planned.source.id && now.mailboxId !== planned.destination.id;
@@ -217,6 +232,13 @@ function outcomeForLine(line: string | undefined): MessageActionFailureReason | 
     return "notFound";
   }
   return "rejected";
+}
+
+/** The archive path a looked-up archive script reports it used, else null. */
+function archiveUsed(line: string | undefined): ReadonlyArray<string> | null {
+  if (line === undefined || !line.startsWith(`${ARCHIVE_USED} `)) return null;
+  const path = line.slice(ARCHIVE_USED.length + 1);
+  return path === "" ? null : path.split("/");
 }
 
 /** The error number when the script reports it could not make the mailbox, else null. */
@@ -248,11 +270,12 @@ const make = Effect.gen(function* () {
     readonly messageIds: ReadonlyArray<string>;
     readonly accounts: ReadonlyArray<Account>;
     readonly when: Effect.Effect<boolean> | undefined;
-    readonly creating: ScriptMailbox | null;
+    readonly lookup: ArchiveLookup | null;
+    /** Told the archive a looked-up archive script used. */
+    readonly onArchiveUsed?: (path: ReadonlyArray<string>) => void;
   }) {
     let destination: ScriptMailbox | null = null;
-    if (options.creating !== null) destination = options.creating;
-    else if (options.destination !== null && options.action !== "trash") {
+    if (options.lookup === null && options.destination !== null && options.action !== "trash") {
       destination = toScriptMailbox(options.destination, options.accounts);
     }
     const script = messageActionScript({
@@ -260,7 +283,7 @@ const make = Effect.gen(function* () {
       source: toScriptMailbox(options.source, options.accounts),
       messageIds: options.messageIds,
       destination,
-      createsDestination: options.creating !== null,
+      archiveLookup: options.lookup,
     });
     const timeoutMillis =
       SCRIPT_BASE_TIMEOUT_MILLIS + SCRIPT_TIMEOUT_PER_MESSAGE_MILLIS * options.messageIds.length;
@@ -268,8 +291,8 @@ const make = Effect.gen(function* () {
       script,
       options.when === undefined ? { timeoutMillis } : { timeoutMillis, when: options.when },
     );
-    const lines = reply.split("\n");
-    const notMade = mailboxNotMadeError(lines[0]);
+    const allLines = reply.split("\n");
+    const notMade = mailboxNotMadeError(allLines[0]);
     if (notMade !== null) {
       const reason = reasonForErrorNumber(notMade);
       if (reason === "automationDenied" || reason === "mailNotRunning") {
@@ -278,6 +301,9 @@ const make = Effect.gen(function* () {
       yield* Effect.logWarning(`Mail could not make the archive mailbox (error ${notMade}).`);
       return options.messageIds.map((): MessageActionFailureReason => "noMailbox");
     }
+    const usedArchive = archiveUsed(allLines[0]);
+    if (options.lookup !== null && usedArchive !== null) options.onArchiveUsed?.(usedArchive);
+    const lines = options.lookup === null ? allLines : allLines.slice(1);
     const fatal = fatalLineError(lines);
     if (fatal !== undefined) {
       return yield* new MailScriptError({
@@ -295,6 +321,7 @@ const make = Effect.gen(function* () {
     accounts: ReadonlyArray<Account>,
     when: Effect.Effect<boolean> | undefined,
   ) {
+    let archivePath: ReadonlyArray<string> | null = null;
     const results = yield* runScript({
       action: action._tag,
       source: group.source,
@@ -302,11 +329,15 @@ const make = Effect.gen(function* () {
       messageIds: group.messages.map((planned) => planned.summary.id),
       accounts,
       when,
-      creating: group.creating,
+      lookup: group.lookup,
+      onArchiveUsed: (path) => {
+        archivePath = path;
+      },
     });
     const groupResult: GroupResult = group.messages.map((planned, position) => ({
       planned,
       result: results[position] ?? "rejected",
+      ...(archivePath === null ? {} : { archivePath }),
     }));
     return groupResult;
   });
@@ -375,7 +406,7 @@ const make = Effect.gen(function* () {
       messageIds: group.messages.map((planned) => planned.summary.id),
       accounts,
       when,
-      creating: null,
+      lookup: null,
     });
     const inTrash: Array<PlannedMessage> = [];
     group.messages.forEach((planned, position) => {
@@ -401,7 +432,7 @@ const make = Effect.gen(function* () {
         messageIds: movable.map(trashIdOf),
         accounts,
         when: undefined,
-        creating: null,
+        lookup: null,
       });
       const stuckInTrash: Array<PlannedMessage> = [];
       for (const [position, planned] of movable.entries()) {
@@ -417,7 +448,7 @@ const make = Effect.gen(function* () {
           messageIds: stuckInTrash.map(trashIdOf),
           accounts,
           when: undefined,
-          creating: null,
+          lookup: null,
         });
         const notBack = stuckInTrash.filter((_planned, position) => backHome[position] !== "sent");
         if (notBack.length > 0) {
@@ -452,22 +483,50 @@ const make = Effect.gen(function* () {
     sent: ReadonlyArray<PlannedMessage>,
   ) {
     const confirmed = new Map<number, MessageActionOutcome>();
-    const deadline = (yield* Clock.currentTimeMillis) + CONFIRM_TIMEOUT_MILLIS;
+    const startedAt = yield* Clock.currentTimeMillis;
+    const waitsForArchive = sent.some((planned) => planned.archivePath !== null);
+    const deadline =
+      startedAt + (waitsForArchive ? ARCHIVE_LISTED_TIMEOUT_MILLIS : CONFIRM_TIMEOUT_MILLIS);
     let lastSeen = new Map<number, Option.Option<MessageSummary>>();
+    const archives = new Map<number, Mailbox>();
     for (;;) {
       const pending = sent.filter((planned) => !confirmed.has(planned.index));
       if (pending.length === 0) break;
-      const lookups = pending.map((planned) => {
-        if (planned.destination === null) return planned.ref;
-        return { ...planned.ref, mailboxId: planned.destination.id };
-      });
-      const found = yield* store.resolveMessages(lookups);
-      lastSeen = new Map(
-        pending.map((planned, position) => [planned.index, found[position] ?? Option.none()]),
+      const unlisted = pending.filter(
+        (planned) => planned.archivePath !== null && !archives.has(planned.index),
       );
-      for (const planned of pending) {
+      if (unlisted.length > 0) {
+        const listed = yield* store.listMailboxes;
+        for (const planned of unlisted) {
+          const archive = listed.find(
+            (mailbox) =>
+              mailbox.accountId === planned.summary.accountId &&
+              mailbox.path.join("/") === planned.archivePath?.join("/"),
+          );
+          if (archive !== undefined) archives.set(planned.index, archive);
+        }
+      }
+      const checkable = pending.filter(
+        (planned) => planned.archivePath === null || archives.has(planned.index),
+      );
+      const lookups = checkable.map((planned) => {
+        const destination = archives.get(planned.index) ?? planned.destination;
+        if (destination === null) return planned.ref;
+        return { ...planned.ref, mailboxId: destination.id };
+      });
+      const found = lookups.length === 0 ? [] : yield* store.resolveMessages(lookups);
+      checkable.forEach((planned, position) => {
+        lastSeen.set(planned.index, found[position] ?? Option.none());
+      });
+      for (const planned of checkable) {
         const now = lastSeen.get(planned.index) ?? Option.none();
-        if (Option.isSome(now) && isSettled(action, planned, now.value)) {
+        if (Option.isNone(now)) continue;
+        const archive = archives.get(planned.index);
+        const settled =
+          archive === undefined
+            ? isSettled(action, planned, now.value)
+            : isInMailbox(now.value, archive.id);
+        if (settled) {
           confirmed.set(planned.index, { _tag: "applied", ref: planned.ref, message: now.value });
         }
       }
@@ -505,6 +564,20 @@ const make = Effect.gen(function* () {
     }
     const accounts = yield* store.listAccounts;
     const resolved = yield* store.resolveMessages(input.messages);
+    const configuredArchives = new Map<Mailbox["accountId"], string>();
+    if (action._tag === "archive") {
+      const unarchived = new Set<Mailbox["accountId"]>();
+      for (const found of resolved) {
+        if (Option.isNone(found)) continue;
+        const accountId = found.value.accountId;
+        if (mailboxWithRole(mailboxes, accountId, "archive") === undefined)
+          unarchived.add(accountId);
+      }
+      for (const accountId of unarchived) {
+        const configured = yield* store.configuredArchivePath(accountId);
+        if (configured !== null) configuredArchives.set(accountId, configured);
+      }
+    }
 
     const outcomes = new Map<number, MessageActionOutcome>();
     const groups = new Map<string, ScriptGroup>();
@@ -520,7 +593,7 @@ const make = Effect.gen(function* () {
         outcomes.set(index, { _tag: "failed", ref, reason: "notFound" });
         return;
       }
-      const destination = destinationFor(action, summary, mailboxes, accounts);
+      const destination = destinationFor(action, summary, mailboxes, accounts, configuredArchives);
       if (destination._tag === "missing") {
         outcomes.set(index, { _tag: "failed", ref, reason: "noMailbox" });
         return;
@@ -534,7 +607,7 @@ const make = Effect.gen(function* () {
         return;
       }
       const target = destination._tag === "mailbox" ? destination.mailbox : null;
-      const creating = destination._tag === "create" ? destination.mailbox : null;
+      const lookup = destination._tag === "lookUp" ? destination.lookup : null;
       if (target !== null && target.id === source.id) {
         outcomes.set(index, { _tag: "applied", ref, message: summary });
         return;
@@ -550,11 +623,11 @@ const make = Effect.gen(function* () {
         outcomes.set(index, { _tag: "failed", ref, reason: "noMailbox" });
         return;
       }
-      const groupKey = `${source.id}\u0000${target?.id ?? ""}\u0000${creating?.path.join("/") ?? ""}`;
+      const groupKey = `${source.id}\u0000${target?.id ?? ""}\u0000${lookup === null ? "" : "lookUp"}`;
       const group = groups.get(groupKey) ?? {
         source,
         destination: target,
-        creating,
+        lookup,
         messages: [],
         via,
       };
@@ -564,7 +637,8 @@ const make = Effect.gen(function* () {
         summary,
         source,
         destination: target,
-        creating,
+        lookup,
+        archivePath: null,
         twoMoves: via !== null,
       });
       groups.set(groupKey, group);
@@ -599,9 +673,9 @@ const make = Effect.gen(function* () {
           return Effect.fail(toControllerUnavailable(error));
         }),
       );
-      for (const { planned, result, leftIn } of results) {
+      for (const { planned, result, leftIn, archivePath } of results) {
         if (result === "sent") {
-          sent.push(planned);
+          sent.push(archivePath === undefined ? planned : { ...planned, archivePath });
           continue;
         }
         if (leftIn === undefined) {
