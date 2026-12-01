@@ -111,10 +111,46 @@ function concatenate(chunks: ReadonlyArray<Uint8Array>): Uint8Array {
   return bytes;
 }
 
-function getRequest(url: string) {
-  return HttpClientRequest.get(url).pipe(
+type RequestPurpose = "page" | "image" | "manifest";
+
+/**
+ * The headers Safari sends for each kind of request, in its order, apart from asking for the body
+ * uncompressed. Some sites refuse a request that lacks them, depending on the client's TLS.
+ */
+const BROWSER_HEADERS: Record<RequestPurpose, ReadonlyArray<readonly [string, string]>> = {
+  page: [
+    ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+    ["sec-fetch-site", "none"],
+    ["sec-fetch-dest", "document"],
+    ["accept-language", "en-GB,en;q=0.9"],
+    ["sec-fetch-mode", "navigate"],
+  ],
+  image: [
+    [
+      "accept",
+      "image/webp,image/avif,image/jxl,image/heic,image/heic-sequence,video/*;q=0.8,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
+    ],
+    ["sec-fetch-site", "cross-site"],
+    ["sec-fetch-dest", "image"],
+    ["accept-language", "en-GB,en;q=0.9"],
+    ["sec-fetch-mode", "no-cors"],
+  ],
+  manifest: [
+    ["accept", "*/*"],
+    ["sec-fetch-site", "same-origin"],
+    ["sec-fetch-dest", "manifest"],
+    ["accept-language", "en-GB,en;q=0.9"],
+    ["sec-fetch-mode", "cors"],
+  ],
+};
+
+function getRequest(url: string, purpose: RequestPurpose) {
+  let request = HttpClientRequest.get(url);
+  for (const [name, value] of BROWSER_HEADERS[purpose]) {
+    request = HttpClientRequest.setHeader(request, name, value);
+  }
+  return request.pipe(
     HttpClientRequest.setHeader("user-agent", BROWSER_USER_AGENT),
-    HttpClientRequest.setHeader("accept", "image/*,text/html;q=0.9,*/*;q=0.5"),
     HttpClientRequest.setHeader("accept-encoding", "identity"),
   );
 }
@@ -128,8 +164,9 @@ const fetchLooked = Effect.fn("SenderIcons.fetchLooked")(function* (
   client: PublicHttpClient,
   url: string,
   maxBytes: number,
+  purpose: RequestPurpose = "image",
 ) {
-  const request = getRequest(url);
+  const request = getRequest(url, purpose);
   return yield* Effect.gen(function* () {
     const response = yield* client.execute(request);
     if (asksToComeBack(response.status)) return unanswered<Fetched>();
@@ -508,7 +545,7 @@ const readPage = Effect.fn("SenderIcons.readPage")(function* (
   url: string,
   maxBytes: number,
 ) {
-  const request = getRequest(url);
+  const request = getRequest(url, "page");
   const decoder = new TextDecoder();
   const pieces: Array<string> = [];
   const state: { url: string | null; outcome: PageOutcome } = { url: null, outcome: "unanswered" };
@@ -624,7 +661,7 @@ const tryManifest = Effect.fn("SenderIcons.tryManifest")(function* (
   progress: SearchProgress,
 ) {
   if (manifestUrl === null) return false;
-  const manifest = yield* fetchLooked(client, manifestUrl, MAX_MANIFEST_BYTES);
+  const manifest = yield* fetchLooked(client, manifestUrl, MAX_MANIFEST_BYTES, "manifest");
   if (!manifest.answered) progress.noteUnanswered();
   if (Option.isNone(manifest.value)) return false;
   const text = new TextDecoder().decode(manifest.value.value.bytes);
