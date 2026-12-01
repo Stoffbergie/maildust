@@ -22,12 +22,12 @@ function readable(href: string): string {
   }
 }
 
-/** A link's real address in the small bar the app shows for a hovered link. */
+/** An address in the small bar the app shows for a hovered link. */
 export function LinkAddressBar({
-  href,
+  address,
   className,
 }: {
-  readonly href: string;
+  readonly address: string;
   readonly className: string;
 }) {
   return (
@@ -38,7 +38,7 @@ export function LinkAddressBar({
       )}
       data-link-status=""
     >
-      {readable(href)}
+      {address}
     </div>
   );
 }
@@ -52,7 +52,7 @@ export function LinkStatus() {
   if (href === null) return null;
   return (
     <LinkAddressBar
-      href={href}
+      address={readable(href)}
       className="bottom-3 left-reader max-w-[min(36rem,calc(100%-88px))]"
     />
   );

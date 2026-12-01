@@ -478,7 +478,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         </div>
         {hoveredLink === null || linkCard !== null ? null : (
           <LinkAddressBar
-            href={hoveredLink}
+            address={hoveredLink}
             className="bottom-3 left-5 max-w-[calc(100%-40px)]"
           />
         )}
