@@ -497,16 +497,16 @@ function chooseSurface(
   };
 }
 
-/** The same hue, moved lighter or darker until it can be read on the surface. */
-function readableOn(color: Rgb, surface: Rgb): string | null {
-  if (contrast(color, surface) >= READABLE_CONTRAST) return null;
+/** The same hue, moved lighter or darker until it stands `ratio` off the surface. */
+function readableOn(color: Rgb, surface: Rgb, ratio: number): string | null {
+  if (contrast(color, surface) >= ratio) return null;
   const step = luminance(surface) < 0.5 ? 0.04 : -0.04;
   const { l, c, h } = toOklch(color);
   let lightness = l;
   for (let attempt = 0; attempt < 24; attempt += 1) {
     lightness = Math.min(1, Math.max(0, lightness + step));
     const candidate = fromOklch({ l: lightness, c, h });
-    if (contrast(candidate, surface) >= READABLE_CONTRAST) return css(candidate);
+    if (contrast(candidate, surface) >= ratio) return css(candidate);
   }
   return css(fromOklch({ l: lightness, c, h }));
 }
@@ -520,8 +520,8 @@ function greyTextColor(snapshot: Snapshot, stoodOut: number, palette: ThemePalet
 
 /**
  * The colour for an element's text. Grey text takes the app's text colour that stands as far
- * from its ground as the sender's did; coloured text keeps its hue. Either is made readable on
- * the surface it ends up on. On a colour the sender's own is kept, moved only as far as reading
+ * from its ground as the sender's did; coloured text keeps its hue and stands as far off, up to
+ * the app's body text. Either is made readable on the surface it ends up on. On a colour the sender's own is kept, moved only as far as reading
  * it needs; on a picture it is left alone.
  */
 function chooseTextColor(snapshot: Snapshot, surface: Surface, palette: ThemePalette) {
@@ -529,10 +529,14 @@ function chooseTextColor(snapshot: Snapshot, surface: Surface, palette: ThemePal
   const color = over(snapshot.color, surface.original);
   const stoodOut = contrast(color, surface.original);
   if (surface.treatment === "kept") {
-    return stoodOut < HIDDEN_CONTRAST ? null : readableOn(color, surface.shown);
+    return stoodOut < HIDDEN_CONTRAST ? null : readableOn(color, surface.shown, READABLE_CONTRAST);
   }
   if (stoodOut < HIDDEN_CONTRAST) return css(surface.shown);
-  if (!isNeutral(color)) return readableOn(color, surface.shown);
+  if (!isNeutral(color)) {
+    const bodyText = contrast(parseColor(palette.text), surface.shown);
+    const ratio = Math.max(READABLE_CONTRAST, Math.min(stoodOut, bodyText));
+    return readableOn(color, surface.shown, ratio);
+  }
   const themed = parseColor(greyTextColor(snapshot, stoodOut, palette));
   if (contrast(themed, surface.shown) >= READABLE_CONTRAST) return css(themed);
   const ground = parseColor(palette.ground);
@@ -594,6 +598,7 @@ export function adaptMessageToTheme(
   const view = document.defaultView;
   const sendersPage = view?.getComputedStyle(document.documentElement).backgroundColor ?? "";
   set(document.documentElement, "background-color", "transparent");
+  set(document.documentElement, "color-scheme", palette.isDark ? "dark" : "light");
   const height = body.scrollHeight;
   const paperColors = [...snapshots.values()]
     .filter((snapshot) => snapshot.background.a === 1 && isPageSized(snapshot, height))
