@@ -16,6 +16,7 @@ import {
   type ParsedMail,
 } from "mailparser";
 
+import { withPreviewFacts } from "../attachmentPreview/previewFacts.ts";
 import {
   type CalendarPart,
   MAX_CALENDAR_PART_BYTES,
@@ -27,6 +28,7 @@ import type { MailStoreLocation } from "./MailStoreDatabase.ts";
 import { htmlToPlainText, sanitizeMessageHtml, type InlineImages } from "./messageHtml.ts";
 
 const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_DESCRIBED_ATTACHMENT_BYTES = 80 * 1024 * 1024;
 const OMITTED_PART_HEADER = "x-apple-content-length";
 
 export class MessageParseError extends Schema.TaggedError<MessageParseError>()(
@@ -248,6 +250,19 @@ const inlineImagesOf = Effect.fn("emlx.inlineImagesOf")(function* (
   return inlineImages;
 });
 
+const describedAttachments = Effect.fn("emlx.describedAttachments")(function* (
+  attachments: ReadonlyArray<ResolvedAttachment>,
+) {
+  const described: Array<AttachmentMeta> = [];
+  for (const attachment of attachments) {
+    const isDescribable =
+      attachment.meta.isDownloaded && attachment.meta.size <= MAX_DESCRIBED_ATTACHMENT_BYTES;
+    const bytes = isDescribable ? yield* attachmentBytes(attachment) : null;
+    described.push(withPreviewFacts(attachment.meta, bytes));
+  }
+  return described;
+});
+
 const calendarPartsOf = Effect.fn("emlx.calendarPartsOf")(function* (
   attachments: ReadonlyArray<ResolvedAttachment>,
 ) {
@@ -316,7 +331,7 @@ export const messageContent = Effect.fn("emlx.messageContent")(function* (parsed
     replyTo: toAddresses(mail.replyTo),
     replyHeaders,
     body,
-    attachments: parsed.attachments.map((attachment) => attachment.meta),
+    attachments: yield* describedAttachments(parsed.attachments),
     ...(invite === null ? {} : { invite }),
   };
 });

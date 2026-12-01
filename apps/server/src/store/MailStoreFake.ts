@@ -28,6 +28,7 @@ import { inviteFromParts, isCalendarPart } from "../invites/calendarInvite.ts";
 import { type FakeMailState, type FakeMessage, findMessage } from "../fake/fakeSeed.ts";
 import * as MailStore from "./MailStore.ts";
 import { sanitizeMessageHtml } from "./messageHtml.ts";
+import { withPreviewFacts } from "../attachmentPreview/previewFacts.ts";
 
 const ALL_SEARCH_FIELDS: ReadonlyArray<SearchField> = ["subject", "sender", "body"];
 const HIDDEN_FROM_FLAGGED_AND_UNREAD = new Set(["trash", "junk", "sent", "drafts"]);
@@ -389,7 +390,9 @@ const make = Effect.gen(function* () {
           text: message.bodyDownloaded ? message.text : null,
           isDownloaded: message.bodyDownloaded,
         },
-        attachments: message.attachments.map((attachment) => attachment.meta),
+        attachments: message.attachments.map((attachment) =>
+          withPreviewFacts(attachment.meta, attachment.meta.isDownloaded ? attachment.data : null),
+        ),
         ...(message.unsubscribe === undefined ? {} : { unsubscribe: message.unsubscribe }),
         ...(invite === null ? {} : { invite }),
       };
