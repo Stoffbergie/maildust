@@ -32,6 +32,8 @@ interface Case {
   readonly signatureHtml?: string;
   /** Signatures for the accounts: the first account gets the first, every other the last. */
   readonly signaturesByAccount?: ReadonlyArray<string>;
+  /** How many messages the made-up message's conversation is answered with, its list row saying one. */
+  readonly conversationLength?: number;
   /** How long the made-up message's detail is held back on its way from the server. */
   readonly detailDelayMillis?: number;
   /** How the case gets to what it checks; by default it opens the message. */
@@ -93,6 +95,7 @@ async function run(build: string, testCase: Case) {
         const server = socket.connectToServer();
         const details = new Set<string>();
         const signatureRequests = new Set<string>();
+        const conversationRequests = new Set<string>();
         socket.onMessage((message) => {
           const request = JSON.parse(String(message)) as {
             _tag?: string;
@@ -101,6 +104,9 @@ async function run(build: string, testCase: Case) {
           };
           if (request._tag === "Request" && request.tag === "messages.detail") {
             details.add(String(request.id));
+          }
+          if (request._tag === "Request" && request.tag === "messages.conversation") {
+            conversationRequests.add(String(request.id));
           }
           if (request._tag === "Request" && request.tag === "signatures.list") {
             signatureRequests.add(String(request.id));
@@ -119,6 +125,34 @@ async function run(build: string, testCase: Case) {
             details.has(String(answer.requestId)) &&
             text.includes(CARRIER_SUBJECT) &&
             answer.exit?.value?.body !== undefined;
+          const length = testCase.conversationLength;
+          if (
+            length !== undefined &&
+            answer._tag === "Exit" &&
+            conversationRequests.has(String(answer.requestId)) &&
+            text.includes(CARRIER_SUBJECT)
+          ) {
+            const result = (
+              answer.exit as {
+                value?: { messages: Array<{ id: string; key: string; isRead: boolean }> };
+              }
+            ).value;
+            const first = result?.messages[0];
+            if (result !== undefined && first !== undefined) {
+              const copies = Array.from(
+                { length: length - result.messages.length },
+                (_, index) => ({
+                  ...first,
+                  id: `${first.id}${index + 100}`,
+                  key: `<copy-${index}-${first.key.replace(/[<>]/g, "")}>`,
+                  isRead: true,
+                }),
+              );
+              result.messages = [...copies, ...result.messages];
+              socket.send(JSON.stringify(answer));
+              return;
+            }
+          }
           const signatureHtmls =
             testCase.signaturesByAccount ??
             (testCase.signatureHtml === undefined ? undefined : [testCase.signatureHtml]);
@@ -524,6 +558,68 @@ CASES.push(
     },
   },
 );
+
+CASES.push({
+  name: "a neighbour whose list row matched one message of a long conversation",
+  html: "<p>Short message in a long conversation</p>",
+  conversationLength: 25,
+  sheets: {},
+  open: async (page) => {
+    const rows = await page.$$eval("[data-list-pane] [data-conversation-row]", (all) =>
+      all
+        .map((row) => ({
+          id: row.getAttribute("data-conversation-id"),
+          text: row.textContent ?? "",
+          top: row.getBoundingClientRect().top,
+        }))
+        .sort((left, right) => left.top - right.top),
+    );
+    const index = rows.findIndex((row) => row.text.includes(CARRIER_SUBJECT));
+    const above = rows[index - 1];
+    const carrier = rows[index];
+    if (above === undefined || above.id === null || carrier === undefined) {
+      throw new Error("No row above the made-up message.");
+    }
+    await page.evaluate((id) => {
+      (window as unknown as { carrierId: string | null }).carrierId = id;
+    }, carrier.id);
+    await page.locator(`[data-conversation-row][data-conversation-id="${above.id}"]`).click();
+    await page.waitForTimeout(5_000);
+  },
+  check: async (page, log) => {
+    log(
+      "the long conversation as a neighbour",
+      await page.evaluate(() => {
+        const id = (window as unknown as { carrierId: string | null }).carrierId;
+        const layers = [...document.querySelectorAll("[data-reader-scroll][data-role=staged]")];
+        const carrier = layers.find(
+          (layer) => layer.querySelector(`[data-conversation="${id}"]`) !== null,
+        );
+        return {
+          listedAs: document
+            .querySelector(`[data-conversation-row][data-conversation-id="${id}"]`)
+            ?.textContent?.slice(0, 40),
+          laidOut: carrier !== undefined,
+          frames: carrier?.querySelectorAll("iframe").length ?? 0,
+          rows: carrier?.querySelectorAll("[data-message-id]").length ?? 0,
+        };
+      }),
+    );
+    await page.keyboard.press("j");
+    await page.waitForTimeout(3_000);
+    log(
+      "messages it shows once opened",
+      await page.evaluate(
+        () =>
+          (
+            document
+              .querySelector("[data-reader-scroll][data-role=shown]")
+              ?.textContent?.match(/Juniper Books/g) ?? []
+          ).length,
+      ),
+    );
+  },
+});
 
 const build = process.argv[2] ?? "current";
 const only = process.argv[3];
