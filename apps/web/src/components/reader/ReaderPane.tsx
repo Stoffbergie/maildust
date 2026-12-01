@@ -241,10 +241,12 @@ function EmptyPlace({ listKey }: { readonly listKey: ListKey }) {
  * belongs to is ready and has nothing in it.
  */
 export function ReaderPane() {
-  const requested = useAtomValue(openConversationAtom)?.row ?? null;
+  const open = useAtomValue(openConversationAtom);
+  const requested = open?.row ?? null;
   const listKey = useAtomValue(currentListKeyAtom);
+  const openedFrom = open?.listKey ?? listKey;
   const list = useAtomValue(visibleListFamily(listKey));
-  const ready = useAtomValue(conversationReadyAtom(requested));
+  const ready = useAtomValue(conversationReadyAtom(requested, openedFrom));
   const [shown, setShown] = useState<ConversationSummary | null>(requested);
   const programmaticScrollAt = useRef(0);
   if (requested !== null && ready && shown !== requested) setShown(requested);
@@ -272,6 +274,7 @@ export function ReaderPane() {
           <Conversation
             key={showing.conversationId}
             row={showing}
+            listKey={openedFrom}
             onProgrammaticScroll={() => {
               programmaticScrollAt.current = performance.now();
             }}

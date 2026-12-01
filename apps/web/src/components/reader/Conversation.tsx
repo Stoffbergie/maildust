@@ -12,10 +12,15 @@ import { cn, formatLongDate, formatReaderDate, formatShortDay } from "~/lib/util
 import { accounts } from "~/state/mailData";
 import { accountNamesAtom, ownAddressesAtom } from "~/state/places";
 import { applyPendingToSummary, pendingActionsAtom } from "~/state/pending";
-import { bodySizedAtomFor, conversationFamily, detailAtomFor } from "~/state/reader";
+import {
+  bodySizedAtomFor,
+  conversationFamily,
+  conversationViewKey,
+  detailAtomFor,
+} from "~/state/reader";
 import { originalDesignAtom, plainReadingAtom } from "~/state/messageView";
 import { linkedMessageAtom } from "~/state/messageLinks";
-import { messageRefKey, refOf } from "~/state/scopes";
+import { type ListKey, messageRefKey, refOf } from "~/state/scopes";
 import { openConversationAtom } from "~/state/selection";
 
 import { ExactTime } from "../ExactTime";
@@ -208,12 +213,17 @@ function EarlierMessage({
  */
 export function Conversation({
   row,
+  listKey,
   onProgrammaticScroll,
 }: {
   readonly row: ConversationSummary;
+  /** The list it was opened from, whose copies it shows. */
+  readonly listKey: ListKey;
   readonly onProgrammaticScroll: () => void;
 }) {
-  const conversation = useAtomValue(conversationFamily(row.conversationId));
+  const conversation = useAtomValue(
+    conversationFamily(conversationViewKey(row.conversationId, listKey)),
+  );
   const open = useAtomValue(openConversationAtom);
   const unreadAtOpen =
     open !== null && open.row.conversationId === row.conversationId ? open.unreadAtOpen : null;

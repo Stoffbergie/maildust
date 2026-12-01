@@ -122,6 +122,13 @@ function inScope(state: FakeMailState, scope: ListScope, message: FakeMessage): 
   }
 }
 
+/** Whether a list shows a trash: a trash place, or one trash mailbox. */
+function isTrashScope(state: FakeMailState, scope: ListScope): boolean {
+  if (scope._tag === "place") return scope.role === "trash";
+  if (scope._tag !== "mailbox") return false;
+  return state.mailboxes.find((mailbox) => mailbox.id === scope.mailboxId)?.role === "trash";
+}
+
 function matchesQuery(message: FakeMessage, query: string, fields: ReadonlyArray<SearchField>) {
   const needle = query.toLowerCase();
   return fields.some((field) => {
@@ -345,17 +352,19 @@ const make = Effect.gen(function* () {
     }),
     getConversation: Effect.fn("MailStoreFake.getConversation")(function* (input) {
       const state = yield* data.read;
+      const scope = input.scope;
+      const fromTrash = scope !== undefined && isTrashScope(state, scope);
       const inConversation = [...state.messages.values()]
         .filter(
           (message) =>
             message.summary.conversationId === input.conversationId &&
-            mailboxRole(state, message) !== "trash",
+            (fromTrash || mailboxRole(state, message) !== "trash"),
         )
         .sort((left, right) => Number(left.summary.id) - Number(right.summary.id));
       const shown = oneCopyEach(inConversation, (message) => ({
         identity: message.summary.identity,
         isRead: message.summary.isRead,
-        inScope: false,
+        inScope: scope !== undefined && inScope(state, scope, message),
       }));
       const messages = shown
         .map((message) => message.summary)

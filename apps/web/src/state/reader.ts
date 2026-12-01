@@ -17,7 +17,16 @@ import * as MailClient from "../rpc/client";
 import { mailRuntime, runMail } from "../rpc/runtime";
 import { rememberAddresses } from "./contacts";
 import { sizePictures } from "./pictureSizes";
-import { type MessageRefKey, messageRefFromKey, messageRefKey, refOf } from "./scopes";
+import {
+  type ListKey,
+  type MessageRefKey,
+  type ScopeKey,
+  listSourceFromKey,
+  messageRefFromKey,
+  messageRefKey,
+  refOf,
+  scopeFromKey,
+} from "./scopes";
 
 const WARM_TTL = "5 minutes";
 
@@ -25,7 +34,7 @@ const WARM_TTL = "5 minutes";
 type DetailKey = MessageRefKey;
 
 const liveDetails = new Set<DetailKey>();
-const liveConversations = new Set<ConversationId>();
+const liveConversations = new Set<ConversationViewKey>();
 
 /**
  * The message bodies whose pictures have been sized, or have had their short wait, so the reader
@@ -76,13 +85,30 @@ export const messageDetailFamily = Atom.family((key: DetailKey) =>
     .pipe(Atom.setIdleTTL(WARM_TTL)),
 );
 
-export const conversationFamily = Atom.family((conversationId: ConversationId) =>
+/** A conversation as one list sees it: by its id and the scope of that list. */
+export type ConversationViewKey = string;
+
+export function conversationViewKey(
+  conversationId: ConversationId,
+  listKey: ListKey,
+): ConversationViewKey {
+  return JSON.stringify([conversationId, listSourceFromKey(listKey).scopeKey]);
+}
+
+function parseViewKey(key: ConversationViewKey) {
+  const [conversationId, scopeKey] = JSON.parse(key) as [ConversationId, ScopeKey | null];
+  return { conversationId, scopeKey };
+}
+
+export const conversationFamily = Atom.family((viewKey: ConversationViewKey) =>
   mailRuntime
     .atom((get) => {
-      liveConversations.add(conversationId);
-      get.addFinalizer(() => liveConversations.delete(conversationId));
+      liveConversations.add(viewKey);
+      get.addFinalizer(() => liveConversations.delete(viewKey));
+      const { conversationId, scopeKey } = parseViewKey(viewKey);
+      const scopeInput = scopeKey === null ? {} : { scope: scopeFromKey(scopeKey) };
       return MailClient.MailClient.use((client) =>
-        client[MAIL_METHODS.messagesConversation]({ conversationId }),
+        client[MAIL_METHODS.messagesConversation]({ conversationId, ...scopeInput }),
       );
     })
     .pipe(Atom.setIdleTTL(WARM_TTL)),
@@ -93,9 +119,9 @@ export function detailAtomFor(message: Pick<MessageSummary, "id" | "key" | "mail
 }
 
 /** Starts loading a conversation and its newest message, for a row the keyboard is near. */
-export function prefetchConversation(row: ConversationSummary) {
+export function prefetchConversation(row: ConversationSummary, listKey: ListKey) {
   appAtomRegistry.get(detailAtomFor(row.latest));
-  appAtomRegistry.get(conversationFamily(row.conversationId));
+  appAtomRegistry.get(conversationFamily(conversationViewKey(row.conversationId, listKey)));
 }
 
 function detailIsAffected(key: DetailKey, change: Extract<MailChange, { _tag: "changed" }>) {
@@ -114,14 +140,16 @@ export function refreshReaderForChange(change: Extract<MailChange, { _tag: "chan
       appAtomRegistry.refresh(messageDetailFamily(key));
     }
   }
-  for (const conversationId of Array.from(liveConversations)) {
-    appAtomRegistry.refresh(conversationFamily(conversationId));
+  for (const viewKey of Array.from(liveConversations)) {
+    appAtomRegistry.refresh(conversationFamily(viewKey));
   }
 }
 
 export function refreshConversation(conversationId: ConversationId) {
-  if (liveConversations.has(conversationId)) {
-    appAtomRegistry.refresh(conversationFamily(conversationId));
+  for (const viewKey of Array.from(liveConversations)) {
+    if (parseViewKey(viewKey).conversationId === conversationId) {
+      appAtomRegistry.refresh(conversationFamily(viewKey));
+    }
   }
 }
 
@@ -152,12 +180,12 @@ export function bodySizedAtomFor(message: Pick<MessageSummary, "id" | "key" | "m
 const alwaysReadyAtom = Atom.make(true);
 
 const readinessFamily = Atom.family((key: string) => {
-  const { conversationId, ref } = JSON.parse(key) as {
-    readonly conversationId: ConversationId;
+  const { viewKey, ref } = JSON.parse(key) as {
+    readonly viewKey: ConversationViewKey;
     readonly ref: MessageRefKey;
   };
   return Atom.make((get) => {
-    const conversation = get(conversationFamily(conversationId));
+    const conversation = get(conversationFamily(viewKey));
     const detail = get(messageDetailFamily(ref));
     if (conversation._tag === "Initial" || detail._tag === "Initial") return false;
     return get(bodySizedFamily(ref));
@@ -168,9 +196,12 @@ const readinessFamily = Atom.family((key: string) => {
  * Whether a conversation and its newest message have arrived, with that message's pictures sized,
  * so it can be drawn whole and stay where it is drawn.
  */
-export function conversationReadyAtom(row: ConversationSummary | null) {
+export function conversationReadyAtom(row: ConversationSummary | null, listKey: ListKey) {
   if (row === null) return alwaysReadyAtom;
   return readinessFamily(
-    JSON.stringify({ conversationId: row.conversationId, ref: messageRefKey(refOf(row.latest)) }),
+    JSON.stringify({
+      viewKey: conversationViewKey(row.conversationId, listKey),
+      ref: messageRefKey(refOf(row.latest)),
+    }),
   );
 }

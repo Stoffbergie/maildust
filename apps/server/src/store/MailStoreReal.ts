@@ -436,7 +436,7 @@ const make = Effect.gen(function* () {
       const messages = Number.isInteger(conversationId)
         ? yield* database.use((store) => {
             const catalog = readCatalog(store);
-            return conversationRows(store, catalog, conversationId).map((row) =>
+            return conversationRows(store, catalog, conversationId, input.scope).map((row) =>
               toSummary(row, catalog),
             );
           })

@@ -703,21 +703,38 @@ export function searchConversationPage(
   return conversationPage(store, catalog, plan, searchMembers(store, catalog, input), page);
 }
 
-/** A conversation's messages outside the trash, oldest first, each one once. */
+/** Whether a list shows a trash: a trash place, or one trash mailbox. */
+function isTrashScope(catalog: MailboxCatalog, scope: ListScope | undefined): boolean {
+  if (scope === undefined) return false;
+  if (scope._tag === "place") return scope.role === "trash";
+  if (scope._tag !== "mailbox") return false;
+  return catalog.byRowId.get(Number(scope.mailboxId))?.role === "trash";
+}
+
+/**
+ * A conversation's messages, oldest first, each once, as the list it is opened from sees them:
+ * the copy inside that list stands for a message, and trashed messages show only from a trash.
+ */
 export function conversationRows(
   store: OpenMailStore,
   catalog: MailboxCatalog,
   conversationId: number,
+  scope: ListScope | undefined,
 ) {
-  const sql = `SELECT ${SUMMARY_COLUMNS}
+  const storage = isTrashScope(catalog, scope)
+    ? visibleStorage(catalog)
+    : storageOutsideTrash(catalog);
+  const inScope =
+    scope === undefined ? { sql: "0", params: [] } : joinFilters(scopePlan(catalog, scope).filters);
+  const sql = `SELECT ${SUMMARY_COLUMNS}, (${inScope.sql}) AS inScope
     FROM messages m INDEXED BY messages_conversation_id_index
     ${SUMMARY_JOINS}
-    WHERE m.conversation_id = ? AND m.deleted = 0 AND m.mailbox IN (${idList(storageOutsideTrash(catalog))})
+    WHERE m.conversation_id = ? AND m.deleted = 0 AND m.mailbox IN (${idList(storage)})
     ORDER BY m.date_received ASC, m.ROWID ASC`;
-  return oneCopyEach(store.statement(sql).all(conversationId), (row) => ({
+  return oneCopyEach(store.statement(sql).all(...inScope.params, conversationId), (row) => ({
     identity: identityOf(row),
     isRead: numberColumn(row, "isRead") !== 0,
-    inScope: false,
+    inScope: numberColumn(row, "inScope") !== 0,
   }));
 }
 

@@ -133,10 +133,10 @@ function setFocus(listKey: ListKey, conversationId: ConversationId | null) {
   });
 }
 
-function prefetchAround(rows: ReadonlyArray<ConversationSummary>, index: number) {
+function prefetchAround(listKey: ListKey, rows: ReadonlyArray<ConversationSummary>, index: number) {
   for (const offset of [0, 1, -1, 2]) {
     const row = rows[index + offset];
-    if (row !== undefined) prefetchConversation(row);
+    if (row !== undefined) prefetchConversation(row, listKey);
   }
 }
 
@@ -150,7 +150,7 @@ export function focusRow(row: ConversationSummary) {
   setFocus(listKey, row.conversationId);
   const index = rows.findIndex((candidate) => candidate.conversationId === row.conversationId);
   if (index !== -1) {
-    prefetchAround(rows, index);
+    prefetchAround(listKey, rows, index);
     loadAheadOf(listKey, rows, index);
   }
 }
