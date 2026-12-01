@@ -20,9 +20,11 @@ const HTML_COMMENT = /<!--[\s\S]*?(-->|$)/g;
 const ALT_TEXT_OPENING = /^(avatar|profile picture|profile photo|photo|picture) of\s+/i;
 const STRAY_INITIALS = /^\p{Lu}\p{Ll}?\p{Lu}?\s+/u;
 const GITHUB_FOOTER = /\s*—\s*reply to this email directly, view it on github[\s\S]*$/i;
-const INVITE_FILES_ONLY = /^[^,]+\.ics(\s*,\s*[^,]+\.ics)*$/i;
-const LEADING_SEPARATORS = /^[\s\-–—:|·•.,]+/;
+const CALENDAR_FILE = /\.ics$/i;
+const SEPARATOR_AFTER_SUBJECT = /^\s*(?:[:|·•–—\-.,](?=\s|$))?\s*/;
 const WORD_CHARACTER = /[\p{L}\p{N}]/u;
+const LOWERCASE_LETTER = /\p{Ll}/u;
+const UPPERCASE_LETTER = /\p{Lu}/u;
 
 /**
  * Lines that are never what a message is about. Each pattern matches from the start of the text
@@ -106,6 +108,23 @@ function withoutGreeting(text: string): string {
   return afterPleasantry;
 }
 
+/** "invite.ics, Mail Attachment.ics": Mail's summary of a message that is only a calendar file. */
+function namesOnlyCalendarFiles(snippet: string): boolean {
+  if (snippet === "") return false;
+  return snippet.split(",").every((name) => CALENDAR_FILE.test(name.trim()));
+}
+
+/**
+ * Whether `opening` ends where a word does in `text` at `index`: before a space, punctuation or the
+ * end, or where a glued heading runs on into a capital ("threadSimply").
+ */
+function endsAtWordBoundary(text: string, index: number): boolean {
+  const next = text.charAt(index);
+  if (next === "" || !WORD_CHARACTER.test(next)) return true;
+  const previous = text.charAt(index - 1);
+  return LOWERCASE_LETTER.test(previous) && UPPERCASE_LETTER.test(next);
+}
+
 function comparable(text: string): string {
   return text.toLowerCase().replace(/[‘’]/g, "'");
 }
@@ -142,11 +161,11 @@ function withoutRepeatedOpening(text: string): string {
     const rest = words.slice(openingWords).join(" ");
     const restWithoutInitials = rest.replace(STRAY_INITIALS, "");
     for (const candidate of [rest, restWithoutInitials]) {
-      if (startsWithIgnoringCase(candidate, opening)) {
-        const after = candidate.slice(opening.length).trimStart();
-        if (after === "") return opening;
-        return `${opening} ${after}`;
-      }
+      if (!startsWithIgnoringCase(candidate, opening)) continue;
+      if (!endsAtWordBoundary(candidate, opening.length)) continue;
+      const after = candidate.slice(opening.length).trimStart();
+      if (after === "") return opening;
+      return `${opening} ${after}`;
     }
   }
   return text;
@@ -164,12 +183,14 @@ function continuesSentence(text: string): boolean {
  */
 function withoutSubject(snippet: string, subject: string): string {
   const whole = subject.replace(SPACES, " ").trim();
-  for (const candidate of [whole, baseSubject(whole)]) {
+  const candidates = [whole, baseSubject(whole)].filter((candidate) => candidate !== "");
+  if (candidates.some((candidate) => comparable(candidate) === comparable(snippet))) return "";
+  for (const candidate of candidates) {
     if (candidate.length < MIN_SUBJECT_CHARACTERS) continue;
     if (!startsWithIgnoringCase(snippet, candidate)) continue;
     const next = snippet.charAt(candidate.length);
     if (WORD_CHARACTER.test(next)) continue;
-    const rest = snippet.slice(candidate.length).replace(LEADING_SEPARATORS, "");
+    const rest = snippet.slice(candidate.length).replace(SEPARATOR_AFTER_SUBJECT, "");
     if (continuesSentence(rest)) return snippet;
     return rest;
   }
@@ -185,8 +206,9 @@ function capitaliseFirst(text: string): string {
 /**
  * The text a list row should show for a message: its first real sentence onwards, without a
  * "View in browser" line, a security banner, Markdown markup, invisible preheader filler, the
- * greeting, a picture's alt text, a heading said twice or GitHub's reply footer. Takes a message's plain text or a stored summary; returns the original, collapsed,
- * whenever cleaning would leave nothing.
+ * greeting, a picture's alt text, a heading said twice or GitHub's reply footer. Takes a message's
+ * plain text or a stored summary; returns the original, collapsed, whenever cleaning would leave
+ * nothing.
  */
 export function snippetText(text: string): string {
   const head = text
@@ -217,6 +239,6 @@ export function snippetText(text: string): string {
  */
 export function rowSnippet(text: string, subject: string): string {
   const snippet = snippetText(text);
-  if (INVITE_FILES_ONLY.test(snippet)) return "";
+  if (namesOnlyCalendarFiles(snippet)) return "";
   return withoutSubject(snippet, subject);
 }
