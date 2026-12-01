@@ -23,6 +23,8 @@ const UNSHOWN_ELEMENTS = new Set([
 ]);
 const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+/** Elements whose first newline the HTML parser drops, so serialising must write one more. */
+const LEADING_NEWLINE_ELEMENTS = new Set(["pre", "textarea", "listing"]);
 
 function isParent(node: Node): node is ParentNode & Node {
   return "childNodes" in node;
@@ -82,6 +84,26 @@ function textNode(value: string, parentNode: ParentNode): TextNode {
 }
 
 /**
+ * Writes back the newline each `pre`, `textarea` and `listing` loses on every parse: the parser
+ * drops one leading newline, so text that began with one more needs it written again to keep it.
+ */
+function keepLeadingNewlines(root: ParentNode) {
+  const waiting: Array<ParentNode> = [root];
+  for (let node = waiting.pop(); node !== undefined; node = waiting.pop()) {
+    if ("tagName" in node && LEADING_NEWLINE_ELEMENTS.has(node.tagName)) {
+      const first = node.childNodes[0];
+      if (first !== undefined && first.nodeName === "#text" && "value" in first) {
+        if (first.value.startsWith("\n")) first.value = `\n${first.value}`;
+      }
+    }
+    for (const child of node.childNodes) {
+      if (isParent(child)) waiting.push(child);
+    }
+    if ("content" in node) waiting.push(node.content);
+  }
+}
+
+/**
  * The message's HTML as a browser builds it. Mail is often malformed, such as closing a cell
  * that is not open, and a browser repairs it by the HTML standard's rules; the sanitiser's own
  * parser repairs it differently and can move part of a design out of the table that holds it.
@@ -97,6 +119,7 @@ export function repairedHtml(html: string): string {
     sourceCodeLocationInfo: true,
   });
   keepOnlyWhatBothParsersRead(document);
+  keepLeadingNewlines(document);
   const root = childElement(document, "html");
   const body = root === undefined ? undefined : childElement(root, "body");
   if (root === undefined || body === undefined) return serialize(document);
