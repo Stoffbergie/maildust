@@ -1,3 +1,5 @@
+import { fitsDecodeLimit, readPictureHeader } from "@mailbridge/shared/pictureHeader";
+
 interface Colour {
   readonly red: number;
   readonly green: number;
@@ -42,9 +44,6 @@ export type PictureLayout =
     }
   | { readonly kind: "logo"; readonly plate: string; readonly content: Box; readonly region: Box };
 
-/** The largest side and pixel count a picture may declare; the server refuses more too. */
-const MAX_DECODED_SIDE = 2048;
-const MAX_DECODED_PIXELS = 2048 * 2048;
 const SAMPLE_PIXELS = 96;
 const SEEN_ALPHA = 16;
 const SOLID_ALPHA = 240;
@@ -413,27 +412,43 @@ function logoLayout(sample: Sample, box: Box): PictureLayout {
   };
 }
 
-function fitsDecodeLimit(image: HTMLImageElement): boolean {
-  const width = image.naturalWidth;
-  const height = image.naturalHeight;
-  return Math.max(width, height) <= MAX_DECODED_SIDE && width * height <= MAX_DECODED_PIXELS;
+function asDataUrl(bytes: Uint8Array<ArrayBuffer>, contentType: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      resolve(typeof reader.result === "string" ? reader.result : null);
+    });
+    reader.addEventListener("error", () => resolve(null));
+    reader.readAsDataURL(new Blob([bytes], { type: contentType }));
+  });
+}
+
+async function fetchBytes(source: string): Promise<Uint8Array<ArrayBuffer> | null> {
+  try {
+    const response = await fetch(source);
+    if (response.status !== 200) return null;
+    return new Uint8Array(await response.arrayBuffer());
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Loads a sender's picture and decodes it, or null when it fails or declares a size past the
- * limit. The size is read once the file has arrived and before anything is decoded, so a small
- * file claiming a vast size never takes the memory it asks for.
+ * Loads a sender's picture and decodes it, or null when there is none or it declares a size
+ * past the limit. The sizes are read from the file's own bytes before any image is made from
+ * them, every picture of an icon file included, so a small file claiming a vast size is never
+ * handed to the browser to decode.
  */
 export async function loadSenderPicture(source: string): Promise<HTMLImageElement | null> {
+  const bytes = await fetchBytes(source);
+  if (bytes === null) return null;
+  const declared = readPictureHeader(bytes);
+  if (declared === null || !fitsDecodeLimit(declared)) return null;
+  const address = await asDataUrl(bytes, declared.contentType);
+  if (address === null) return null;
   const image = new Image();
-  image.crossOrigin = "anonymous";
   image.decoding = "async";
-  const arrived = new Promise<boolean>((resolve) => {
-    image.addEventListener("load", () => resolve(true), { once: true });
-    image.addEventListener("error", () => resolve(false), { once: true });
-  });
-  image.src = source;
-  if (!(await arrived) || !fitsDecodeLimit(image)) return null;
+  image.src = address;
   try {
     await image.decode();
     return image;

@@ -1,27 +1,19 @@
+import {
+  fitsDecodeLimit,
+  readPictureHeader,
+  type DeclaredPicture,
+  type PictureType,
+  type PixelSize,
+} from "@mailbridge/shared/pictureHeader";
 import { Parser } from "htmlparser2";
 
-export type IconContentType =
-  | "image/png"
-  | "image/jpeg"
-  | "image/gif"
-  | "image/webp"
-  | "image/x-icon"
-  | "image/svg+xml";
+export type IconContentType = PictureType;
+export type SniffedImage = DeclaredPicture;
+export type { PixelSize };
 
 export interface IconImage {
   readonly bytes: Uint8Array;
   readonly contentType: IconContentType;
-}
-
-export interface PixelSize {
-  readonly width: number;
-  readonly height: number;
-}
-
-export interface SniffedImage {
-  readonly contentType: IconContentType;
-  /** The size in pixels, or null for SVG, which scales to any size. */
-  readonly size: PixelSize | null;
 }
 
 const EXTENSIONS: Record<IconContentType, string> = {
@@ -48,146 +40,9 @@ export function contentTypeOfExtension(extension: string): IconContentType | nul
   return CONTENT_TYPES_BY_EXTENSION.get(extension) ?? null;
 }
 
-function startsWith(bytes: Uint8Array, signature: ReadonlyArray<number>, offset = 0): boolean {
-  return signature.every((value, index) => bytes[offset + index] === value);
-}
-
-function uint16BigEndian(bytes: Uint8Array, offset: number): number {
-  return ((bytes[offset] ?? 0) << 8) | (bytes[offset + 1] ?? 0);
-}
-
-function uint16LittleEndian(bytes: Uint8Array, offset: number): number {
-  return (bytes[offset] ?? 0) | ((bytes[offset + 1] ?? 0) << 8);
-}
-
-function uint24LittleEndian(bytes: Uint8Array, offset: number): number {
-  return uint16LittleEndian(bytes, offset) | ((bytes[offset + 2] ?? 0) << 16);
-}
-
-function uint32BigEndian(bytes: Uint8Array, offset: number): number {
-  return uint16BigEndian(bytes, offset) * 0x10000 + uint16BigEndian(bytes, offset + 2);
-}
-
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-
-function pngSize(bytes: Uint8Array, offset = 0): PixelSize {
-  return {
-    width: uint32BigEndian(bytes, offset + 16),
-    height: uint32BigEndian(bytes, offset + 20),
-  };
-}
-
-function uint32LittleEndian(bytes: Uint8Array, offset: number): number {
-  return uint16LittleEndian(bytes, offset) + uint16LittleEndian(bytes, offset + 2) * 0x10000;
-}
-
-function jpegSize(bytes: Uint8Array): PixelSize | null {
-  let offset = 2;
-  while (offset + 9 < bytes.length) {
-    if (bytes[offset] !== 0xff) return null;
-    const marker = bytes[offset + 1] ?? 0;
-    const length = uint16BigEndian(bytes, offset + 2);
-    const isFrame = marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
-    if (isFrame) {
-      return {
-        width: uint16BigEndian(bytes, offset + 7),
-        height: uint16BigEndian(bytes, offset + 5),
-      };
-    }
-    offset += 2 + length;
-  }
-  return null;
-}
-
-function gifSize(bytes: Uint8Array): PixelSize {
-  return { width: uint16LittleEndian(bytes, 6), height: uint16LittleEndian(bytes, 8) };
-}
-
-function webpSize(bytes: Uint8Array): PixelSize | null {
-  const chunk = String.fromCharCode(...bytes.subarray(12, 16));
-  switch (chunk) {
-    case "VP8 ":
-      return {
-        width: uint16LittleEndian(bytes, 26) & 0x3fff,
-        height: uint16LittleEndian(bytes, 28) & 0x3fff,
-      };
-    case "VP8L": {
-      const bits =
-        (bytes[21] ?? 0) |
-        ((bytes[22] ?? 0) << 8) |
-        ((bytes[23] ?? 0) << 16) |
-        ((bytes[24] ?? 0) << 24);
-      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
-    }
-    case "VP8X":
-      return {
-        width: uint24LittleEndian(bytes, 24) + 1,
-        height: uint24LittleEndian(bytes, 27) + 1,
-      };
-    default:
-      return null;
-  }
-}
-
-/**
- * The largest picture inside an icon file, the one the app draws. A picture stored as PNG gives
- * its own size, which the directory cannot state past 256.
- */
-function icoSize(bytes: Uint8Array): PixelSize {
-  const count = uint16LittleEndian(bytes, 4);
-  let largest: PixelSize = { width: 0, height: 0 };
-  for (let index = 0; index < count; index += 1) {
-    const entry = 6 + index * 16;
-    if (entry + 16 > bytes.length) break;
-    const dataOffset = uint32LittleEndian(bytes, entry + 12);
-    const isPng = dataOffset + 24 <= bytes.length && startsWith(bytes, PNG_SIGNATURE, dataOffset);
-    const listedWidth = bytes[entry] === 0 ? 256 : (bytes[entry] ?? 0);
-    const listedHeight = bytes[entry + 1] === 0 ? 256 : (bytes[entry + 1] ?? 0);
-    const size = isPng ? pngSize(bytes, dataOffset) : { width: listedWidth, height: listedHeight };
-    if (size.width * size.height > largest.width * largest.height) largest = size;
-  }
-  return largest;
-}
-
-function looksLikeSvg(bytes: Uint8Array): boolean {
-  const head = new TextDecoder().decode(bytes.subarray(0, 1024)).trimStart().toLowerCase();
-  return head.startsWith("<svg") || (head.startsWith("<?xml") && head.includes("<svg"));
-}
-
-/** The largest side and pixel count a picture may declare; the app refuses to decode more. */
-export const MAX_DECODED_SIDE = 2048;
-export const MAX_DECODED_PIXELS = 2048 * 2048;
-
-/** Whether a picture of this size is small enough to decode: a tiny file can declare any size. */
-export function fitsDecodeLimit(size: PixelSize): boolean {
-  const longest = Math.max(size.width, size.height);
-  return longest <= MAX_DECODED_SIDE && size.width * size.height <= MAX_DECODED_PIXELS;
-}
-
-/** The image type from its first bytes, never from what the server claimed, and its size. */
+/** The image type from its first bytes, never from what the server claimed, and its sizes. */
 export function sniffImage(bytes: Uint8Array): SniffedImage | null {
-  if (startsWith(bytes, PNG_SIGNATURE)) {
-    return { contentType: "image/png", size: pngSize(bytes) };
-  }
-  if (startsWith(bytes, [0xff, 0xd8, 0xff])) {
-    const size = jpegSize(bytes);
-    return size === null ? null : { contentType: "image/jpeg", size };
-  }
-  if (startsWith(bytes, [0x47, 0x49, 0x46, 0x38])) {
-    return { contentType: "image/gif", size: gifSize(bytes) };
-  }
-  if (
-    startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) &&
-    startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8)
-  ) {
-    const size = webpSize(bytes);
-    return size === null ? null : { contentType: "image/webp", size };
-  }
-  if (startsWith(bytes, [0x00, 0x00, 0x01, 0x00])) {
-    return { contentType: "image/x-icon", size: icoSize(bytes) };
-  }
-  if (looksLikeSvg(bytes)) return { contentType: "image/svg+xml", size: null };
-  return null;
+  return readPictureHeader(bytes);
 }
 
 const SVG_INTRINSIC_PIXELS = 512;
@@ -379,3 +234,21 @@ export function prepareSvg(svg: Uint8Array): PreparedSvg | null {
   if (refused || proportions === null) return null;
   return { bytes: new TextEncoder().encode(output.join("")), proportions };
 }
+
+/**
+ * A picture read back from storage or the Contacts database, checked again before it is served:
+ * a bitmap must still be small enough to decode and an SVG is prepared afresh. Null when it is
+ * no longer acceptable.
+ */
+export function checkedImage(bytes: Uint8Array): IconImage | null {
+  const sniffed = sniffImage(bytes);
+  if (sniffed === null) return null;
+  if (sniffed.contentType === "image/svg+xml") {
+    const prepared = prepareSvg(bytes);
+    return prepared === null ? null : { bytes: prepared.bytes, contentType: sniffed.contentType };
+  }
+  if (!fitsDecodeLimit(sniffed)) return null;
+  return { bytes, contentType: sniffed.contentType };
+}
+
+export { fitsDecodeLimit };

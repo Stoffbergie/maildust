@@ -14,13 +14,7 @@ import { HttpClient } from "effect/http";
 
 import { layerHttpClient, onlyPublicHosts } from "../net/publicHosts.ts";
 import { readPhoto, readPhotoIndex } from "./contactPhotos.ts";
-import {
-  contentTypeOfExtension,
-  extensionOf,
-  fitsDecodeLimit,
-  sniffImage,
-  type IconImage,
-} from "./iconImage.ts";
+import { checkedImage, contentTypeOfExtension, extensionOf, type IconImage } from "./iconImage.ts";
 import { bimiIcon, gravatarIcon, websiteIcon } from "./iconSources.ts";
 import { senderDomainOf } from "./senderDomain.ts";
 import * as SenderIcons from "./SenderIcons.ts";
@@ -94,13 +88,15 @@ const make = Effect.gen(function* () {
     const location = photoIndex.get(address);
     if (location === undefined) return Option.none<IconImage>();
     const bytes = readPhoto(location);
-    const sniffed = bytes === null ? null : sniffImage(bytes);
-    if (bytes === null || sniffed === null) return Option.none<IconImage>();
-    if (sniffed.size !== null && !fitsDecodeLimit(sniffed.size)) return Option.none<IconImage>();
-    return Option.some<IconImage>({ bytes, contentType: sniffed.contentType });
+    const photo = bytes === null ? null : checkedImage(bytes);
+    return photo === null ? Option.none<IconImage>() : Option.some(photo);
   });
 
-  /** Some(answer) when the disk holds a fresh answer for the key, where the answer may be nothing. */
+  /**
+   * Some(answer) when the disk holds a fresh answer for the key, where the answer may be nothing.
+   * A stored picture is checked again as it is read, so one kept under older rules that would
+   * now be refused counts as no answer and is looked up afresh.
+   */
   const readCached = Effect.fn("SenderIconsLive.readCached")(function* (key: string) {
     const cached = onDisk.get(key);
     if (cached === undefined) return Option.none<Option.Option<IconImage>>();
@@ -115,7 +111,12 @@ const make = Effect.gen(function* () {
     const contentType = contentTypeOfExtension(parts.extension);
     if (contentType === null) return Option.none<Option.Option<IconImage>>();
     const bytes = yield* fileSystem.readFile(`${directory}/${cached.name}`).pipe(Effect.option);
-    return Option.map(bytes, (found) => Option.some<IconImage>({ bytes: found, contentType }));
+    if (Option.isNone(bytes)) return Option.none<Option.Option<IconImage>>();
+    const checked = checkedImage(bytes.value);
+    if (checked === null || checked.contentType !== contentType) {
+      return Option.none<Option.Option<IconImage>>();
+    }
+    return Option.some(Option.some(checked));
   });
 
   const writeCached = Effect.fn("SenderIconsLive.writeCached")(function* (
