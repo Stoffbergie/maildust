@@ -385,19 +385,38 @@ function fontsForText(declared: ReadonlyArray<FontSpec>, text: string): Readonly
   return declared.filter(covers).slice(0, MAX_FONTS_PER_MESSAGE);
 }
 
-function styleTexts(document: Document): ReadonlyArray<string> {
-  return [...document.querySelectorAll("style")].map((element) => element.textContent ?? "");
+/** A style sheet a message uses, and the media its link or style element limits it to. */
+interface SheetUse {
+  readonly url: string;
+  readonly media: string | null;
+}
+
+/** The sheets a parsed message imports from its own style and links to, with their media. */
+function sheetUses(document: Document): ReadonlyArray<SheetUse> {
+  const uses: Array<SheetUse> = [];
+  for (const style of document.querySelectorAll("style")) {
+    const media = style.getAttribute("media");
+    for (const url of leadingImports(style.textContent ?? "")) uses.push({ url, media });
+  }
+  for (const link of document.querySelectorAll("link")) {
+    const href = link.getAttribute("href") ?? "";
+    if (isStyleSheetLink(link) && /^https:\/\//i.test(href)) {
+      uses.push({ url: href, media: link.getAttribute("media") });
+    }
+  }
+  return uses.filter((use) => use.url !== "");
+}
+
+/** A font limited, as well, to the media its sheet is limited to. */
+function withinMedia(spec: FontSpec, media: string | null): FontSpec {
+  const unlimited = media === null || media.trim() === "" || media.trim().toLowerCase() === "all";
+  if (unlimited) return spec;
+  return { ...spec, conditions: [{ kind: "media", text: media }, ...spec.conditions] };
 }
 
 /** The style sheets a parsed message links to and imports, in the order they apply. */
-function linkedSheets(document: Document): ReadonlyArray<string> {
-  const found: Array<string> = [];
-  for (const css of styleTexts(document)) found.push(...leadingImports(css));
-  for (const link of document.querySelectorAll("link")) {
-    const href = link.getAttribute("href") ?? "";
-    if (isStyleSheetLink(link) && /^https:\/\//i.test(href)) found.push(href);
-  }
-  return [...new Set(found.filter(Boolean))].slice(0, MAX_SHEETS_PER_MESSAGE);
+function linkedSheets(uses: ReadonlyArray<SheetUse>): ReadonlyArray<string> {
+  return [...new Set(uses.map((use) => use.url))].slice(0, MAX_SHEETS_PER_MESSAGE);
 }
 
 function withinWait(work: Promise<unknown>): Promise<void> {
@@ -414,15 +433,22 @@ export function prepareResources(html: string, document: Document): Promise<void
   const fingerprint = bodyFingerprint(html);
   const inFlight = preparing.get(fingerprint);
   if (inFlight !== undefined) return inFlight;
-  const linked = linkedSheets(document);
+  const uses = sheetUses(document);
+  const linked = linkedSheets(uses);
   let used: ReadonlyArray<FontSpec> = [];
   const work = (async () => {
     await Promise.all(linked.map(fetchSheet));
     const imported = linked.flatMap((url) => sheets.get(url)?.imports ?? []);
     await Promise.all(imported.slice(0, MAX_SHEETS_PER_MESSAGE).map(fetchSheet));
-    const ownFonts = styleTexts(document).flatMap((css) => readCss(css).fonts);
-    const linkedFonts = linked.flatMap((url) =>
-      (sheetWithImports(url) ?? []).flatMap((sheet) => sheet.fonts),
+    const ownFonts = [...document.querySelectorAll("style")].flatMap((style) =>
+      readCss(style.textContent ?? "").fonts.map((spec) =>
+        withinMedia(spec, style.getAttribute("media")),
+      ),
+    );
+    const linkedFonts = uses.flatMap((use) =>
+      (sheetWithImports(use.url) ?? []).flatMap((sheet) =>
+        sheet.fonts.map((spec) => withinMedia(spec, use.media)),
+      ),
     );
     used = fontsForText([...ownFonts, ...linkedFonts], document.body?.textContent ?? "");
     await Promise.all(used.map((spec) => fetchFont(spec.url)));
