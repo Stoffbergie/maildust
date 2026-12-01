@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalTimers:off -- A development script that reports to its terminal.
 import * as NodeFs from "node:fs";
 import * as NodeOs from "node:os";
+import * as NodeZlib from "node:zlib";
 
 import { chromium, type Page } from "playwright-core";
 
@@ -36,6 +37,14 @@ interface Case {
   readonly conversationLength?: number;
   /** How long the made-up message's detail is held back on its way from the server. */
   readonly detailDelayMillis?: number;
+  /** The app's colour scheme; light by default. */
+  readonly colorScheme?: "dark" | "light";
+  /** A picture served at its address, and how long the local server takes to hand it over. */
+  readonly picture?: {
+    readonly url: string;
+    readonly bytes: Uint8Array;
+    readonly serverDelayMillis: number;
+  };
   /** How the case gets to what it checks; by default it opens the message. */
   readonly open?: (page: Page) => Promise<void>;
   readonly check: (page: Page, log: (label: string, value: unknown) => void) => Promise<void>;
@@ -67,7 +76,31 @@ async function run(build: string, testCase: Case) {
   try {
     const browser = await chromium.launch({ executablePath: HEADLESS_SHELL, headless: true });
     try {
-      const page = await browser.newPage({ viewport: { width: 1512, height: 945 } });
+      const page = await browser.newPage({
+        viewport: { width: 1512, height: 945 },
+        colorScheme: testCase.colorScheme ?? "light",
+      });
+      const picture = testCase.picture;
+      if (picture !== undefined) {
+        await page.route(picture.url, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "image/png",
+            body: Buffer.from(picture.bytes),
+          }),
+        );
+        await page.route(/\/message-picture\?/, async (route) => {
+          const asked = new URL(route.request().url()).searchParams.get("url");
+          if (asked !== picture.url) return route.continue();
+          await new Promise((resolve) => setTimeout(resolve, picture.serverDelayMillis));
+          await route.fulfill({
+            status: 200,
+            contentType: "image/png",
+            headers: { "access-control-allow-origin": "*" },
+            body: Buffer.from(picture.bytes),
+          });
+        });
+      }
       const direct: Array<string> = [];
       const throughServer: Array<string> = [];
       page.on("request", (request) => {
@@ -652,11 +685,82 @@ async function shownFrame(page: Page, probe: string) {
   }, probe);
 }
 
+/** A PNG of a black bar on a clear background, as a logo drawn for a white page. */
+function blackLogoPng(): Uint8Array {
+  const width = 40;
+  const height = 20;
+  const rows: Array<Buffer> = [];
+  for (let y = 0; y < height; y += 1) {
+    const row = Buffer.alloc(1 + width * 4);
+    for (let x = 0; x < width; x += 1) {
+      const isInk = x >= 6 && x < 34 && y >= 5 && y < 15;
+      row[1 + x * 4 + 3] = isInk ? 255 : 0;
+    }
+    rows.push(row);
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(NodeZlib.crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", NodeZlib.deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** The logo's filter and backing when the message is shown, and two seconds later. */
+async function logoOverTime(page: Page, log: (label: string, value: unknown) => void) {
+  const read = () =>
+    inFrame(page, (document) => {
+      const logo = document.querySelector("#logo") as HTMLElement | null;
+      if (logo === null) return null;
+      const view = document.defaultView as Window;
+      const style = view.getComputedStyle(logo);
+      return { filter: style.filter, backing: style.backgroundColor };
+    });
+  const shown = await read();
+  await page.waitForTimeout(2_000);
+  const later = await read();
+  log("when shown", shown);
+  log("two seconds later", later);
+  log("unchanged after shown", JSON.stringify(shown) === JSON.stringify(later));
+}
+
+const LOGO_URL = "https://pictures.mailbridge.test/logo.png";
+const LOGO_MESSAGE = `<table width="600" cellpadding="24" cellspacing="0" style="background:#ffffff"><tr><td style="background-image:linear-gradient(#ffffff,#ffffff)"><img id="logo" src="${LOGO_URL}" width="160" height="80" alt="Logo"></td></tr><tr><td style="color:#333333">A designed message whose logo is black on a clear background.</td></tr></table>`;
+
 /** Enough of a design that the message is shown as its sender made it. */
 const DESIGNED = (inner: string) =>
   `<table width="100%" bgcolor="#1d3557" cellpadding="0" cellspacing="0" style="background:#1d3557"><tr><td align="center"><table width="600" bgcolor="#ffffff" style="background:#ffffff;color:#333333;font-family:Arial"><tr><td style="padding:24px;color:#e63946;font-size:22px">Sale</td></tr><tr><td style="padding:24px">${inner}</td></tr><tr><td bgcolor="#f1faee" style="padding:12px;color:#457b9d">Footer</td></tr></table></td></tr></table>`;
 
 CASES.push(
+  {
+    name: "a black logo whose tone is read in time is turned before the message is shown",
+    html: LOGO_MESSAGE,
+    sheets: {},
+    colorScheme: "dark",
+    picture: { url: LOGO_URL, bytes: blackLogoPng(), serverDelayMillis: 0 },
+    check: logoOverTime,
+  },
+  {
+    name: "a black logo whose tone is late keeps its white backing and never changes once shown",
+    html: LOGO_MESSAGE,
+    sheets: {},
+    colorScheme: "dark",
+    picture: { url: LOGO_URL, bytes: blackLogoPng(), serverDelayMillis: 8_000 },
+    check: logoOverTime,
+  },
   {
     name: "a footer placed below a fixed-height container is inside the frame",
     html: '<div style="height:100px;background:#eee">Top<div id="footer" style="position:relative;top:200px">Footer</div></div>',
