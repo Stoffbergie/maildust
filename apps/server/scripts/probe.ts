@@ -9,6 +9,7 @@ import * as NodeOs from "node:os";
 import * as NodePath from "node:path";
 
 import {
+  AccountId,
   MAIL_METHODS,
   MailboxId,
   MailRpcGroup,
@@ -20,6 +21,7 @@ import {
   SENDER_ICON_PATH,
   type ConversationPage,
   type ListScope,
+  type Mailbox,
   type MessageRef,
   type ConversationSummary,
   type MailChange,
@@ -1666,9 +1668,97 @@ const exerciseSnoozeRefusals = Effect.fn("probe.exerciseSnoozeRefusals")(functio
   );
 });
 
+/**
+ * Mailbox roles come from Mail's Mailbox Behaviours, then names in several languages; an IMAP
+ * account with no archive gets one made the first time it settles, once; On My Mac never does.
+ */
+const exerciseMailboxRoles = Effect.fn("probe.exerciseMailboxRoles")(function* (
+  client: MailClient,
+) {
+  const refOf = (message: MessageSummary): MessageRef => ({
+    id: message.id,
+    key: message.key,
+    mailboxId: message.mailboxId,
+  });
+  const roleOf = (mailboxes: ReadonlyArray<Mailbox>, accountId: string, name: string) =>
+    mailboxes.find((mailbox) => mailbox.accountId === accountId && mailbox.displayName === name)
+      ?.role;
+  const before = yield* client[MAIL_METHODS.mailboxesList]({});
+  check(
+    "German mailbox names get their roles",
+    roleOf(before, "acct-family", "Archiv") === "archive" &&
+      roleOf(before, "acct-family", "Papierkorb") === "trash" &&
+      roleOf(before, "acct-family", "Gesendet") === "sent" &&
+      roleOf(before, "acct-family", "Entwürfe") === "drafts" &&
+      roleOf(before, "acct-family", "Spam") === "junk",
+  );
+  check(
+    "Mail's Mailbox Behaviours outrank a mailbox named Archive",
+    roleOf(before, "acct-side", "Kept") === "archive" &&
+      roleOf(before, "acct-side", "Archive") === "other",
+  );
+  const archivesOf = (mailboxes: ReadonlyArray<Mailbox>, accountId: string) =>
+    mailboxes.filter((mailbox) => mailbox.accountId === accountId && mailbox.role === "archive");
+  check("an IMAP account can start with no archive", archivesOf(before, "acct-club").length === 0);
+  const clubInbox = yield* client[MAIL_METHODS.messagesList]({
+    scope: { _tag: "place", role: "inbox", accountId: AccountId.make("acct-club") },
+    limit: 2,
+  });
+  const [first, second] = clubInbox.messages;
+  if (first === undefined || second === undefined) {
+    check("settling makes the missing archive", false, "the club inbox has fewer than two");
+    return;
+  }
+  const settleFirst = yield* client[MAIL_METHODS.messagesAct]({
+    action: { _tag: "archive" },
+    messages: [refOf(first)],
+  });
+  const afterFirst = yield* client[MAIL_METHODS.mailboxesList]({});
+  const made = archivesOf(afterFirst, "acct-club");
+  const movedFirst = settleFirst.outcomes[0];
+  check(
+    "settling makes the missing archive and moves the mail into it",
+    made.length === 1 &&
+      made[0]?.displayName === "Archive" &&
+      movedFirst?._tag === "applied" &&
+      movedFirst.message?.mailboxId === made[0]?.id,
+  );
+  yield* client[MAIL_METHODS.messagesAct]({
+    action: { _tag: "archive" },
+    messages: [refOf(second)],
+  });
+  const afterSecond = yield* client[MAIL_METHODS.mailboxesList]({});
+  check(
+    "a second settle makes no second archive",
+    archivesOf(afterSecond, "acct-club").length === 1,
+  );
+  const localMail = yield* client[MAIL_METHODS.messagesList]({
+    scope: { _tag: "place", role: "trash", accountId: AccountId.make("on-my-mac") },
+    limit: 1,
+  });
+  const local = localMail.messages[0];
+  if (local === undefined) {
+    skip("On My Mac is never given an archive", "no On My Mac mail in the fake store");
+    return;
+  }
+  const settleLocal = yield* client[MAIL_METHODS.messagesAct]({
+    action: { _tag: "archive" },
+    messages: [refOf(local)],
+  });
+  const localOutcome = settleLocal.outcomes[0];
+  const afterLocal = yield* client[MAIL_METHODS.mailboxesList]({});
+  check(
+    "On My Mac is never given an archive and says so",
+    localOutcome?._tag === "failed" &&
+      localOutcome.reason === "noMailbox" &&
+      archivesOf(afterLocal, "on-my-mac").length === 0,
+  );
+});
+
 const exercise = Effect.fn("probe.exercise")(function* (mode: ProbeMode, home: string | null) {
   const client = yield* RpcClient.make(MailRpcGroup);
   const reads = yield* exerciseReads(client, mode);
+  if (mode === "fake") yield* exerciseMailboxRoles(client);
   if (mode === "readonly") yield* exerciseReadOnlyWrites(client, reads);
   else yield* exerciseFakeWrites(client, reads);
   yield* exerciseSenderSweep(client, mode);

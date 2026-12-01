@@ -22,6 +22,7 @@ import {
   type FakeMailState,
   type FakeMessage,
   isoAt,
+  mailboxIdFor,
   makeRowId,
   placementIn,
 } from "../fake/fakeSeed.ts";
@@ -35,7 +36,7 @@ import {
   type ScriptMailbox,
 } from "./MailScripting.ts";
 import { MAIL_TARGET, quietLauncherCommandText } from "./quietMail.ts";
-import { MESSAGE_APPLIED } from "./scripts/messageActionScripts.ts";
+import { MAILBOX_NOT_MADE, MESSAGE_APPLIED } from "./scripts/messageActionScripts.ts";
 import {
   FAILED_BEFORE_SEND_ERROR,
   SENDER_REJECTED_ERROR,
@@ -60,6 +61,7 @@ const SCENARIOS = [
   "sentNeverAppears",
   "archiveOutOfTrashFails",
   "moveOutOfTrashFails",
+  "makeMailboxFails",
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 
@@ -246,7 +248,13 @@ const make = Effect.gen(function* () {
   ) => new MailScriptError({ script: script.name, reason, errorNumber });
 
   const applyMessageAction = (intent: MessageActionIntent) =>
-    data.modify((state) => {
+    data.modify((original) => {
+      const made = madeDestination(original, intent);
+      if (made === "notMade") {
+        return [`${MAILBOX_NOT_MADE} ${HANDLER_FAILED_ERROR}`, original, undefined] as const;
+      }
+      const state =
+        made === null ? original : { ...original, mailboxes: [...original.mailboxes, made] };
       const sourceMailbox = findMailbox(state, intent.source);
       const messages = new Map(state.messages);
       let nextRowId = state.nextRowId;
@@ -314,6 +322,27 @@ const make = Effect.gen(function* () {
             };
       return [outcomes.join("\n"), { ...state, messages, nextRowId }, change] as const;
     });
+
+  /**
+   * The mailbox a script makes before moving into it: null when it needs none or it already
+   * exists, the new mailbox otherwise, or `notMade` when the scenario refuses to make it.
+   */
+  const madeDestination = (
+    state: FakeMailState,
+    intent: MessageActionIntent,
+  ): FakeMailbox | "notMade" | null => {
+    const destination = intent.destination;
+    if (!intent.createsDestination || destination === null) return null;
+    if (findMailbox(state, destination) !== undefined) return null;
+    if (has("makeMailboxFails")) return "notMade";
+    return {
+      id: mailboxIdFor(destination.accountId, destination.path),
+      accountId: destination.accountId,
+      path: destination.path,
+      displayName: destination.path.at(-1) ?? "",
+      role: "archive",
+    };
+  };
 
   const importPackage = Effect.fn("MailScriptingRecording.importPackage")(function* (
     packagePath: string,

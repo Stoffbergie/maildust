@@ -27,7 +27,11 @@ import {
 } from "../engine/MailScripting.ts";
 import * as MailScriptingLayer from "../engine/MailScriptingLayer.ts";
 import { isScriptableMessageId } from "../engine/scripts/appleScriptText.ts";
-import { MESSAGE_APPLIED, messageActionScript } from "../engine/scripts/messageActionScripts.ts";
+import {
+  MAILBOX_NOT_MADE,
+  MESSAGE_APPLIED,
+  messageActionScript,
+} from "../engine/scripts/messageActionScripts.ts";
 import * as MailStore from "../store/MailStore.ts";
 import * as MailController from "./MailController.ts";
 
@@ -47,6 +51,8 @@ interface PlannedMessage {
   readonly summary: MessageSummary;
   readonly source: Mailbox;
   readonly destination: Mailbox | null;
+  /** The account's Archive, made by the same script, when the account has none yet. */
+  readonly creating: ScriptMailbox | null;
   /** True for a Gmail archive, which passes through Trash. */
   readonly twoMoves: boolean;
 }
@@ -54,6 +60,7 @@ interface PlannedMessage {
 interface ScriptGroup {
   readonly source: Mailbox;
   readonly destination: Mailbox | null;
+  readonly creating: ScriptMailbox | null;
   readonly messages: Array<PlannedMessage>;
   /** Set for a Gmail archive: the account's Trash, which the message passes through. */
   readonly via: Mailbox | null;
@@ -108,12 +115,34 @@ function mailboxWithRole(
 type Destination =
   | { readonly _tag: "none" }
   | { readonly _tag: "mailbox"; readonly mailbox: Mailbox }
+  | { readonly _tag: "create"; readonly mailbox: ScriptMailbox }
+  | { readonly _tag: "missing" }
   | { readonly _tag: "rejected" };
+
+/**
+ * The name Mail gives an account's archive when it makes one, by kind of account. Exchange keeps
+ * its own Archive, Gmail archives into All Mail, and On My Mac is never given mailboxes.
+ */
+const ARCHIVE_NAME_BY_KIND: Partial<Record<Account["kind"], string>> = {
+  icloud: "Archive",
+  imap: "Archive",
+};
+
+function archiveToMake(
+  accountId: Mailbox["accountId"],
+  accounts: ReadonlyArray<Account>,
+): ScriptMailbox | null {
+  const kind = accounts.find((account) => account.id === accountId)?.kind;
+  const name = kind === undefined ? undefined : ARCHIVE_NAME_BY_KIND[kind];
+  if (name === undefined) return null;
+  return { accountId, path: [name], isLocal: false };
+}
 
 function destinationFor(
   action: Action,
   summary: MessageSummary,
   mailboxes: ReadonlyMap<MailboxId, Mailbox>,
+  accounts: ReadonlyArray<Account>,
 ): Destination {
   switch (action._tag) {
     case "markRead":
@@ -125,8 +154,10 @@ function destinationFor(
     case "archive": {
       const role = action._tag === "trash" ? "trash" : "archive";
       const mailbox = mailboxWithRole(mailboxes, summary.accountId, role);
-      if (mailbox === undefined) return { _tag: "rejected" };
-      return { _tag: "mailbox", mailbox };
+      if (mailbox !== undefined) return { _tag: "mailbox", mailbox };
+      const toMake = role === "archive" ? archiveToMake(summary.accountId, accounts) : null;
+      if (toMake === null) return { _tag: "missing" };
+      return { _tag: "create", mailbox: toMake };
     }
     case "move": {
       const mailbox = mailboxes.get(action.mailboxId);
@@ -166,7 +197,9 @@ function isSettled(action: Action, planned: PlannedMessage, now: MessageSummary)
     case "trash":
     case "archive":
     case "move": {
-      if (planned.destination === null) return false;
+      if (planned.destination === null) {
+        return planned.creating !== null && !isInMailbox(now, planned.source.id);
+      }
       if (!isInMailbox(now, planned.destination.id)) return false;
       if (!isInMailbox(now, planned.source.id)) return true;
       return now.mailboxId === planned.source.id && now.mailboxId !== planned.destination.id;
@@ -184,6 +217,13 @@ function outcomeForLine(line: string | undefined): MessageActionFailureReason | 
     return "notFound";
   }
   return "rejected";
+}
+
+/** The error number when the script reports it could not make the mailbox, else null. */
+function mailboxNotMadeError(line: string | undefined): number | null {
+  if (line === undefined || !line.startsWith(`${MAILBOX_NOT_MADE} `)) return null;
+  const errorNumber = Number(line.slice(MAILBOX_NOT_MADE.length + 1));
+  return Number.isFinite(errorNumber) ? errorNumber : 0;
 }
 
 /** A per-message error that means no message in the batch can succeed. */
@@ -208,15 +248,19 @@ const make = Effect.gen(function* () {
     readonly messageIds: ReadonlyArray<string>;
     readonly accounts: ReadonlyArray<Account>;
     readonly when: Effect.Effect<boolean> | undefined;
+    readonly creating: ScriptMailbox | null;
   }) {
+    let destination: ScriptMailbox | null = null;
+    if (options.creating !== null) destination = options.creating;
+    else if (options.destination !== null && options.action !== "trash") {
+      destination = toScriptMailbox(options.destination, options.accounts);
+    }
     const script = messageActionScript({
       action: options.action,
       source: toScriptMailbox(options.source, options.accounts),
       messageIds: options.messageIds,
-      destination:
-        options.destination === null || options.action === "trash"
-          ? null
-          : toScriptMailbox(options.destination, options.accounts),
+      destination,
+      createsDestination: options.creating !== null,
     });
     const timeoutMillis =
       SCRIPT_BASE_TIMEOUT_MILLIS + SCRIPT_TIMEOUT_PER_MESSAGE_MILLIS * options.messageIds.length;
@@ -225,6 +269,15 @@ const make = Effect.gen(function* () {
       options.when === undefined ? { timeoutMillis } : { timeoutMillis, when: options.when },
     );
     const lines = reply.split("\n");
+    const notMade = mailboxNotMadeError(lines[0]);
+    if (notMade !== null) {
+      const reason = reasonForErrorNumber(notMade);
+      if (reason === "automationDenied" || reason === "mailNotRunning") {
+        return yield* new MailScriptError({ script: script.name, reason, errorNumber: notMade });
+      }
+      yield* Effect.logWarning(`Mail could not make the archive mailbox (error ${notMade}).`);
+      return options.messageIds.map((): MessageActionFailureReason => "noMailbox");
+    }
     const fatal = fatalLineError(lines);
     if (fatal !== undefined) {
       return yield* new MailScriptError({
@@ -249,6 +302,7 @@ const make = Effect.gen(function* () {
       messageIds: group.messages.map((planned) => planned.summary.id),
       accounts,
       when,
+      creating: group.creating,
     });
     const groupResult: GroupResult = group.messages.map((planned, position) => ({
       planned,
@@ -321,6 +375,7 @@ const make = Effect.gen(function* () {
       messageIds: group.messages.map((planned) => planned.summary.id),
       accounts,
       when,
+      creating: null,
     });
     const inTrash: Array<PlannedMessage> = [];
     group.messages.forEach((planned, position) => {
@@ -346,6 +401,7 @@ const make = Effect.gen(function* () {
         messageIds: movable.map(trashIdOf),
         accounts,
         when: undefined,
+        creating: null,
       });
       const stuckInTrash: Array<PlannedMessage> = [];
       for (const [position, planned] of movable.entries()) {
@@ -361,6 +417,7 @@ const make = Effect.gen(function* () {
           messageIds: stuckInTrash.map(trashIdOf),
           accounts,
           when: undefined,
+          creating: null,
         });
         const notBack = stuckInTrash.filter((_planned, position) => backHome[position] !== "sent");
         if (notBack.length > 0) {
@@ -463,7 +520,11 @@ const make = Effect.gen(function* () {
         outcomes.set(index, { _tag: "failed", ref, reason: "notFound" });
         return;
       }
-      const destination = destinationFor(action, summary, mailboxes);
+      const destination = destinationFor(action, summary, mailboxes, accounts);
+      if (destination._tag === "missing") {
+        outcomes.set(index, { _tag: "failed", ref, reason: "noMailbox" });
+        return;
+      }
       if (
         source === undefined ||
         destination._tag === "rejected" ||
@@ -473,6 +534,7 @@ const make = Effect.gen(function* () {
         return;
       }
       const target = destination._tag === "mailbox" ? destination.mailbox : null;
+      const creating = destination._tag === "create" ? destination.mailbox : null;
       if (target !== null && target.id === source.id) {
         outcomes.set(index, { _tag: "applied", ref, message: summary });
         return;
@@ -485,17 +547,24 @@ const make = Effect.gen(function* () {
         ? (mailboxWithRole(mailboxes, summary.accountId, "trash") ?? null)
         : null;
       if (needsTwoMoves && via === null) {
-        outcomes.set(index, { _tag: "failed", ref, reason: "rejected" });
+        outcomes.set(index, { _tag: "failed", ref, reason: "noMailbox" });
         return;
       }
-      const groupKey = `${source.id}\u0000${target?.id ?? ""}`;
-      const group = groups.get(groupKey) ?? { source, destination: target, messages: [], via };
+      const groupKey = `${source.id}\u0000${target?.id ?? ""}\u0000${creating?.path.join("/") ?? ""}`;
+      const group = groups.get(groupKey) ?? {
+        source,
+        destination: target,
+        creating,
+        messages: [],
+        via,
+      };
       group.messages.push({
         index,
         ref,
         summary,
         source,
         destination: target,
+        creating,
         twoMoves: via !== null,
       });
       groups.set(groupKey, group);

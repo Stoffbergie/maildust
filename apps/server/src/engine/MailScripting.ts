@@ -25,6 +25,8 @@ export type MailScriptIntent =
       readonly source: ScriptMailbox;
       readonly messageIds: ReadonlyArray<string>;
       readonly destination: ScriptMailbox | null;
+      /** Makes the destination in its account first when the account has no mailbox at its path. */
+      readonly createsDestination: boolean;
     }
   | { readonly _tag: "importMailbox"; readonly packagePath: string }
   | { readonly _tag: "keepMailInvisible" }

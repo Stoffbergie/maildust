@@ -13,7 +13,13 @@ import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
 import * as FakeMailData from "../fake/FakeMailData.ts";
-import { type FakeMailState, type FakeMessage, findMessage, makeRowId } from "../fake/fakeSeed.ts";
+import {
+  type FakeMailState,
+  type FakeMessage,
+  findMessage,
+  mailboxIdFor,
+  makeRowId,
+} from "../fake/fakeSeed.ts";
 import * as MailController from "./MailController.ts";
 
 const SCRIPTING_LATENCY = "120 millis";
@@ -29,16 +35,17 @@ function targetMailboxId(
   state: FakeMailState,
   message: FakeMessage,
   action: MessageAction,
-): MailboxId | "none" | "otherAccount" {
+): MailboxId | "none" | "missing" | "otherAccount" {
   const byRole = (role: MailboxRole) =>
     state.mailboxes.find(
       (mailbox) => mailbox.accountId === message.summary.accountId && mailbox.role === role,
     )?.id ?? "none";
   switch (action._tag) {
     case "archive":
-      return byRole("archive");
-    case "trash":
-      return byRole("trash");
+    case "trash": {
+      const found = byRole(action._tag);
+      return found === "none" ? "missing" : found;
+    }
     case "move": {
       const target = state.mailboxes.find((mailbox) => mailbox.id === action.mailboxId);
       if (target === undefined) return "none";
@@ -72,6 +79,36 @@ function isInInbox(state: FakeMailState, message: FakeMessage): boolean {
   return inboxIds.has(mailboxId) || labels.some((label) => inboxIds.has(label));
 }
 
+/** Accounts that Mail gives an Archive the first time something is archived there. */
+const MAKES_ARCHIVE = new Set(["icloud", "imap"]);
+
+/** The state with an Archive made for each iCloud or IMAP account being archived from that has none. */
+function withArchivesMade(
+  state: FakeMailState,
+  input: Parameters<MailController.MailController["Service"]["apply"]>[0],
+): FakeMailState {
+  if (input.action._tag !== "archive") return state;
+  const mailboxes = [...state.mailboxes];
+  for (const ref of input.messages) {
+    const accountId = findMessage(state, ref)?.summary.accountId;
+    const kind = state.accounts.find((account) => account.id === accountId)?.kind;
+    if (accountId === undefined || kind === undefined || !MAKES_ARCHIVE.has(kind)) continue;
+    const hasArchive = mailboxes.some(
+      (mailbox) => mailbox.accountId === accountId && mailbox.role === "archive",
+    );
+    if (hasArchive) continue;
+    mailboxes.push({
+      id: mailboxIdFor(accountId, ["Archive"]),
+      accountId,
+      path: ["Archive"],
+      displayName: "Archive",
+      role: "archive",
+    });
+  }
+  if (mailboxes.length === state.mailboxes.length) return state;
+  return { ...state, mailboxes };
+}
+
 function isMove(action: MessageAction): boolean {
   return action._tag === "archive" || action._tag === "trash" || action._tag === "move";
 }
@@ -103,6 +140,7 @@ function applyAction(
       return { _tag: "applied", ref, message: updated.summary };
     }
     const target = targetMailboxId(state, current, input.action);
+    if (target === "missing") return { _tag: "failed", ref, reason: "noMailbox" };
     if (target === "otherAccount" || target === "none") {
       return { _tag: "failed", ref, reason: "rejected" };
     }
@@ -152,7 +190,7 @@ const make = Effect.gen(function* () {
       return { outcomes: skipped };
     }
     const outcomes = yield* data.modify((state) => {
-      const [result, next, touched] = applyAction(state, input);
+      const [result, next, touched] = applyAction(withArchivesMade(state, input), input);
       const changed = touched.messageKeys.length > 0;
       return [result, next, changed ? touched : undefined] as const;
     });

@@ -1,10 +1,43 @@
 import type { MessageAction } from "@mailbridge/contracts";
 
 import type { MailScript, ScriptMailbox } from "../MailScripting.ts";
-import { indent, lines, mailboxSpecifier, messageSpecifier } from "./appleScriptText.ts";
+import {
+  accountSpecifier,
+  indent,
+  lines,
+  mailboxPathText,
+  mailboxSpecifier,
+  messageSpecifier,
+  quoteText,
+} from "./appleScriptText.ts";
 
 /** The word each message's line reports on success; anything else is an AppleScript error number. */
 export const MESSAGE_APPLIED = "ok";
+
+/** What the script returns, followed by the error number, when it could not make the mailbox. */
+export const MAILBOX_NOT_MADE = "mailboxNotMade";
+
+/**
+ * Not yet run against Mail. Makes the mailbox at the top of its account when the account has
+ * no mailbox of that name, as Mail does the first time something is archived there, using the
+ * dictionary's `make new mailbox` inside a `tell` of the account so it is made on the server and
+ * not On My Mac. The check runs in the same script, in Mail's turn, so a second one is never made.
+ */
+function makeMailboxLines(mailbox: ScriptMailbox): ReadonlyArray<string> {
+  return [
+    "try",
+    ...indent(1, [
+      `if not (exists ${mailboxSpecifier(mailbox)}) then`,
+      ...indent(1, [
+        `tell ${accountSpecifier(mailbox)} to make new mailbox with properties {name:${quoteText(mailboxPathText(mailbox.path))}}`,
+      ]),
+      "end if",
+    ]),
+    "on error number errorNumber",
+    ...indent(1, [`return "${MAILBOX_NOT_MADE} " & (errorNumber as text)`]),
+    "end try",
+  ];
+}
 
 /** Proven on macOS 27.2.1: forty of forty toggles reached the index. */
 function markReadCommand(message: string): string {
@@ -75,7 +108,12 @@ export function messageActionScript(options: {
   readonly source: ScriptMailbox;
   readonly messageIds: ReadonlyArray<string>;
   readonly destination: ScriptMailbox | null;
+  /** Makes the destination first when its account has none at that path; never On My Mac. */
+  readonly createsDestination?: boolean;
 }): MailScript {
+  const destination = options.destination;
+  const createsDestination =
+    options.createsDestination === true && destination !== null && !destination.isLocal;
   const perMessage = options.messageIds.flatMap((messageId) => [
     "try",
     ...indent(1, [
@@ -89,6 +127,7 @@ export function messageActionScript(options: {
   const source = lines(
     'tell application "Mail"',
     indent(1, [
+      ...(createsDestination && destination !== null ? makeMailboxLines(destination) : []),
       "set outcomes to {}",
       ...perMessage,
       "set AppleScript's text item delimiters to linefeed",
@@ -105,6 +144,7 @@ export function messageActionScript(options: {
       source: options.source,
       messageIds: options.messageIds,
       destination: options.destination,
+      createsDestination,
     },
   };
 }
