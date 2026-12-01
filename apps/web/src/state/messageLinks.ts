@@ -3,6 +3,7 @@ import {
   type ConversationSummary,
   type MessageId,
   type MessageSummary,
+  type MessageDetail,
 } from "@mailbridge/contracts";
 import * as Exit from "effect/Exit";
 import { Atom } from "effect/reactivity";
@@ -11,7 +12,7 @@ import { showToast } from "../lib/toasts";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
-import { openDetailMight, whenOpenDetail } from "./openMessage";
+import { actOnOpenDetail, openDetailMight } from "./openMessage";
 import { refOf } from "./scopes";
 import { openConversation } from "./selection";
 
@@ -23,10 +24,13 @@ export function canCopyMessageLink(): boolean {
 }
 
 /** Puts a link to the open message on the clipboard; opening it anywhere on the Mac comes back here. */
-export async function copyLinkToOpenMessage() {
+export function copyLinkToOpenMessage(): Promise<void> {
+  return actOnOpenDetail("copy-link", copyLinkTo);
+}
+
+async function copyLinkTo(detail: MessageDetail) {
   const desktop = window.mailbridgeDesktop;
-  const detail = await whenOpenDetail();
-  if (desktop === undefined || detail === null) return;
+  if (desktop === undefined) return;
   const { summary } = detail;
   const title = summary.subject === "" ? "Email" : summary.subject;
   const link = await desktop.copyMessageLink(

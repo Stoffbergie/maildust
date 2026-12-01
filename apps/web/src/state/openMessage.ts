@@ -79,3 +79,27 @@ export function whenOpenDetail(): Promise<MessageDetail | null> {
     });
   });
 }
+
+/** Commands waiting for the open conversation's message, by command and conversation. */
+const waitingCommands = new Set<string>();
+
+/**
+ * Runs a command on the open conversation's newest message once it has arrived. While it waits,
+ * the same command for the same conversation is not queued again, so a held key acts once.
+ */
+export async function actOnOpenDetail(
+  command: string,
+  act: (detail: MessageDetail) => void | Promise<void>,
+): Promise<void> {
+  const open = appAtomRegistry.get(openConversationAtom);
+  if (open === null) return;
+  const key = `${command}:${open.row.conversationId}`;
+  if (waitingCommands.has(key)) return;
+  waitingCommands.add(key);
+  try {
+    const detail = await whenOpenDetail();
+    if (detail !== null) await act(detail);
+  } finally {
+    waitingCommands.delete(key);
+  }
+}

@@ -4,6 +4,7 @@ import {
   type ConversationId,
   type MessageRef,
   type MessageSummary,
+  type MessageDetail,
 } from "@mailbridge/contracts";
 import * as Exit from "effect/Exit";
 
@@ -15,7 +16,7 @@ import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
 import { actOnMessages } from "./actions";
 import { mailboxes } from "./mailData";
-import { whenOpenDetail } from "./openMessage";
+import { actOnOpenDetail } from "./openMessage";
 import { refOf } from "./scopes";
 import { openConversationAtom, resolvedSelectionAtom, stepPastRows } from "./selection";
 
@@ -58,10 +59,13 @@ function conversationsEmptiedBy(ids: ReadonlySet<string>): ReadonlySet<Conversat
  * Archives every inbox conversation the open message's sender is in, across accounts, as one
  * action that undo takes back. A large sender shows how far it has got.
  */
-export async function sweepOpenSender() {
-  const detail = await whenOpenDetail();
+export function sweepOpenSender(): Promise<void> {
+  return actOnOpenDetail("sweep-sender", sweepSenderOf);
+}
+
+async function sweepSenderOf(detail: MessageDetail) {
   const open = appAtomRegistry.get(openConversationAtom);
-  if (detail === null || open === null) return;
+  if (open === null) return;
   const sender = displayName(detail.summary.from);
   const found = await findSender(refOf(detail.summary));
   if (Exit.isFailure(found)) {

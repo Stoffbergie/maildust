@@ -11,7 +11,7 @@ import { showToast } from "../lib/toasts";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
 import { failureOf } from "./loadable";
-import { openDetailMight, whenOpenDetail } from "./openMessage";
+import { actOnOpenDetail, openDetailMight } from "./openMessage";
 import { refOf } from "./scopes";
 import { acknowledgeOpenConversation } from "./selection";
 
@@ -103,9 +103,12 @@ function report(finished: Finished) {
  * email or its page finished out of sight. The outcome is said in a few words; when the page needs
  * the user, it is one click away.
  */
-export async function unsubscribeFromOpen() {
-  const detail = await whenOpenDetail();
-  if (detail?.unsubscribe === undefined) return;
+export function unsubscribeFromOpen(): Promise<void> {
+  return actOnOpenDetail("unsubscribe", unsubscribeFrom);
+}
+
+async function unsubscribeFrom(detail: MessageDetail) {
+  if (detail.unsubscribe === undefined) return;
   acknowledgeOpenConversation(detail.summary.conversationId);
   showToast({ id: TOAST_ID, title: "Unsubscribing…", timeout: 0 });
   const exit = await runServer(detail);

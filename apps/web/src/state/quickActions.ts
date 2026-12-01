@@ -4,7 +4,7 @@ import { Atom } from "effect/reactivity";
 import { openWebLink } from "../lib/links";
 import { showToast } from "../lib/toasts";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { openDetailMight, whenOpenDetail } from "./openMessage";
+import { actOnOpenDetail, openDetailMight } from "./openMessage";
 import { acknowledgeOpenConversation } from "./selection";
 
 const COPIED_MILLIS = 1_600;
@@ -45,13 +45,11 @@ export function openMessageHasAction(): boolean {
 }
 
 /** Copies the open conversation's code, once its message has arrived. */
-export async function copyOpenCode() {
-  const detail = await whenOpenDetail();
-  if (detail !== null) await copyCode(detail);
+export function copyOpenCode(): Promise<void> {
+  return actOnOpenDetail("copy-code", copyCode);
 }
 
 /** Opens the open conversation's one button, once its message has arrived. */
-export async function openOpenAction() {
-  const detail = await whenOpenDetail();
-  if (detail !== null) openMainAction(detail);
+export function openOpenAction(): Promise<void> {
+  return actOnOpenDetail("open-action", openMainAction);
 }
