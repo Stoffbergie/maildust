@@ -5,8 +5,12 @@ const MIN_LETTERS = 3;
 const MIN_NAME_CHARACTERS = 3;
 
 const SPACES = /\s+/g;
+const KEYCAP = "[0-9#*]\\ufe0f?\\u20e3";
+const EMOJI_JOINERS = "\\u200d|\\ufe0f|\\u20e3";
+const EMOJI_TAGS = "[\\u{e0020}-\\u{e007f}]";
+const DECORATION = "[\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\p{So}\\p{Sk}\\s–—•·|:;*~>»]";
 const LEADING_DECORATION = new RegExp(
-  "^(?:[\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\p{So}\\p{Sk}\\s–—•·|:;*~>»]|\\u200d|\\ufe0f)+",
+  `^(?:${KEYCAP}|${DECORATION}|${EMOJI_JOINERS}|${EMOJI_TAGS})+`,
   "u",
 );
 const LEADING_TAG = /^\[([^\]]{1,60})\]\s*/;
@@ -28,8 +32,40 @@ const ATTRIBUTION_WORD = /^(?:from|by)\s+/i;
 const COMPANY_SUFFIX = /,?\s+(?:inc\.?|ltd\.?|llc|limited|gmbh|\(pty\)\s*ltd\.?)$/i;
 const SECOND_LEVEL_LABELS = new Set(["co", "com", "org", "net", "ac", "gov", "edu"]);
 
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const MONTHS: ReadonlyArray<ReadonlyArray<string>> = [
+  ["january", "jan"],
+  ["february", "feb"],
+  ["march", "mar"],
+  ["april", "apr"],
+  ["may"],
+  ["june", "jun"],
+  ["july", "jul"],
+  ["august", "aug"],
+  ["september", "sep", "sept"],
+  ["october", "oct"],
+  ["november", "nov"],
+  ["december", "dec"],
+];
+const WEEKDAYS = new Set([
+  "monday",
+  "mon",
+  "tuesday",
+  "tue",
+  "tues",
+  "wednesday",
+  "wed",
+  "thursday",
+  "thu",
+  "thur",
+  "thurs",
+  "friday",
+  "fri",
+  "saturday",
+  "sat",
+  "sunday",
+  "sun",
+]);
+const LAST_DAY_OF_MONTH = 31;
 const DATE_TOKEN = /[\p{L}]+|\d+/gu;
 const TIME = /\b\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?\b/gi;
 const NUMERIC_DATE = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/;
@@ -74,7 +110,11 @@ function domainNames(address: string | null): ReadonlyArray<string> {
 }
 
 function nameVariants(name: string): ReadonlyArray<string> {
-  const unquoted = name.replace(/^['"]|['"]$/g, "").trim();
+  const unquoted = name
+    .replace(SPACES, " ")
+    .trim()
+    .replace(/^['"]|['"]$/g, "")
+    .trim();
   const variants = [unquoted, unquoted.replace(COMPANY_SUFFIX, "")];
   for (const joiner of [" via ", " from ", " c/o "]) {
     const at = unquoted.toLowerCase().indexOf(joiner);
@@ -107,14 +147,18 @@ function tagIsRedundant(tag: string, senders: ReadonlyArray<ReadonlyArray<string
   const lowered = tag.trim().toLowerCase();
   if (GENERIC_TAGS.has(lowered)) return true;
   if (DIGIT.test(tag)) return false;
-  return tag.split("/").some((part) => namesSender(part, senders));
+  const lastPart = tag.split("/").at(-1) ?? tag;
+  return namesSender(tag, senders) || namesSender(lastPart, senders);
 }
 
 function localDay(date: Date) {
   return { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
 }
 
-/** "Tuesday, 01 December 2026", "Monday, 30 Nov" or "2026-11-27 01:17:45" read as a day. */
+/**
+ * "Tuesday, 01 December 2026", "Monday, 30 Nov" or "2026-11-27 01:17:45" read as a day. Every word
+ * must be a whole month or weekday name, so "(Mayfield 12)" is not a date.
+ */
 function looseDay(text: string): { year: number | null; month: number; day: number } | null {
   const withoutTime = text.replace(TIME, " ").trim();
   const numeric = NUMERIC_DATE.exec(withoutTime);
@@ -126,15 +170,16 @@ function looseDay(text: string): { year: number | null; month: number; day: numb
   let day: number | null = null;
   for (const token of withoutTime.match(DATE_TOKEN) ?? []) {
     const lowered = token.toLowerCase();
-    const monthIndex = MONTHS.findIndex((name) => lowered.startsWith(name));
+    const monthIndex = MONTHS.findIndex((names) => names.includes(lowered));
     if (/^\d{4}$/.test(token) && year === null) year = Number(token);
     else if (/^\d{1,2}$/.test(token) && day === null) day = Number(token);
     else if (/^\d{1,2}(st|nd|rd|th)$/i.test(token) && day === null) day = Number.parseInt(token);
     else if (monthIndex !== -1 && month === null) month = monthIndex + 1;
-    else if (WEEKDAYS.some((name) => lowered.startsWith(name))) continue;
+    else if (WEEKDAYS.has(lowered)) continue;
     else return null;
   }
   if (month === null || day === null) return null;
+  if (day < 1 || day > LAST_DAY_OF_MONTH) return null;
   return { year, month, day };
 }
 
