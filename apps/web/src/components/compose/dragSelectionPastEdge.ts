@@ -1,5 +1,6 @@
 import { Extension } from "@tiptap/core";
 import { Plugin, Selection, TextSelection } from "@tiptap/pm/state";
+import type { Node } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 
 interface Box {
@@ -53,14 +54,32 @@ function positionPastEdge(view: EditorView, x: number, y: number): number | null
   return view.posAtCoords({ left, top })?.pos ?? null;
 }
 
-function selectTo(view: EditorView, head: number) {
+interface Range {
+  readonly from: number;
+  readonly to: number;
+}
+
+const stopDragOf = new WeakMap<EditorView, () => void>();
+
+function stopDrag(view: EditorView) {
+  stopDragOf.get(view)?.();
+}
+
+function selectionFrom(doc: Node, origin: Range, head: number): Selection {
+  if (head < origin.from) return TextSelection.between(doc.resolve(origin.to), doc.resolve(head));
+  if (head > origin.to) return TextSelection.between(doc.resolve(origin.from), doc.resolve(head));
+  return TextSelection.between(doc.resolve(origin.from), doc.resolve(origin.to));
+}
+
+function selectTo(view: EditorView, origin: Range, head: number) {
   const { state } = view;
-  const selection = TextSelection.between(state.selection.$anchor, state.doc.resolve(head));
+  const selection = selectionFrom(state.doc, origin, head);
   if (selection.eq(state.selection)) return;
   view.dispatch(state.tr.setSelection(selection).setMeta("pointer", true).scrollIntoView());
 }
 
-function followDrag(view: EditorView, startedBesideText: boolean) {
+function followDrag(view: EditorView, startedBesideText: boolean, origin: () => Range) {
+  stopDrag(view);
   function extendTo(event: MouseEvent) {
     if ((event.buttons & 1) === 0) {
       stop();
@@ -68,18 +87,22 @@ function followDrag(view: EditorView, startedBesideText: boolean) {
     }
     const overText = view.posAtCoords({ left: event.clientX, top: event.clientY });
     if (overText !== null) {
-      if (startedBesideText) selectTo(view, overText.pos);
+      if (startedBesideText) selectTo(view, origin(), overText.pos);
       return;
     }
     const head = positionPastEdge(view, event.clientX, event.clientY);
-    if (head !== null) selectTo(view, head);
+    if (head !== null) selectTo(view, origin(), head);
   }
   function stop() {
     window.removeEventListener("mousemove", extendTo);
     window.removeEventListener("mouseup", stop);
+    window.removeEventListener("blur", stop);
+    if (stopDragOf.get(view) === stop) stopDragOf.delete(view);
   }
+  stopDragOf.set(view, stop);
   window.addEventListener("mousemove", extendTo);
   window.addEventListener("mouseup", stop);
+  window.addEventListener("blur", stop);
 }
 
 /**
@@ -96,7 +119,8 @@ export function pressBesideText(view: EditorView, event: MouseEvent) {
   const $anchor = event.shiftKey ? state.selection.$anchor : $position;
   const selection = TextSelection.between($anchor, $position);
   view.dispatch(state.tr.setSelection(selection).setMeta("pointer", true));
-  followDrag(view, true);
+  const origin = { from: $anchor.pos, to: $anchor.pos };
+  followDrag(view, true, () => origin);
 }
 
 /**
@@ -109,11 +133,22 @@ export const DragSelectionPastEdge = Extension.create({
   addProseMirrorPlugins() {
     return [
       new Plugin({
+        view: (editorView) => ({ destroy: () => stopDrag(editorView) }),
         props: {
           handleDOMEvents: {
             mousedown: (view, event) => {
+              stopDrag(view);
               const plainPress = event.button === 0 && !event.metaKey && !event.ctrlKey;
-              if (plainPress) followDrag(view, false);
+              if (!plainPress) return false;
+              const extendedFrom = event.shiftKey ? view.state.selection.anchor : null;
+              let pressed: Range | null = null;
+              const origin = () => {
+                if (extendedFrom !== null) return { from: extendedFrom, to: extendedFrom };
+                pressed ??= { from: view.state.selection.from, to: view.state.selection.to };
+                return pressed;
+              };
+              queueMicrotask(origin);
+              followDrag(view, false, origin);
               return false;
             },
           },
