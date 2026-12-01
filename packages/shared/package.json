@@ -19,6 +19,10 @@
       "types": "./src/publicAddress.ts",
       "import": "./src/publicAddress.ts"
     },
+    "./rowSubject": {
+      "types": "./src/rowSubject.ts",
+      "import": "./src/rowSubject.ts"
+    },
     "./snippet": {
       "types": "./src/snippet.ts",
       "import": "./src/snippet.ts"
