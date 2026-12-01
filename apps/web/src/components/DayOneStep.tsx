@@ -29,10 +29,10 @@ export function DayOneStep({
     if (storeReadable) void inboxStart.refresh();
   }, [storeReadable]);
   useEffect(() => {
-    if (!storeReadable || start !== null || loaded.error === null) return;
-    const retry = window.setTimeout(() => void inboxStart.refresh(), RETRY_MILLIS);
-    return () => window.clearTimeout(retry);
-  }, [storeReadable, start, loaded.error]);
+    if (!storeReadable || start !== null) return;
+    const retry = window.setInterval(() => void inboxStart.refresh(), RETRY_MILLIS);
+    return () => window.clearInterval(retry);
+  }, [storeReadable, start]);
   if (!storeReadable) return children;
   if (start === null) {
     return <div className="app-drag h-full bg-ground" data-gate="" data-day-one-loading="" />;
