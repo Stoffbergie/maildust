@@ -5,6 +5,7 @@ import {
   Address,
   ConversationId,
   EmailAddress,
+  IsoDateTime,
   MailboxId,
   MessageCursor,
   MessageId,
@@ -12,6 +13,7 @@ import {
   NonNegativeInt,
 } from "./baseSchemas.ts";
 import { MessageSummary } from "./mail.ts";
+import { SnoozeMark } from "./snooze.ts";
 
 export const MAX_PAGE_SIZE = 200;
 export const DEFAULT_PAGE_SIZE = 50;
@@ -32,6 +34,8 @@ export const ListScope = Schema.TaggedUnion({
   mailbox: { mailboxId: MailboxId },
   flagged: { accountId: Schema.optionalKey(AccountId) },
   unread: { accountId: Schema.optionalKey(AccountId) },
+  /** Inbox conversations Mailbridge is holding back until their time, soonest first. */
+  snoozed: { accountId: Schema.optionalKey(AccountId) },
 });
 export type ListScope = typeof ListScope.Type;
 
@@ -77,10 +81,16 @@ export const Conversation = Schema.Struct({
 });
 export type Conversation = typeof Conversation.Type;
 
-/** How many messages the Flagged and Unread lists hold, counted the way those lists filter. */
+/**
+ * How many messages the Flagged and Unread lists hold, counted the way those lists filter, how
+ * many conversations the unified inbox shows and how many are snoozed, with the soonest wake.
+ */
 export const ScopeCounts = Schema.Struct({
   flagged: NonNegativeInt,
   unread: NonNegativeInt,
+  inbox: NonNegativeInt,
+  snoozed: NonNegativeInt,
+  nextWakeAt: Schema.NullOr(IsoDateTime),
 });
 export type ScopeCounts = typeof ScopeCounts.Type;
 
@@ -120,6 +130,8 @@ export const ConversationSummary = Schema.Struct({
   members: Schema.Array(ConversationMember),
   /** Who the newest message went to, at most four. Set only in Sent and Drafts. */
   recipients: Schema.optionalKey(Schema.Array(Address)),
+  /** Set while the conversation is snoozed, and once back until it is opened or acted on. */
+  snooze: Schema.optionalKey(SnoozeMark),
 });
 export type ConversationSummary = typeof ConversationSummary.Type;
 

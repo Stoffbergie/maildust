@@ -50,6 +50,7 @@ import {
 } from "./people.ts";
 import { NotificationSettings, NotificationSettingsInput } from "./notifications.ts";
 import { SignaturesResult } from "./signatures.ts";
+import { SnoozeInput } from "./snooze.ts";
 import { SenderSweep, SenderSweepInput } from "./sweep.ts";
 import { UnsubscribeInput, UnsubscribeOutcome, UnsubscribeReportPageInput } from "./unsubscribe.ts";
 
@@ -83,6 +84,7 @@ export const MAIL_METHODS = {
   conversationsList: "conversations.list",
   conversationsSearch: "conversations.search",
   notificationsSettings: "notifications.settings",
+  snoozeApply: "snooze.apply",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -328,6 +330,16 @@ export const NotificationsSettingsRpc = Rpc.make(MAIL_METHODS.notificationsSetti
   success: NotificationSettings,
 });
 
+/**
+ * Snoozes conversations, takes a snooze back, wakes them now or makes returned ones ordinary.
+ * Snoozing is Mailbridge's own state: the mail stays in the inbox on the server.
+ */
+export const SnoozeApplyRpc = Rpc.make(MAIL_METHODS.snoozeApply, {
+  payload: SnoozeInput,
+  success: Schema.Struct({}),
+  error: MailStoreUnavailableError,
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -358,4 +370,5 @@ export const MailRpcGroup = RpcGroup.make(
   ConversationsListRpc,
   ConversationsSearchRpc,
   NotificationsSettingsRpc,
+  SnoozeApplyRpc,
 );

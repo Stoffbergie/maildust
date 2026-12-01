@@ -46,6 +46,14 @@
     "./subjectPrefix": {
       "types": "./src/subjectPrefix.ts",
       "import": "./src/subjectPrefix.ts"
+    },
+    "./timeWords": {
+      "types": "./src/timeWords.ts",
+      "import": "./src/timeWords.ts"
+    },
+    "./snoozeTimes": {
+      "types": "./src/snoozeTimes.ts",
+      "import": "./src/snoozeTimes.ts"
     }
   },
   "scripts": {
