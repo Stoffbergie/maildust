@@ -32,6 +32,7 @@ const GRAVATAR_PIXELS = 160;
 const MAX_SITE_CANDIDATES = 4;
 /** Within the lookup's own limit, so the best icon found by then is kept rather than lost. */
 const SITE_SEARCH_BUDGET = "9 seconds";
+const HEAD_END = /<\/head\s*>/i;
 const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 
@@ -55,6 +56,14 @@ function concatenate(chunks: ReadonlyArray<Uint8Array>): Uint8Array {
   return bytes;
 }
 
+function getRequest(url: string) {
+  return HttpClientRequest.get(url).pipe(
+    HttpClientRequest.setHeader("user-agent", BROWSER_USER_AGENT),
+    HttpClientRequest.setHeader("accept", "image/*,text/html;q=0.9,*/*;q=0.5"),
+    HttpClientRequest.setHeader("accept-encoding", "identity"),
+  );
+}
+
 /**
  * A GET with a time limit and a byte limit, read as a stream so a huge body is cut off early.
  * The client refuses anything but a public HTTPS address, on every redirect too.
@@ -64,11 +73,7 @@ export const fetchLimited = Effect.fn("SenderIcons.fetchLimited")(function* (
   url: string,
   maxBytes: number,
 ) {
-  const request = HttpClientRequest.get(url).pipe(
-    HttpClientRequest.setHeader("user-agent", BROWSER_USER_AGENT),
-    HttpClientRequest.setHeader("accept", "image/*,text/html;q=0.9,*/*;q=0.5"),
-    HttpClientRequest.setHeader("accept-encoding", "identity"),
-  );
+  const request = getRequest(url);
   return yield* Effect.gen(function* () {
     const response = yield* client.execute(request);
     if (response.status !== 200) return Option.none<Fetched>();
@@ -83,6 +88,38 @@ export const fetchLimited = Effect.fn("SenderIcons.fetchLimited")(function* (
       Stream.runCollect,
     );
     return Option.some<Fetched>({ bytes: concatenate(chunks), url: response.url || url });
+  }).pipe(
+    Effect.scoped,
+    Effect.timeout(FETCH_TIMEOUT),
+    Effect.orElseSucceed(() => Option.none<Fetched>()),
+  );
+});
+
+/**
+ * The start of a page, read until its head has ended or `maxBytes` have arrived, whichever comes
+ * first. Icons are declared in the head, so a page larger than the limit still yields them.
+ */
+const fetchPageHead = Effect.fn("SenderIcons.fetchPageHead")(function* (
+  client: PublicHttpClient,
+  url: string,
+  maxBytes: number,
+) {
+  const request = getRequest(url);
+  return yield* Effect.gen(function* () {
+    const response = yield* client.execute(request);
+    if (response.status !== 200) return Option.none<Fetched>();
+    const decoder = new TextDecoder();
+    let received = 0;
+    let recentText = "";
+    const isEnough = (chunk: Uint8Array) => {
+      received += chunk.byteLength;
+      const text = recentText + decoder.decode(chunk, { stream: true });
+      recentText = text.slice(-16);
+      return received >= maxBytes || HEAD_END.test(text);
+    };
+    const chunks = yield* response.stream.pipe(Stream.takeUntil(isEnough), Stream.runCollect);
+    const bytes = concatenate(chunks).subarray(0, maxBytes);
+    return Option.some<Fetched>({ bytes, url: response.url || url });
   }).pipe(
     Effect.scoped,
     Effect.timeout(FETCH_TIMEOUT),
@@ -328,7 +365,7 @@ const homePage = Effect.fn("SenderIcons.homePage")(function* (
   organisation: string,
 ) {
   for (const url of [`https://${organisation}/`, `https://www.${organisation}/`]) {
-    const page = yield* fetchLimited(client, url, MAX_PAGE_BYTES);
+    const page = yield* fetchPageHead(client, url, MAX_PAGE_BYTES);
     if (Option.isSome(page)) return page;
   }
   return Option.none<Fetched>();
