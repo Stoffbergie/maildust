@@ -16,6 +16,12 @@ const MIN_FREE_MEMORY = 0.2;
 /** A pixel counts as changed when a channel moved this much; a message changed past this many. */
 const PIXEL_THRESHOLD = 24;
 export const CHANGED_PIXELS = 16;
+/**
+ * Content that still changes half a second after the settled shot moves by design, like an
+ * animated picture whatever its file type; it is left out of the comparison.
+ */
+const ANIMATION_CHECK_MILLIS = 500;
+const ANIMATION_MARGIN = 4;
 
 export interface SampledSender {
   readonly sender: string;
@@ -214,6 +220,15 @@ interface Regions {
   readonly viewHeight: number;
 }
 
+function grow(box: Box, margin: number): Box {
+  return {
+    x: box.x - margin,
+    y: box.y - margin,
+    width: box.width + 2 * margin,
+    height: box.height + 2 * margin,
+  };
+}
+
 function relative(box: Box, origin: Box): Box {
   return { x: box.x - origin.x, y: box.y - origin.y, width: box.width, height: box.height };
 }
@@ -293,6 +308,8 @@ async function measureOpen(
   const remaining = OBSERVE_MILLIS - (Date.now() - visibleSeenAt);
   if (remaining > 0) await page.waitForTimeout(remaining);
   const second = await capture(cdp, clip);
+  await page.waitForTimeout(ANIMATION_CHECK_MILLIS);
+  const third = await capture(cdp, clip);
   const settledRegions = (await page.evaluate(() =>
     (
       window as unknown as { mailbridgeBench: { regions: () => unknown } }
@@ -303,7 +320,11 @@ async function measureOpen(
       window as unknown as { mailbridgeBench: { result: () => ProbeResult | null } }
     ).mailbridgeBench.result(),
   );
-  const holes = (settledRegions?.moving ?? []).map((box) => relative(box, clip));
+  const stillMoving = await countChanged(page, second, third, relative(clip, clip), []);
+  const holes = [
+    ...(settledRegions?.moving ?? []).map((box) => relative(box, clip)),
+    ...(stillMoving.area === null ? [] : [grow(stillMoving.area, ANIMATION_MARGIN)]),
+  ];
   const bodyBox = settledRegions?.body ?? firstRegions?.body ?? null;
   const bodyRegion = bodyBox === null ? relative(clip, clip) : relative(bodyBox, clip);
   const changed = await countChanged(page, first, second, bodyRegion, holes);
@@ -347,6 +368,9 @@ async function openApp(browser: Browser, appUrl: string, colorScheme: "dark" | "
   });
   const page = await context.newPage();
   await page.addInitScript(installProbe);
+  if (process.argv.includes("--console")) {
+    page.on("console", (message) => console.log(`    page: ${message.text().slice(0, 160)}`));
+  }
   await page.exposeFunction("benchVisible", () => {
     (page as unknown as { benchSignal?: () => void }).benchSignal?.();
   });
