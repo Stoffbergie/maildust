@@ -377,11 +377,12 @@ export function HtmlFrame({
       if (widthChanged || grewWider) fitWidth();
       const body = frameDocumentNode.body;
       const scale = Number(root.dataset.scale ?? "1");
-      const contentHeight =
-        body === null
-          ? root.scrollHeight
-          : Math.max(body.getBoundingClientRect().height, body.scrollHeight * scale);
-      const next = Math.max(MIN_FRAME_HEIGHT, Math.ceil(contentHeight));
+      let contentBottom = root.scrollHeight;
+      if (body !== null) {
+        const box = body.getBoundingClientRect();
+        contentBottom = Math.max(box.bottom, box.top + body.scrollHeight * scale);
+      }
+      const next = Math.max(MIN_FRAME_HEIGHT, Math.ceil(contentBottom));
       setHeight((current) => (current === next ? current : next));
     };
     const measureNextFrame = () => {
@@ -416,6 +417,7 @@ export function HtmlFrame({
         setQuotesShown(true);
       }
       frameDocumentNode.documentElement.dataset.prepared = "";
+      frameDocumentNode.documentElement.style.setProperty("overflow", "hidden", "important");
       fitWidth();
       measure();
       return frameSettled(frameDocumentNode, teardown.signal);

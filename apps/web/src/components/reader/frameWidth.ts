@@ -5,7 +5,7 @@ export const CONTAIN_WIDE_CLASS = "contain-wide";
 
 /** The rules a frame's own style sheet gets, which apply once the root has the class above. */
 export const CONTAIN_WIDE_RULES = [
-  `html.${CONTAIN_WIDE_CLASS} body *{overflow-wrap:anywhere;text-wrap-mode:wrap!important;max-width:100%!important;min-width:0!important}`,
+  `html.${CONTAIN_WIDE_CLASS} body *{overflow-wrap:anywhere;text-wrap-mode:wrap!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important}`,
   `html.${CONTAIN_WIDE_CLASS} table{table-layout:auto!important;width:auto!important}`,
   `html.${CONTAIN_WIDE_CLASS} td,html.${CONTAIN_WIDE_CLASS} th{width:auto!important}`,
 ].join("\n");
