@@ -81,11 +81,13 @@ function linkAt(target: EventTarget | null): Element | null {
  * at the destination a wrapping service carries inside the link when it reads cleanly.
  */
 export function followMessageLink(href: string) {
-  if (/^mailto:/i.test(href)) {
-    startMessageFromLink(href);
+  const trimmed = href.trim();
+  if (/^mailto:/i.test(trimmed)) {
+    startMessageFromLink(trimmed);
     return;
   }
-  if (isWebLink(href)) openWebLink(linkDestination(href));
+  const destination = linkDestination(trimmed);
+  if (isWebLink(destination)) openWebLink(destination);
 }
 
 function token(name: string): string {
@@ -548,6 +550,10 @@ function MessageLink({ href, children }: { readonly href: string; readonly child
       onClick={(event) => {
         event.preventDefault();
         followMessageLink(href);
+      }}
+      onAuxClick={(event) => {
+        event.preventDefault();
+        if (event.button === 1) followMessageLink(href);
       }}
     >
       {children}
