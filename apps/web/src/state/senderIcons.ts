@@ -12,6 +12,9 @@ import {
 } from "./senderIconPicture";
 
 const MAX_LOADING = 6;
+/** The service keeps an unsettled answer this long before looking the sender up again. */
+const RETRY_DELAY_MILLIS = 2 * 60 * 1000;
+const MAX_RETRIES = 3;
 
 /** The sizes a sender icon is drawn at: in the list and chips, an earlier message, the open one. */
 export type SenderIconSize = 20 | 28 | 36;
@@ -41,6 +44,7 @@ const requests = new Map<string, IconRequest>();
 const layouts = new Map<string, PictureLayout | null>();
 const queue: Array<IconRequest> = [];
 const queued = new Set<string>();
+const retries = new Map<string, number>();
 let loading = 0;
 let drawnScale = 0;
 /** Counts display scale changes, so a drawing made for an earlier scale is not shown. */
@@ -59,17 +63,31 @@ function layoutFor(address: string, image: HTMLImageElement): PictureLayout | nu
   return layout;
 }
 
+interface Drawing {
+  /** The drawn icon's address, or null for the monogram. */
+  readonly drawn: string | null;
+  readonly askAgain: boolean;
+}
+
+const MONOGRAM: Drawing = { drawn: null, askAgain: false };
+
 /**
  * Draws the icon at the display's scale and decodes it, so it shows at once when swapped in. The
- * picture comes from the browser's cache after the first time and is not kept.
+ * picture comes from the browser's cache after the first time and is not kept. When the service
+ * has no answer yet, the monogram shows and the sender is asked about again later.
  */
-async function drawIcon(request: IconRequest): Promise<string | null> {
+async function drawIcon(request: IconRequest): Promise<Drawing> {
   const source = resolveServerUrl(SENDER_ICON_PATH, {
     [SENDER_ICON_ADDRESS_PARAM]: request.address,
   });
-  if (source === null) return null;
-  const image = await loadSenderPicture(source);
-  if (image === null) return null;
+  if (source === null) return MONOGRAM;
+  const load = await loadSenderPicture(source);
+  if (load.kind === "later") return { drawn: null, askAgain: true };
+  if (load.kind === "none") return MONOGRAM;
+  return { drawn: await drawPicture(request, load.image), askAgain: false };
+}
+
+async function drawPicture(request: IconRequest, image: HTMLImageElement): Promise<string | null> {
   const layout = layoutFor(request.address, image);
   if (layout === null) return null;
   const largestPixels = Math.round(LARGEST_SIZE * drawnScale);
@@ -89,6 +107,16 @@ function enqueue(request: IconRequest) {
   queue.push(request);
 }
 
+function askAgainLater(request: IconRequest) {
+  const asked = retries.get(request.key) ?? 0;
+  if (asked >= MAX_RETRIES) return;
+  retries.set(request.key, asked + 1);
+  setTimeout(() => {
+    enqueue(request);
+    pump();
+  }, RETRY_DELAY_MILLIS);
+}
+
 function pump() {
   while (loading < MAX_LOADING && queue.length > 0) {
     const request = queue.shift();
@@ -97,9 +125,10 @@ function pump() {
     loading += 1;
     const scaleWhenStarted = scaleChanges;
     drawIcon(request)
-      .catch(() => null)
-      .then((drawn) => {
-        if (scaleWhenStarted === scaleChanges) settle(request.key, drawn);
+      .catch(() => MONOGRAM)
+      .then((drawing) => {
+        if (drawing.askAgain) askAgainLater(request);
+        if (scaleWhenStarted === scaleChanges) settle(request.key, drawing.drawn);
       })
       .finally(() => {
         loading -= 1;

@@ -428,61 +428,91 @@ function asDataUrl(bytes: Uint8Array<ArrayBuffer>, contentType: string): Promise
 }
 
 /** The response's bytes, read piece by piece and given up the moment they pass the limit. */
-async function fetchBytes(source: string): Promise<Uint8Array<ArrayBuffer> | null> {
+const TRY_LATER_STATUS = 503;
+
+/** A sender's picture, no picture, or no answer yet, in which case it is worth asking again later. */
+export type SenderPictureLoad =
+  | { readonly kind: "picture"; readonly image: HTMLImageElement }
+  | { readonly kind: "none" }
+  | { readonly kind: "later" };
+
+type FetchedBytes =
+  | { readonly kind: "bytes"; readonly bytes: Uint8Array<ArrayBuffer> }
+  | { readonly kind: "none" }
+  | { readonly kind: "later" };
+
+const NO_PICTURE = { kind: "none" } as const;
+const ASK_LATER = { kind: "later" } as const;
+
+function joined(pieces: ReadonlyArray<Uint8Array>, length: number): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const piece of pieces) {
+    bytes.set(piece, offset);
+    offset += piece.byteLength;
+  }
+  return bytes;
+}
+
+/**
+ * The response's bytes, read piece by piece and given up the moment they pass the limit. When
+ * the service cannot be reached or asks to be tried later, the answer is to ask again later.
+ */
+async function fetchBytes(source: string): Promise<FetchedBytes> {
+  let response: Response;
   try {
-    const response = await fetch(source);
-    if (response.status !== 200 || response.body === null) return null;
-    const declared = Number(response.headers.get("content-length") ?? "0");
-    if (declared > MAX_PICTURE_BYTES) {
-      await response.body.cancel();
-      return null;
-    }
-    const reader = response.body.getReader();
-    const pieces: Array<Uint8Array> = [];
-    let received = 0;
+    response = await fetch(source);
+  } catch {
+    return ASK_LATER;
+  }
+  if (response.status === TRY_LATER_STATUS) return ASK_LATER;
+  if (response.status !== 200 || response.body === null) return NO_PICTURE;
+  const declared = Number(response.headers.get("content-length") ?? "0");
+  if (declared > MAX_PICTURE_BYTES) {
+    await response.body.cancel();
+    return NO_PICTURE;
+  }
+  const reader = response.body.getReader();
+  const pieces: Array<Uint8Array> = [];
+  let received = 0;
+  try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       received += value.byteLength;
       if (received > MAX_PICTURE_BYTES) {
         await reader.cancel();
-        return null;
+        return NO_PICTURE;
       }
       pieces.push(value);
     }
-    const bytes = new Uint8Array(received);
-    let offset = 0;
-    for (const piece of pieces) {
-      bytes.set(piece, offset);
-      offset += piece.byteLength;
-    }
-    return bytes;
   } catch {
-    return null;
+    return ASK_LATER;
   }
+  return { kind: "bytes", bytes: joined(pieces, received) };
 }
 
 /**
- * Loads a sender's picture and decodes it, or null when there is none or it declares a size
- * past the limit. The sizes are read from the file's own bytes before any image is made from
- * them, every picture of an icon file included, so a small file claiming a vast size is never
- * handed to the browser to decode.
+ * Loads a sender's picture and decodes it: none when there is none or it declares a size past
+ * the limit, later when the service has no answer yet. The sizes are read from the file's own
+ * bytes before any image is made from them, every picture of an icon file included, so a small
+ * file claiming a vast size is never handed to the browser to decode.
  */
-export async function loadSenderPicture(source: string): Promise<HTMLImageElement | null> {
-  const bytes = await fetchBytes(source);
-  if (bytes === null) return null;
-  const declared = readPictureHeader(bytes);
-  if (declared === null || !fitsDecodeLimit(declared)) return null;
-  const address = await asDataUrl(bytes, declared.contentType);
-  if (address === null) return null;
+export async function loadSenderPicture(source: string): Promise<SenderPictureLoad> {
+  const fetched = await fetchBytes(source);
+  if (fetched.kind !== "bytes") return fetched;
+  const declared = readPictureHeader(fetched.bytes);
+  if (declared === null || !fitsDecodeLimit(declared)) return NO_PICTURE;
+  const address = await asDataUrl(fetched.bytes, declared.contentType);
+  if (address === null) return NO_PICTURE;
   const image = new Image();
   image.decoding = "async";
   image.src = address;
   try {
     await image.decode();
-    return image;
+    return { kind: "picture", image };
   } catch {
-    return null;
+    return NO_PICTURE;
   }
 }
 

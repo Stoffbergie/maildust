@@ -25,9 +25,9 @@ export const layer = Layer.succeed(
     iconFor: Effect.fn("SenderIconsFake.iconFor")(function* (address: string) {
       const domain = address.slice(address.lastIndexOf("@") + 1).toLowerCase();
       const color = FAKE_ICON_COLORS.get(domain);
-      if (color === undefined) return Option.none<IconImage>();
+      if (color === undefined) return { image: Option.none<IconImage>(), settled: true };
       yield* Effect.sleep(FAKE_ICON_DELAY);
-      return Option.some(fakeIcon(domain, color));
+      return { image: Option.some(fakeIcon(domain, color)), settled: true };
     }),
   }),
 );

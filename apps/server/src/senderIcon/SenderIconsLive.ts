@@ -5,7 +5,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -30,6 +32,9 @@ const MAX_CONCURRENT_LOOKUPS = 6;
 const MAX_ICON_REDIRECTS = 5;
 const MEMORY_CAPACITY = 5_000;
 const MEMORY_LIFETIME = "1 hour";
+/** How long an unsettled answer is kept before the sender is looked up again. */
+const UNSETTLED_LIFETIME = "2 minutes";
+const UNSETTLED_NOTHING: SenderIcons.IconAnswer = { image: Option.none(), settled: false };
 
 interface CachedFile {
   readonly name: string;
@@ -44,6 +49,15 @@ function addressKey(address: string): string {
 
 function domainKey(organisation: string): string {
   return `domain-${organisation}`;
+}
+
+/** A picture, or nothing from a lookup in which every source answered, can be remembered. */
+function isWorthKeeping(answer: SenderIcons.IconAnswer): boolean {
+  return Option.isSome(answer.image) || answer.settled;
+}
+
+function lifetimeOf(exit: Exit.Exit<SenderIcons.IconAnswer>): Duration.Input {
+  return Exit.isSuccess(exit) && isWorthKeeping(exit.value) ? MEMORY_LIFETIME : UNSETTLED_LIFETIME;
 }
 
 function splitName(name: string): { readonly key: string; readonly extension: string } | null {
@@ -140,22 +154,29 @@ const make = Effect.gen(function* () {
     onDisk.set(key, { name, modifiedMillis: yield* Clock.currentTimeMillis });
   });
 
-  /** The disk's answer when fresh, otherwise one lookup under the concurrency limit, then saved. */
+  /**
+   * The disk's answer when fresh, otherwise one lookup under the concurrency limit, its time limit
+   * starting when the lookup does. A picture is saved, and so is nothing when every source
+   * answered; nothing from a lookup that did not finish leaves the disk as it was, so the sender is
+   * looked up again rather than remembered as having nothing.
+   */
   const cachedOrLookUp = Effect.fn("SenderIconsLive.cachedOrLookUp")(function* (
     key: string,
-    lookUp: Effect.Effect<Option.Option<IconImage>>,
+    lookUp: Effect.Effect<SenderIcons.IconAnswer>,
   ) {
     const cached = yield* readCached(key);
-    if (Option.isSome(cached)) return cached.value;
+    if (Option.isSome(cached)) return { image: cached.value, settled: true };
     const answer = yield* lookups.withPermits(1)(
       lookUp.pipe(
         Effect.timeout(LOOKUP_TIMEOUT),
-        Effect.orElseSucceed(() => Option.none<IconImage>()),
+        Effect.orElseSucceed(() => UNSETTLED_NOTHING),
       ),
     );
-    yield* writeCached(key, answer).pipe(
-      Effect.catch(() => Effect.logWarning("A sender icon could not be cached.")),
-    );
+    if (isWorthKeeping(answer)) {
+      yield* writeCached(key, answer.image).pipe(
+        Effect.catch(() => Effect.logWarning("A sender icon could not be cached.")),
+      );
+    }
     return answer;
   });
 
@@ -163,37 +184,41 @@ const make = Effect.gen(function* () {
     cachedOrLookUp(
       domainKey(organisation),
       Effect.gen(function* () {
-        const [logo, siteIcon] = yield* Effect.all(
+        const [logo, site] = yield* Effect.all(
           [bimiIcon(client, organisation), websiteIcon(client, organisation)],
           { concurrency: 2 },
         );
-        return Option.isSome(logo) ? logo : siteIcon;
+        if (Option.isSome(logo.value)) return { image: logo.value, settled: true };
+        return { image: site.image, settled: site.settled && logo.answered };
       }),
     );
 
-  const brands = yield* Cache.make({
+  const brands = yield* Cache.makeWith(brandIcon, {
     capacity: MEMORY_CAPACITY,
-    timeToLive: MEMORY_LIFETIME,
-    lookup: brandIcon,
+    timeToLive: lifetimeOf,
   });
 
+  /**
+   * A personal picture wins over the organisation's, so a brand logo is settled only once the
+   * personal lookup has settled too.
+   */
   const lookUpAddress = Effect.fn("SenderIconsLive.lookUpAddress")(function* (address: string) {
     const photo = yield* contactPhoto(address);
-    if (Option.isSome(photo)) return photo;
+    if (Option.isSome(photo)) return { image: photo, settled: true };
     const domain = senderDomainOf(address);
-    if (domain === null) return Option.none<IconImage>();
+    if (domain === null) return { image: Option.none<IconImage>(), settled: true };
     const personal = cachedOrLookUp(addressKey(address), gravatarIcon(client, address));
     if (domain.isPublicProvider) return yield* personal;
     const [own, brand] = yield* Effect.all([personal, Cache.get(brands, domain.organisation)], {
       concurrency: 2,
     });
-    return Option.isSome(own) ? own : brand;
+    if (Option.isSome(own.image)) return own;
+    return { image: brand.image, settled: own.settled && brand.settled };
   });
 
-  const addresses = yield* Cache.make({
+  const addresses = yield* Cache.makeWith(lookUpAddress, {
     capacity: MEMORY_CAPACITY,
-    timeToLive: MEMORY_LIFETIME,
-    lookup: lookUpAddress,
+    timeToLive: lifetimeOf,
   });
 
   return SenderIcons.SenderIcons.of({
@@ -203,7 +228,14 @@ const make = Effect.gen(function* () {
   });
 });
 
-/** Looks icons up lazily, a few at a time, and keeps every answer on disk, nothing included. */
-export const layer = Layer.effect(SenderIcons.SenderIcons, make).pipe(
-  Layer.provide(Layer.merge(layerHttpClient, NodeServices.layer)),
-);
+/**
+ * The service over a given HTTP client, which it still wraps so that only public addresses are
+ * reached.
+ */
+export const layerWith = (httpClient: Layer.Layer<HttpClient.HttpClient>) =>
+  Layer.effect(SenderIcons.SenderIcons, make).pipe(
+    Layer.provide(Layer.merge(httpClient, NodeServices.layer)),
+  );
+
+/** Looks icons up lazily, a few at a time, and keeps every settled answer on disk, nothing included. */
+export const layer = layerWith(layerHttpClient);
