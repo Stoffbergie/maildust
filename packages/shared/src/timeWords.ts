@@ -159,8 +159,25 @@ export function addDays(date: Date, days: number): Date {
   );
 }
 
-/** A local day at a local time. */
+const LONGEST_CLOCK_CHANGE_MINUTES = 180;
+
+/**
+ * A local day at a local time. On a day the clocks go forward, a time that does not exist becomes
+ * the first time after it that does, on the same day; a time that happens twice is the first.
+ */
 export function atTime(day: Date, hours: number, minutes: number): Date {
+  const wanted = hours * 60 + minutes;
+  for (let shift = 0; shift <= LONGEST_CLOCK_CHANGE_MINUTES; shift += 1) {
+    const candidate = new Date(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate(),
+      hours,
+      minutes + shift,
+    );
+    const shown = candidate.getHours() * 60 + candidate.getMinutes();
+    if (candidate.getDate() === day.getDate() && shown === wanted + shift) return candidate;
+  }
   return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hours, minutes);
 }
 

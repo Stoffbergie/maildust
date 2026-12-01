@@ -105,6 +105,8 @@ interface ClockTime {
   readonly minutes: number;
   /** True when the hour came with no am or pm and no minutes, so it could be either. */
   readonly bareHour: boolean;
+  /** True for midnight, which ends the day it is said of: 12:00 AM of the next one. */
+  readonly nextDay: boolean;
 }
 
 type DayPart =
@@ -113,13 +115,13 @@ type DayPart =
 
 const FILLER_WORDS = new Set(["at", "on", "the", "this", "in", "for", "until", "till"]);
 const NAMED_TIMES: ReadonlyMap<string, ClockTime> = new Map([
-  ["noon", { hours: 12, minutes: 0, bareHour: false }],
-  ["midday", { hours: 12, minutes: 0, bareHour: false }],
-  ["midnight", { hours: 23, minutes: 59, bareHour: false }],
-  ["morning", { hours: MORNING_HOUR, minutes: 0, bareHour: false }],
-  ["afternoon", { hours: 14, minutes: 0, bareHour: false }],
-  ["evening", { hours: 18, minutes: 0, bareHour: false }],
-  ["night", { hours: TONIGHT_HOUR, minutes: 0, bareHour: false }],
+  ["noon", { hours: 12, minutes: 0, bareHour: false, nextDay: false }],
+  ["midday", { hours: 12, minutes: 0, bareHour: false, nextDay: false }],
+  ["midnight", { hours: 0, minutes: 0, bareHour: false, nextDay: true }],
+  ["morning", { hours: MORNING_HOUR, minutes: 0, bareHour: false, nextDay: false }],
+  ["afternoon", { hours: 14, minutes: 0, bareHour: false, nextDay: false }],
+  ["evening", { hours: 18, minutes: 0, bareHour: false, nextDay: false }],
+  ["night", { hours: TONIGHT_HOUR, minutes: 0, bareHour: false, nextDay: false }],
 ]);
 
 type Unit = "minute" | "hour" | "day" | "week" | "month";
@@ -183,7 +185,7 @@ function parseClock(tokens: ReadonlyArray<TimeToken>, at: number): Parsed<ClockT
   }
   if (hours > 23 || minutes > 59) return null;
   const bareHour = !isMorning && !isAfternoon && !hasMinutes;
-  return { value: { hours, minutes, bareHour }, next };
+  return { value: { hours, minutes, bareHour, nextDay: false }, next };
 }
 
 function parseMonthDay(
@@ -270,7 +272,9 @@ function parseRelative(tokens: ReadonlyArray<TimeToken>, now: Date): Date | null
     case "week":
       return atTime(addDays(today, amount * 7), MORNING_HOUR, 0);
     case "month": {
-      const target = new Date(today.getFullYear(), today.getMonth() + amount, today.getDate());
+      const lastDay = new Date(today.getFullYear(), today.getMonth() + amount + 1, 0).getDate();
+      const day = Math.min(today.getDate(), lastDay);
+      const target = new Date(today.getFullYear(), today.getMonth() + amount, day);
       return atTime(target, MORNING_HOUR, 0);
     }
   }
@@ -284,22 +288,26 @@ function resolveHours(clock: ClockTime, evening: boolean): number {
   return clock.hours >= 7 ? clock.hours : clock.hours + 12;
 }
 
+/** A clock time on a day; midnight is the start of the day after. */
+function clockOn(day: Date, clock: ClockTime, evening: boolean): Date {
+  const onDay = clock.nextDay ? addDays(day, 1) : day;
+  return atTime(onDay, resolveHours(clock, evening), clock.minutes);
+}
+
 function resolveDay(day: DayPart, clock: ClockTime | null, now: Date): Date {
   if (day.kind === "date") {
-    if (clock !== null) return atTime(day.day, resolveHours(clock, day.evening), clock.minutes);
+    if (clock !== null) return clockOn(day.day, clock, day.evening);
     const defaultHour = day.evening ? TONIGHT_HOUR : MORNING_HOUR;
     return atTime(day.day, defaultHour, 0);
   }
-  const hours = clock === null ? MORNING_HOUR : resolveHours(clock, false);
-  const minutes = clock?.minutes ?? 0;
+  const at = (onDay: Date) =>
+    clock === null ? atTime(onDay, MORNING_HOUR, 0) : clockOn(onDay, clock, false);
   const today = startOfDay(now);
   const coming = nextWeekdayOnOrAfter(today, day.weekday);
   const isToday = coming.getTime() === today.getTime();
-  const todayStillAhead = clock !== null && atTime(today, hours, minutes).getTime() > now.getTime();
-  if (isToday && (day.skipToday || !todayStillAhead)) {
-    return atTime(addDays(coming, 7), hours, minutes);
-  }
-  return atTime(coming, hours, minutes);
+  const todayStillAhead = at(today).getTime() > now.getTime();
+  if (isToday && (day.skipToday || !todayStillAhead)) return at(addDays(coming, 7));
+  return at(coming);
 }
 
 /**
@@ -335,8 +343,9 @@ export function parseSnoozeTime(input: string, now: Date): Date | null {
       result = resolveDay(day, clock, now);
     } else if (clock !== null && !clock.bareHour) {
       const today = startOfDay(now);
-      const todayAt = atTime(today, resolveHours(clock, false), clock.minutes);
-      result = todayAt.getTime() > now.getTime() ? todayAt : addDays(todayAt, 1);
+      const todayAt = clockOn(today, clock, false);
+      result =
+        todayAt.getTime() > now.getTime() ? todayAt : clockOn(addDays(today, 1), clock, false);
     }
   }
   if (result === null) return null;
