@@ -153,6 +153,7 @@ function textFile(text: string, cut: boolean): Option.Option<Rendered> {
 
 const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
+  const serviceScope = yield* Effect.scope;
   const fileSystem = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const toolPermits = yield* Semaphore.make(MAX_CONCURRENT_TOOLS);
@@ -161,7 +162,9 @@ const make = Effect.gen(function* () {
 
   /**
    * Does the work for a key once at a time: a request for a key already being worked on waits for
-   * that work and shares its answer instead of starting its own.
+   * that work and shares its answer instead of starting its own. The work runs in the service's
+   * own scope, not the asker's, so an asker that goes away only stops waiting; the work finishes,
+   * answers everyone still waiting, and always clears its entry.
    */
   const shared = Effect.fn("AttachmentRenders.shared")(function* (
     key: string,
@@ -171,10 +174,13 @@ const make = Effect.gen(function* () {
     if (running !== undefined) return yield* Deferred.await(running);
     const deferred = yield* Deferred.make<Option.Option<Rendered>, RenderError>();
     inFlight.set(key, deferred);
-    const exit = yield* Effect.exit(work);
-    inFlight.delete(key);
-    yield* Deferred.done(deferred, exit);
-    return yield* exit;
+    yield* work.pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => inFlight.delete(key)).pipe(Effect.andThen(Deferred.done(deferred, exit))),
+      ),
+      Effect.forkIn(serviceScope),
+    );
+    return yield* Deferred.await(deferred);
   });
   const home = yield* Config.String("HOME");
   const cacheRoot = yield* Config.String("MAILBRIDGE_CACHE_DIRECTORY").pipe(
