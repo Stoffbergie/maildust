@@ -19,6 +19,11 @@ interface Row {
  * Holds back the server's answers about chosen conversations, as a slow store or network would,
  * by delaying them on the app's socket.
  */
+/** The made-up conversation the handoff is tried on: held from page load, then briefly. */
+const CODE_SUBJECT = "Atlas sign-in code";
+/** A made-up conversation held back from page load, so warming ahead cannot have it. */
+const UNREACHED_SUBJECT = "Coffee next week?";
+
 class Holder {
   private readonly held = new Map<string, number>();
   private readonly heldRequests = new Set<number>();
@@ -36,16 +41,14 @@ class Holder {
   }
 
   /**
-   * Holds back answers about a message, a conversation's or a message's detail, that mention
-   * `marker`, from the start, so warming ahead cannot fetch them early.
+   * Holds back a conversation's answers that mention `marker`, from the start, so warming ahead
+   * cannot have the conversation early.
    */
   holdByContent(marker: string, millis: number) {
-    this.contentMarker = marker;
-    this.contentMillis = millis;
+    this.contentMarkers.set(marker, millis);
   }
 
-  private contentMarker: string | null = null;
-  private contentMillis = 0;
+  private readonly contentMarkers = new Map<string, number>();
 
   /** Holds back every message's detail asked for during the next `window` milliseconds. */
   holdAllDetails(window: number, millis: number) {
@@ -72,6 +75,11 @@ class Holder {
           };
           if (request._tag === "Request" && request.id !== undefined) {
             tags.set(request.id, request.tag ?? "");
+            if (process.argv.includes("--trace") && /messages\./.test(request.tag ?? "")) {
+              console.log(
+                `  ws ${Date.now() % 100_000} ask ${request.id} ${request.tag} ${JSON.stringify(request.payload).slice(0, 90)}`,
+              );
+            }
             const conversationDelay = this.held.get(request.payload?.conversationId ?? "");
             const messageDelay = this.heldMessages.get(request.payload?.message?.id ?? "");
             const allDetails =
@@ -92,13 +100,21 @@ class Holder {
           if (answer._tag === "Exit" || answer._tag === "Chunk") {
             delay = delays.get(Number(answer.requestId)) ?? 0;
             const tag = tags.get(Number(answer.requestId)) ?? "";
-            const marker = this.contentMarker;
-            const isAboutAMessage = tag === "messages.detail" || tag === "messages.conversation";
-            if (marker !== null && isAboutAMessage && text.includes(marker)) {
-              delay = Math.max(delay, this.contentMillis);
+            const isConversation = tag === "messages.conversation";
+            for (const [marker, millis] of this.contentMarkers) {
+              if (isConversation && text.includes(marker)) delay = Math.max(delay, millis);
             }
           }
         } catch {}
+        if (process.argv.includes("--trace") && /"_tag":"Exit"/.test(text)) {
+          const id = /"requestId":"?(\d+)/.exec(text)?.[1] ?? "";
+          const tag = tags.get(Number(id)) ?? "";
+          if (/messages\./.test(tag)) {
+            console.log(
+              `  ws ${Date.now() % 100_000} answer ${id} ${tag} ${/"_tag":"Failure"/.test(text) ? "FAILURE " + text.slice(0, 200) : "ok"} delay ${delay}`,
+            );
+          }
+        }
         if (delay > 0) setTimeout(() => socket.send(message), delay);
         else socket.send(message);
       });
@@ -159,10 +175,20 @@ async function openApp(page: Page, appUrl: string) {
   await page.waitForTimeout(2_000);
 }
 
+/** Clicks a row, scrolling the virtual list back to the top first when it is not drawn. */
 async function clickRow(page: Page, id: string) {
-  await page
-    .locator(`[data-list-pane] [data-conversation-row][data-conversation-id="${id}"]`)
-    .click();
+  const row = page.locator(
+    `[data-list-pane] [data-conversation-row][data-conversation-id="${id}"]`,
+  );
+  if ((await row.count()) === 0) {
+    await page.evaluate(() => {
+      for (const element of document.querySelectorAll("[data-list-pane] *")) {
+        if (element.scrollTop > 0) element.scrollTop = 0;
+      }
+    });
+    await page.waitForTimeout(200);
+  }
+  await row.click();
 }
 
 async function composer(page: Page) {
@@ -249,6 +275,7 @@ async function main() {
           const { code, other } = await findRows(page);
           const before = await rows(page);
           holder.hold(code.id, 1_800);
+          holder.holdByContent(CODE_SUBJECT, 1_800);
           await clickRow(page, other.id);
           await page.waitForTimeout(1_000);
           log("A on screen", (await pane(page)).shownSubject);
@@ -260,7 +287,7 @@ async function main() {
           log("t=300 ms", during);
           await page.screenshot({ path: `${SHOTS}/handoff-${key}-during.png` });
           await page.keyboard.press(key);
-          await page.waitForTimeout(3_000);
+          await page.waitForTimeout(6_000);
           const after = await rows(page);
           log("after: pane", (await pane(page)).shownSubject);
           if (key === "e") {
@@ -279,7 +306,7 @@ async function main() {
           await page.screenshot({ path: `${SHOTS}/handoff-${key}-after.png` });
         },
         "fake",
-        (holder) => holder.holdByContent("Atlas sign-in code", 5_000),
+        (holder) => holder.holdByContent(CODE_SUBJECT, 5_000),
       );
     }
 
@@ -314,7 +341,7 @@ async function main() {
         });
       },
       "fake",
-      (holder) => holder.holdByContent("Atlas sign-in code", 6_500),
+      (holder) => holder.holdByContent(CODE_SUBJECT, 6_500),
     );
 
     await runScenario("prepared neighbours stay unread", async (page) => {
@@ -382,7 +409,7 @@ async function main() {
         log(`t=${Date.now() - started} ms, after the answers came`, await pane(page));
       },
       "fake",
-      (holder) => holder.holdByContent("Atlas sign-in code", 9_000),
+      (holder) => holder.holdByContent(CODE_SUBJECT, 9_000),
     );
 
     await runScenario("theme change with neighbours prepared", async (page) => {
@@ -436,61 +463,67 @@ async function main() {
       );
     });
 
-    await runScenario("reply bound to the conversation it was asked for", async (page, holder) => {
-      const { code, other, list } = await findRows(page);
-      const third = list.find((row) => row.id !== code.id && row.id !== other.id && !row.unread);
-      if (third === undefined) throw new Error("No third row.");
-      await clickRow(page, other.id);
-      await page.waitForTimeout(2_000);
-      const selected = await page.evaluate(() => {
-        const layer = [...document.querySelectorAll<HTMLElement>("[data-reader-scroll]")].find(
-          (candidate) => !candidate.hasAttribute("data-staged"),
+    await runScenario(
+      "reply bound to the conversation it was asked for",
+      async (page, holder) => {
+        const { code, other, list } = await findRows(page);
+        const third = list.find((row) => row.subject.includes(UNREACHED_SUBJECT));
+        if (third === undefined) throw new Error("No third row.");
+        await clickRow(page, other.id);
+        await page.waitForTimeout(2_000);
+        const selected = await page.evaluate(() => {
+          const layer = [...document.querySelectorAll<HTMLElement>("[data-reader-scroll]")].find(
+            (candidate) => !candidate.hasAttribute("data-staged"),
+          );
+          const frame = layer?.querySelector("iframe");
+          const frameDocument = frame?.contentDocument;
+          const paragraph = frameDocument?.querySelector("p, div, span");
+          if (
+            frameDocument === null ||
+            frameDocument === undefined ||
+            paragraph === null ||
+            paragraph === undefined
+          )
+            return null;
+          const range = frameDocument.createRange();
+          range.selectNodeContents(paragraph);
+          frameDocument.getSelection()?.removeAllRanges();
+          frameDocument.getSelection()?.addRange(range);
+          frameDocument.dispatchEvent(new Event("selectionchange"));
+          frameDocument.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+          return frameDocument.getSelection()?.toString().slice(0, 40) ?? null;
+        });
+        log("text selected in the outgoing conversation", selected);
+        holder.hold(code.id, 2_000);
+        await clickRow(page, code.id);
+        await page.waitForTimeout(100);
+        await page.keyboard.press("r");
+        await page.waitForTimeout(3_000);
+        log(
+          "R in the held-back conversation, with text selected in the outgoing one",
+          await composer(page),
         );
-        const frame = layer?.querySelector("iframe");
-        const frameDocument = frame?.contentDocument;
-        const paragraph = frameDocument?.querySelector("p, div, span");
-        if (
-          frameDocument === null ||
-          frameDocument === undefined ||
-          paragraph === null ||
-          paragraph === undefined
-        )
-          return null;
-        const range = frameDocument.createRange();
-        range.selectNodeContents(paragraph);
-        frameDocument.getSelection()?.removeAllRanges();
-        frameDocument.getSelection()?.addRange(range);
-        frameDocument.dispatchEvent(new Event("selectionchange"));
-        frameDocument.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-        return frameDocument.getSelection()?.toString().slice(0, 40) ?? null;
-      });
-      log("text selected in the outgoing conversation", selected);
-      holder.hold(code.id, 2_000);
-      await clickRow(page, code.id);
-      await page.waitForTimeout(100);
-      await page.keyboard.press("r");
-      await page.waitForTimeout(3_000);
-      log(
-        "R in the held-back conversation, with text selected in the outgoing one",
-        await composer(page),
-      );
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(500);
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(500);
-      holder.hold(third.id, 2_000);
-      await clickRow(page, third.id);
-      await page.waitForTimeout(100);
-      await page.keyboard.press("r");
-      await page.waitForTimeout(300);
-      await clickRow(page, other.id);
-      await page.waitForTimeout(3_500);
-      log("R in a held-back conversation, then another chosen before it arrived", {
-        asked: third.subject.slice(0, 50),
-        nowShown: (await pane(page)).shownSubject,
-        composer: await composer(page),
-      });
-    });
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(500);
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: `${SHOTS}/reply-bound-after-escape.png` });
+        holder.hold(third.id, 2_000);
+        await clickRow(page, third.id);
+        await page.waitForTimeout(100);
+        await page.keyboard.press("r");
+        await page.waitForTimeout(300);
+        await clickRow(page, other.id);
+        await page.waitForTimeout(3_500);
+        log("R in a held-back conversation, then another chosen before it arrived", {
+          asked: third.subject.slice(0, 50),
+          nowShown: (await pane(page)).shownSubject,
+          composer: await composer(page),
+        });
+      },
+      "fake",
+      (holder) => holder.holdByContent(UNREACHED_SUBJECT, 60_000),
+    );
 
     await runScenario("reply on one picked row that is not the open one", async (page) => {
       const list = await rows(page);
@@ -522,43 +555,49 @@ async function main() {
       log("R", await composer(page));
     });
 
-    await runScenario("type to reply while the conversation is held back", async (page, holder) => {
-      const { code, other } = await findRows(page);
-      await clickRow(page, other.id);
-      await page.waitForTimeout(1_500);
-      holder.hold(code.id, 2_200);
-      await clickRow(page, code.id);
-      await page.waitForTimeout(100);
-      const started = Date.now();
-      await page.keyboard.type("Hello there, e and j stay text", { delay: 40 });
-      log("typed while held", `${Date.now() - started} ms`);
-      await page.waitForTimeout(4_000);
-      const editor = await page.evaluate(
-        () => document.querySelector("[contenteditable=true]")?.textContent ?? null,
-      );
-      log("after it arrived", {
-        editor,
-        stillListed: (await rows(page)).some((row) => row.id === code.id),
-      });
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(500);
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(800);
-      const warm = await pane(page);
-      const neighbour = warm.staged.find((layer) => layer.settled)?.conversation ?? null;
-      log("a prepared neighbour", neighbour);
-      await page.keyboard.press("j");
-      await page.waitForTimeout(200);
-      const asked = Date.now();
-      await page.keyboard.type("Thanks", { delay: 20 });
-      await page.waitForFunction(() => document.querySelector("[contenteditable=true]") !== null);
-      log("type to reply on a prepared conversation", {
-        composerAfter: `${Date.now() - asked} ms`,
-        editor: await page.evaluate(
+    await runScenario(
+      "type to reply while the conversation is held back",
+      async (page, holder) => {
+        const { code, other } = await findRows(page);
+        await clickRow(page, other.id);
+        await page.waitForTimeout(1_500);
+        holder.hold(code.id, 2_200);
+        holder.holdByContent(CODE_SUBJECT, 2_200);
+        await clickRow(page, code.id);
+        await page.waitForTimeout(100);
+        const started = Date.now();
+        await page.keyboard.type("Hello there, e and j stay text", { delay: 40 });
+        log("typed while held", `${Date.now() - started} ms`);
+        await page.waitForTimeout(4_000);
+        const editor = await page.evaluate(
           () => document.querySelector("[contenteditable=true]")?.textContent ?? null,
-        ),
-      });
-    });
+        );
+        log("after it arrived", {
+          editor,
+          stillListed: (await rows(page)).some((row) => row.id === code.id),
+        });
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(500);
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(800);
+        const warm = await pane(page);
+        const neighbour = warm.staged.find((layer) => layer.settled)?.conversation ?? null;
+        log("a prepared neighbour", neighbour);
+        await page.keyboard.press("j");
+        await page.waitForTimeout(200);
+        const asked = Date.now();
+        await page.keyboard.type("Thanks", { delay: 20 });
+        await page.waitForFunction(() => document.querySelector("[contenteditable=true]") !== null);
+        log("type to reply on a prepared conversation", {
+          composerAfter: `${Date.now() - asked} ms`,
+          editor: await page.evaluate(
+            () => document.querySelector("[contenteditable=true]")?.textContent ?? null,
+          ),
+        });
+      },
+      "fake",
+      (holder) => holder.holdByContent(CODE_SUBJECT, 10_000),
+    );
 
     await runScenario("a held key waits once", async (page, holder) => {
       const list = await rows(page);
@@ -692,84 +731,108 @@ async function main() {
       page.evaluate(() => document.querySelector("[contenteditable=true]")?.textContent ?? null);
     const modifierKey = process.platform === "darwin" ? "Meta" : "Control";
 
-    await runScenario("pending reply: target changes and changes back", async (page, holder) => {
-      const { code, list } = await findRows(page);
-      const codeIndex = list.findIndex((row) => row.id === code.id);
-      const third = list[codeIndex - 1] ?? list[codeIndex + 1];
-      if (third === undefined) throw new Error("No row beside the code.");
-      holder.hold(code.id, 2_000);
-      await clickRow(page, code.id);
-      await page.waitForTimeout(150);
-      await page.keyboard.press("r");
-      const row = page.locator(
-        `[data-list-pane] [data-conversation-row][data-conversation-id="${third.id}"]`,
-      );
-      await row.click({ modifiers: [modifierKey] });
-      await page.waitForTimeout(100);
-      await row.click({ modifiers: [modifierKey] });
-      log(
-        "picked after ticking and unticking",
-        await page.$$eval("[data-conversation-row][data-picked]", (rows) => rows.length),
-      );
-      await page.waitForTimeout(3_000);
-      log("composer once the message arrived", await composer(page));
-    });
+    await runScenario(
+      "pending reply: target changes and changes back",
+      async (page, holder) => {
+        const { code, list } = await findRows(page);
+        const codeIndex = list.findIndex((row) => row.id === code.id);
+        const third = list[codeIndex - 1] ?? list[codeIndex + 1];
+        if (third === undefined) throw new Error("No row beside the code.");
+        holder.hold(code.id, 2_000);
+        holder.holdByContent(CODE_SUBJECT, 2_000);
+        await clickRow(page, code.id);
+        await page.waitForTimeout(150);
+        await page.keyboard.press("r");
+        const row = page.locator(
+          `[data-list-pane] [data-conversation-row][data-conversation-id="${third.id}"]`,
+        );
+        await row.click({ modifiers: [modifierKey] });
+        await page.waitForTimeout(100);
+        await row.click({ modifiers: [modifierKey] });
+        log(
+          "picked after ticking and unticking",
+          await page.$$eval("[data-conversation-row][data-picked]", (rows) => rows.length),
+        );
+        await page.waitForTimeout(3_000);
+        log("composer once the message arrived", await composer(page));
+      },
+      "fake",
+      (holder) => holder.holdByContent(CODE_SUBJECT, 10_000),
+    );
 
-    await runScenario("pending typed reply, then a new message", async (page, holder) => {
-      const { code, other } = await findRows(page);
-      await clickRow(page, other.id);
-      await page.waitForTimeout(1_000);
-      holder.hold(code.id, 2_000);
-      await clickRow(page, code.id);
-      await page.waitForTimeout(150);
-      await page.keyboard.type("Hello", { delay: 30 });
-      await page.keyboard.press(`${modifierKey}+n`);
-      await page.waitForTimeout(500);
-      log("new message right away", {
-        composer: await composer(page),
-        editor: await editorText(page),
-      });
-      await page.waitForTimeout(3_000);
-      log("new message after the held message arrived", {
-        composer: await composer(page),
-        editor: await editorText(page),
-      });
-    });
+    await runScenario(
+      "pending typed reply, then a new message",
+      async (page, holder) => {
+        const { code, other } = await findRows(page);
+        await clickRow(page, other.id);
+        await page.waitForTimeout(1_000);
+        holder.hold(code.id, 2_000);
+        holder.holdByContent(CODE_SUBJECT, 2_000);
+        await clickRow(page, code.id);
+        await page.waitForTimeout(150);
+        await page.keyboard.type("Hello", { delay: 30 });
+        await page.keyboard.press(`${modifierKey}+n`);
+        await page.waitForTimeout(500);
+        log("new message right away", {
+          composer: await composer(page),
+          editor: await editorText(page),
+        });
+        await page.waitForTimeout(3_000);
+        log("new message after the held message arrived", {
+          composer: await composer(page),
+          editor: await editorText(page),
+        });
+      },
+      "fake",
+      (holder) => holder.holdByContent(CODE_SUBJECT, 10_000),
+    );
 
-    await runScenario("R, then typing for more than two seconds", async (page, holder) => {
-      const { code, other } = await findRows(page);
-      await clickRow(page, other.id);
-      await page.waitForTimeout(1_000);
-      holder.hold(code.id, 2_300);
-      await clickRow(page, code.id);
-      await page.waitForTimeout(100);
-      await page.keyboard.press("r");
-      const started = Date.now();
-      await page.keyboard.type("Hello there, this took a while to type", { delay: 65 });
-      log("typed for", `${Date.now() - started} ms`);
-      await page.waitForTimeout(800);
-      log("composer", { composer: await composer(page), editor: await editorText(page) });
-    });
+    await runScenario(
+      "R, then typing for more than two seconds",
+      async (page, holder) => {
+        const { code, other } = await findRows(page);
+        await clickRow(page, other.id);
+        await page.waitForTimeout(1_000);
+        holder.hold(code.id, 2_300);
+        holder.holdByContent(CODE_SUBJECT, 2_300);
+        await clickRow(page, code.id);
+        await page.waitForTimeout(100);
+        await page.keyboard.press("r");
+        const started = Date.now();
+        await page.keyboard.type("Hello there, this took a while to type", { delay: 65 });
+        log("typed for", `${Date.now() - started} ms`);
+        await page.waitForTimeout(800);
+        log("composer", { composer: await composer(page), editor: await editorText(page) });
+      },
+      "fake",
+      (holder) => holder.holdByContent(CODE_SUBJECT, 10_000),
+    );
 
-    await runScenario("R on a conversation held back past the limit", async (page, holder) => {
-      const { code, other } = await findRows(page);
-      await clickRow(page, other.id);
-      await page.waitForTimeout(1_000);
-      holder.hold(code.id, 5_000);
-      await clickRow(page, code.id);
-      await page.waitForTimeout(100);
-      await page.keyboard.press("r");
-      await page.waitForTimeout(3_000);
-      log("3.1 s after R", { composer: await composer(page) });
-      await page.waitForTimeout(3_000);
-      log("6.1 s after R, after the answers came", {
-        composer: await composer(page),
-        shown: (await pane(page)).shownSubject,
-      });
-      await page.keyboard.press("r");
-      await page.waitForTimeout(1_000);
-      log("R again", await composer(page));
-    });
+    await runScenario(
+      "R on a conversation held back past the limit",
+      async (page, holder) => {
+        const { code, other } = await findRows(page);
+        await clickRow(page, other.id);
+        await page.waitForTimeout(1_000);
+        holder.hold(code.id, 5_000);
+        holder.holdByContent(CODE_SUBJECT, 5_000);
+        await clickRow(page, code.id);
+        await page.waitForTimeout(100);
+        await page.keyboard.press("r");
+        await page.waitForTimeout(3_000);
+        log("3.1 s after R", { composer: await composer(page) });
+        await page.waitForTimeout(3_000);
+        log("6.1 s after R, after the answers came", {
+          composer: await composer(page),
+          shown: (await pane(page)).shownSubject,
+        });
+        await page.keyboard.press("r");
+        await page.waitForTimeout(1_000);
+        log("R again", await composer(page));
+      },
+      "fake",
+      (holder) => holder.holdByContent(CODE_SUBJECT, 10_000),
+    );
 
     const focusedField = (page: Page) =>
       page.evaluate(() => {
@@ -782,23 +845,29 @@ async function main() {
         };
       });
 
-    await runScenario("keys after R: lowercase text starting with e", async (page, holder) => {
-      const { code, other } = await findRows(page);
-      await clickRow(page, other.id);
-      await page.waitForTimeout(1_000);
-      holder.hold(code.id, 2_000);
-      await clickRow(page, code.id);
-      await page.waitForTimeout(150);
-      await page.keyboard.press("r");
-      await page.keyboard.type("ethan, thanks", { delay: 40 });
-      await page.waitForTimeout(2_800);
-      log("after the message arrived", {
-        stillListed: (await rows(page)).some((row) => row.id === code.id),
-        shown: (await pane(page)).shownSubject,
-        composer: (await composer(page))?.subject ?? null,
-        editor: await editorText(page),
-      });
-    });
+    await runScenario(
+      "keys after R: lowercase text starting with e",
+      async (page, holder) => {
+        const { code, other } = await findRows(page);
+        await clickRow(page, other.id);
+        await page.waitForTimeout(1_000);
+        holder.hold(code.id, 2_000);
+        holder.holdByContent(CODE_SUBJECT, 2_000);
+        await clickRow(page, code.id);
+        await page.waitForTimeout(150);
+        await page.keyboard.press("r");
+        await page.keyboard.type("ethan, thanks", { delay: 40 });
+        await page.waitForTimeout(2_800);
+        log("after the message arrived", {
+          stillListed: (await rows(page)).some((row) => row.id === code.id),
+          shown: (await pane(page)).shownSubject,
+          composer: (await composer(page))?.subject ?? null,
+          editor: await editorText(page),
+        });
+      },
+      "fake",
+      (holder) => holder.holdByContent(CODE_SUBJECT, 10_000),
+    );
 
     await runScenario("keys after R on a loaded conversation", async (page) => {
       const { code, other } = await findRows(page);
@@ -816,44 +885,50 @@ async function main() {
       });
     });
 
-    await runScenario("R, then the command palette", async (page, holder) => {
-      const { code, other } = await findRows(page);
-      await clickRow(page, other.id);
-      await page.waitForTimeout(1_000);
-      holder.hold(code.id, 2_000);
-      await clickRow(page, code.id);
-      await page.waitForTimeout(150);
-      await page.keyboard.press("r");
-      await page.keyboard.press(`${modifierKey}+k`);
-      await page.waitForTimeout(150);
-      await page.keyboard.type("arch", { delay: 40 });
-      await page.waitForTimeout(200);
-      const query = () =>
-        page.evaluate(() => {
-          const input = document.querySelector<HTMLInputElement>(
-            "[role=dialog] input, [data-palette] input, input[aria-label*=command i]",
-          );
-          return input?.value ?? null;
+    await runScenario(
+      "R, then the command palette",
+      async (page, holder) => {
+        const { code, other } = await findRows(page);
+        await clickRow(page, other.id);
+        await page.waitForTimeout(1_000);
+        holder.hold(code.id, 2_000);
+        holder.holdByContent(CODE_SUBJECT, 2_000);
+        await clickRow(page, code.id);
+        await page.waitForTimeout(150);
+        await page.keyboard.press("r");
+        await page.keyboard.press(`${modifierKey}+k`);
+        await page.waitForTimeout(150);
+        await page.keyboard.type("arch", { delay: 40 });
+        await page.waitForTimeout(200);
+        const query = () =>
+          page.evaluate(() => {
+            const input = document.querySelector<HTMLInputElement>(
+              "[role=dialog] input, [data-palette] input, input[aria-label*=command i]",
+            );
+            return input?.value ?? null;
+          });
+        log("palette query before the message arrived", await query());
+        await page.waitForTimeout(2_500);
+        log("after the message arrived", {
+          paletteQuery: await query(),
+          replyComposer: await page.evaluate(
+            () => document.querySelector("[data-compose]")?.getAttribute("data-compose") ?? null,
+          ),
+          stillListed: (await rows(page)).some((row) => row.id === code.id),
+          focus: await focusedField(page),
+          paletteOpen: await page.evaluate(
+            () => document.querySelector("[role=dialog] input") !== null,
+          ),
         });
-      log("palette query before the message arrived", await query());
-      await page.waitForTimeout(2_500);
-      log("after the message arrived", {
-        paletteQuery: await query(),
-        replyComposer: await page.evaluate(
-          () => document.querySelector("[data-compose]")?.getAttribute("data-compose") ?? null,
-        ),
-        stillListed: (await rows(page)).some((row) => row.id === code.id),
-        focus: await focusedField(page),
-        paletteOpen: await page.evaluate(
-          () => document.querySelector("[role=dialog] input") !== null,
-        ),
-      });
-      await page.keyboard.type("ive", { delay: 30 });
-      log("typing more after it arrived", {
-        paletteQuery: await query(),
-        editor: await editorText(page),
-      });
-    });
+        await page.keyboard.type("ive", { delay: 30 });
+        log("typing more after it arrived", {
+          paletteQuery: await query(),
+          editor: await editorText(page),
+        });
+      },
+      "fake",
+      (holder) => holder.holdByContent(CODE_SUBJECT, 10_000),
+    );
 
     await runScenario("single keys with no reply pending", async (page) => {
       const list = await rows(page);
