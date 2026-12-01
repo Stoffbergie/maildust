@@ -1,4 +1,5 @@
 import {
+  ATTACHMENT_CUT_HEADER,
   ATTACHMENT_FILE_PATH,
   ATTACHMENT_PAGE_SIZE,
   ATTACHMENT_PICTURE_PATH,
@@ -36,7 +37,11 @@ const SAFE_HEADERS = {
   "cross-origin-resource-policy": "cross-origin",
 };
 const PICTURE_HEADERS = { ...SAFE_HEADERS, "cache-control": "private, max-age=86400" };
-const FILE_HEADERS = { ...SAFE_HEADERS, "cache-control": "private, no-store" };
+const FILE_HEADERS = {
+  ...SAFE_HEADERS,
+  "cache-control": "private, no-store",
+  "access-control-expose-headers": ATTACHMENT_CUT_HEADER,
+};
 
 function boundedParam(url: URL, name: string): string | null {
   const value = url.searchParams.get(name);
@@ -121,7 +126,10 @@ const fileRoute = HttpRouter.add(
     if (Option.isNone(rendered.success)) return HttpServerResponse.empty({ status: 204 });
     return HttpServerResponse.uint8Array(rendered.success.value.bytes, {
       contentType: rendered.success.value.contentType,
-      headers: FILE_HEADERS,
+      headers:
+        rendered.success.value.cut === true
+          ? { ...FILE_HEADERS, [ATTACHMENT_CUT_HEADER]: "1" }
+          : FILE_HEADERS,
     });
   }),
 );

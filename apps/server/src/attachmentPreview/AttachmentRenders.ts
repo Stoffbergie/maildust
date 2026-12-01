@@ -10,13 +10,14 @@ import {
   type AttachmentPictureSize,
   type MessageRef,
 } from "@mailbridge/contracts";
-import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Semaphore from "effect/Semaphore";
 
 import { sanitiseSvg, sniffImage } from "../senderIcon/iconImage.ts";
@@ -25,6 +26,8 @@ import { attachmentKindOf, extensionOf } from "./attachmentKind.ts";
 import { makeMacTools, type PictureFormat } from "./macTools.ts";
 import { packagePicture } from "./packagePicture.ts";
 import { pictureSizeOf } from "./pictureSize.ts";
+import { bytesAccess } from "./randomAccess.ts";
+import { makeRenderCache } from "./renderCache.ts";
 import { decodeText, looksLikeText, readableText } from "./textLines.ts";
 
 export type RenderedContentType =
@@ -32,12 +35,15 @@ export type RenderedContentType =
   | "image/png"
   | "image/gif"
   | "image/webp"
+  | "image/svg+xml"
   | "application/pdf"
   | "text/plain; charset=utf-8";
 
 export interface Rendered {
   readonly bytes: Uint8Array;
   readonly contentType: RenderedContentType;
+  /** True when a text was cut at the preview's limit. */
+  readonly cut?: boolean;
 }
 
 export type PictureSize = AttachmentPictureSize | "page";
@@ -46,8 +52,8 @@ export type RenderError = "notFound" | "unavailable";
 
 /**
  * Turns attachments into what the reader can show: small pictures for the message, and for the
- * preview a picture the browser can draw, a PDF, or plain text. Pictures made here are kept on
- * disk under a size limit, oldest let go first.
+ * preview a picture the browser can draw, a PDF, or plain text. The attachment is always looked
+ * up first; pictures made from it are kept on disk named by a hash of its bytes, under a limit.
  */
 export class AttachmentRenders extends Context.Service<
   AttachmentRenders,
@@ -65,10 +71,11 @@ export class AttachmentRenders extends Context.Service<
 >()("@mailbridge/server/attachmentPreview/AttachmentRenders") {}
 
 const MAX_CACHE_BYTES = 200 * 1024 * 1024;
-const PRUNE_EVERY_WRITES = 20;
 const MAX_CONCURRENT_TOOLS = 2;
+const MAX_PICTURE_TOOL_INPUT_BYTES = 50 * 1024 * 1024;
+const MAX_TEXT_TOOL_INPUT_BYTES = 20 * 1024 * 1024;
+const MAX_DRAWING_BYTES = 2 * 1024 * 1024;
 const PREVIEW_PICTURE_SIDE = 4096;
-const PREVIEW_DRAWING_SIDE = 2048;
 const DRAWABLE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 const SMALL_ENOUGH_BYTES = 600 * 1024;
 const TOOL_EXTENSIONS: Readonly<Record<string, string>> = {
@@ -98,8 +105,13 @@ function pictureExtension(fileName: string): string {
   return PICTURE_EXTENSIONS.has(extension) ? extension : "jpg";
 }
 
-function cacheKey(parts: ReadonlyArray<string>): string {
-  return NodeCrypto.createHash("sha256").update(parts.join("\n")).digest("hex");
+/** Names a picture by what it was made from: the attachment's bytes, its kind and the variant. */
+function cacheName(content: AttachmentContent, variant: string): string {
+  const kind = attachmentKindOf(content.fileName, content.mimeType)._tag;
+  return NodeCrypto.createHash("sha256")
+    .update(`${kind}\n${variant}\n`)
+    .update(content.data)
+    .digest("hex");
 }
 
 function asRendered(bytes: Uint8Array): Rendered | null {
@@ -119,94 +131,62 @@ function keepsTransparency(bytes: Uint8Array): boolean {
   return PNG_ALPHA_COLOUR_TYPES.has(bytes[PNG_COLOUR_TYPE_OFFSET] ?? 0);
 }
 
+/** An SVG with everything that could run or load stripped, for an image element only. */
+function drawing(content: AttachmentContent): Option.Option<Rendered> {
+  if (content.data.length > MAX_DRAWING_BYTES) return Option.none();
+  const safe = sanitiseSvg(content.data);
+  if (safe === null) return Option.none();
+  return Option.some({ bytes: safe, contentType: "image/svg+xml" });
+}
+
+function textFile(text: string, cut: boolean): Option.Option<Rendered> {
+  const bytes = new TextEncoder().encode(readableText(text));
+  return Option.some({ bytes, contentType: "text/plain; charset=utf-8", cut });
+}
+
 const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
   const fileSystem = yield* FileSystem.FileSystem;
-  const tools = yield* makeMacTools;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const toolPermits = yield* Semaphore.make(MAX_CONCURRENT_TOOLS);
   const home = yield* Config.String("HOME");
   const cacheRoot = yield* Config.String("MAILBRIDGE_CACHE_DIRECTORY").pipe(
     Config.withDefault(`${home}/Library/Caches/Mailbridge`),
   );
-  const pictureDirectory = `${cacheRoot}/attachment-pictures`;
-  const workDirectory = `${cacheRoot}/attachment-work`;
-  yield* fileSystem.remove(workDirectory, { recursive: true }).pipe(Effect.ignore);
-  yield* fileSystem
-    .makeDirectory(workDirectory, { recursive: true, mode: 0o700 })
-    .pipe(Effect.ignore);
-  yield* fileSystem
-    .makeDirectory(pictureDirectory, { recursive: true, mode: 0o700 })
-    .pipe(Effect.ignore);
-  let writesSincePrune = PRUNE_EVERY_WRITES;
-
-  const prune = Effect.gen(function* () {
-    const names = yield* fileSystem
-      .readDirectory(pictureDirectory)
-      .pipe(Effect.orElseSucceed(() => []));
-    const files: Array<{
-      readonly path: string;
-      readonly size: number;
-      readonly modified: number;
-    }> = [];
-    for (const name of names) {
-      const path = `${pictureDirectory}/${name}`;
-      const info = yield* fileSystem.stat(path).pipe(Effect.option);
-      if (Option.isNone(info)) continue;
-      const modified = Option.match(info.value.mtime, {
-        onNone: () => 0,
-        onSome: (date) => date.getTime(),
-      });
-      files.push({ path, size: Number(info.value.size), modified });
-    }
-    let total = files.reduce((sum, file) => sum + file.size, 0);
-    for (const file of files.toSorted((left, right) => left.modified - right.modified)) {
-      if (total <= MAX_CACHE_BYTES) break;
-      yield* fileSystem.remove(file.path).pipe(Effect.ignore);
-      total -= file.size;
-    }
-  });
-
-  const readCached = (path: string) =>
-    fileSystem.readFile(path).pipe(
-      Effect.tap(() =>
-        Clock.currentTimeMillis.pipe(
-          Effect.flatMap((now) => fileSystem.utimes(path, now / 1000, now / 1000)),
-          Effect.ignore,
-        ),
-      ),
-      Effect.option,
+  const cache = yield* makeRenderCache(`${cacheRoot}/attachment-pictures`, MAX_CACHE_BYTES);
+  const workRoot = `${cacheRoot}/attachment-work`;
+  yield* fileSystem.remove(workRoot, { recursive: true }).pipe(Effect.ignore);
+  yield* fileSystem.makeDirectory(workRoot, { recursive: true, mode: 0o700 }).pipe(Effect.ignore);
+  const workDirectory = yield* fileSystem
+    .realPath(workRoot)
+    .pipe(Effect.orElseSucceed(() => workRoot));
+  const userTemporaryDirectory = yield* spawner
+    .string(ChildProcess.make("/usr/bin/getconf", ["DARWIN_USER_TEMP_DIR"]))
+    .pipe(
+      Effect.flatMap((output) => fileSystem.realPath(output.trim().replace(/\/$/, ""))),
+      Effect.orElseSucceed(() => "/nonexistent-user-temporary-directory"),
     );
+  const tools = makeMacTools(workDirectory, userTemporaryDirectory);
 
-  const writeCached = Effect.fn("AttachmentRenders.writeCached")(function* (
-    path: string,
-    bytes: Uint8Array,
-  ) {
-    yield* fileSystem.writeFile(path, bytes).pipe(Effect.ignore);
-    writesSincePrune += 1;
-    if (writesSincePrune >= PRUNE_EVERY_WRITES) {
-      writesSincePrune = 0;
-      yield* prune;
-    }
-  });
-
-  /** Runs a tool on the bytes written to a private work file named only by the server. */
-  const withWorkFile = Effect.fn("AttachmentRenders.withWorkFile")(function* <A>(
+  /**
+   * Gives a tool its own private folder holding only the bytes it works on, named by the server,
+   * and removes the folder and everything in it afterwards.
+   */
+  const withJob = Effect.fn("AttachmentRenders.withJob")(function* <A>(
     bytes: Uint8Array,
     extension: string,
-    use: (input: string, output: string) => Effect.Effect<A>,
+    use: (job: string, input: string, output: string) => Effect.Effect<A>,
   ) {
-    const name = NodeCrypto.randomBytes(12).toString("hex");
-    const input = `${workDirectory}/${name}.${extension}`;
-    const output = `${workDirectory}/${name}-out`;
-    yield* fileSystem.writeFile(input, bytes, { mode: 0o600 }).pipe(Effect.orDie);
-    return yield* toolPermits
-      .withPermits(1)(use(input, output))
+    const job = `${workDirectory}/${NodeCrypto.randomBytes(12).toString("hex")}`;
+    yield* fileSystem.makeDirectory(job, { mode: 0o700 }).pipe(Effect.orDie);
+    const input = `${job}/input.${extension}`;
+    const output = `${job}/output`;
+    return yield* fileSystem
+      .writeFile(input, bytes, { mode: 0o600 })
       .pipe(
-        Effect.ensuring(
-          Effect.all([fileSystem.remove(input), fileSystem.remove(output)], { discard: true }).pipe(
-            Effect.ignore,
-          ),
-        ),
+        Effect.orDie,
+        Effect.andThen(toolPermits.withPermits(1)(use(job, input, output))),
+        Effect.ensuring(fileSystem.remove(job, { recursive: true }).pipe(Effect.ignore)),
       );
   });
 
@@ -215,10 +195,11 @@ const make = Effect.gen(function* () {
     extension: string,
     format: PictureFormat,
     size: { readonly longestSide?: number; readonly width?: number },
-  ) =>
-    withWorkFile(bytes, extension, (input, output) =>
+  ) => {
+    if (bytes.length > MAX_PICTURE_TOOL_INPUT_BYTES) return Effect.succeedNone;
+    return withJob(bytes, extension, (job, input, output) =>
       tools
-        .makePicture({ input, output, format, ...size })
+        .makePicture({ jobDirectory: job, input, output, format, ...size })
         .pipe(
           Effect.flatMap((made) =>
             made
@@ -231,6 +212,7 @@ const make = Effect.gen(function* () {
         Option.flatMap(made, (output) => Option.fromNullishOr(asRendered(output))),
       ),
     );
+  };
 
   const loadAttachment = (message: MessageRef, attachmentId: AttachmentId) =>
     store.getAttachment(message, attachmentId).pipe(
@@ -267,16 +249,10 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const pictureOfSvg = (content: AttachmentContent, longestSide: number) => {
-    const safe = sanitiseSvg(content.data);
-    if (safe === null) return Effect.succeedNone;
-    return convertPicture(safe, "svg", "png", { longestSide });
-  };
-
   const pageOfDocument = Effect.fn("AttachmentRenders.pageOfDocument")(function* (
     content: AttachmentContent,
   ) {
-    const picture = packagePicture(content.data);
+    const picture = packagePicture(bytesAccess(content.data));
     if (picture === null) return Option.none<Rendered>();
     const size = pictureSizeOf(picture);
     const direct = asRendered(picture);
@@ -292,56 +268,55 @@ const make = Effect.gen(function* () {
     switch (kind._tag) {
       case "picture":
         return size === "page" ? Effect.succeedNone : pictureOfPicture(content, size);
-      case "svg":
-        return size === "page" ? Effect.succeedNone : pictureOfSvg(content, size);
       case "pdf":
         if (size !== "page") return Effect.succeedNone;
         return convertPicture(content.data, "pdf", "jpeg", { width: ATTACHMENT_PAGE_WIDTH });
       case "document":
         return size === "page" ? pageOfDocument(content) : Effect.succeedNone;
+      case "svg":
       case "text":
       case "other":
         return Effect.succeedNone;
     }
   };
 
-  const cachedPicture = Effect.fn("AttachmentRenders.cachedPicture")(function* (
+  const picture = Effect.fn("AttachmentRenders.picture")(function* (
     message: MessageRef,
     attachmentId: AttachmentId,
-    variant: string,
-    make: (content: AttachmentContent) => Effect.Effect<Option.Option<Rendered>>,
+    size: PictureSize,
   ) {
-    const path = `${pictureDirectory}/${cacheKey([message.key, attachmentId, variant])}`;
-    const cached = yield* readCached(path);
-    if (Option.isSome(cached)) return Option.fromNullishOr(asRendered(cached.value));
     const content = yield* loadAttachment(message, attachmentId);
-    const made = yield* make(content);
-    if (Option.isSome(made)) yield* writeCached(path, made.value.bytes);
+    if (attachmentKindOf(content.fileName, content.mimeType)._tag === "svg") {
+      return size === "page" ? Option.none<Rendered>() : drawing(content);
+    }
+    const name = cacheName(content, String(size));
+    const cached = yield* cache.read(name);
+    if (Option.isSome(cached)) return Option.fromNullishOr(asRendered(cached.value));
+    const made = yield* makePicture(content, size);
+    if (Option.isSome(made)) yield* cache.admit(name, made.value.bytes);
     return made;
   });
 
-  const picture = (message: MessageRef, attachmentId: AttachmentId, size: PictureSize) =>
-    cachedPicture(message, attachmentId, String(size), (content) => makePicture(content, size));
-
-  const textFile = (bytes: Uint8Array) => {
-    const text = readableText(decodeText(bytes.subarray(0, ATTACHMENT_TEXT_LIMIT_BYTES)));
-    const rendered: Rendered = {
-      bytes: new TextEncoder().encode(text),
-      contentType: "text/plain; charset=utf-8",
-    };
-    return Option.some(rendered);
-  };
-
   const documentText = (content: AttachmentContent) => {
     const extension = TOOL_EXTENSIONS[extensionOf(content.fileName)];
-    if (extension === undefined) return Effect.succeedNone;
-    return withWorkFile(content.data, extension, (input) => tools.documentText(input)).pipe(
-      Effect.map((text) =>
-        Option.flatMap(text, (found) =>
-          found.trim() === "" ? Option.none() : textFile(new TextEncoder().encode(found)),
+    if (extension === undefined || content.data.length > MAX_TEXT_TOOL_INPUT_BYTES) {
+      return Effect.succeedNone;
+    }
+    return withJob(content.data, extension, (job, input) =>
+      tools.documentText(job, input, ATTACHMENT_TEXT_LIMIT_BYTES),
+    ).pipe(
+      Effect.map((found) =>
+        Option.flatMap(found, (document) =>
+          document.text.trim() === "" ? Option.none() : textFile(document.text, document.cut),
         ),
       ),
     );
+  };
+
+  const plainText = (content: AttachmentContent) => {
+    if (!looksLikeText(content.data)) return Option.none<Rendered>();
+    const cut = content.data.length > ATTACHMENT_TEXT_LIMIT_BYTES;
+    return textFile(decodeText(content.data.subarray(0, ATTACHMENT_TEXT_LIMIT_BYTES)), cut);
   };
 
   const previewOf = (content: AttachmentContent): Effect.Effect<Option.Option<Rendered>> => {
@@ -357,14 +332,14 @@ const make = Effect.gen(function* () {
         });
       }
       case "svg":
-        return pictureOfSvg(content, PREVIEW_DRAWING_SIDE);
+        return Effect.succeed(drawing(content));
       case "pdf":
         return Effect.succeedSome<Rendered>({
           bytes: content.data,
           contentType: "application/pdf",
         });
       case "text":
-        return Effect.succeed(looksLikeText(content.data) ? textFile(content.data) : Option.none());
+        return Effect.succeed(plainText(content));
       case "document":
         return kind.document.hasText ? documentText(content) : pageOfDocument(content);
       case "other":
