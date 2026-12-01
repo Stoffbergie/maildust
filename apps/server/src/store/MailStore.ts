@@ -72,11 +72,10 @@ export class MailStore extends Context.Service<
     readonly inboxConversationIdsSince: (
       since: IsoDateTime,
     ) => Effect.Effect<ReadonlyArray<ConversationId>, MailStoreUnavailableError>;
-    /** Conversations with an unread inbox message, each once. */
-    readonly inboxUnreadConversationIds: Effect.Effect<
-      ReadonlyArray<ConversationId>,
-      MailStoreUnavailableError
-    >;
+    /** Which of these conversations have an unread inbox message. */
+    readonly inboxUnreadAmong: (
+      conversationIds: ReadonlyArray<ConversationId>,
+    ) => Effect.Effect<ReadonlyArray<ConversationId>, MailStoreUnavailableError>;
     /** Search grouped into conversations, narrowed in the store by its filters. */
     readonly searchConversations: (
       input: SearchConversationsInput,

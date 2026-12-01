@@ -284,10 +284,8 @@ const make = Effect.gen(function* () {
         return { conversations: Math.max(0, count.conversations - unreadSnoozed) };
       }
       const visible = yield* visibleSince(since, snoozed);
-      const unread = yield* store.inboxUnreadConversationIds;
-      return {
-        conversations: unread.filter((conversationId) => visible.has(conversationId)).length,
-      };
+      const unread = yield* store.inboxUnreadAmong([...visible]);
+      return { conversations: unread.length };
     }).pipe(Effect.withSpan("Triage.countInboxUnread")),
     allInboxConversations: store.countInboxConversations,
   });

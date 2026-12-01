@@ -50,7 +50,7 @@ import {
   flaggedConversationIds,
   inboxConversationCount,
   inboxConversationIdsSince,
-  inboxUnreadConversationIds,
+  inboxUnreadAmong,
   inboxUnreadCount,
   listConversationPage,
   listPage,
@@ -468,13 +468,16 @@ const make = Effect.gen(function* () {
         );
       },
     ),
-    inboxUnreadConversationIds: database
-      .use((store) =>
-        inboxUnreadConversationIds(store, readCatalog(store)).map((id) =>
+    inboxUnreadAmong: Effect.fn("MailStoreReal.inboxUnreadAmong")(function* (conversationIds) {
+      const rowIds = conversationIds
+        .map(Number)
+        .filter((conversationId) => Number.isInteger(conversationId));
+      return yield* database.use((store) =>
+        inboxUnreadAmong(store, readCatalog(store), rowIds).map((id) =>
           ConversationId.make(String(id)),
         ),
-      )
-      .pipe(Effect.withSpan("MailStoreReal.inboxUnreadConversationIds")),
+      );
+    }),
     searchConversations: Effect.fn("MailStoreReal.searchConversations")(function* (input) {
       const page = yield* decodePage(input.cursor, input.limit);
       const catalog = yield* database.use(readCatalog);

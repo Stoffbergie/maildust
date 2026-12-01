@@ -395,26 +395,33 @@ export function inboxConversationIdsSince(
   return conversationIds(store, sources, params);
 }
 
-/** The conversations with an unread message in an inbox, each once. */
-export function inboxUnreadConversationIds(
+/** Which of these conversations have an unread message in an inbox, read through the conversation index. */
+export function inboxUnreadAmong(
   store: OpenMailStore,
   catalog: MailboxCatalog,
+  conversationIdsToCheck: ReadonlyArray<number>,
 ): ReadonlyArray<number> {
+  if (conversationIdsToCheck.length === 0) return [];
   const { storage, labels } = inboxSources(catalog);
+  const ids = JSON.stringify(conversationIdsToCheck);
   const sources: Array<string> = [];
+  const params: Array<SQLInputValue> = [];
   if (storage !== "") {
     sources.push(
-      `SELECT conversation_id AS conversation FROM messages INDEXED BY messages_read_deleted_global_message_id_mailbox_read0_deleted0_index
-       WHERE read = 0 AND deleted = 0 AND mailbox IN (${storage})`,
+      `SELECT conversation_id AS conversation FROM messages
+       WHERE conversation_id IN (SELECT value FROM json_each(?)) AND mailbox IN (${storage}) AND read = 0 AND deleted = 0`,
     );
+    params.push(ids);
   }
   if (labels !== "") {
     sources.push(
-      `SELECT m.conversation_id AS conversation FROM labels l JOIN messages m ON m.ROWID = l.message_id
-       WHERE l.mailbox_id IN (${labels}) AND m.read = 0 AND m.deleted = 0`,
+      `SELECT m.conversation_id AS conversation FROM messages m INDEXED BY messages_conversation_id_index
+       WHERE m.conversation_id IN (SELECT value FROM json_each(?)) AND m.read = 0 AND m.deleted = 0
+         AND EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (${labels}))`,
     );
+    params.push(ids);
   }
-  return conversationIds(store, sources, []);
+  return conversationIds(store, sources, params);
 }
 
 export function listPage(

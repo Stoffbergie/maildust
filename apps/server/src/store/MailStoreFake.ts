@@ -407,12 +407,16 @@ const make = Effect.gen(function* () {
         return [...found];
       },
     ),
-    inboxUnreadConversationIds: Effect.map(data.read, (state) => {
+    inboxUnreadAmong: Effect.fn("MailStoreFake.inboxUnreadAmong")(function* (conversationIds) {
+      const state = yield* data.read;
+      const wanted = new Set(conversationIds);
       const found = new Set<ConversationId>();
       for (const message of state.messages.values()) {
-        if (!message.summary.isRead && isInPlace(state, message, "inbox", undefined)) {
-          found.add(message.summary.conversationId);
-        }
+        const counts =
+          wanted.has(message.summary.conversationId) &&
+          !message.summary.isRead &&
+          isInPlace(state, message, "inbox", undefined);
+        if (counts) found.add(message.summary.conversationId);
       }
       return [...found];
     }),
