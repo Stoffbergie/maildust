@@ -21,6 +21,7 @@
     "@mailbridge/shared": "workspace:*",
     "@tanstack/react-router": "^1.160.2",
     "@tiptap/core": "catalog:",
+    "@tiptap/extension-link": "catalog:",
     "@tiptap/extensions": "catalog:",
     "@tiptap/pm": "catalog:",
     "@tiptap/react": "catalog:",

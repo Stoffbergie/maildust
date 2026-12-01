@@ -39,6 +39,7 @@ import { LinkCard } from "./LinkCard";
 import { SignaturePreview } from "./SignaturePreview";
 import { pasteInSurroundingStyle } from "./smartPaste";
 import { UsualCompanions } from "./UsualCompanions";
+import { WebAndMailLink } from "./webAndMailLink";
 
 function isSendShortcut(event: KeyboardEvent | React.KeyboardEvent) {
   const mod = isMac ? event.metaKey : event.ctrlKey;
@@ -271,11 +272,12 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           horizontalRule: false,
           strike: false,
           code: false,
-          link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
+          link: false,
         }),
         Placeholder.configure({
           placeholder: draft.kind === "forward" ? "Add a note" : "Write your message",
         }),
+        WebAndMailLink,
         DragSelectionPastEdge,
       ],
       content: draft.html === "" ? draft.initialHtml : draft.html,
