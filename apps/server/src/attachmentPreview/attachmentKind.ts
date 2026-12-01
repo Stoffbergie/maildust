@@ -1,4 +1,5 @@
 import type { TextFormat } from "@mailbridge/contracts";
+import { declaresTable } from "@mailbridge/shared/tableRecords";
 
 export type AttachmentKind =
   | { readonly _tag: "picture" }
@@ -43,7 +44,6 @@ const PICTURE_EXTENSIONS = new Set([
   "avif",
 ]);
 
-const TABLE_EXTENSIONS = new Set(["csv", "tsv"]);
 const PROSE_EXTENSIONS = new Set(["txt", "text", "md", "markdown"]);
 const CODE_EXTENSIONS = new Set([
   "log",
@@ -147,8 +147,13 @@ export function extensionOf(fileName: string): string {
   return fileName.slice(dot + 1).toLowerCase();
 }
 
-function textFormatFor(extension: string, essence: string): TextFormat | null {
-  if (TABLE_EXTENSIONS.has(extension) || essence === "text/csv") return "table";
+function textFormatFor(
+  fileName: string,
+  mimeType: string,
+  extension: string,
+  essence: string,
+): TextFormat | null {
+  if (declaresTable(fileName, mimeType)) return "table";
   if (PROSE_EXTENSIONS.has(extension) || essence === "text/markdown") return "prose";
   if (CODE_EXTENSIONS.has(extension) || CODE_TYPES.has(essence)) return "code";
   if (essence === "text/plain" && extension === "") return "prose";
@@ -172,7 +177,7 @@ export function attachmentKindOf(fileName: string, mimeType: string): Attachment
   const document =
     documentExtension === undefined ? undefined : DOCUMENTS_BY_EXTENSION[documentExtension];
   if (document !== undefined) return { _tag: "document", document };
-  const format = textFormatFor(extension, essence);
+  const format = textFormatFor(fileName, mimeType, extension, essence);
   if (format !== null) return { _tag: "text", format };
   return { _tag: "other" };
 }

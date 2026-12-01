@@ -37,13 +37,22 @@ const DELIMITERS_BY_TYPE: Readonly<Record<string, TableDelimiter>> = {
  * the name and the type disagree.
  */
 export function declaredDelimiter(fileName: string, mimeType: string): TableDelimiter | null {
+  const { byName, byType } = tableDeclarations(fileName, mimeType);
+  if (byName !== undefined && byType !== undefined && byName !== byType) return null;
+  return byName ?? byType ?? null;
+}
+
+/** Whether the file's name or its type says it is a table, CSV or TSV. */
+export function declaresTable(fileName: string, mimeType: string): boolean {
+  const { byName, byType } = tableDeclarations(fileName, mimeType);
+  return byName !== undefined || byType !== undefined;
+}
+
+function tableDeclarations(fileName: string, mimeType: string) {
   const dot = fileName.lastIndexOf(".");
   const extension = dot < 0 ? "" : fileName.slice(dot + 1).toLowerCase();
   const type = (mimeType.split(";")[0] ?? "").trim().toLowerCase();
-  const byName = DELIMITERS_BY_EXTENSION[extension];
-  const byType = DELIMITERS_BY_TYPE[type];
-  if (byName !== undefined && byType !== undefined && byName !== byType) return null;
-  return byName ?? byType ?? null;
+  return { byName: DELIMITERS_BY_EXTENSION[extension], byType: DELIMITERS_BY_TYPE[type] };
 }
 
 /** A guess for a file that declares nothing: tabs in its first line and no commas mean TSV. */
