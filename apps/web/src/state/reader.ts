@@ -48,10 +48,16 @@ function bodyMark(html: string | null): string {
   return html === null ? "none" : bodyFingerprint(html);
 }
 
+/**
+ * Lets a prepared mark go with its message's data. A message that is only refreshed is built
+ * again at once and keeps its mark, so a shown conversation does not lose its readiness.
+ */
+function forgetPreparedUnlessLive(key: DetailKey) {
+  if (liveDetails.has(key) || !preparedBodies.delete(key)) return;
+  appAtomRegistry.update(preparedVersionAtom, (version) => version + 1);
+}
+
 function markPrepared(key: DetailKey, mark: string) {
-  for (const marked of preparedBodies.keys()) {
-    if (!liveDetails.has(marked)) preparedBodies.delete(marked);
-  }
   if (!liveDetails.has(key) || preparedBodies.get(key) === mark) return;
   preparedBodies.set(key, mark);
   appAtomRegistry.update(preparedVersionAtom, (version) => version + 1);
@@ -68,7 +74,10 @@ export const messageDetailFamily = Atom.family((key: DetailKey) =>
   mailRuntime
     .atom((get) => {
       liveDetails.add(key);
-      get.addFinalizer(() => liveDetails.delete(key));
+      get.addFinalizer(() => {
+        liveDetails.delete(key);
+        queueMicrotask(() => forgetPreparedUnlessLive(key));
+      });
       const message = messageRefFromKey(key);
       return MailClient.MailClient.use((client) =>
         client[MAIL_METHODS.messagesDetail]({ message }),
