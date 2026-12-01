@@ -62,6 +62,7 @@
     --popover-chosen: #1c1c1c;
     --pill-border: #2a2a2a;
     --paper: #fafafa;
+    --reader-texture-veil: rgb(10 10 10 / 36%);
     --shadow-composer-value: 0 28px 70px rgb(0 0 0 / 55%);
     --shadow-popover-value: 0 16px 40px rgb(0 0 0 / 50%);
     --scrollbar-thumb: rgb(238 238 238 / 14%);
@@ -247,6 +248,41 @@
 }
 
 @layer components {
+  .reader-ground {
+    isolation: isolate;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .reader-ground::before {
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      content: "";
+      background-color: var(--ground);
+      background-image:
+        linear-gradient(
+          90deg,
+          rgb(0 0 0 / 0%) 0%,
+          rgb(0 0 0 / 55%) 30%,
+          rgb(0 0 0 / 55%) 70%,
+          rgb(0 0 0 / 0%) 100%
+        ),
+        linear-gradient(var(--reader-texture-veil), var(--reader-texture-veil)),
+        url("./assets/reader-texture.webp");
+      background-position:
+        center,
+        center,
+        center top;
+      background-repeat: no-repeat, no-repeat, repeat;
+      background-size:
+        100% 100%,
+        100% 100%,
+        1920px 1200px;
+      will-change: transform;
+    }
+  }
+
   .sender-icon {
     background: var(--tint-bg);
     color: var(--tint-fg);

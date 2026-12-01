@@ -148,6 +148,7 @@ True neutral greys with no tint, taken from the owner's own dark theme for T3 Co
 ### Neutral
 
 - **Ground** (`#0A0A0A`): the window and all three panes.
+- **Reader texture** (dark only): the message pane, toolbar included, carries the owner's Pixel Mono star-field from their T3 Code theme (`apps/web/src/assets/reader-texture.webp`, tiled at 1920 by 1200) under a ground veil of 36% and T3's darker band down the middle. The veil keeps the brightest star at `#5B5B5B`, so body text keeps 4.5:1 on any pixel and every text step keeps it on the haze. Sidebar and list stay flat. Text-only mail and re-set designed mail are transparent over it; the texture belongs to the pane and never moves with a message. Light has no texture.
 - **Faint fill** (`#121212`): hover on a row, and the keyboard's row while picking several.
 - **Soft fill** (`#171717`): the open conversation, picked rows, the active place, an attachment chip, a search chip, a hovered icon button.
 - **Hairline** (`#121212`, the hover step) between panes and under the earlier-message line; **strong hairline** (`#222222`) for quotes, inputs and the seen line.
@@ -279,4 +280,4 @@ Quiet blocks at the top of the list, set apart by a hairline: Mail not running (
 - **Don't** use colour for state: amber is only a flag, and unread, open and picked are grey steps and weight.
 - **Don't** add status that has no job: no "Up to date", no counts that restate the obvious, no decorative dots.
 - **Don't** build a chat-style conversation view; it waits on mockups.
-- **Don't** put cards, shadows or raised surfaces in the main window.
+- **Don't** put cards, shadows or raised surfaces in the main window, or texture anywhere but the message pane.
