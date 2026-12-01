@@ -358,12 +358,12 @@ export function HtmlFrame({
     let isCurrent = true;
     let frameRequest = 0;
     const measure = () => {
-      const next = Math.max(
-        MIN_FRAME_HEIGHT,
-        Math.ceil(
-          frameDocumentNode.body?.scrollHeight ?? frameDocumentNode.documentElement.scrollHeight,
-        ),
-      );
+      const body = frameDocumentNode.body;
+      const contentHeight =
+        body === null
+          ? frameDocumentNode.documentElement.scrollHeight
+          : body.getBoundingClientRect().height;
+      const next = Math.max(MIN_FRAME_HEIGHT, Math.ceil(contentHeight));
       setHeight((current) => (current === next ? current : next));
     };
     const measureNextFrame = () => {
