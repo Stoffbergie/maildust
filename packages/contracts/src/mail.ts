@@ -16,6 +16,7 @@ import { AttachmentPreview } from "./attachmentPreview.ts";
 import { CalendarInvite } from "./invites.ts";
 import { ParcelTracking } from "./parcels.ts";
 import { QuickActions } from "./quickActions.ts";
+import { Deadline } from "./snooze.ts";
 import { UnsubscribeOffer } from "./unsubscribeOffer.ts";
 
 export const AccountKind = Schema.Literals([
@@ -147,6 +148,8 @@ export const MessageDetail = Schema.Struct({
   parcels: Schema.optionalKey(Schema.Array(ParcelTracking)),
   /** Present when the message carries a calendar invite that could be read. */
   invite: Schema.optionalKey(CalendarInvite),
+  /** Present when the message plainly states a deadline that is still ahead. */
+  deadline: Schema.optionalKey(Deadline),
 });
 export type MessageDetail = typeof MessageDetail.Type;
 

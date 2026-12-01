@@ -49,6 +49,7 @@ import {
 import { inInboxOnly, sweepOpenSender } from "./state/sweep";
 import { askToUnsubscribe, openMessageOffersUnsubscribe } from "./state/unsubscribe";
 import { askToDelete } from "./state/blocking";
+import { canSnoozeTargets, setSnoozeMenuOpen } from "./state/snooze";
 import { type ListKey, PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
 import { startSearch } from "./state/search";
 import {
@@ -377,6 +378,15 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     run: () => actOnRows({ _tag: "archive" }),
   },
   {
+    id: "snooze",
+    title: "Snooze…",
+    group: "Conversations",
+    keys: [["H"]],
+    needsConversation: true,
+    available: canSnoozeTargets,
+    run: () => setSnoozeMenuOpen(true),
+  },
+  {
     id: "trash",
     title: "Delete",
     group: "Conversations",
@@ -537,11 +547,18 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     run: () => goToPlace("inbox"),
   },
   {
-    id: "go-flagged",
-    title: PLACE_NAMES.flagged,
+    id: "go-snoozed",
+    title: PLACE_NAMES.snoozed,
     group: "Go to",
-    keys: [["G", "F"]],
-    run: () => goToPlace("flagged"),
+    keys: [["G", "Z"]],
+    run: () => goToPlace("snoozed"),
+  },
+  {
+    id: "go-settled",
+    title: PLACE_NAMES.archive,
+    group: "Go to",
+    keys: [["G", "E"]],
+    run: () => goToPlace("archive"),
   },
   {
     id: "go-drafts",

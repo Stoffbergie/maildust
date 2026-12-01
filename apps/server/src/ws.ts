@@ -1,5 +1,6 @@
 import { MAIL_METHODS, MailRpcGroup } from "@mailbridge/contracts";
 import { SOCKET_PATH } from "@mailbridge/shared/connectionUrl";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -15,6 +16,7 @@ import * as ServerConfig from "./config.ts";
 import * as MailController from "./controller/MailController.ts";
 import * as MailEngine from "./engine/MailEngine.ts";
 import * as IdentityHistory from "./identity/IdentityHistory.ts";
+import { withDeadline } from "./deadlines/deadlines.ts";
 import { withOwnInvitees } from "./invites/calendarInvite.ts";
 import { makeNotificationSettingsReader } from "./notifications/notificationSettings.ts";
 import { withParcels } from "./parcels/parcelNumbers.ts";
@@ -23,6 +25,8 @@ import * as MailSignatures from "./signatures/MailSignatures.ts";
 import * as SendPipeline from "./send/SendPipeline.ts";
 import * as MailStore from "./store/MailStore.ts";
 import * as MailStoreWatcher from "./store/MailStoreWatcher.ts";
+import * as Snoozes from "./snooze/Snoozes.ts";
+import * as Triage from "./snooze/Triage.ts";
 import * as SenderSweep from "./sweep/SenderSweep.ts";
 import * as Unsubscriber from "./unsubscribe/Unsubscriber.ts";
 
@@ -37,6 +41,8 @@ const layerHandlers = MailRpcGroup.toLayer(
     const unsubscriber = yield* Unsubscriber.Unsubscriber;
     const signatures = yield* MailSignatures.MailSignatures;
     const sweep = yield* SenderSweep.SenderSweep;
+    const triage = yield* Triage.Triage;
+    const snoozes = yield* Snoozes.Snoozes;
     const readNotificationSettings = yield* makeNotificationSettingsReader;
     const blockList = yield* BlockList.BlockList;
     const blockedMail = yield* BlockedMail.BlockedMail;
@@ -50,8 +56,8 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.accountsList]: () => store.listAccounts,
       [MAIL_METHODS.mailboxesList]: () => store.listMailboxes,
       [MAIL_METHODS.messagesList]: (input) => store.listMessages(input),
-      [MAIL_METHODS.messagesCounts]: () => store.countScopes,
-      [MAIL_METHODS.messagesInboxUnread]: () => store.countInboxUnread,
+      [MAIL_METHODS.messagesCounts]: () => triage.countScopes,
+      [MAIL_METHODS.messagesInboxUnread]: () => triage.countInboxUnread,
       [MAIL_METHODS.messagesSearch]: (input) => store.searchMessages(input),
       [MAIL_METHODS.messagesConversation]: (input) => store.getConversation(input),
       [MAIL_METHODS.messagesDetail]: (input) =>
@@ -64,6 +70,9 @@ const layerHandlers = MailRpcGroup.toLayer(
           ),
           Effect.map(withQuickActions),
           Effect.map(withParcels),
+          Effect.flatMap((detail) =>
+            Effect.map(Clock.currentTimeMillis, (now) => withDeadline(detail, now)),
+          ),
         ),
       [MAIL_METHODS.messagesAttachment]: (input) =>
         store.getAttachment(input.message, input.attachmentId),
@@ -81,7 +90,7 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.signaturesList]: () => signatures.list,
       [MAIL_METHODS.sweepFindSender]: (input) => sweep.find(input),
       [MAIL_METHODS.conversationsList]: (input) =>
-        store
+        triage
           .listConversations(input)
           .pipe(Effect.flatMap((page) => blockedMail.hideFromInbox(input, page))),
       [MAIL_METHODS.conversationsSearch]: (input) => store.searchConversations(input),
@@ -89,6 +98,7 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.blockedList]: () => blockList.list,
       [MAIL_METHODS.blockedAdd]: (input) => blockList.add(input.address),
       [MAIL_METHODS.blockedRemove]: (input) => blockList.remove(input.address),
+      [MAIL_METHODS.snoozeApply]: (input) => snoozes.apply(input).pipe(Effect.as({})),
     });
   }),
 );

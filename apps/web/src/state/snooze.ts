@@ -1,0 +1,139 @@
+import type { ConversationSummary, Mailbox, SnoozeReason } from "@mailbridge/contracts";
+import * as DateTime from "effect/DateTime";
+import { Atom } from "effect/reactivity";
+
+import { longWakeTime } from "../lib/snoozeWords";
+import { showToast } from "../lib/toasts";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { clearUndo, setUndo } from "./actions";
+import { isInboxSource } from "./inboxOrder";
+import { dropConversations } from "./lists";
+import { visibleMailboxesAtom } from "./mail";
+import { sendSnoozeCommand } from "./snoozeCommands";
+import { addOverride, removeOverride, settleOverride } from "./snoozeOverrides";
+import { listSourceFromKey, locationOf } from "./scopes";
+import { currentListKeyAtom, stepPastRows, targetRows } from "./selection";
+
+/**
+ * Whether the snooze menu is open, so H can open it from anywhere, and when it opened: its times
+ * are worked out from that moment.
+ */
+export const snoozeMenuAtom = Atom.make({ open: false, openedAt: 0, targetKey: "" }).pipe(
+  Atom.keepAlive,
+);
+
+/** Conversations as one key, to notice when what the menu would snooze changes. */
+export function targetKeyOf(rows: ReadonlyArray<ConversationSummary>): string {
+  return rows.map((row) => row.conversationId).join(",");
+}
+
+export function setSnoozeMenuOpen(open: boolean) {
+  appAtomRegistry.update(snoozeMenuAtom, (current) => {
+    if (current.open === open) return current;
+    if (!open) return { ...current, open };
+    return { open, openedAt: Date.now(), targetKey: targetKeyOf(targetRows()) };
+  });
+}
+
+/**
+ * Whether conversations can be snoozed: each must have a message in an inbox, since snoozing
+ * holds inbox mail back and anything else would show nowhere.
+ */
+export function canSnoozeRows(
+  rows: ReadonlyArray<ConversationSummary>,
+  allMailboxes: ReadonlyArray<Mailbox>,
+): boolean {
+  const inboxIds = new Set(
+    allMailboxes.filter((mailbox) => mailbox.role === "inbox").map((mailbox) => mailbox.id),
+  );
+  return (
+    rows.length > 0 &&
+    rows.every((row) =>
+      row.members.some(
+        (member) =>
+          inboxIds.has(member.mailboxId) || member.labels.some((label) => inboxIds.has(label)),
+      ),
+    )
+  );
+}
+
+export function canSnoozeTargets(): boolean {
+  return canSnoozeRows(targetRows(), appAtomRegistry.get(visibleMailboxesAtom).value ?? []);
+}
+
+function isSnoozedSource(source: ReturnType<typeof listSourceFromKey>): boolean {
+  if (source._tag !== "scope") return false;
+  const location = locationOf(source.scopeKey);
+  return location._tag === "place" && location.place === "snoozed";
+}
+
+function snoozedLabel(count: number, wakeAt: Date): string {
+  const until = longWakeTime(wakeAt);
+  if (count === 1) return `Snoozed until ${until}`;
+  return `${count.toLocaleString()} conversations snoozed until ${until}`;
+}
+
+/**
+ * Snoozes conversations until `wakeAt`. From the inbox they leave at once and the next
+ * conversation opens; the toast says until when, with Undo.
+ */
+export async function snoozeConversations(
+  rows: ReadonlyArray<ConversationSummary>,
+  wakeAt: Date,
+  reason: SnoozeReason,
+) {
+  if (rows.length === 0) return;
+  const conversationIds = new Set(rows.map((row) => row.conversationId));
+  const source = listSourceFromKey(appAtomRegistry.get(currentListKeyAtom));
+  if (isInboxSource(source)) stepPastRows(conversationIds);
+  const overrideId = addOverride("hideFromInbox", rows);
+  const problem = await sendSnoozeCommand(
+    {
+      _tag: "snooze",
+      wakeAt: DateTime.formatIso(DateTime.makeUnsafe(wakeAt.getTime())),
+      reason,
+    },
+    rows,
+  );
+  settleOverride(overrideId, problem === null);
+  if (problem !== null) {
+    showToast({ title: "Couldn't snooze", description: problem, tone: "error" });
+    return;
+  }
+  dropConversations(conversationIds, isInboxSource);
+  const label = snoozedLabel(rows.length, wakeAt);
+  const run = () => {
+    clearUndo(run);
+    removeOverride(overrideId);
+    void sendSnoozeCommand({ _tag: "cancel" }, rows);
+  };
+  setUndo({ label, run });
+  showToast({ title: label, action: { label: "Undo", run }, id: "undo" });
+}
+
+/** Snoozes the picked conversations, or the open one. */
+export function snoozeTargets(wakeAt: Date, reason: SnoozeReason) {
+  void snoozeConversations(targetRows(), wakeAt, reason);
+}
+
+/** "Back to inbox" from Snoozed: the conversations return now, marked, and the next one opens. */
+export async function returnToInbox(rows: ReadonlyArray<ConversationSummary>) {
+  const snoozed = rows.filter((row) => row.snooze?._tag === "snoozed");
+  if (snoozed.length === 0) return;
+  const conversationIds = new Set(snoozed.map((row) => row.conversationId));
+  const source = listSourceFromKey(appAtomRegistry.get(currentListKeyAtom));
+  if (isSnoozedSource(source)) stepPastRows(conversationIds);
+  const overrideId = addOverride("hideFromSnoozed", snoozed);
+  const problem = await sendSnoozeCommand({ _tag: "wake" }, snoozed);
+  settleOverride(overrideId, problem === null);
+  if (problem !== null) {
+    showToast({ title: "Couldn't bring it back", description: problem, tone: "error" });
+    return;
+  }
+  dropConversations(conversationIds, isSnoozedSource);
+}
+
+/** Whether every one of these conversations is snoozed, so they can go back to the inbox. */
+export function areSnoozed(rows: ReadonlyArray<ConversationSummary>): boolean {
+  return rows.length > 0 && rows.every((row) => row.snooze?._tag === "snoozed");
+}

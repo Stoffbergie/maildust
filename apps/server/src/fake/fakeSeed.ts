@@ -802,6 +802,7 @@ const FEATURED: ReadonlyArray<FeaturedConversation> = [
         from: LENA,
         ago: 7 * MINUTE,
         isRead: false,
+        isFlagged: true,
         files: [{ fileName: "Lease draft 2027.pdf", mimeType: "application/pdf", size: 188_416 }],
         paragraphs: [
           "Hi Alex,",
@@ -1445,6 +1446,98 @@ function addBulkSender(
   return rowId;
 }
 
+const RIVERSIDE: Address = { name: "Riverside Climbing", address: "hello@riverside.example" };
+
+function weekdayName(epochMillis: number): string {
+  return DateTime.formatLocal(DateTime.makeUnsafe(epochMillis), {
+    weekday: "long",
+    locale: "en-US",
+  });
+}
+
+function monthDayName(epochMillis: number): string {
+  return DateTime.formatLocal(DateTime.makeUnsafe(epochMillis), {
+    month: "long",
+    day: "numeric",
+    locale: "en-US",
+  });
+}
+
+/**
+ * Mail that states a deadline, dated from now so it always reads right: a renewal due three days
+ * out, which offers "Before it is due", and an RSVP due tomorrow, which is too close to offer it.
+ */
+function addDeadlineMail(
+  state: Pick<FakeMailState, "accounts" | "mailboxes">,
+  messages: Map<MessageId, FakeMessage>,
+  random: Random,
+  firstRowId: number,
+  nowMillis: number,
+): number {
+  let rowId = firstRowId;
+  const account = state.accounts.find(
+    (candidate) => candidate.id === AccountId.make("acct-personal"),
+  );
+  const inbox = state.mailboxes.find(
+    (mailbox) => mailbox.accountId === account?.id && mailbox.role === "inbox",
+  );
+  if (account === undefined || inbox === undefined) return rowId;
+  const placement = placementIn(state, inbox);
+  const storage =
+    state.mailboxes.find((candidate) => candidate.id === placement.mailboxId) ?? inbox;
+  const owner = ownAddress(account);
+  const dueMillis = nowMillis + 3 * DAY;
+  const drafts = [
+    {
+      from: RIVERSIDE,
+      subject: `Renew by ${weekdayName(dueMillis)} to keep your rate`,
+      paragraphs: [
+        "Hi Alex,",
+        `Your membership ends on ${weekdayName(dueMillis)}, ${monthDayName(dueMillis)}. Renew before then and your rate stays at €38 a month for another year.`,
+        `After ${weekdayName(dueMillis)} the standard rate of €46 applies. It takes a minute from your account page.`,
+        "See you on the wall,",
+        "Riverside Climbing",
+      ],
+      ago: 2 * MINUTE,
+      isRead: false,
+    },
+    {
+      from: HANNAH,
+      subject: "Team dinner",
+      paragraphs: [
+        "Hi Alex,",
+        "We are booking the long table at Harbour Street. Please RSVP by tomorrow so I can confirm numbers.",
+        "Hannah",
+      ],
+      ago: 50 * MINUTE,
+      isRead: true,
+    },
+  ];
+  for (const draft of drafts) {
+    rowId += 1;
+    const message = buildMessage(random, {
+      rowId,
+      account,
+      mailbox: storage,
+      labels: placement.labels,
+      from: draft.from,
+      to: [owner],
+      subject: draft.subject,
+      body: draft.paragraphs[1] ?? "",
+      paragraphs: draft.paragraphs,
+      receivedAtMillis: nowMillis - draft.ago,
+      conversationKey: `conv-deadline-${rowId}`,
+      inReplyTo: null,
+      isRead: draft.isRead,
+      isFlagged: false,
+      attachmentCount: 0,
+      attachmentsDownloaded: true,
+    });
+    messages.set(message.summary.id, message);
+  }
+  return rowId;
+}
+
 /** Builds the made-up mailbox: three accounts, their mailboxes and a few hundred messages. */
 export function makeFakeSeed(nowMillis: number): FakeMailState {
   const random = new Random(0x5eed);
@@ -1509,7 +1602,7 @@ export function makeFakeSeed(nowMillis: number): FakeMailState {
           conversationKey,
           inReplyTo,
           isRead: isSent || index > 6 ? random.chance(0.9) : random.chance(0.3),
-          isFlagged: random.chance(0.06),
+          isFlagged: random.chance(0.004),
           attachmentCount: random.chance(0.15) ? 1 + Math.floor(random.next() * 2) : 0,
           attachmentsDownloaded: random.chance(0.85),
           bodyDownloaded: !(isInbox && index === 3),
@@ -1528,14 +1621,71 @@ export function makeFakeSeed(nowMillis: number): FakeMailState {
   rowId = addBulkSender({ accounts, mailboxes }, messages, random, rowId, nowMillis);
   rowId = addFeatured({ accounts, mailboxes }, messages, random, rowId, nowMillis);
   rowId = addOddMessages({ accounts, mailboxes }, messages, random, rowId, nowMillis);
+  rowId = addDeadlineMail({ accounts, mailboxes }, messages, random, rowId, nowMillis);
   return { accounts, mailboxes, messages, nextRowId: rowId + 1, randomState: random.state };
 }
 
-/** A new message arriving in one of the inboxes, as Mail's sync would deliver it. */
+function newestIn(state: FakeMailState, conversationId: string): FakeMessage | undefined {
+  let newest: FakeMessage | undefined;
+  for (const message of state.messages.values()) {
+    if (message.summary.conversationId !== conversationId) continue;
+    if (newest === undefined || message.summary.receivedAt > newest.summary.receivedAt) {
+      newest = message;
+    }
+  }
+  return newest;
+}
+
+/** A reply arriving in an existing conversation, in the mailbox its newest message is in. */
+function makeReplyArrival(
+  state: FakeMailState,
+  nowMillis: number,
+  newest: FakeMessage,
+): readonly [FakeMessage, FakeMailState] {
+  const random = new Random(state.randomState);
+  const account =
+    state.accounts.find((candidate) => candidate.id === newest.summary.accountId) ??
+    state.accounts[0];
+  const storage =
+    state.mailboxes.find((candidate) => candidate.id === newest.summary.mailboxId) ??
+    state.mailboxes[0];
+  const rowId = state.nextRowId;
+  const subject = newest.summary.subject.startsWith("Re: ")
+    ? newest.summary.subject
+    : `Re: ${newest.summary.subject}`;
+  const message = buildMessage(random, {
+    rowId,
+    account: account as Account,
+    mailbox: storage as FakeMailbox,
+    labels: newest.summary.labels,
+    from: newest.summary.from,
+    to: [ownAddress(account as Account)],
+    subject,
+    body: "One more thing on this, when you have a moment.",
+    receivedAtMillis: nowMillis,
+    conversationKey: newest.summary.conversationId,
+    inReplyTo: newest.summary.key,
+    isRead: false,
+    isFlagged: false,
+    attachmentCount: 0,
+    attachmentsDownloaded: true,
+  });
+  const messages = new Map(state.messages);
+  messages.set(message.summary.id, message);
+  return [message, { ...state, messages, nextRowId: rowId + 1, randomState: random.state }];
+}
+
+/**
+ * A new message arriving in one of the inboxes, as Mail's sync would deliver it. With a
+ * conversation named, it arrives as a reply in that conversation instead.
+ */
 export function makeArrival(
   state: FakeMailState,
   nowMillis: number,
+  replyToConversation: string | null = null,
 ): readonly [FakeMessage, FakeMailState] {
+  const newest = replyToConversation === null ? undefined : newestIn(state, replyToConversation);
+  if (newest !== undefined) return makeReplyArrival(state, nowMillis, newest);
   const random = new Random(state.randomState);
   const inboxes = state.mailboxes.filter((mailbox) => mailbox.role === "inbox");
   const mailbox = random.pick(inboxes);

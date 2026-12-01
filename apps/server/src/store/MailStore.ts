@@ -6,6 +6,8 @@ import type {
   AttachmentNotDownloadedError,
   AttachmentNotFoundError,
   Conversation,
+  ConversationId,
+  ConversationSummary,
   ConversationInput,
   InboxUnreadCount,
   ConversationPage,
@@ -21,6 +23,7 @@ import type {
   MessagePage,
   MessageRef,
   MessageSummary,
+  ListScope,
   ScopeCounts,
   SearchConversationsInput,
   SearchIndexStatus,
@@ -60,7 +63,28 @@ export class MailStore extends Context.Service<
     readonly getConversation: (
       input: ConversationInput,
     ) => Effect.Effect<Conversation, MailStoreUnavailableError>;
-    readonly countScopes: Effect.Effect<ScopeCounts, MailStoreUnavailableError>;
+    readonly countScopes: Effect.Effect<
+      Pick<ScopeCounts, "flagged" | "unread">,
+      MailStoreUnavailableError
+    >;
+    /** How many conversations the unified inbox holds, each counted once. */
+    readonly countInboxConversations: Effect.Effect<number, MailStoreUnavailableError>;
+    /** Conversations of the scope with a flagged message there, newest first, at most 200. */
+    readonly flaggedConversationIds: (
+      scope: ListScope,
+    ) => Effect.Effect<ReadonlyArray<ConversationId>, ListError>;
+    /** These conversations as rows of the scope, each over its messages there; empty ones are left out. */
+    readonly conversationsByIds: (
+      scope: ListScope,
+      conversationIds: ReadonlyArray<ConversationId>,
+    ) => Effect.Effect<ReadonlyArray<ConversationSummary>, ListError>;
+    /**
+     * For each group of keys, newest first, the conversations holding the first key found in a
+     * visible mailbox; empty when none is found. Follows a conversation across moves and resyncs.
+     */
+    readonly conversationIdsForKeys: (
+      groups: ReadonlyArray<ReadonlyArray<MessageKey>>,
+    ) => Effect.Effect<ReadonlyArray<ReadonlyArray<ConversationId>>, MailStoreUnavailableError>;
     readonly countInboxUnread: Effect.Effect<InboxUnreadCount, MailStoreUnavailableError>;
     readonly searchIndexStatus: Effect.Effect<SearchIndexStatus>;
     readonly getMessageDetail: (

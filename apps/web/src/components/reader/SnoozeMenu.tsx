@@ -1,0 +1,217 @@
+import { useAtomValue } from "@effect/atom-react";
+import { Popover } from "@base-ui/react/popover";
+import type { SnoozeReason } from "@mailbridge/contracts";
+import { MAX_SNOOZE_INPUT, parseSnoozeTime, snoozeChoices } from "@mailbridge/shared/snoozeTimes";
+import { daysBetween } from "@mailbridge/shared/timeWords";
+import { ClockIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { blurActiveElement } from "~/lib/focus";
+import { longDay, shortWakeTime } from "~/lib/snoozeWords";
+import { cn } from "~/lib/utils";
+import { visibleMailboxesAtom } from "~/state/mail";
+import { openLatestDetailAtom } from "~/state/openMessage";
+import {
+  returnToInbox,
+  setSnoozeMenuOpen,
+  areSnoozed,
+  canSnoozeRows,
+  snoozeMenuAtom,
+  snoozeTargets,
+  targetKeyOf,
+} from "~/state/snooze";
+import {
+  openConversationAtom,
+  resolvedSelectionAtom,
+  targetRows,
+  targetRowsOf,
+} from "~/state/selection";
+
+import { ICON } from "../ui/icons";
+import { Tooltip } from "../ui/tooltip";
+
+interface SnoozeOption {
+  readonly id: string;
+  readonly label: string;
+  /** The resolved time at the right; absent for "Back to inbox". */
+  readonly time: string | null;
+  readonly choose: () => void;
+}
+
+function typedDayLabel(wakeAt: Date, now: Date): string {
+  const days = daysBetween(now, wakeAt);
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  return longDay(wakeAt, now);
+}
+
+function snoozeOption(id: string, label: string, wakeAt: Date, reason: SnoozeReason, now: Date) {
+  return {
+    id,
+    label,
+    time: shortWakeTime(wakeAt, now),
+    choose: () => snoozeTargets(wakeAt, reason),
+  };
+}
+
+/**
+ * What the menu offers at `now`: the one time a typed entry means, or nothing when it means
+ * nothing; with the field empty, the default times, led by "Before it is due" when the email has
+ * a deadline, and "Back to inbox" for conversations under Snoozed.
+ */
+function optionsFor(
+  query: string,
+  now: Date,
+  dueOn: string | null,
+  canReturn: boolean,
+): ReadonlyArray<SnoozeOption> {
+  if (query.trim() !== "") {
+    const typed = parseSnoozeTime(query, now);
+    if (typed === null) return [];
+    return [snoozeOption("typed", typedDayLabel(typed, now), typed, { _tag: "time" }, now)];
+  }
+  const options: Array<SnoozeOption> = snoozeChoices(now, dueOn).map((choice) => {
+    const reason: SnoozeReason =
+      choice.dueOn === null ? { _tag: "time" } : { _tag: "beforeDue", dueOn: choice.dueOn };
+    return snoozeOption(choice.id, choice.label, choice.wakeAt, reason, now);
+  });
+  if (canReturn) {
+    options.push({
+      id: "back",
+      label: "Back to inbox",
+      time: null,
+      choose: () => void returnToInbox(targetRows()),
+    });
+  }
+  return options;
+}
+
+/**
+ * The clock in the reader's action row: a menu of times to snooze the open conversation, or the
+ * picked ones, until, with a field that takes a typed time. H opens it too.
+ */
+export function SnoozeMenu({
+  disabled,
+  settling,
+}: {
+  readonly disabled: boolean;
+  readonly settling: boolean;
+}) {
+  const menu = useAtomValue(snoozeMenuAtom);
+  const detail = useAtomValue(openLatestDetailAtom);
+  const resolved = useAtomValue(resolvedSelectionAtom);
+  const openConversation = useAtomValue(openConversationAtom);
+  const allMailboxes = useAtomValue(visibleMailboxesAtom).value ?? [];
+  const targets = targetRowsOf(resolved, openConversation);
+  const refused = !canSnoozeRows(targets, allMailboxes);
+  const targetKey = targetKeyOf(targets);
+  const open = menu.open && !disabled && !refused && targetKey === menu.targetKey;
+  useEffect(() => {
+    if (menu.open && targetKey !== menu.targetKey) setSnoozeMenuOpen(false);
+  }, [menu.open, menu.targetKey, targetKey]);
+  const [query, setQuery] = useState("");
+  const [highlight, setHighlight] = useState(0);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setQuery("");
+      setHighlight(0);
+    }
+  }
+  const openedAt = new Date(menu.openedAt);
+  const onlyTarget = targets.length === 1 ? targets[0] : undefined;
+  const deadlineIsTargets =
+    onlyTarget !== undefined && detail?.summary.conversationId === onlyTarget.conversationId;
+  const dueOn = deadlineIsTargets ? (detail.deadline?.dueOn ?? null) : null;
+  const options = open ? optionsFor(query, openedAt, dueOn, areSnoozed(targets)) : [];
+  const active = Math.min(highlight, Math.max(0, options.length - 1));
+
+  function setOpen(next: boolean) {
+    setSnoozeMenuOpen(next);
+  }
+
+  function choose(option: SnoozeOption | undefined) {
+    if (option === undefined || settling) return;
+    setOpen(false);
+    blurActiveElement();
+    option.choose();
+  }
+
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Tooltip label="Snooze">
+        <Popover.Trigger
+          disabled={disabled || refused}
+          aria-label="Snooze"
+          className="app-no-drag flex size-icon-button shrink-0 items-center justify-center rounded-button text-icon outline-none hover:bg-soft focus-visible:bg-soft disabled:pointer-events-none disabled:opacity-40 data-popup-open:bg-soft"
+          data-snooze-trigger=""
+        >
+          <ClockIcon {...ICON} />
+        </Popover.Trigger>
+      </Tooltip>
+      <Popover.Portal>
+        <Popover.Positioner side="bottom" align="start" sideOffset={4} className="z-[130]">
+          <Popover.Popup
+            className="app-no-drag w-[292px] rounded-popover border border-popover-border bg-popover p-1 text-fg shadow-popover outline-none transition-opacity duration-100 data-ending-style:opacity-0 data-starting-style:opacity-0"
+            finalFocus={false}
+            data-snooze-menu=""
+          >
+            <input
+              autoFocus
+              value={query}
+              maxLength={MAX_SNOOZE_INPUT}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="Fri 3pm, 2 weeks, Jan 5"
+              aria-label="Snooze until"
+              className="h-option w-full select-text border-b border-hairline-strong bg-transparent px-3 text-ui text-fg outline-none placeholder:text-secondary"
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setHighlight(0);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setHighlight(Math.min(options.length - 1, active + 1));
+                } else if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setHighlight(Math.max(0, active - 1));
+                } else if (event.key === "Enter") {
+                  event.preventDefault();
+                  choose(options[active]);
+                }
+              }}
+              data-snooze-field=""
+            />
+            {options.length === 0 ? null : (
+              <div role="listbox" aria-label="Snooze until" className="flex flex-col gap-0.5 pt-1">
+                {options.map((option, index) => (
+                  <div
+                    key={option.id}
+                    role="option"
+                    aria-selected={index === active}
+                    onPointerMove={() => {
+                      if (index !== active) setHighlight(index);
+                    }}
+                    onClick={() => choose(option)}
+                    className={cn(
+                      "flex h-option shrink-0 cursor-default items-center gap-3 rounded-button px-3",
+                      index === active && "bg-popover-chosen",
+                    )}
+                    data-snooze-option={option.id}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                    {option.time === null ? null : (
+                      <span className="tabular shrink-0 text-secondary">{option.time}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}

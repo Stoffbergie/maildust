@@ -4,6 +4,8 @@
  * Everything but the style sheets is counted from what the sender wrote themselves, not from a
  * message they quoted.
  */
+
+import { QUOTE_CLASS_NAMES, QUOTE_START_IDS } from "./quotedMail.ts";
 export interface MessageFeatures {
   readonly textLength: number;
   readonly tables: number;
@@ -98,9 +100,9 @@ const NAMED_COLORS: Readonly<Record<string, Rgb>> = {
 
 const MAIL_PROGRAM_MARKS =
   /(gmail_quote|gmail_signature|gmail_attr|gmail_default|WordSection1|MsoNormal|divRplyFwdMsg|appendonsend|elementToProof|Apple-interchange-newline|moz-cite-prefix|moz-signature|yahoo_quoted|protonmail_signature_block|ms-outlook-mobile-signature|AppleOriginalContents|zmail_extra|-webkit-nbsp-mode)/;
-const QUOTE_CLASSES = /\b(gmail_quote|gmail_extra|yahoo_quoted|moz-cite-prefix)\b/;
+const QUOTE_CLASSES = new RegExp(`\\b(${QUOTE_CLASS_NAMES.join("|")})\\b`);
 /** Outlook marks the start of the quoted message; everything after it is quoted. */
-const QUOTE_STARTS = new Set(["divRplyFwdMsg", "appendonsend"]);
+const QUOTE_STARTS = new Set(QUOTE_START_IDS);
 
 const BRAND_COLORFULNESS = 40;
 const DARK_LIGHTNESS = 0.3;

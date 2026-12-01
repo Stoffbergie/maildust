@@ -82,7 +82,7 @@ const make = Effect.gen(function* () {
     const deliverArrival = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       yield* modify((current) => {
-        const [message, next] = makeArrival(current, now);
+        const [message, next] = makeArrival(current, now, config.fakeArrivalConversation);
         return [
           undefined,
           next,

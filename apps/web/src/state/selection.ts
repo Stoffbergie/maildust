@@ -13,6 +13,7 @@ import { visibleListFamily, hasMore, loadMore } from "./lists";
 import { engineStatusAtom } from "./mail";
 import { isMoveAction } from "./pending";
 import { prefetchConversation } from "./reader";
+import { dismissReturned } from "./snoozeCommands";
 import { type ListKey, type ScopeKey, currentScopeAtom, listKeyFor, memberSummary } from "./scopes";
 import { endSearch, isSearching, searchAtom, searchFiltersOf } from "./search";
 
@@ -155,7 +156,25 @@ export function focusRow(row: ConversationSummary) {
   }
 }
 
+/**
+ * The returned conversation the user opened or acted on while it is open. It becomes an ordinary
+ * row once the user moves on from it, so it does not jump under the cursor.
+ */
+let seenReturn: ConversationSummary | null = null;
+
+function noteSeen(row: ConversationSummary) {
+  if (row.snooze?._tag === "returned") seenReturn = row;
+}
+
+function leaveSeenReturn(nextId: ConversationId | null) {
+  if (seenReturn === null || seenReturn.conversationId === nextId) return;
+  const seen = seenReturn;
+  seenReturn = null;
+  dismissReturned([seen]);
+}
+
 function markOpened(row: ConversationSummary) {
+  noteSeen(row);
   if (isReadOnly()) return;
   const unread = row.members.filter((member) => !member.isRead);
   if (unread.length === 0) return;
@@ -180,6 +199,7 @@ export function openConversation(row: ConversationSummary, reason: OpenReason = 
   const sameAsOpen = previous !== null && previous.row.conversationId === row.conversationId;
   const unreadAtOpen = sameAsOpen ? previous.unreadAtOpen : unreadMembers(row);
   const awaitingUser = reason === "app" && (!sameAsOpen || previous.awaitingUser);
+  leaveSeenReturn(row.conversationId);
   appAtomRegistry.set(openConversationAtom, { row, listKey, awaitingUser, unreadAtOpen });
   if (!awaitingUser) markOpened(row);
 }
@@ -217,6 +237,7 @@ export function openRowId(): ConversationId | null {
 }
 
 function closeConversation() {
+  leaveSeenReturn(null);
   appAtomRegistry.set(openConversationAtom, null);
 }
 
@@ -335,21 +356,22 @@ export function finishSearch() {
 
 /**
  * Keeps a conversation open: whenever the list on screen is not a search and the open
- * conversation came from another list, the list's own conversation opens as soon as it has one,
- * and an empty list leaves the message pane empty.
+ * conversation came from another list, the list's own conversation opens as soon as it has one.
+ * A list that empties, here or because its mail was settled elsewhere, leaves the pane empty.
  */
 export function startKeepingConversationOpen(): () => void {
   const run = () => {
     if (isSearching(appAtomRegistry.get(searchAtom))) return;
     const resolved = readResolved();
     const open = appAtomRegistry.get(openConversationAtom);
-    if (open !== null && open.listKey === resolved.listKey) return;
-    if (resolved.focus !== null) {
-      openConversation(resolved.focus, "app");
+    const list = appAtomRegistry.get(visibleListFamily(resolved.listKey));
+    const listIsEmpty = list.status === "ready" && list.rows.length === 0;
+    if (listIsEmpty) {
+      if (open !== null) closeConversation();
       return;
     }
-    const list = appAtomRegistry.get(visibleListFamily(resolved.listKey));
-    if (list.status === "ready" && list.rows.length === 0 && open !== null) closeConversation();
+    if (open !== null && open.listKey === resolved.listKey) return;
+    if (resolved.focus !== null) openConversation(resolved.focus, "app");
   };
   const check = () => queueMicrotask(run);
   const unsubscribe = appAtomRegistry.subscribe(resolvedSelectionAtom, check);
@@ -359,9 +381,16 @@ export function startKeepingConversationOpen(): () => void {
 
 /** The rows an action applies to: the picked ones, or the one the keyboard is on. */
 export function targetRows(): ReadonlyArray<ConversationSummary> {
-  const { rows, picked, focus } = readResolved();
+  return targetRowsOf(readResolved(), appAtomRegistry.get(openConversationAtom));
+}
+
+/** The rows an action applies to, worked out from a selection and an open conversation. */
+export function targetRowsOf(
+  resolved: ResolvedSelection,
+  open: OpenConversation | null,
+): ReadonlyArray<ConversationSummary> {
+  const { rows, picked, focus } = resolved;
   if (picked.size > 0) return rows.filter((row) => picked.has(row.conversationId));
-  const open = appAtomRegistry.get(openConversationAtom);
   if (open !== null) {
     const current = rows.find((row) => row.conversationId === open.row.conversationId);
     return [current ?? open.row];
@@ -465,6 +494,11 @@ export function actOnRows(
   const targets = messagesFor(action, rows);
   if (targets.length === 0) return;
   settleAwaitingFor(rows);
+  const openId = openRowId();
+  for (const row of rows) {
+    if (row.conversationId === openId) noteSeen(row);
+  }
+  dismissReturned(rows.filter((row) => row.conversationId !== openId));
   if (isMoveAction(action)) {
     stepPastRows(new Set(rows.map((row) => row.conversationId)), options.openNextAs);
   }

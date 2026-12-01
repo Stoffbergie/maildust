@@ -4,7 +4,9 @@ import { Atom } from "effect/reactivity";
 import { shortAccountNames } from "../lib/accountNames";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { visibleMailboxesAtom } from "./mail";
-import { accounts } from "./mailData";
+import { accounts, scopeCounts } from "./mailData";
+import { movedOutOfInbox, pendingActionsAtom } from "./pending";
+import { pendingInboxShift, snoozeOverridesAtom } from "./snoozeOverrides";
 import {
   PLACE_NAMES,
   type PlaceKind,
@@ -17,12 +19,20 @@ import {
 import { selectScope } from "./selection";
 
 /** The places the app offers, in this order, each across every account. */
-export const NAV_PLACES: ReadonlyArray<PlaceKind> = ["inbox", "flagged", "drafts", "sent", "junk"];
+export const NAV_PLACES: ReadonlyArray<PlaceKind> = [
+  "inbox",
+  "snoozed",
+  "archive",
+  "drafts",
+  "sent",
+  "junk",
+];
 
 /** The letter after G that goes to each place. */
 export const GO_KEYS: Readonly<Record<string, PlaceKind>> = {
   i: "inbox",
-  f: "flagged",
+  z: "snoozed",
+  e: "archive",
   d: "drafts",
   s: "sent",
   j: "junk",
@@ -58,6 +68,11 @@ export const splitsAtom = Atom.make((get): ReadonlyArray<Split> => {
   const showCounts = place === "inbox";
   const withPlace = everyAccount.filter((account) => {
     if (place === "flagged" || place === "unread") return account.kind !== "local";
+    if (place === "snoozed") {
+      return allMailboxes.some(
+        (mailbox) => mailbox.accountId === account.id && mailbox.role === "inbox",
+      );
+    }
     return allMailboxes.some(
       (mailbox) => mailbox.accountId === account.id && mailbox.role === place,
     );
@@ -118,17 +133,40 @@ function totalIn(mailboxes: ReadonlyArray<Mailbox>, role: Mailbox["role"]): numb
     .reduce((total, mailbox) => total + mailbox.totalCount, 0);
 }
 
-/** The five places with their counts: Inbox counts unread mail, Drafts counts drafts. */
+/**
+ * How many conversations the unified inbox and Snoozed hold now: the server's counts with moves
+ * and snoozes still on their way already applied.
+ */
+export const triageCountsAtom = Atom.make((get) => {
+  const counts = get(scopeCounts.atom);
+  const value = counts.value;
+  if (value === null) return { inbox: 0, snoozed: 0, nextWakeAt: null };
+  const snoozeShift = pendingInboxShift(get(snoozeOverridesAtom), counts.requestedAt);
+  const moved = movedOutOfInbox(
+    get(pendingActionsAtom),
+    get(visibleMailboxesAtom).value ?? [],
+    counts.requestedAt,
+  );
+  return {
+    inbox: Math.max(0, value.inbox + snoozeShift - moved),
+    snoozed: Math.max(0, value.snoozed - snoozeShift),
+    nextWakeAt: value.nextWakeAt,
+  };
+});
+
+/**
+ * The six places with their counts: Inbox counts the conversations in it, Snoozed the snoozed
+ * ones, Drafts the drafts; the others none.
+ */
 export const placeEntriesAtom = Atom.make((get): ReadonlyArray<PlaceEntry> => {
   const allMailboxes = get(visibleMailboxesAtom).value ?? [];
+  const triage = get(triageCountsAtom);
   return NAV_PLACES.map((place) => {
     if (place === "inbox") {
-      return {
-        place,
-        label: PLACE_NAMES.inbox,
-        count: unreadIn(allMailboxes, null),
-        countIsUnread: true,
-      };
+      return { place, label: PLACE_NAMES.inbox, count: triage.inbox, countIsUnread: false };
+    }
+    if (place === "snoozed") {
+      return { place, label: PLACE_NAMES.snoozed, count: triage.snoozed, countIsUnread: false };
     }
     if (place === "drafts") {
       return {

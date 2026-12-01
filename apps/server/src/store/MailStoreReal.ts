@@ -3,6 +3,7 @@ import {
   AttachmentId,
   AttachmentNotDownloadedError,
   AttachmentNotFoundError,
+  ConversationId,
   DEFAULT_PAGE_SIZE,
   InvalidCursorError,
   MailboxNotFoundError,
@@ -45,6 +46,9 @@ import * as MailStoreDatabase from "./MailStoreDatabase.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import {
   conversationRows,
+  conversationsByIds,
+  flaggedConversationIds,
+  inboxConversationCount,
   inboxUnreadCount,
   listConversationPage,
   listPage,
@@ -78,6 +82,9 @@ const ACCOUNTS_CACHE_MILLIS = 5 * 60 * 1000;
 const NAME_REPAIR_INTERVAL = "15 seconds";
 const RECIPIENT_TO = 0;
 const RECIPIENT_CC = 1;
+
+/** How many of a conversation's keys are tried, newest first, to find it again. */
+const MAX_KEYS_TRIED = 25;
 
 interface LocatedMessage {
   readonly summary: MessageSummary;
@@ -255,7 +262,10 @@ const checkScope = Effect.fn("MailStoreReal.checkScope")(function* (
     }
   }
   const hasAccountFilter =
-    scope._tag === "flagged" || scope._tag === "unread" || scope._tag === "place";
+    scope._tag === "flagged" ||
+    scope._tag === "unread" ||
+    scope._tag === "place" ||
+    scope._tag === "snoozed";
   if (hasAccountFilter && scope.accountId !== undefined) {
     yield* checkAccount(catalog, scope.accountId);
   }
@@ -465,6 +475,41 @@ const make = Effect.gen(function* () {
     countInboxUnread: database
       .use((store) => inboxUnreadCount(store, readCatalog(store)))
       .pipe(Effect.withSpan("MailStoreReal.countInboxUnread")),
+    countInboxConversations: database
+      .use((store) => inboxConversationCount(store, readCatalog(store)))
+      .pipe(Effect.withSpan("MailStoreReal.countInboxConversations")),
+    flaggedConversationIds: Effect.fn("MailStoreReal.flaggedConversationIds")(function* (scope) {
+      yield* checkScope(yield* database.use(readCatalog), scope);
+      return yield* database.use((store) =>
+        flaggedConversationIds(store, readCatalog(store), scope).map((id) =>
+          ConversationId.make(String(id)),
+        ),
+      );
+    }),
+    conversationsByIds: Effect.fn("MailStoreReal.conversationsByIds")(
+      function* (scope, conversationIds) {
+        yield* checkScope(yield* database.use(readCatalog), scope);
+        const rowIds = conversationIds
+          .map(Number)
+          .filter((conversationId) => Number.isInteger(conversationId));
+        return yield* database.use((store) =>
+          conversationsByIds(store, readCatalog(store), scope, rowIds),
+        );
+      },
+    ),
+    conversationIdsForKeys: Effect.fn("MailStoreReal.conversationIdsForKeys")(function* (groups) {
+      return yield* database.use((store) =>
+        groups.map((keys) => {
+          for (const key of keys.slice(0, MAX_KEYS_TRIED)) {
+            const rows = visibleRowsByKey(store, key);
+            if (rows.length === 0) continue;
+            const found = new Set(rows.map((row) => numberColumn(row, "conversationId")));
+            return [...found].map((id) => ConversationId.make(String(id)));
+          }
+          return [];
+        }),
+      );
+    }),
     searchIndexStatus: indexer.status,
     getMessageDetail,
     getAttachment,

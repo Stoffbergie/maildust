@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { MessageBody as MessageBodyContent, ParcelTracking } from "@mailbridge/contracts";
 import { type MessageKind, type MessageLook, messageLook } from "@mailbridge/shared/messageLook";
+import { isQuotedLine } from "@mailbridge/shared/quotedMail";
 import type { MessageRefKey } from "~/state/scopes";
 import { CloudDownloadIcon, EllipsisIcon } from "lucide-react";
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -627,8 +628,6 @@ function textBlocks(text: string): ReadonlyArray<TextBlock> {
   return blocks;
 }
 
-const QUOTE_HEADER = /^(On .+ wrote:|-+ ?Original Message ?-+|From: .+)$/;
-
 /** A stretch of plain text: the writer's own lines, or a quoted run that can fold away. */
 interface TextPart {
   readonly quoted: boolean;
@@ -654,11 +653,7 @@ function trimBlankLines(text: string, startsMessage: boolean): string {
  */
 function splitQuoted(text: string): ReadonlyArray<TextPart> {
   const lines = text.split("\n");
-  const quotedLines = lines.map(
-    (line, index) =>
-      line.startsWith(">") ||
-      (QUOTE_HEADER.test(line.trim()) && (lines[index + 1] ?? "").startsWith(">")),
-  );
+  const quotedLines = lines.map((_line, index) => isQuotedLine(lines, index));
   const parts: Array<{ quoted: boolean; lines: Array<string>; start: number }> = [];
   lines.forEach((line, index) => {
     const quoted = quotedLines[index] ?? false;

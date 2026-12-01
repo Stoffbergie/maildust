@@ -37,6 +37,8 @@ export class ServerConfig extends Context.Service<
     readonly scripting: ScriptingBackend;
     /** How often the fake store receives a new message. Zero turns arrivals off. */
     readonly fakeArrivalInterval: Duration.Duration;
+    /** A conversation the fake store's arrivals reply into, instead of starting new ones. */
+    readonly fakeArrivalConversation: string | null;
   }
 >()("@mailbridge/server/config/ServerConfig") {}
 
@@ -68,6 +70,9 @@ const readConfig = Effect.fn("ServerConfig.read")(function* (
   const arrivalSeconds = yield* Config.Int("MAILBRIDGE_FAKE_ARRIVAL_SECONDS").pipe(
     Config.withDefault(30),
   );
+  const arrivalConversation = yield* Config.String("MAILBRIDGE_FAKE_ARRIVAL_CONVERSATION").pipe(
+    Config.withDefault(""),
+  );
   return ServerConfig.of({
     host: LOOPBACK_HOST,
     port,
@@ -80,6 +85,7 @@ const readConfig = Effect.fn("ServerConfig.read")(function* (
     },
     scripting,
     fakeArrivalInterval: Duration.seconds(Math.max(0, arrivalSeconds)),
+    fakeArrivalConversation: arrivalConversation === "" ? null : arrivalConversation,
   });
 });
 

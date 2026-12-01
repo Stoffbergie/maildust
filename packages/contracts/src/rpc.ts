@@ -24,6 +24,7 @@ import {
   MailStoreUnavailableError,
   MessageNotFoundError,
   SendNotFoundError,
+  SnoozeRefusedError,
 } from "./errors.ts";
 import {
   Conversation,
@@ -57,6 +58,7 @@ import {
 } from "./people.ts";
 import { NotificationSettings, NotificationSettingsInput } from "./notifications.ts";
 import { SignaturesResult } from "./signatures.ts";
+import { SnoozeInput } from "./snooze.ts";
 import { SenderSweep, SenderSweepInput } from "./sweep.ts";
 import { UnsubscribeInput, UnsubscribeOutcome, UnsubscribeReportPageInput } from "./unsubscribe.ts";
 
@@ -93,6 +95,7 @@ export const MAIL_METHODS = {
   blockedList: "blocked.list",
   blockedAdd: "blocked.add",
   blockedRemove: "blocked.remove",
+  snoozeApply: "snooze.apply",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -362,6 +365,16 @@ export const BlockedRemoveRpc = Rpc.make(MAIL_METHODS.blockedRemove, {
   error: BlockListNotSavedError,
 });
 
+/**
+ * Snoozes conversations, takes a snooze back, wakes them now or makes returned ones ordinary.
+ * Snoozing is Mailbridge's own state: the mail stays in the inbox on the server.
+ */
+export const SnoozeApplyRpc = Rpc.make(MAIL_METHODS.snoozeApply, {
+  payload: SnoozeInput,
+  success: Schema.Struct({}),
+  error: Schema.Union([MailStoreUnavailableError, SnoozeRefusedError]),
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -395,4 +408,5 @@ export const MailRpcGroup = RpcGroup.make(
   BlockedListRpc,
   BlockedAddRpc,
   BlockedRemoveRpc,
+  SnoozeApplyRpc,
 );

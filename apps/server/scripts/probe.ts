@@ -1,9 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off -- A standalone script that owns its child server process.
 // @effect-diagnostics globalConsole:off -- The script reports to its terminal.
-// @effect-diagnostics globalFetch:off globalTimers:off -- Readiness polling runs before any Effect runtime.
+// @effect-diagnostics globalFetch:off globalTimers:off globalDate:off -- Readiness polling runs before any Effect runtime, and snooze times are set from the wall clock the server reads.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
+import * as NodeFs from "node:fs";
 import * as NodeNet from "node:net";
+import * as NodeOs from "node:os";
 import * as NodePath from "node:path";
 
 import {
@@ -123,8 +125,24 @@ const sortedNewestFirst = (messages: ReadonlyArray<MessageSummary>) =>
       index === 0 || (all[index - 1] as MessageSummary).receivedAt >= message.receivedAt,
   );
 
-const conversationsNewestFirst = (rows: ReadonlyArray<ConversationSummary>) =>
-  sortedNewestFirst(rows.map((row) => row.latest));
+/** When an inbox row sorts: when it came back from a snooze, else its newest message. */
+const inboxSortTime = (row: ConversationSummary) =>
+  Date.parse(row.snooze?._tag === "returned" ? row.snooze.wakeAt : row.latest.receivedAt);
+
+/** Flagged conversations first, newest first, then the rest by received or wake time. */
+const inboxOrdered = (rows: ReadonlyArray<ConversationSummary>) => {
+  const firstOrdinary = rows.findIndex((row) => !row.isFlagged);
+  const split = firstOrdinary === -1 ? rows.length : firstOrdinary;
+  const flagged = rows.slice(0, split);
+  const ordinary = rows.slice(split);
+  const descending = (times: ReadonlyArray<number>) =>
+    times.every((time, index) => index === 0 || (times[index - 1] as number) >= time);
+  return (
+    ordinary.every((row) => !row.isFlagged) &&
+    descending(flagged.map(inboxSortTime)) &&
+    descending(ordinary.map(inboxSortTime))
+  );
+};
 
 /** Everything that only reads, run against either store. Returns what the write checks need. */
 const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
@@ -327,8 +345,8 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
   );
   const conversationRows = conversations.value.conversations;
   check(
-    "conversations.list unified inbox",
-    conversationRows.length > 0 && conversationsNewestFirst(conversationRows),
+    "conversations.list unified inbox, flagged first then newest first",
+    conversationRows.length > 0 && inboxOrdered(conversationRows),
     `${conversationRows.length} conversations, ${conversations.ms.toFixed(1)} ms`,
   );
   check(
@@ -1267,12 +1285,330 @@ const exerciseSenderSweep = Effect.fn("probe.exerciseSenderSweep")(function* (
   );
 });
 
-const exercise = Effect.fn("probe.exercise")(function* (mode: ProbeMode) {
+const SNOOZED_SCOPE = { _tag: "snoozed" } as const;
+const UNIFIED_INBOX = { _tag: "unifiedInbox" } as const;
+
+function snoozeTarget(row: ConversationSummary) {
+  return { conversationId: row.conversationId, keys: row.members.map((member) => member.key) };
+}
+
+function isoIn(millis: number): string {
+  return new Date(Date.now() + millis).toISOString();
+}
+
+const readInbox = (client: MailClient) =>
+  client[MAIL_METHODS.conversationsList]({ scope: UNIFIED_INBOX, limit: 200 }).pipe(
+    Effect.map((page) => page.conversations),
+  );
+
+const readSnoozed = (client: MailClient) =>
+  client[MAIL_METHODS.conversationsList]({ scope: SNOOZED_SCOPE }).pipe(
+    Effect.map((page) => page.conversations),
+  );
+
+/** Snoozing, waking, Back to inbox, Undo and dismissing, on the made-up inbox. */
+const exerciseSnoozes = Effect.fn("probe.exerciseSnoozes")(function* (client: MailClient) {
+  const before = yield* readInbox(client);
+  const countsBefore = yield* client[MAIL_METHODS.messagesCounts]({});
+  const badgeBefore = yield* client[MAIL_METHODS.messagesInboxUnread]({});
+  const ordinary = before.filter((row) => !row.isFlagged && row.snooze === undefined);
+  const [soon, later, undone, unreadOne] = [
+    ordinary[3],
+    ordinary[4],
+    ordinary[5],
+    ordinary.find((row) => row.unreadCount > 0),
+  ];
+  if (soon === undefined || later === undefined || undone === undefined) {
+    check("snooze: the inbox has rows to snooze", false);
+    return;
+  }
+  const snoozeSoon = yield* timed(
+    client[MAIL_METHODS.snoozeApply]({
+      command: { _tag: "snooze", wakeAt: isoIn(3_000), reason: { _tag: "time" } },
+      targets: [snoozeTarget(soon)],
+    }),
+  );
+  yield* client[MAIL_METHODS.snoozeApply]({
+    command: {
+      _tag: "snooze",
+      wakeAt: isoIn(3_600_000),
+      reason: { _tag: "beforeDue", dueOn: "2030-01-02" },
+    },
+    targets: [snoozeTarget(later)],
+  });
+  const inboxNow = yield* timed(readInbox(client));
+  const snoozedNow = yield* timed(readSnoozed(client));
+  const countsNow = yield* client[MAIL_METHODS.messagesCounts]({});
+  const inboxIds = new Set(inboxNow.value.map((row) => row.conversationId));
+  check(
+    "snooze hides conversations from the inbox",
+    !inboxIds.has(soon.conversationId) && !inboxIds.has(later.conversationId),
+    `snooze ${snoozeSoon.ms.toFixed(1)} ms, inbox read ${inboxNow.ms.toFixed(1)} ms`,
+  );
+  check(
+    "Snoozed lists them soonest first with their wake time",
+    snoozedNow.value[0]?.conversationId === soon.conversationId &&
+      snoozedNow.value[1]?.conversationId === later.conversationId &&
+      snoozedNow.value.every((row) => row.snooze?._tag === "snoozed"),
+    `${snoozedNow.value.length} rows, ${snoozedNow.ms.toFixed(1)} ms`,
+  );
+  check(
+    "counts: snoozed conversations leave the inbox count and join the Snoozed count",
+    countsNow.snoozed === countsBefore.snoozed + 2 && countsNow.nextWakeAt !== null,
+    `inbox ${countsBefore.inbox} → ${countsNow.inbox}, snoozed ${countsBefore.snoozed} → ${countsNow.snoozed}, next ${countsNow.nextWakeAt}`,
+  );
+  if (unreadOne !== undefined) {
+    yield* client[MAIL_METHODS.snoozeApply]({
+      command: { _tag: "snooze", wakeAt: isoIn(3_600_000), reason: { _tag: "time" } },
+      targets: [snoozeTarget(unreadOne)],
+    });
+    const badge = yield* client[MAIL_METHODS.messagesInboxUnread]({});
+    check(
+      "the Dock badge leaves out a snoozed unread conversation",
+      badge.conversations <= badgeBefore.conversations - 1,
+      `${badgeBefore.conversations} → ${badge.conversations}`,
+    );
+    yield* client[MAIL_METHODS.snoozeApply]({
+      command: { _tag: "cancel" },
+      targets: [snoozeTarget(unreadOne)],
+    });
+  }
+
+  yield* client[MAIL_METHODS.snoozeApply]({
+    command: { _tag: "snooze", wakeAt: isoIn(3_600_000), reason: { _tag: "time" } },
+    targets: [snoozeTarget(undone)],
+  });
+  yield* client[MAIL_METHODS.snoozeApply]({
+    command: { _tag: "cancel" },
+    targets: [snoozeTarget(undone)],
+  });
+  const afterUndo = (yield* readInbox(client)).find(
+    (row) => row.conversationId === undone.conversationId,
+  );
+  check(
+    "Undo puts a snoozed conversation back as it was, unmarked",
+    afterUndo !== undefined && afterUndo.snooze === undefined,
+  );
+
+  yield* Effect.sleep("4500 millis");
+  const woken = (yield* readInbox(client)).find(
+    (row) => row.conversationId === soon.conversationId,
+  );
+  const stillSnoozed = yield* readSnoozed(client);
+  check(
+    "a snooze running out brings the conversation back, marked",
+    woken?.snooze?._tag === "returned" &&
+      !stillSnoozed.some((row) => row.conversationId === soon.conversationId),
+    woken?.snooze?.wakeAt ?? "not back",
+  );
+
+  yield* client[MAIL_METHODS.snoozeApply]({
+    command: { _tag: "wake" },
+    targets: [snoozeTarget(later)],
+  });
+  const backNow = (yield* readInbox(client)).find(
+    (row) => row.conversationId === later.conversationId,
+  );
+  check(
+    "Back to inbox returns a snoozed conversation now, keeping why it was snoozed",
+    backNow?.snooze?._tag === "returned" && backNow.snooze.reason._tag === "beforeDue",
+  );
+  check("returned conversations keep the inbox order", inboxOrdered(yield* readInbox(client)));
+
+  yield* client[MAIL_METHODS.snoozeApply]({
+    command: { _tag: "dismiss" },
+    targets: [snoozeTarget(soon), snoozeTarget(later)],
+  });
+  const dismissed = (yield* readInbox(client)).filter(
+    (row) =>
+      row.conversationId === soon.conversationId || row.conversationId === later.conversationId,
+  );
+  check(
+    "opening or acting on a returned conversation makes it ordinary",
+    dismissed.length === 2 && dismissed.every((row) => row.snooze === undefined),
+  );
+
+  const renewals = yield* client[MAIL_METHODS.conversationsSearch]({
+    query: "Renew by",
+    fields: ["subject"],
+  });
+  const renewal = renewals.conversations[0]?.latest;
+  const team = (yield* client[MAIL_METHODS.conversationsSearch]({
+    query: "Team dinner",
+    fields: ["subject"],
+  })).conversations[0]?.latest;
+  if (renewal === undefined || team === undefined) {
+    check("deadline: the made-up mailbox has its deadline mail", false);
+    return;
+  }
+  const refOf = (message: MessageSummary) => ({
+    id: message.id,
+    key: message.key,
+    mailboxId: message.mailboxId,
+  });
+  const renewalDetail = yield* timed(
+    client[MAIL_METHODS.messagesDetail]({ message: refOf(renewal) }),
+  );
+  const teamDetail = yield* client[MAIL_METHODS.messagesDetail]({ message: refOf(team) });
+  check(
+    "message detail carries the deadline the email states",
+    renewalDetail.value.deadline !== undefined && teamDetail.deadline !== undefined,
+    `renewal due ${renewalDetail.value.deadline?.dueOn ?? "none"}, RSVP due ${teamDetail.deadline?.dueOn ?? "none"}, ${renewalDetail.ms.toFixed(1)} ms`,
+  );
+});
+
+function snoozeBookDirectory(home: string): string {
+  return NodePath.join(home, "Library", "Application Support", "Mailbridge");
+}
+
+function refusalOf(result: { readonly _tag: string; readonly failure?: unknown }): string | null {
+  if (result._tag !== "Failure") return null;
+  const failure = result.failure as { readonly _tag?: string; readonly reason?: string };
+  return failure._tag === "SnoozeRefusedError" ? (failure.reason ?? "") : (failure._tag ?? "other");
+}
+
+/** Snoozes that must be refused: mail in no inbox, and a book that cannot be saved. */
+const exerciseSnoozeRefusals = Effect.fn("probe.exerciseSnoozeRefusals")(function* (
+  client: MailClient,
+  home: string,
+) {
+  const sent = yield* client[MAIL_METHODS.conversationsList]({
+    scope: { _tag: "place", role: "sent" },
+    limit: 50,
+  });
+  const inboxIds = new Set(
+    (yield* client[MAIL_METHODS.conversationsSearch]({
+      query: "e",
+      fields: ["subject"],
+      scope: UNIFIED_INBOX,
+      limit: 200,
+    })).conversations.map((row) => row.conversationId),
+  );
+  const sentRow = sent.conversations.find(
+    (row) => !inboxIds.has(row.conversationId) && !row.conversationId.startsWith("conv-featured"),
+  );
+  if (sentRow !== undefined) {
+    const refused = yield* client[MAIL_METHODS.snoozeApply]({
+      command: { _tag: "snooze", wakeAt: isoIn(3_600_000), reason: { _tag: "time" } },
+      targets: [snoozeTarget(sentRow)],
+    }).pipe(Effect.result);
+    const snoozed = yield* readSnoozed(client);
+    check(
+      "snoozing mail in no inbox is refused and saves nothing",
+      refusalOf(refused) === "notInInbox" &&
+        !snoozed.some((row) => row.conversationId === sentRow.conversationId),
+      refusalOf(refused) ?? "accepted",
+    );
+  }
+  const row = (yield* readInbox(client)).find(
+    (candidate) => !candidate.isFlagged && candidate.snooze === undefined,
+  );
+  if (row === undefined) return;
+  const directory = snoozeBookDirectory(home);
+  const bookBefore = NodeFs.readFileSync(NodePath.join(directory, "snoozed-sample.json"), "utf8");
+  NodeFs.chmodSync(directory, 0o555);
+  const unsaved = yield* client[MAIL_METHODS.snoozeApply]({
+    command: { _tag: "snooze", wakeAt: isoIn(3_600_000), reason: { _tag: "time" } },
+    targets: [snoozeTarget(row)],
+  }).pipe(Effect.result);
+  NodeFs.chmodSync(directory, 0o755);
+  const stillInInbox = (yield* readInbox(client)).some(
+    (candidate) => candidate.conversationId === row.conversationId,
+  );
+  const bookAfter = NodeFs.readFileSync(NodePath.join(directory, "snoozed-sample.json"), "utf8");
+  check(
+    "a snooze that cannot be saved is refused, and the conversation stays in the inbox",
+    refusalOf(unsaved) === "notSaved" && stillInInbox && bookAfter === bookBefore,
+    refusalOf(unsaved) ?? "accepted",
+  );
+});
+
+const exercise = Effect.fn("probe.exercise")(function* (mode: ProbeMode, home: string | null) {
   const client = yield* RpcClient.make(MailRpcGroup);
   const reads = yield* exerciseReads(client, mode);
   if (mode === "readonly") yield* exerciseReadOnlyWrites(client, reads);
   else yield* exerciseFakeWrites(client, reads);
   yield* exerciseSenderSweep(client, mode);
+  if (mode === "fake") yield* exerciseSnoozes(client);
+  if (mode === "fake" && home !== null) yield* exerciseSnoozeRefusals(client, home);
+});
+
+/** After the book was damaged: it is set aside, the server starts empty, and snoozes save again. */
+const checkDamagedBook = Effect.fn("probe.checkDamagedBook")(function* (home: string) {
+  const client = yield* RpcClient.make(MailRpcGroup);
+  const files = NodeFs.readdirSync(snoozeBookDirectory(home));
+  const setAside = files.filter((name) => name.startsWith("snoozed-sample.json.unreadable-"));
+  const snoozed = yield* readSnoozed(client);
+  const row = (yield* readInbox(client)).find(
+    (candidate) => !candidate.isFlagged && candidate.snooze === undefined,
+  );
+  const saved =
+    row === undefined
+      ? null
+      : yield* client[MAIL_METHODS.snoozeApply]({
+          command: { _tag: "snooze", wakeAt: isoIn(3_600_000), reason: { _tag: "time" } },
+          targets: [snoozeTarget(row)],
+        }).pipe(Effect.result);
+  const keptDamage =
+    setAside.length === 1 &&
+    NodeFs.readFileSync(NodePath.join(snoozeBookDirectory(home), setAside[0] ?? ""), "utf8") ===
+      DAMAGED_BOOK;
+  check(
+    "an unreadable snooze book is set aside, not overwritten, and the server starts empty",
+    keptDamage && snoozed.length === 0 && saved?._tag === "Success",
+    `${setAside.join(", ")}; ${snoozed.length} snoozed at start`,
+  );
+});
+
+const DAMAGED_BOOK = '{"entries":[{"keys":["<fake-1@mailb';
+
+/** Before a restart: one snooze far off, one about to run out, and one a reply will wake. */
+const snoozeBeforeRestart = Effect.fn("probe.snoozeBeforeRestart")(function* () {
+  const client = yield* RpcClient.make(MailRpcGroup);
+  const ordinary = (yield* readInbox(client)).filter(
+    (row) => !row.isFlagged && row.snooze === undefined,
+  );
+  const [farOff, overdue, replied] = [ordinary[6], ordinary[7], ordinary[8]];
+  if (farOff === undefined || overdue === undefined || replied === undefined) return null;
+  yield* client[MAIL_METHODS.snoozeApply]({
+    command: { _tag: "snooze", wakeAt: isoIn(3_600_000), reason: { _tag: "time" } },
+    targets: [snoozeTarget(farOff), snoozeTarget(replied)],
+  });
+  yield* client[MAIL_METHODS.snoozeApply]({
+    command: { _tag: "snooze", wakeAt: isoIn(1_500), reason: { _tag: "time" } },
+    targets: [snoozeTarget(overdue)],
+  });
+  return { farOff, overdue, replied };
+});
+
+const checkAfterRestart = Effect.fn("probe.checkAfterRestart")(function* (
+  before: NonNullable<Effect.Success<ReturnType<typeof snoozeBeforeRestart>>>,
+) {
+  const client = yield* RpcClient.make(MailRpcGroup);
+  const snoozed = yield* readSnoozed(client);
+  const inbox = yield* readInbox(client);
+  check(
+    "a snooze survives a server restart",
+    snoozed.some((row) => row.conversationId === before.farOff.conversationId) &&
+      !inbox.some((row) => row.conversationId === before.farOff.conversationId),
+  );
+  check(
+    "a snooze that ran out while the server was down wakes at start, marked",
+    inbox.find((row) => row.conversationId === before.overdue.conversationId)?.snooze?._tag ===
+      "returned",
+  );
+  yield* Effect.sleep("5 seconds");
+  const afterReply = yield* readInbox(client);
+  const replied = afterReply.find((row) => row.conversationId === before.replied.conversationId);
+  const stillSnoozed = yield* readSnoozed(client);
+  check(
+    "a new message in a snoozed conversation wakes it at once, as ordinary new mail",
+    replied !== undefined &&
+      replied.snooze === undefined &&
+      replied.latest.key !== before.replied.latest.key &&
+      !stillSnoozed.some((row) => row.conversationId === before.replied.conversationId),
+    replied === undefined ? "not back" : `${replied.messageCount} messages`,
+  );
 });
 
 type ProbeMode = "fake" | "readonly";
@@ -1301,7 +1637,12 @@ function readOptions(argv: ReadonlyArray<string>): ProbeOptions {
   };
 }
 
-function startServer(options: ProbeOptions, port: number, token: string) {
+function startServer(
+  options: ProbeOptions,
+  port: number,
+  token: string,
+  extraEnv: Record<string, string> = {},
+) {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.startsWith("MAILBRIDGE_")),
   );
@@ -1314,7 +1655,7 @@ function startServer(options: ProbeOptions, port: number, token: string) {
           MAILBRIDGE_SCRIPTING: "recording",
           MAILBRIDGE_FAKE_ARRIVAL_SECONDS: "1",
         };
-  const env = { ...inherited, ...modeEnv };
+  const env = { ...inherited, ...modeEnv, ...extraEnv };
   if (!options.desktopBootstrap) {
     return NodeChildProcess.spawn(process.execPath, [options.serverEntry], {
       env: { ...env, MAILBRIDGE_PORT: String(port), MAILBRIDGE_TOKEN: token },
@@ -1370,12 +1711,87 @@ async function checkSenderIcons(origin: string, token: string, mode: ProbeMode):
   );
 }
 
+async function stopServer(child: NodeChildProcess.ChildProcess): Promise<void> {
+  if (child.pid === undefined || child.exitCode !== null) return;
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  process.kill(child.pid, "SIGTERM");
+  await exited;
+}
+
+/**
+ * Snoozes, stops the server, and starts it again on the same home: the snoozes are still there,
+ * one that ran out meanwhile wakes at start, and a reply arriving in a snoozed one wakes it.
+ */
+async function checkSnoozeRestart(options: ProbeOptions, home: string): Promise<void> {
+  const token = NodeCrypto.randomBytes(24).toString("base64url");
+  const firstPort = await freePort();
+  const firstOrigin = `http://127.0.0.1:${firstPort}`;
+  const first = startServer(options, firstPort, token, { HOME: home });
+  let before: Effect.Success<ReturnType<typeof snoozeBeforeRestart>> = null;
+  try {
+    await waitForHealth(firstOrigin);
+    before = await Effect.runPromise(
+      snoozeBeforeRestart().pipe(
+        Effect.scoped,
+        Effect.provide(makeClientLayer(makeSocketUrl(firstOrigin, token))),
+      ),
+    );
+  } finally {
+    await stopServer(first);
+  }
+  if (before === null) {
+    check("snooze restart: the inbox has rows to snooze", false);
+    return;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 2_500));
+  const secondPort = await freePort();
+  const secondOrigin = `http://127.0.0.1:${secondPort}`;
+  const second = startServer(options, secondPort, token, {
+    HOME: home,
+    MAILBRIDGE_FAKE_ARRIVAL_SECONDS: "4",
+    MAILBRIDGE_FAKE_ARRIVAL_CONVERSATION: before.replied.conversationId,
+  });
+  try {
+    await waitForHealth(secondOrigin);
+    await Effect.runPromise(
+      checkAfterRestart(before).pipe(
+        Effect.scoped,
+        Effect.provide(makeClientLayer(makeSocketUrl(secondOrigin, token))),
+      ),
+    );
+  } finally {
+    await stopServer(second);
+  }
+  NodeFs.writeFileSync(
+    NodePath.join(snoozeBookDirectory(home), "snoozed-sample.json"),
+    DAMAGED_BOOK,
+  );
+  const thirdPort = await freePort();
+  const thirdOrigin = `http://127.0.0.1:${thirdPort}`;
+  const third = startServer(options, thirdPort, token, { HOME: home });
+  try {
+    await waitForHealth(thirdOrigin);
+    await Effect.runPromise(
+      checkDamagedBook(home).pipe(
+        Effect.scoped,
+        Effect.provide(makeClientLayer(makeSocketUrl(thirdOrigin, token))),
+      ),
+    );
+  } finally {
+    await stopServer(third);
+  }
+}
+
 async function main(): Promise<void> {
   const options = readOptions(process.argv.slice(2));
   const port = await freePort();
   const token = NodeCrypto.randomBytes(24).toString("base64url");
   const origin = `http://127.0.0.1:${port}`;
-  const child = startServer(options, port, token);
+  const home =
+    options.mode === "fake"
+      ? NodeFs.mkdtempSync(NodePath.join(NodeOs.tmpdir(), "mailbridge-probe-home-"))
+      : null;
+  const child = startServer(options, port, token, home === null ? {} : { HOME: home });
   console.log(
     `server ${NodePath.basename(options.serverEntry)} pid ${child.pid}, ${options.mode} mode, ${options.desktopBootstrap ? "desktop bootstrap" : "environment"} config`,
   );
@@ -1393,13 +1809,16 @@ async function main(): Promise<void> {
     check("upgrade with the launch token is accepted", accepted === 101);
     await checkSenderIcons(origin, token, options.mode);
     await Effect.runPromise(
-      exercise(options.mode).pipe(
+      exercise(options.mode, home).pipe(
         Effect.scoped,
         Effect.provide(makeClientLayer(makeSocketUrl(origin, token))),
       ),
     );
   } finally {
-    if (child.pid !== undefined) process.kill(child.pid, "SIGTERM");
+    await stopServer(child);
+  }
+  if (home !== null) {
+    await checkSnoozeRestart(options, NodeFs.mkdtempSync(NodePath.join(home, "restart-")));
   }
   const failed = results.filter((result) => !result.passed);
   console.log(`\n${results.length - failed.length} of ${results.length} checks passed`);

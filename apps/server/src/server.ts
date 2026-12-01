@@ -20,6 +20,8 @@ import * as SendLayer from "./send/SendLayer.ts";
 import * as SenderIconLayer from "./senderIcon/SenderIconLayer.ts";
 import * as SenderIconRoute from "./senderIcon/senderIconRoute.ts";
 import * as SignaturesLayer from "./signatures/SignaturesLayer.ts";
+import * as SnoozesLive from "./snooze/SnoozesLive.ts";
+import * as Triage from "./snooze/Triage.ts";
 import * as StoreLayer from "./store/StoreLayer.ts";
 import * as UnsubscribeLayer from "./unsubscribe/UnsubscribeLayer.ts";
 import * as Ws from "./ws.ts";
@@ -30,12 +32,15 @@ const layerMailServices = Layer.mergeAll(
   EngineLayer.layer,
 ).pipe(Layer.provideMerge(StoreLayer.layer));
 
+const layerTriage = Triage.layer.pipe(Layer.provideMerge(SnoozesLive.layer));
+
 const layerFeatureServices = Layer.mergeAll(
   UnsubscribeLayer.layer,
   SenderIconLayer.layer,
   SignaturesLayer.layer,
   AttachmentRenders.layer,
   BlockingLayer.layer,
+  layerTriage,
 ).pipe(Layer.provideMerge(layerMailServices));
 
 const layerHttpServer = Layer.unwrap(

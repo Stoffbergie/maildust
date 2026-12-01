@@ -63,6 +63,7 @@ const PLAIN_KEYS: Readonly<Record<string, string>> = {
   o: "open",
   x: "pick",
   e: "done",
+  h: "snooze",
   "!": "junk",
   s: "toggle-flag",
   u: "toggle-read",

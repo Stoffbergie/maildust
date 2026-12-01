@@ -25,7 +25,7 @@ import {
   currentListKeyAtom,
   openConversationAtom,
   resolvedSelectionAtom,
-  targetRows,
+  targetRowsOf,
   toggleFlagOnRows,
   toggleReadOnRows,
 } from "~/state/selection";
@@ -46,6 +46,7 @@ import {
   SETTLE_LIMIT_MILLIS,
 } from "./frameSettlement";
 import { LinkStatus } from "./LinkStatus";
+import { SnoozeMenu } from "./SnoozeMenu";
 
 function MoreMenu({
   disabled,
@@ -142,9 +143,10 @@ function Actions({
    */
   readonly settling: boolean;
 }) {
-  const picked = useAtomValue(resolvedSelectionAtom).picked.size;
-  useAtomValue(openConversationAtom);
-  const targets = row === null && picked === 0 ? [] : targetRows();
+  const resolved = useAtomValue(resolvedSelectionAtom);
+  const open = useAtomValue(openConversationAtom);
+  const picked = resolved.picked.size;
+  const targets = row === null && picked === 0 ? [] : targetRowsOf(resolved, open);
   const none = targets.length === 0;
   const onceShown = (run: () => void) => () => {
     if (!settling) run();
@@ -165,6 +167,7 @@ function Actions({
       >
         <CheckIcon {...ICON} />
       </IconButton>
+      <SnoozeMenu disabled={none} settling={settling} />
       <IconButton
         label={flagged ? "Unflag" : "Flag"}
         disabled={none}
@@ -206,7 +209,7 @@ function Actions({
   );
 }
 
-function emptyCopy(listKey: ListKey): { readonly title: string; readonly body: string } {
+function emptyCopy(listKey: ListKey): { readonly title: string; readonly body: string } | null {
   const source = listSourceFromKey(listKey);
   if (source._tag === "search") {
     return { title: "Nothing matches", body: "Try fewer words, or take a narrowing away." };
@@ -216,7 +219,9 @@ function emptyCopy(listKey: ListKey): { readonly title: string; readonly body: s
     return { title: "Empty", body: "This mailbox has nothing in it." };
   switch (location.place) {
     case "inbox":
-      return { title: "All done", body: "Your inbox is empty. New mail appears here on its own." };
+      return null;
+    case "snoozed":
+      return { title: "Nothing snoozed", body: "Snoozed mail waits here until its time." };
     case "flagged":
       return {
         title: "Nothing flagged",
@@ -236,6 +241,7 @@ function emptyCopy(listKey: ListKey): { readonly title: string; readonly body: s
 /** The one time no message is open: the place is truly empty. Set in type, where the subject goes. */
 function EmptyPlace({ listKey }: { readonly listKey: ListKey }) {
   const copy = emptyCopy(listKey);
+  if (copy === null) return null;
   return (
     <div className="flex flex-col gap-2" data-reader-empty="">
       <h2 className="text-subject text-fg">{copy.title}</h2>
@@ -482,7 +488,11 @@ export function ReaderPane() {
       className="reader-ground relative flex h-full min-w-0 flex-1 flex-col"
       data-reader={empty ? "empty" : "open"}
     >
-      <Actions row={showing} settling={handingOff} />
+      {empty ? (
+        <div className="app-drag h-topline shrink-0" data-reader-actions="" />
+      ) : (
+        <Actions row={showing} settling={handingOff} />
+      )}
       <div className="relative min-h-0 flex-1">
         {empty ? (
           <div className="px-reader pt-2.5">

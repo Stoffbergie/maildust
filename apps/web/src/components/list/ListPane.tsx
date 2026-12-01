@@ -8,6 +8,7 @@ import type * as React from "react";
 import { SEARCH_FIELD_ID, blurActiveElement } from "~/lib/focus";
 import { registerListReveal } from "~/lib/listReveal";
 import { mailboxName } from "~/lib/mailboxOrder";
+import { longWakeTime } from "~/lib/snoozeWords";
 import { cn } from "~/lib/utils";
 import { startNewMessage } from "~/state/compose";
 import { conversationsWithDraftsAtom } from "~/state/draftMarkers";
@@ -15,7 +16,8 @@ import { loadMore, refreshList, visibleListFamily } from "~/state/lists";
 import { rememberScroll, rememberedScroll } from "~/state/placeMemory";
 import { useSeenLine } from "~/state/seenLine";
 import { visibleMailboxesAtom } from "~/state/mail";
-import { accountNamesAtom } from "~/state/places";
+import { inboxSortTime, isInboxSource, pinnedCount } from "~/state/inboxOrder";
+import { accountNamesAtom, triageCountsAtom } from "~/state/places";
 import { type ListKey, PLACE_NAMES, listSourceFromKey, locationOf } from "~/state/scopes";
 import { searchAtom, setSearchInput, startSearch } from "~/state/search";
 import { searchChipsAtom } from "~/state/searchChips";
@@ -191,11 +193,79 @@ function SkeletonRows() {
 
 const SEEN_LINE = { seenLine: true } as const;
 const SEEN_LINE_HEIGHT = 32;
+const GROUP_LINE = { groupLine: true } as const;
+const GROUP_LINE_HEIGHT = 12;
 
-type ListItem = ConversationSummary | typeof SEEN_LINE;
+type ListItem = ConversationSummary | typeof SEEN_LINE | typeof GROUP_LINE;
 
 function isSeenLine(item: ListItem): item is typeof SEEN_LINE {
   return item === SEEN_LINE;
+}
+
+function isGroupLine(item: ListItem): item is typeof GROUP_LINE {
+  return item === GROUP_LINE;
+}
+
+function isRow(item: ListItem): item is ConversationSummary {
+  return !isSeenLine(item) && !isGroupLine(item);
+}
+
+function keyOf(item: ListItem): string {
+  if (isSeenLine(item)) return "seen-line";
+  if (isGroupLine(item)) return "group-line";
+  return item.conversationId;
+}
+
+function typeOf(item: ListItem): string {
+  if (isSeenLine(item)) return "seen-line";
+  if (isGroupLine(item)) return "group-line";
+  return "row";
+}
+
+function heightOf(item: ListItem): number {
+  if (isSeenLine(item)) return SEEN_LINE_HEIGHT;
+  if (isGroupLine(item)) return GROUP_LINE_HEIGHT;
+  return ROW_SLOT_HEIGHT;
+}
+
+/** The hairline under the inbox's flagged conversations, between them and everything else. */
+function GroupLine() {
+  return (
+    <div className="flex h-3 items-center px-3.5" aria-hidden="true" data-group-line="">
+      <span className="h-px flex-1 bg-hairline-strong" />
+    </div>
+  );
+}
+
+/**
+ * The list's rows with its lines: the hairline after an inbox's flagged group, and the seen line
+ * before the first ordinary row the user had already seen.
+ */
+function listItems(
+  rows: ReadonlyArray<ConversationSummary>,
+  pinned: number,
+  seenAt: number | null,
+): ReadonlyArray<ListItem> {
+  const top = rows.slice(0, pinned);
+  const rest = rows.slice(pinned);
+  const lineIndex = seenLineIndex(rest, seenAt);
+  const restItems: ReadonlyArray<ListItem> =
+    lineIndex === -1 ? rest : [...rest.slice(0, lineIndex), SEEN_LINE, ...rest.slice(lineIndex)];
+  if (top.length === 0 || rest.length === 0) return [...top, ...restItems];
+  return [...top, GROUP_LINE, ...restItems];
+}
+
+/** The inbox when nothing needs the owner: one line, and when anything is snoozed, its next return. */
+function InboxZero() {
+  const nextWakeAt = useAtomValue(triageCountsAtom).nextWakeAt;
+  return (
+    <div className="flex flex-col px-6 pt-3" data-inbox-zero="">
+      <p className="text-ui font-semibold text-fg">Nothing needs you</p>
+      {nextWakeAt === null ? null : (
+        <p className="text-meta text-secondary">Next back {longWakeTime(new Date(nextWakeAt))}</p>
+      )}
+    </div>
+  );
 }
 
 /** The line between what arrived since the user last looked at this list and the rest. */
@@ -211,7 +281,7 @@ function SeenLine() {
 /** Where the line goes: before the first row the user had already seen, when some are newer. */
 function seenLineIndex(rows: ReadonlyArray<ConversationSummary>, seenAt: number | null): number {
   if (seenAt === null) return -1;
-  const index = rows.findIndex((row) => Date.parse(row.latest.receivedAt) <= seenAt);
+  const index = rows.findIndex((row) => inboxSortTime(row) <= seenAt);
   return index > 0 ? index : -1;
 }
 
@@ -229,11 +299,9 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
   const openId = useAtomValue(openConversationAtom)?.row.conversationId ?? null;
   const withDrafts = useAtomValue(conversationsWithDraftsAtom);
   const seenAt = useSeenLine(listKey);
-  const lineIndex = seenLineIndex(list.rows, seenAt);
-  const items: ReadonlyArray<ListItem> =
-    lineIndex === -1
-      ? list.rows
-      : [...list.rows.slice(0, lineIndex), SEEN_LINE, ...list.rows.slice(lineIndex)];
+  const source = listSourceFromKey(listKey);
+  const pinned = isInboxSource(source) ? pinnedCount(list.rows) : 0;
+  const items = listItems(list.rows, pinned, seenAt);
   const ownsSelection = resolved.listKey === listKey;
   const focusedId = ownsSelection ? (resolved.focus?.conversationId ?? null) : null;
   const picked = ownsSelection ? resolved.picked : null;
@@ -256,7 +324,6 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
         </ListMessage>
       );
     }
-    const source = listSourceFromKey(listKey);
     if (source._tag === "search") {
       return (
         <ListMessage>
@@ -264,6 +331,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
         </ListMessage>
       );
     }
+    if (isInboxSource(source)) return <InboxZero />;
     return null;
   }
 
@@ -278,23 +346,29 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
       <LegendList<ListItem>
         ref={(legend: LegendListRef | null) => {
           if (legend === null) return;
-          registerListReveal(
-            (index) =>
-              void legend.scrollIndexIntoView({
-                index: lineIndex !== -1 && index >= lineIndex ? index + 1 : index,
-                animated: false,
-                viewportMargin: { start: ROW_SLOT_HEIGHT, end: ROW_SLOT_HEIGHT },
-              }),
-          );
+          registerListReveal((index) => {
+            const row = list.rows[index];
+            const itemIndex =
+              row === undefined
+                ? index
+                : items.findIndex(
+                    (item) => isRow(item) && item.conversationId === row.conversationId,
+                  );
+            void legend.scrollIndexIntoView({
+              index: itemIndex === -1 ? index : itemIndex,
+              animated: false,
+              viewportMargin: { start: ROW_SLOT_HEIGHT, end: ROW_SLOT_HEIGHT },
+            });
+          });
           return () => registerListReveal(null);
         }}
         className="no-scrollbar h-full px-2.5"
         contentContainerStyle={{ paddingBottom: 16 }}
         data={items}
         initialScrollOffset={initialOffset}
-        keyExtractor={(item) => (isSeenLine(item) ? "seen-line" : item.conversationId)}
-        getItemType={(item) => (isSeenLine(item) ? "seen-line" : "row")}
-        getFixedItemSize={(item) => (isSeenLine(item) ? SEEN_LINE_HEIGHT : ROW_SLOT_HEIGHT)}
+        keyExtractor={keyOf}
+        getItemType={typeOf}
+        getFixedItemSize={heightOf}
         estimatedItemSize={ROW_SLOT_HEIGHT}
         drawDistance={ROW_SLOT_HEIGHT * 8}
         recycleItems
@@ -308,10 +382,10 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
         onEndReached={() => void loadMore(listKey)}
         onEndReachedThreshold={2}
         extraData={[openId, focusedId, picked, withDrafts]}
-        renderItem={({ item }) =>
-          isSeenLine(item) ? (
-            <SeenLine />
-          ) : (
+        renderItem={({ item }) => {
+          if (isSeenLine(item)) return <SeenLine />;
+          if (isGroupLine(item)) return <GroupLine />;
+          return (
             <ConversationRow
               row={item}
               open={item.conversationId === openId}
@@ -319,8 +393,8 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
               picked={picked?.has(item.conversationId) ?? false}
               hasDraft={withDrafts.has(item.conversationId)}
             />
-          )
-        }
+          );
+        }}
       />
     </div>
   );

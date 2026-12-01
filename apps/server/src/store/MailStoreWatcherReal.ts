@@ -368,6 +368,17 @@ const make = Effect.gen(function* () {
         return Stream.concat(Stream.make(synced), Stream.fromSubscription(subscription));
       }),
     ),
+    announce: Effect.fn("MailStoreWatcherReal.announce")(function* (messageKeys) {
+      yield* publish((next) => ({
+        _tag: "changed",
+        sequence: next,
+        accountsChanged: false,
+        mailboxIds: [],
+        messageIds: [],
+        removedMessageIds: [],
+        messageKeys,
+      }));
+    }),
   });
 });
 

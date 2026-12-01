@@ -6,6 +6,7 @@ import { memo } from "react";
 import type * as React from "react";
 
 import { displayName, shortName } from "~/lib/addresses";
+import { returnedLabel, shortWakeTime } from "~/lib/snoozeWords";
 import { blurActiveElement } from "~/lib/focus";
 import { cn, formatListDate, isMac } from "~/lib/utils";
 import { extendPickedTo, openConversation, togglePicked } from "~/state/selection";
@@ -82,6 +83,40 @@ function FilesMarker({ row }: { readonly row: ConversationSummary }) {
       aria-label="Has attachments"
       className="shrink-0 text-secondary"
     />
+  );
+}
+
+/**
+ * The row's time slot: when it arrived; under Snoozed, when it wakes; back in the inbox, why it
+ * is back, until it is opened.
+ */
+function TimeSlot({
+  row,
+  unread,
+}: {
+  readonly row: ConversationSummary;
+  readonly unread: boolean;
+}) {
+  const mark = row.snooze;
+  const className = cn("tabular shrink-0 text-row-meta", unread ? "text-icon" : "text-row-quiet");
+  if (mark?._tag === "snoozed") {
+    return (
+      <ExactTime iso={mark.wakeAt} className={className}>
+        {shortWakeTime(new Date(mark.wakeAt))}
+      </ExactTime>
+    );
+  }
+  if (mark?._tag === "returned") {
+    return (
+      <ExactTime iso={mark.wakeAt} className={cn(className, "text-fg-read")}>
+        {returnedLabel(mark)}
+      </ExactTime>
+    );
+  }
+  return (
+    <ExactTime iso={row.latest.receivedAt} className={className}>
+      {formatListDate(row.latest.receivedAt)}
+    </ExactTime>
   );
 }
 
@@ -175,15 +210,7 @@ export const ConversationRow = memo(function ConversationRow({
               />
             ) : null}
             {unread ? <span className="sr-only">Unread</span> : null}
-            <ExactTime
-              iso={row.latest.receivedAt}
-              className={cn(
-                "tabular shrink-0 text-row-meta",
-                unread ? "text-icon" : "text-row-quiet",
-              )}
-            >
-              {formatListDate(row.latest.receivedAt)}
-            </ExactTime>
+            <TimeSlot row={row} unread={unread} />
           </div>
           <p className={cn("truncate text-label", unread ? "text-icon" : "text-row-quiet")}>
             {subject}
