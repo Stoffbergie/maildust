@@ -33,7 +33,7 @@ import { openConversationAtom } from "~/state/selection";
 
 import { ICON } from "../../ui/icons";
 import { IconButton } from "../../ui/icon-button";
-import { FileMeta, useFileStatus } from "./fileStatus";
+import { FileMeta, retryOf, useFileStatus } from "./fileStatus";
 import { PdfPages } from "./PdfPages";
 import { PreviewPicture } from "./PreviewPicture";
 import { PreviewText } from "./PreviewText";
@@ -185,7 +185,6 @@ function PreviewContent({
           key={url}
           url={url}
           format={kind.format}
-          originalSize={attachment.size}
           onDetail={onDetail}
           onFailed={onFailed}
         />
@@ -342,7 +341,7 @@ function PreviewLayer({
             <FileMeta
               description={shownDetail}
               status={status}
-              onRetry={() => void saveAttachments(message, [attachment])}
+              onRetry={retryOf(status, message, attachment)}
             />
           )}
         </div>

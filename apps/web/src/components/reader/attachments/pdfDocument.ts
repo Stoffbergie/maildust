@@ -8,6 +8,8 @@ import {
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
+import { canvasRatio } from "./pdfCanvas";
+
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 /** Pages past this are not laid out; a longer PDF opens in another app. */
@@ -60,7 +62,7 @@ export interface DrawnPage {
   readonly cancel: () => void;
 }
 
-/** Draws a page into its canvas at the screen's sharpness, with its text laid over it to select. */
+/** Draws a page into its canvas within the canvas limits, with its text laid over it to select. */
 export function drawPage(
   page: PDFPageProxy,
   canvas: HTMLCanvasElement,
@@ -68,9 +70,9 @@ export function drawPage(
   scale: number,
 ): DrawnPage {
   const viewport = page.getViewport({ scale });
-  const pixelRatio = window.devicePixelRatio || 1;
-  canvas.width = Math.floor(viewport.width * pixelRatio);
-  canvas.height = Math.floor(viewport.height * pixelRatio);
+  const pixelRatio = canvasRatio(viewport.width, viewport.height, window.devicePixelRatio || 1);
+  canvas.width = Math.max(1, Math.floor(viewport.width * pixelRatio));
+  canvas.height = Math.max(1, Math.floor(viewport.height * pixelRatio));
   const render = page.render({
     canvas,
     viewport,

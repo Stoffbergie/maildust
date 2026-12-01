@@ -5,6 +5,7 @@ import type {
   MessageSummary,
   TextFormat,
 } from "@mailbridge/contracts";
+import { readTableRecords } from "@mailbridge/shared/tableRecords";
 import { ArrowUpRightIcon, DownloadIcon } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useState } from "react";
 
@@ -24,10 +25,12 @@ import { messageRefKey, refOf } from "~/state/scopes";
 import { ICON } from "../../ui/icons";
 import { Tooltip } from "../../ui/tooltip";
 import { AttachmentPicture, type PictureLoad } from "./AttachmentPicture";
-import { FileMeta, useFileStatus } from "./fileStatus";
-import { parseTableLine, withPlaceKeys } from "./tableText";
+import { FileMeta, retryOf, useFileStatus } from "./fileStatus";
+import { withPlaceKeys } from "./tableText";
 
 type ShownAs = "page" | "text" | "picture" | "row";
+
+const FIRST_ROWS = { maxRows: 12, maxColumns: 12, maxCellLength: 80, maxCells: 144 };
 
 function shownAs(attachment: AttachmentMeta): ShownAs {
   if (!attachment.isDownloaded) return "row";
@@ -140,7 +143,8 @@ function usePictureState() {
 function PagePlate({ message, attachment, onOpen }: FileProps) {
   const status = useFileStatus(message, attachment);
   const picture = usePictureState();
-  const shownStatus = picture.failed && status === null ? { _tag: "openFailed" as const } : status;
+  const shownStatus =
+    picture.failed && status === null ? { _tag: "pictureFailed" as const } : status;
   return (
     <div
       className="relative flex flex-col gap-3 rounded-plate bg-soft p-4"
@@ -165,9 +169,7 @@ function PagePlate({ message, attachment, onOpen }: FileProps) {
           <FileMeta
             description={fileDescription(attachment)}
             status={shownStatus}
-            onRetry={
-              picture.failed ? picture.retry : () => void openInAnotherApp(message, attachment)
-            }
+            onRetry={retryOf(shownStatus, message, attachment, picture.retry)}
           />
         }
       />
@@ -211,12 +213,14 @@ function FileFooter({
 function TextLines({
   format,
   lines,
+  rows: givenRows,
 }: {
   readonly format: TextFormat;
   readonly lines: ReadonlyArray<string>;
+  readonly rows: ReadonlyArray<ReadonlyArray<string>> | undefined;
 }) {
   if (format === "table") {
-    const rows = lines.map(parseTableLine);
+    const rows = givenRows ?? readTableRecords(lines.join("\n"), FIRST_ROWS).rows;
     const columns = Math.max(1, ...rows.map((row) => row.length));
     return (
       <div
@@ -230,7 +234,10 @@ function TextLines({
           ).map((cell) => (
             <span
               key={cell.key}
-              className={cn("truncate pr-4", rowIndex === 0 ? "font-medium text-fg" : undefined)}
+              className={cn(
+                "h-text-line truncate pr-4",
+                rowIndex === 0 ? "font-medium text-fg" : undefined,
+              )}
             >
               {cell.value}
             </span>
@@ -263,7 +270,7 @@ function TextPlate({ message, attachment, onOpen }: FileProps) {
     >
       <OpenCover attachment={attachment} onOpen={onOpen} />
       <div className="pointer-events-none overflow-hidden rounded-clip bg-ground px-4 py-3">
-        <TextLines format={preview.format} lines={preview.firstLines} />
+        <TextLines format={preview.format} lines={preview.firstLines} rows={preview.firstRows} />
       </div>
       <FileFooter
         message={message}
@@ -272,7 +279,7 @@ function TextPlate({ message, attachment, onOpen }: FileProps) {
           <FileMeta
             description={fileDescription(attachment)}
             status={status}
-            onRetry={() => void openInAnotherApp(message, attachment)}
+            onRetry={retryOf(status, message, attachment)}
           />
         }
       />
@@ -302,7 +309,7 @@ function FileRow({ message, attachment, onOpen }: FileProps) {
         description={ready ? fileDescription(attachment) : formatFileSize(attachment.size)}
         status={status}
         notOnThisMac={!ready}
-        onRetry={() => void saveAttachments(message, [attachment])}
+        onRetry={retryOf(status, message, attachment)}
       />
       {ready ? (
         <ActionButton
@@ -363,7 +370,8 @@ function PictureTile({
 }: FileProps & { readonly layout: PictureLayout; readonly grid: boolean }) {
   const status = useFileStatus(message, attachment);
   const picture = usePictureState();
-  const shownStatus = picture.failed && status === null ? { _tag: "openFailed" as const } : status;
+  const shownStatus =
+    picture.failed && status === null ? { _tag: "pictureFailed" as const } : status;
   const known = pictureRatio(attachment) !== null;
   return (
     <div
@@ -391,9 +399,7 @@ function PictureTile({
         <FileMeta
           description={formatFileSize(attachment.size)}
           status={shownStatus}
-          onRetry={
-            picture.failed ? picture.retry : () => void saveAttachments(message, [attachment])
-          }
+          onRetry={retryOf(shownStatus, message, attachment, picture.retry)}
         />
       </div>
     </div>

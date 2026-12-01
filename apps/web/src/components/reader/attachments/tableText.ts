@@ -1,31 +1,28 @@
-/** Splits one line of a CSV or TSV file into its cells, honouring quoted cells. */
-export function parseTableLine(line: string): ReadonlyArray<string> {
-  const delimiter = line.includes("\t") && !line.includes(",") ? "\t" : ",";
-  const cells: Array<string> = [];
-  let cell = "";
-  let quoted = false;
-  for (let index = 0; index < line.length; index += 1) {
-    const character = line[index];
-    if (quoted) {
-      if (character === '"' && line[index + 1] === '"') {
-        cell += '"';
-        index += 1;
-      } else if (character === '"') {
-        quoted = false;
-      } else {
-        cell += character;
-      }
-    } else if (character === '"' && cell === "") {
-      quoted = true;
-    } else if (character === delimiter) {
-      cells.push(cell);
-      cell = "";
-    } else {
-      cell += character;
-    }
-  }
-  cells.push(cell);
-  return cells;
+import { readTableRecords } from "@mailbridge/shared/tableRecords";
+
+/**
+ * How much of a table the preview reads and draws. Cells are counted as drawn, padding included,
+ * so one enormous row cannot make every other row as wide as itself.
+ */
+const TABLE_LIMITS = { maxRows: 2_001, maxColumns: 40, maxCellLength: 400, maxCells: 30_000 };
+const MAX_DRAWN_CELLS = 30_000;
+
+export interface PreviewTable {
+  readonly header: ReadonlyArray<string>;
+  readonly rows: ReadonlyArray<ReadonlyArray<string>>;
+  readonly columns: number;
+  /** True when rows, columns or characters were left out. */
+  readonly cut: boolean;
+}
+
+/** A CSV or TSV read quote-aware and fitted into the drawn-cell budget, keeping whole rows. */
+export function previewTable(text: string): PreviewTable {
+  const records = readTableRecords(text, TABLE_LIMITS);
+  const columns = Math.max(1, records.columns);
+  const [header = [], ...body] = records.rows;
+  const rowBudget = Math.max(0, Math.floor(MAX_DRAWN_CELLS / columns) - 1);
+  const rows = body.slice(0, rowBudget);
+  return { header, rows, columns, cut: records.cut || rows.length < body.length };
 }
 
 /** Items of a list that never reorders, each with a key naming its place in the list. */

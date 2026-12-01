@@ -17,7 +17,8 @@ export type FileStatus =
   | { readonly _tag: "opening" }
   | { readonly _tag: "saved" }
   | { readonly _tag: "saveFailed" }
-  | { readonly _tag: "openFailed" };
+  | { readonly _tag: "openFailed" }
+  | { readonly _tag: "pictureFailed" };
 
 export const fileStatusAtom = Atom.make<ReadonlyMap<string, FileStatus>>(new Map()).pipe(
   Atom.keepAlive,

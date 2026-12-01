@@ -2,7 +2,13 @@ import { useAtomValue } from "@effect/atom-react";
 import type { AttachmentMeta, MessageRef } from "@mailbridge/contracts";
 
 import { cn } from "~/lib/utils";
-import { type FileStatus, fileStatusAtom, fileStatusKey } from "~/state/attachments";
+import {
+  type FileStatus,
+  fileStatusAtom,
+  fileStatusKey,
+  openInAnotherApp,
+  saveAttachments,
+} from "~/state/attachments";
 
 export function useFileStatus(message: MessageRef, attachment: AttachmentMeta): FileStatus | null {
   return useAtomValue(fileStatusAtom).get(fileStatusKey(message, attachment)) ?? null;
@@ -19,12 +25,37 @@ function statusWords(status: FileStatus): string {
     case "saveFailed":
       return "Couldn't save";
     case "openFailed":
+    case "pictureFailed":
       return "Couldn't open";
   }
 }
 
 function isFailure(status: FileStatus): boolean {
-  return status._tag === "saveFailed" || status._tag === "openFailed";
+  return (
+    status._tag === "saveFailed" || status._tag === "openFailed" || status._tag === "pictureFailed"
+  );
+}
+
+/**
+ * What "Try again" does for the failure on show: save again after a failed save, open again
+ * after a failed open, and ask for the picture again when the picture could not be drawn.
+ */
+export function retryOf(
+  status: FileStatus | null,
+  message: MessageRef,
+  attachment: AttachmentMeta,
+  retryPicture?: () => void,
+): (() => void) | undefined {
+  switch (status?._tag) {
+    case "saveFailed":
+      return () => void saveAttachments(message, [attachment]);
+    case "openFailed":
+      return () => void openInAnotherApp(message, attachment);
+    case "pictureFailed":
+      return retryPicture;
+    default:
+      return undefined;
+  }
 }
 
 /**

@@ -118,26 +118,27 @@ export function PdfPages({
   const [width, setWidth] = useState(0);
 
   useEffect(() => {
-    let destroyed = false;
+    const controller = new AbortController();
     let destroy: (() => void) | null = null;
     const load = async () => {
       const module = await import("./pdfDocument");
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: controller.signal });
       if (!response.ok || response.status === 204) throw new Error("No PDF");
       const bytes = new Uint8Array(await response.arrayBuffer());
+      if (controller.signal.aborted) return;
       const task = module.openPdf(bytes);
       destroy = () => void task.destroy();
       const document = await task.promise;
       const pageSizes = await module.pageSizesOf(document);
-      if (!destroyed) setState({ _tag: "ready", module, document, pageSizes });
+      if (!controller.signal.aborted) setState({ _tag: "ready", module, document, pageSizes });
     };
     load().catch(() => {
-      if (destroyed) return;
+      if (controller.signal.aborted) return;
       setState({ _tag: "failed" });
       onFailed();
     });
     return () => {
-      destroyed = true;
+      controller.abort();
       destroy?.();
     };
   }, [url, onFailed]);
