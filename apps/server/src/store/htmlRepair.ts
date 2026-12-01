@@ -87,16 +87,20 @@ function textNode(value: string, parentNode: ParentNode): TextNode {
  * parser repairs it differently and can move part of a design out of the table that holds it.
  * Parsing by the standard first gives the sanitiser well-formed markup with the browser's tree.
  * It is parsed as the reader's frame shows every message: in standards mode, since the parser
- * ignores any doctype after the first, and with scripts off. A message that is only a fragment
- * comes back without the page the parser puts around it.
+ * ignores any doctype after the first, and with scripts off. A message whose parsed body has a
+ * start tag or attributes of its own keeps them; one that is only a fragment comes back without
+ * the page the parser puts around it.
  */
 export function repairedHtml(html: string): string {
   const document = parse(`<!DOCTYPE html>${html}`, {
     scriptingEnabled: false,
+    sourceCodeLocationInfo: true,
   });
   keepOnlyWhatBothParsersRead(document);
-  if (/<body[\s>]/i.test(html)) return serialize(document);
   const root = childElement(document, "html");
-  if (root === undefined) return serialize(document);
+  const body = root === undefined ? undefined : childElement(root, "body");
+  if (root === undefined || body === undefined) return serialize(document);
+  const hasItsOwnBody = body.sourceCodeLocation?.startTag != null || body.attrs.length > 0;
+  if (hasItsOwnBody) return serialize(document);
   return root.childNodes.map((part) => (isParent(part) ? serialize(part) : "")).join("");
 }
