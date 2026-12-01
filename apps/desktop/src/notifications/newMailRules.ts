@@ -70,7 +70,8 @@ export interface Arrivals {
 }
 
 /**
- * The inbox messages not seen before that deserve a notification, split into fresh and late.
+ * The inbox messages not seen before that deserve a notification, split into fresh and late. A
+ * message older than the floor of the previous full read only came into view because others left.
  * Every message read is marked seen, whether it earns a notification or not, and so is new mail
  * in the conversation that is open in front, which the owner is already looking at.
  */
@@ -78,6 +79,8 @@ export function takeArrivals(options: {
   readonly inbox: ReadonlyArray<MessageSummary>;
   readonly seen: Set<MessageKey>;
   readonly context: MailboxContext;
+  /** Mail received at or before this was below the previous read and only came into view. */
+  readonly floorMillis: number;
   readonly wasNotified: (key: MessageKey) => boolean;
   readonly isInFront: (conversationId: ConversationId) => boolean;
   readonly nowMillis: number;
@@ -87,6 +90,7 @@ export function takeArrivals(options: {
   for (const message of options.inbox) {
     if (options.seen.has(message.key)) continue;
     options.seen.add(message.key);
+    if (Date.parse(message.receivedAt) <= options.floorMillis) continue;
     if (!deservesNotice(message, options.context)) continue;
     if (options.wasNotified(message.key)) continue;
     if (options.isInFront(message.conversationId)) continue;

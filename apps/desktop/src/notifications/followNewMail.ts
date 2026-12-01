@@ -17,11 +17,12 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import type { RpcClient, RpcClientError } from "effect/rpc";
 
 import {
-  type MailboxContext,
+  deservesNotice,
   mailboxContextOf,
   messageNotification,
   SUMMARY_ID_PREFIX,
@@ -35,6 +36,8 @@ import type { NotificationTarget, Notifier } from "./notifier.ts";
 export const INBOX_READ_LIMIT = 100;
 const RESUBSCRIBE_DELAY = "2 seconds";
 const MAX_SEEN = 5000;
+/** A read that fails is tried again three times, half a second apart and then longer. */
+const READ_RETRY = { schedule: Schedule.exponential("500 millis"), times: 3 };
 
 /** New mail is gathered until none has come for `quiet`, or for `longest` at most. */
 export interface BurstTiming {
@@ -83,6 +86,8 @@ export interface NewMailOptions {
   /** Whether the conversation is open in a window that is in front. */
   readonly isInFront: (conversationId: ConversationId) => boolean;
   readonly open: (target: NotificationTarget) => void;
+  /** Single-email notifications an earlier run left on screen, withdrawn when their email is read. */
+  readonly earlier?: ReadonlyArray<{ readonly id: string; readonly key: MessageKey }>;
   readonly freshTiming?: BurstTiming;
   readonly lateTiming?: BurstTiming;
 }
@@ -90,6 +95,20 @@ export interface NewMailOptions {
 interface Posted {
   readonly id: string;
   readonly receivedAt: number;
+}
+
+function isFull(inbox: ReadonlyArray<MessageSummary>): boolean {
+  return inbox.length >= INBOX_READ_LIMIT;
+}
+
+/**
+ * When the read holds the full hundred, the arrival time of its oldest message: anything older
+ * than that is below what was read, not new.
+ */
+function floorOf(inbox: ReadonlyArray<MessageSummary>): number {
+  const oldest = inbox.at(-1);
+  if (!isFull(inbox) || oldest === undefined) return Number.NEGATIVE_INFINITY;
+  return Date.parse(oldest.receivedAt);
 }
 
 function needsLook(change: MailChange): boolean {
@@ -129,13 +148,53 @@ export const followNewMail = Effect.fn("desktop.followNewMail")(function* (
   const freshQueue = yield* Queue.unbounded<MessageSummary>();
   const lateQueue = yield* Queue.unbounded<MessageSummary>();
   const posted = new Map<MessageKey, Posted>();
+  for (const entry of options.earlier ?? []) {
+    posted.set(entry.key, { id: entry.id, receivedAt: Number.NEGATIVE_INFINITY });
+  }
   let seen: Set<MessageKey> | null = null;
-  let context: MailboxContext | null = null;
+  let floor = Number.NEGATIVE_INFINITY;
   let summaries = 0;
 
-  const postBurst = Effect.fn("desktop.newMail.postBurst")(function* (
+  const readNow = Effect.gen(function* () {
+    const [accounts, mailboxes, inbox] = yield* Effect.all([
+      source.readAccounts,
+      source.readMailboxes,
+      source.readInbox,
+    ]);
+    return { inbox, context: mailboxContextOf(accounts, mailboxes) };
+  }).pipe(Effect.retry(READ_RETRY));
+
+  const stillEligible = Effect.fn("desktop.newMail.stillEligible")(function* (
     burst: ReadonlyArray<MessageSummary>,
   ) {
+    const { inbox, context } = yield* readNow;
+    const byKey = new Map(inbox.map((message) => [message.key, message]));
+    const floorNow = floorOf(inbox);
+    const eligible: Array<MessageSummary> = [];
+    for (const message of burst) {
+      const current = byKey.get(message.key);
+      if (current === undefined) {
+        if (Date.parse(message.receivedAt) <= floorNow) eligible.push(message);
+        continue;
+      }
+      if (!deservesNotice(current, context)) continue;
+      if (options.isInFront(current.conversationId)) continue;
+      eligible.push(current);
+    }
+    return eligible;
+  });
+
+  const postBurst = Effect.fn("desktop.newMail.postBurst")(function* (
+    gathered: ReadonlyArray<MessageSummary>,
+  ) {
+    const burst = yield* stillEligible(gathered).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("New mail could not be checked before posting.", error).pipe(
+          Effect.as([]),
+        ),
+      ),
+    );
+    if (burst.length === 0) return;
     const now = yield* Clock.currentTimeMillis;
     ledger.add(burst.map((message) => message.key));
     const [only] = burst;
@@ -159,34 +218,31 @@ export const followNewMail = Effect.fn("desktop.followNewMail")(function* (
   const withdrawSettled = (inbox: ReadonlyArray<MessageSummary>) => {
     if (posted.size === 0) return;
     const byKey = new Map(inbox.map((message) => [message.key, message]));
-    const oldestRead = inbox.at(-1);
-    const coversFrom =
-      inbox.length >= INBOX_READ_LIMIT && oldestRead !== undefined
-        ? Date.parse(oldestRead.receivedAt)
-        : Number.NEGATIVE_INFINITY;
+    const floorNow = floorOf(inbox);
     for (const [key, entry] of posted) {
       const message = byKey.get(key);
-      const settled = message === undefined ? entry.receivedAt > coversFrom : message.isRead;
+      const gone = !isFull(inbox) || entry.receivedAt > floorNow;
+      const settled = message === undefined ? gone : message.isRead;
       if (!settled) continue;
       posted.delete(key);
       notifier.withdraw(entry.id);
     }
   };
 
-  const look = Effect.fn("desktop.newMail.look")(function* (refreshContext: boolean) {
-    if (context === null || refreshContext) {
-      const [accounts, mailboxes] = yield* Effect.all([source.readAccounts, source.readMailboxes]);
-      context = mailboxContextOf(accounts, mailboxes);
-    }
-    const inbox = yield* source.readInbox;
+  const look = Effect.fn("desktop.newMail.look")(function* () {
+    const { inbox, context } = yield* readNow;
+    const previousFloor = floor;
+    floor = floorOf(inbox);
     if (seen === null) {
       seen = new Set(inbox.map((message) => message.key));
+      withdrawSettled(inbox);
       return;
     }
     const arrivals = takeArrivals({
       inbox,
       seen,
       context,
+      floorMillis: previousFloor,
       wasNotified: ledger.has,
       isInFront: options.isInFront,
       nowMillis: yield* Clock.currentTimeMillis,
@@ -202,10 +258,8 @@ export const followNewMail = Effect.fn("desktop.followNewMail")(function* (
 
   const followChanges = source.changes.pipe(
     Stream.filter(needsLook),
-    Stream.runForEach((change) =>
-      look(change._tag !== "changed" || change.accountsChanged).pipe(
-        Effect.catch((error) => Effect.logWarning("New mail could not be read.", error)),
-      ),
+    Stream.runForEach(() =>
+      look().pipe(Effect.catch((error) => Effect.logWarning("New mail could not be read.", error))),
     ),
   );
   return yield* followChanges.pipe(

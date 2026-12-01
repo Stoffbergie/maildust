@@ -1,3 +1,4 @@
+import type { MessageKey } from "@mailbridge/contracts";
 import * as Electron from "electron";
 
 import { messageLinkTarget } from "../electron/messageLinks.ts";
@@ -50,13 +51,20 @@ function targetOf(id: string): NotificationTarget | null {
 
 /**
  * Picks up the notifications an earlier run left in Notification Center, so clicking one still
- * opens its email. Only once the user has let Mailbridge notify.
+ * opens its email, and returns the single-email ones so reading their email takes them away. Only
+ * once the user has let Mailbridge notify.
  */
-export async function keepEarlierNotifications(open: (target: NotificationTarget) => void) {
+export async function keepEarlierNotifications(
+  open: (target: NotificationTarget) => void,
+): Promise<Array<{ readonly id: string; readonly key: MessageKey }>> {
   const delivered = await Electron.Notification.getHistory().catch(() => []);
+  const singles: Array<{ readonly id: string; readonly key: MessageKey }> = [];
   for (const notification of delivered) {
     const target = targetOf(notification.id);
     if (target === null || shown.has(notification.id)) continue;
     keep(notification.id, notification, () => open(target));
+    if (target._tag === "message")
+      singles.push({ id: notification.id, key: target.link.message.key });
   }
+  return singles;
 }

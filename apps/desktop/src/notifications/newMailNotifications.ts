@@ -39,9 +39,9 @@ export const keepNewMailNotifications = Effect.gen(function* () {
   yield* Effect.promise(whenNotificationsAsked);
   const client = yield* DesktopMailClient;
   const notifier = isHiddenVerification ? recordingToFile() : electronNotifier;
-  if (!isHiddenVerification) {
-    yield* Effect.promise(() => keepEarlierNotifications(openTarget));
-  }
+  const earlier = isHiddenVerification
+    ? []
+    : yield* Effect.promise(() => keepEarlierNotifications(openTarget));
   const ledger = makeNotifiedLedger({
     read: () => readJsonFile(userDataFile(LEDGER_FILE)),
     write: (value) => writeJsonFile(userDataFile(LEDGER_FILE), value),
@@ -52,5 +52,6 @@ export const keepNewMailNotifications = Effect.gen(function* () {
     ledger,
     isInFront: isConversationInFront,
     open: openTarget,
+    earlier,
   });
 }).pipe(Effect.withSpan("desktop.newMailNotifications"));
