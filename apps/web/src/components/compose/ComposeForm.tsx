@@ -118,8 +118,13 @@ function hasTextBesideFiles(clipboard: DataTransfer, files: ReadonlyArray<File>)
     .getData("text/html")
     .replace(/<[^>]*>/g, "")
     .trim();
-  const fileNames = files.map((file) => file.name).join("\n");
-  const plainIsFileNames = plainText === fileNames;
+  const fileNames = files.map((file) => file.name.trim()).join("\n");
+  const plainLines = plainText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .join("\n");
+  const plainIsFileNames = plainLines === fileNames;
   return (plainText !== "" && !plainIsFileNames) || htmlText !== "";
 }
 
