@@ -409,9 +409,7 @@ export function HtmlFrame({
       }
       linkParcels(frameDocumentNode, parcelsToLink);
       frameDocumentNode.body?.classList.toggle(SHOW_QUOTES_CLASS, quotesShownNow.current);
-      const isShown = (picture: PictureOnNewGround) => picture.image.getClientRects().length > 0;
-      void fitPicturesToGround(onNewGround.filter(isShown));
-      void fitPicturesToGround(onNewGround.filter((picture) => !isShown(picture)));
+      const picturesDecided = fitPicturesToGround(onNewGround, teardown.signal);
       const quotes = frameDocumentNode.querySelector(QUOTE_SELECTORS.join(","));
       setHasQuotes(quotes !== null);
       if (quotes !== null && !quotesShownNow.current && showsNothing(frameDocumentNode)) {
@@ -421,7 +419,7 @@ export function HtmlFrame({
       frameDocumentNode.documentElement.style.setProperty("overflow", "hidden", "important");
       fitWidth();
       measure();
-      return frameSettled(frameDocumentNode, teardown.signal);
+      return Promise.all([frameSettled(frameDocumentNode, teardown.signal), picturesDecided]);
     };
     const isFinished = !isStillParsing(frameDocumentNode) && !sheets.isWaiting();
     const arrived = whenParsed(frameDocumentNode).then(() => sheets.all());

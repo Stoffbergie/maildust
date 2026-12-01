@@ -18,6 +18,7 @@ import { mailRuntime, runMail } from "../rpc/runtime";
 import { rememberAddresses } from "./contacts";
 import { bodyFingerprint, prepareResources } from "./messageResources";
 import { sizePictures } from "./pictureSizes";
+import { learnPictureTones } from "./pictureTones";
 import {
   type ListKey,
   type MessageRefKey,
@@ -81,6 +82,7 @@ function markPrepared(key: DetailKey, mark: string) {
 function prepareBody(html: string | null): Promise<void> {
   if (html === null) return Promise.resolve();
   const parsed = new DOMParser().parseFromString(html, "text/html");
+  learnPictureTones(parsed);
   return Promise.all([sizePictures(parsed), prepareResources(html, parsed)]).then(() => undefined);
 }
 
