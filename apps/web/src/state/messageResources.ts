@@ -24,7 +24,9 @@ export interface ReadyFont {
 }
 
 interface Sheet {
-  /** The sheet's rules without its fonts, which a frame is given as bytes instead. */
+  /** The `@layer` statements before the sheet's imports, which set the order of its layers. */
+  readonly layers: string;
+  /** The sheet's other rules without its fonts, which a frame is given as bytes instead. */
   readonly text: string;
   readonly fonts: ReadonlyArray<FontSpec>;
   readonly imports: ReadonlyArray<string>;
@@ -142,7 +144,7 @@ function leadingImports(css: string): ReadonlyArray<string> {
   const found: Array<string> = [];
   let rest = css;
   for (;;) {
-    rest = rest.replace(/^(?:\s+|\/\*[\s\S]*?\*\/|@charset\s+"[^"]*"\s*;)+/i, "");
+    rest = rest.replace(/^(?:\s+|\/\*[\s\S]*?\*\/|@charset\s+"[^"]*"\s*;|@layer\s+[^;{}]+;)+/i, "");
     const match = LEADING_IMPORT.exec(rest);
     if (match === null) return found;
     found.push(match[1] ?? "");
@@ -191,12 +193,20 @@ function readCss(css: string): Sheet {
   try {
     parsed.replaceSync(css);
   } catch {
-    return { text: "", fonts: [], imports };
+    return { layers: "", text: "", fonts: [], imports };
   }
   const declared: Array<FontSpec> = [];
   takeOutWebFonts(parsed, declared);
-  const text = [...parsed.cssRules].map((rule) => rule.cssText).join("\n");
-  return { text, fonts: declared, imports };
+  const rules = [...parsed.cssRules];
+  const firstOther = rules.findIndex((rule) => !(rule instanceof CSSLayerStatementRule));
+  const layerCount = firstOther === -1 ? rules.length : firstOther;
+  const serialised = (part: ReadonlyArray<CSSRule>) => part.map((rule) => rule.cssText).join("\n");
+  return {
+    layers: serialised(rules.slice(0, layerCount)),
+    text: serialised(rules.slice(layerCount)),
+    fonts: declared,
+    imports,
+  };
 }
 
 /** Everything a kept sheet holds, in characters: its rules, its imports and its fonts. */
@@ -213,7 +223,7 @@ function retainedSize(sheet: Sheet): number {
       spec.unicodeRange.length,
     0,
   );
-  return sheet.text.length + imports + declared + 1;
+  return sheet.layers.length + sheet.text.length + imports + declared + 1;
 }
 
 function answered(response: Response, type: string): boolean {
@@ -369,9 +379,13 @@ function isStyleSheetLink(link: Element): boolean {
 
 /** A held sheet with the sheets it imports, as one text; null when it is not held now. */
 function heldSheetText(url: string): string | null {
-  const parts = sheetWithImports(url);
-  if (parts === null) return null;
-  return parts.map((part) => part.text).join("\n");
+  const sheet = sheets.get(url);
+  if (sheet === undefined) return null;
+  const imported = sheet.imports.flatMap((address) => {
+    const found = sheets.get(address);
+    return found === undefined ? [] : [`${found.layers}\n${found.text}`];
+  });
+  return [sheet.layers, ...imported, sheet.text].join("\n");
 }
 
 /** A message's own CSS with the held sheets it imports first and its fonts from the web out. */
@@ -380,7 +394,8 @@ function localCss(css: string): string {
     const held = heldSheetText(url);
     return held === null ? [] : [held];
   });
-  return [...imported, readCss(css).text].join("\n");
+  const own = readCss(css);
+  return [own.layers, ...imported, own.text].join("\n");
 }
 
 /** A style a frame is given through the DOM, never through its markup. */
