@@ -75,21 +75,8 @@ interface Snapshot {
   readonly hasOwnText: boolean;
   /** A table cell is part of a table, never a control of its own. */
   readonly isTableCell: boolean;
-  /** True when it is the backdrop of pictures and holds no text: a logo band, an icon tile. */
-  readonly showsOnlyPictures: boolean;
   /** The colour of the first text inside it, or null when it holds none. */
   readonly textColor: Rgba | null;
-  /** The block whose same-filled parts make one card with it, with that fill, or null. */
-  readonly card: CardPart | null;
-}
-
-/**
- * Where a filled block belongs: cells of one table, or children of one parent, that share a fill
- * are parts of one card, such as a logo row above the text rows of the same white card.
- */
-interface CardPart {
-  readonly container: Element;
-  readonly fill: string;
 }
 
 /**
@@ -138,7 +125,6 @@ const ACCENT_MAX_WIDTH_SHARE = 0.6;
 const READABLE_CONTRAST = 4.5;
 /** A panel that stood this little off its page was only a step up from it. */
 const SUBTLE_PANEL_CONTRAST = 1.25;
-const PICTURE_TAGS = new Set(["IMG", "PICTURE", "VIDEO", "CANVAS"]);
 /** Text smaller than this is a preview line hidden in the message, not text to read. */
 const MIN_SHOWN_TEXT_SIZE = 4;
 const BODY_TEXT_CONTRAST = 7;
@@ -376,13 +362,7 @@ function isShownText(style: CSSStyleDeclaration): boolean {
   return !isHidden;
 }
 
-interface Contents {
-  readonly textColor: Rgba | null;
-  /** True when it holds a picture that nothing inside it paints a background behind. */
-  readonly hasBarePicture: boolean;
-}
-
-const NOTHING: Contents = { textColor: null, hasBarePicture: false };
+const NOTHING = { textColor: null };
 
 const NO_BORDERS: Snapshot["borders"] = [];
 
@@ -443,23 +423,15 @@ function longBackgroundSelector(document: Document): string | null {
   return selectors.length === 0 ? null : selectors.join(",");
 }
 
-/** What is read of every shown element, before any of them is changed. */
-interface Reading {
-  readonly snapshots: Map<HTMLElement, Snapshot>;
-  /** For each card's container, which of its fills hold text somewhere in that card. */
-  readonly textByCard: Map<Element, Map<string, boolean>>;
-}
-
 /**
  * Reads every shown element's own styles in one pass, before any of them is changed, so the
  * layout is worked out once and never between a change and a read. Each element's computed style
  * is read once, and its size only when it paints a fill or a picture.
  */
-function readSnapshots(root: HTMLElement): Reading {
+function readSnapshots(root: HTMLElement): Map<HTMLElement, Snapshot> {
   const view = root.ownerDocument.defaultView;
   const snapshots = new Map<HTMLElement, Snapshot>();
-  const textByCard = new Map<Element, Map<string, boolean>>();
-  if (view === null) return { snapshots, textByCard };
+  if (view === null) return snapshots;
   const gradients = new Map<string, Rgba | null>();
   const gradientColorOf = (image: string, background: Rgba): Rgba | null => {
     if (image.length > MAX_GRADIENT_LENGTH) return null;
@@ -475,20 +447,17 @@ function readSnapshots(root: HTMLElement): Reading {
     const isLong = longBackgrounds !== null && element.matches(longBackgrounds);
     return isLong ? LONG_BACKGROUND : style.backgroundImage;
   };
-  const read = (element: HTMLElement, table: Element | null): Contents => {
+  const read = (element: HTMLElement): { readonly textColor: Rgba | null } => {
     const style = view.getComputedStyle(element);
     if (style.display === "none") return NOTHING;
     const ownText = hasOwnText(element);
     const colorValue = style.color;
     const color = parseColor(colorValue);
     let textColor = ownText && isShownText(style) ? color : null;
-    let hasBarePicture = PICTURE_TAGS.has(element.tagName);
-    const tableInside = element.tagName === "TABLE" ? element : table;
     for (const child of element.children) {
       if (!("style" in child && "offsetWidth" in child)) continue;
-      const inside = read(child as HTMLElement, tableInside);
+      const inside = read(child as HTMLElement);
       textColor = textColor ?? inside.textColor;
-      hasBarePicture = hasBarePicture || inside.hasBarePicture;
     }
     const backgroundImage = backgroundImageOf(element, style);
     const backgroundColor = parseColor(style.backgroundColor);
@@ -498,15 +467,6 @@ function readSnapshots(root: HTMLElement): Reading {
     const background = gradientColor ?? backgroundColor;
     const hasBackgroundImage = backgroundImage !== "none" && !isGradientColor;
     const paintsBackdrop = background.a > 0 || hasBackgroundImage;
-    const isTableCell = element.tagName === "TD" || element.tagName === "TH";
-    const container = isTableCell ? table : element.parentElement;
-    let card: CardPart | null = null;
-    if (background.a > 0 && container !== null) {
-      card = { container, fill: fillKey(background) };
-      const fills = textByCard.get(container) ?? new Map<string, boolean>();
-      fills.set(card.fill, fills.get(card.fill) === true || textColor !== null);
-      textByCard.set(container, fills);
-    }
     snapshots.set(element, {
       background,
       hasBackgroundImage,
@@ -520,15 +480,13 @@ function readSnapshots(root: HTMLElement): Reading {
       width: paintsBackdrop ? element.offsetWidth : 0,
       height: paintsBackdrop ? element.offsetHeight : 0,
       hasOwnText: ownText,
-      isTableCell,
-      showsOnlyPictures: hasBarePicture && textColor === null,
+      isTableCell: element.tagName === "TD" || element.tagName === "TH",
       textColor,
-      card,
     });
-    return { textColor, hasBarePicture: hasBarePicture && !paintsBackdrop };
+    return { textColor };
   };
-  read(root, null);
-  return { snapshots, textByCard };
+  read(root);
+  return snapshots;
 }
 
 interface Page {
@@ -536,13 +494,6 @@ interface Page {
   readonly height: number;
   /** The colours the sender used as paper: every block as wide as a page in one is page too. */
   readonly paperColors: ReadonlyArray<Rgb>;
-  readonly textByCard: Map<Element, Map<string, boolean>>;
-}
-
-/** Whether the card a block is part of holds text in any of its same-filled parts. */
-function cardHoldsText(snapshot: Snapshot, page: Page): boolean {
-  if (snapshot.card === null) return false;
-  return page.textByCard.get(snapshot.card.container)?.get(snapshot.card.fill) === true;
 }
 
 function isPageSized(snapshot: Snapshot, pageHeight: number): boolean {
@@ -596,9 +547,9 @@ function tintedSurface(original: Rgb): Rgb {
  * paper, panels and ink: the page becomes the app's ground, a panel a raised surface, a block
  * drawn in grey a grey that stands out as much, and a small black or white control the app's
  * strongest fill. A light tint becomes a dark surface of the same hue in a dark theme. A brand
- * colour, a picture, and a band made for the pictures on it, such as a logo, are kept as they
- * are; a tile narrower than a page behind an icon, and a logo row of a card whose other rows of
- * the same fill hold its text, are part of the card they are in.
+ * colour and a picture are kept as they are. A white or grey strip behind a logo is paper like any
+ * other, so a card's logo row takes the card's fill; the logo on it is decided for its new ground
+ * before the message is shown.
  *
  * A panel on a kept surface, such as a card begun on a brand band, is decided against the
  * nearest re-set surface around it, `themed`, so it takes the same colour as the rest of the
@@ -653,11 +604,7 @@ function chooseSurface(
     };
   }
   const isDarkVariantPanel = options.keepPanels && luminance(original) < 0.5;
-  const isPictureBand =
-    snapshot.showsOnlyPictures &&
-    snapshot.width >= PAGE_MIN_WIDTH &&
-    !cardHoldsText(snapshot, page);
-  if (isDarkVariantPanel || isPictureBand) return kept;
+  if (isDarkVariantPanel) return kept;
   if (Math.min(snapshot.width, snapshot.height) <= RULE_THICKNESS) {
     const hairlineContrast = contrast(parseColor(palette.hairline), parseColor(palette.ground));
     return { surface: parent, paint: css(greyWithContrast(parent.shown, hairlineContrast)) };
@@ -821,7 +768,7 @@ export function adaptMessageToTheme(
   set(document.documentElement, "color-scheme", palette.isDark ? "dark" : "light");
   const view = document.defaultView;
   const sendersPage = view?.getComputedStyle(document.documentElement).backgroundColor ?? "";
-  const { snapshots, textByCard } = readSnapshots(body);
+  const snapshots = readSnapshots(body);
   const height = body.scrollHeight;
   const width = body.scrollWidth;
   set(document.documentElement, "background-color", "transparent");
@@ -832,7 +779,7 @@ export function adaptMessageToTheme(
     const isNew = !paperColors.some((paper) => isSameColor(paper, snapshot.background));
     if (isPaper && isNew) paperColors.push(snapshot.background);
   }
-  const page: Page = { width, height, paperColors, textByCard };
+  const page: Page = { width, height, paperColors };
   const root: Surface = {
     original: over(parseColor(sendersPage), WHITE),
     shown: parseColor(palette.ground),

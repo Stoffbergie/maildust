@@ -29,12 +29,23 @@ function keepBacking(picture: PictureOnNewGround) {
 }
 
 /**
+ * Decides one picture for its new ground: flipped when it is made of the tone that vanished there,
+ * left as it is when made of the other, and given the colour it sat on as sent behind it when it
+ * mixes tones or its tone is not known, so no part of it can vanish.
+ */
+function decide(picture: PictureOnNewGround, vanishes: PictureTone, tone: PictureTone | undefined) {
+  if (tone === vanishes) flip(picture.image);
+  const isMixedOrUnknown = tone === undefined || tone === "other";
+  if (isMixedOrUnknown) keepBacking(picture);
+}
+
+/**
  * A logo drawn in black on a clear background disappears when its white page turns dark, and a
  * white one disappears on a light page. Each small picture whose ground changed sides is decided
- * before the message is shown: flipped when it is made of the tone that vanished. A picture looked
- * at before is decided at once; one that is not known within a short wait keeps the colour it sat
- * on as sent behind it, and its tone, when it arrives, is only remembered. Nothing about a picture
- * changes once the message is shown. Resolves once every picture has been decided.
+ * before the message is shown. A picture looked at before is decided at once; one that is not
+ * known within a short wait keeps the colour it sat on as sent behind it, and its tone, when it
+ * arrives, is only remembered. Nothing about a picture changes once the message is shown.
+ * Resolves once every picture has been decided.
  */
 export function fitPicturesToGround(
   pictures: ReadonlyArray<PictureOnNewGround>,
@@ -47,8 +58,10 @@ export function fitPicturesToGround(
     if (!couldBeClear(source) || image.offsetHeight > MAX_PICTURE_HEIGHT) continue;
     const vanishes: PictureTone = groundIsDark ? "darkOnClear" : "lightOnClear";
     const known = knownTone(source);
-    if (known === vanishes) flip(image);
-    if (known !== undefined) continue;
+    if (known !== undefined) {
+      decide(picture, vanishes, known);
+      continue;
+    }
     const entry: Waiting = {
       picture,
       vanishes,
@@ -62,20 +75,17 @@ export function fitPicturesToGround(
   if (waiting.length === 0) return Promise.resolve();
   return new Promise((resolve) => {
     let isDecided = false;
-    const decide = () => {
+    const decideAll = () => {
       if (isDecided) return;
       isDecided = true;
       clearTimeout(deadline);
       if (!stop.aborted) {
-        for (const entry of waiting) {
-          if (entry.found === undefined) keepBacking(entry.picture);
-          if (entry.found === entry.vanishes) flip(entry.picture.image);
-        }
+        for (const entry of waiting) decide(entry.picture, entry.vanishes, entry.found);
       }
       resolve();
     };
-    const deadline = setTimeout(decide, TONE_WAIT_MILLIS);
-    void Promise.all(waiting.map((entry) => entry.read)).then(decide);
-    stop.addEventListener("abort", decide, { once: true });
+    const deadline = setTimeout(decideAll, TONE_WAIT_MILLIS);
+    void Promise.all(waiting.map((entry) => entry.read)).then(decideAll);
+    stop.addEventListener("abort", decideAll, { once: true });
   });
 }

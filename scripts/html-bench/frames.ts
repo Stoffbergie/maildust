@@ -687,6 +687,15 @@ async function shownFrame(page: Page, probe: string) {
 
 /** A PNG of a black bar on a clear background, as a logo drawn for a white page. */
 function blackLogoPng(): Uint8Array {
+  return logoPng(() => 0);
+}
+
+/** A PNG of a bar half black and half white on a clear background, a logo of mixed tones. */
+function mixedLogoPng(): Uint8Array {
+  return logoPng((x) => (x < 20 ? 0 : 255));
+}
+
+function logoPng(inkAt: (x: number) => number): Uint8Array {
   const width = 40;
   const height = 20;
   const rows: Array<Buffer> = [];
@@ -694,6 +703,10 @@ function blackLogoPng(): Uint8Array {
     const row = Buffer.alloc(1 + width * 4);
     for (let x = 0; x < width; x += 1) {
       const isInk = x >= 6 && x < 34 && y >= 5 && y < 15;
+      const ink = inkAt(x);
+      row[1 + x * 4] = ink;
+      row[1 + x * 4 + 1] = ink;
+      row[1 + x * 4 + 2] = ink;
       row[1 + x * 4 + 3] = isInk ? 255 : 0;
     }
     rows.push(row);
@@ -759,6 +772,14 @@ CASES.push(
     sheets: {},
     colorScheme: "dark",
     picture: { url: LOGO_URL, bytes: blackLogoPng(), serverDelayMillis: 8_000 },
+    check: logoOverTime,
+  },
+  {
+    name: "a black and white logo keeps its white backing on a dark ground",
+    html: LOGO_MESSAGE,
+    sheets: {},
+    colorScheme: "dark",
+    picture: { url: LOGO_URL, bytes: mixedLogoPng(), serverDelayMillis: 0 },
     check: logoOverTime,
   },
   {

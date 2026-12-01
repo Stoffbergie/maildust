@@ -203,6 +203,19 @@ const CASES: ReadonlyArray<Case> = [
     },
   },
   {
+    name: "5c a grey strip holding only a logo above a card's text takes the theme",
+    html: `<div style="background:#ffffff"><table width="600" cellspacing="0" style="border:1px solid #e4e4e4"><tr><td id="strip" style="background-color:#f8f8f8;padding:12px"><img src="${DARK_LOGO}" width="90" height="25" alt="Logo"></td></tr><tr><td style="padding:18px"><span style="color:#262626;font-size:22px">The card's text</span></td></tr></table><p style="height:400px">More.</p></div>`,
+    check: (document) => {
+      const view = document.defaultView as Window;
+      const strip = view.getComputedStyle(document.querySelector("#strip") as Element);
+      const seen = new Function(
+        "document",
+        `${HELPERS} const back = rgb(getComputedStyle(document.querySelector("#strip")).backgroundColor); return { light: lum(back) };`,
+      )(document) as { light: number };
+      return { holds: seen.light < 0.2, seen: { strip: strip.backgroundColor } };
+    },
+  },
+  {
     name: "5b a logo band on its own stays the sender's band",
     html: `<div style="background:#eeeeee;padding:24px"><table width="600" cellpadding="16" cellspacing="0" align="center"><tr><td id="band" bgcolor="#1d3557"><img src="${DARK_LOGO}" width="120" height="60" alt="Logo"></td></tr><tr><td bgcolor="#ffffff">The body of the card.</td></tr></table></div>`,
     check: (document) => {
