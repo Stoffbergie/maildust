@@ -358,8 +358,11 @@ export const putBackQuietly = Effect.fn("quietMail.putBackQuietly")(function* (
   const before = yield* processState;
   if (!before.running || before.quiet) return;
   const reply = yield* askLauncher(spawner, "quit", target, decodeQuitReply);
-  if (Option.isNone(reply)) return yield* startFailure("hideMail", "scriptFailed", null);
-  if (reply.value.running && !reply.value.asked) {
+  if (Option.isNone(reply)) {
+    yield* Effect.logWarning(
+      "Asking Mail to quit gave no answer; waiting to see whether it quits.",
+    );
+  } else if (reply.value.running && !reply.value.asked) {
     yield* Effect.logWarning("Mail could not be asked to quit.");
     return yield* startFailure("hideMail", "scriptFailed", null);
   }

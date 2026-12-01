@@ -314,7 +314,9 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
 
   const showMail = lock.withPermits(1)(showNormally(spawner, target, processState));
 
-  const hideMail = lock.withPermits(1)(putBackQuietly(spawner, target, processState));
+  const hideMail = lock
+    .withPermits(1)(putBackQuietly(spawner, target, processState))
+    .pipe(Effect.uninterruptible);
 
   const checkAutomation = spawner
     .string(ChildProcess.make("osascript", ["-l", "JavaScript", "-e", AUTOMATION_CHECK_SOURCE]))

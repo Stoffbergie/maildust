@@ -32,6 +32,8 @@ export async function startMail(): Promise<void> {
   });
 }
 
+let isTogglingAppleMail = false;
+
 function isAppleMailShown(): boolean | null {
   const status = appAtomRegistry.get(engineStatusAtom);
   if (status._tag !== "Success") return null;
@@ -47,11 +49,12 @@ export function appleMailState(): string | null {
 
 /** Shows Apple Mail as a normal app, or puts it back in the background when it is one. */
 export function toggleAppleMail(): void {
-  if (isAppleMailShown() === true) {
-    void hideAppleMail();
-    return;
-  }
-  void showAppleMail();
+  if (isTogglingAppleMail) return;
+  isTogglingAppleMail = true;
+  const toggled = isAppleMailShown() === true ? hideAppleMail() : showAppleMail();
+  void toggled.finally(() => {
+    isTogglingAppleMail = false;
+  });
 }
 
 async function hideAppleMail(): Promise<void> {
