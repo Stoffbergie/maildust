@@ -802,6 +802,7 @@ const FEATURED: ReadonlyArray<FeaturedConversation> = [
         from: LENA,
         ago: 7 * MINUTE,
         isRead: false,
+        isFlagged: true,
         files: [{ fileName: "Lease draft 2027.pdf", mimeType: "application/pdf", size: 188_416 }],
         paragraphs: [
           "Hi Alex,",
@@ -1601,7 +1602,7 @@ export function makeFakeSeed(nowMillis: number): FakeMailState {
           conversationKey,
           inReplyTo,
           isRead: isSent || index > 6 ? random.chance(0.9) : random.chance(0.3),
-          isFlagged: random.chance(0.06),
+          isFlagged: random.chance(0.004),
           attachmentCount: random.chance(0.15) ? 1 + Math.floor(random.next() * 2) : 0,
           attachmentsDownloaded: random.chance(0.85),
           bodyDownloaded: !(isInbox && index === 3),
