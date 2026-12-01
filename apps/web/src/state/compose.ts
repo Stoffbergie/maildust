@@ -12,6 +12,8 @@ import {
   type ConversationSummary,
   type Draft,
   type MessageDetail,
+  type MessageKey,
+  type MessageSummary,
   type ReplyKind,
   type SendFailureReason,
   type SendState,
@@ -112,6 +114,11 @@ export interface ComposeDraft {
   readonly fromChosen?: boolean;
   /** Settle the conversation once Mail has the reply: replying is what settles it. */
   readonly settleOnSend?: boolean;
+  /**
+   * The conversation's inbox messages when the reply began: the only ones sending it may settle,
+   * and only while nothing else of the conversation has reached an inbox since.
+   */
+  readonly inboxAtReply?: ReadonlyArray<MessageKey>;
   /** Set once a greeting was put in, so it is never put in twice. */
   readonly greeted?: boolean;
 }
@@ -538,6 +545,23 @@ export function startReply(
   };
   openDraft(draft);
   if (kind === "forward") void attachOriginalFiles(draft.id, detail);
+  else void rememberInboxAtReply(draft.id, summary.conversationId);
+}
+
+function readConversationInbox(
+  conversationId: ConversationId,
+): Promise<ReadonlyArray<MessageSummary> | null> {
+  return runMail(
+    MailClient.MailClient.use((client) =>
+      client[MAIL_METHODS.messagesConversation]({ conversationId }),
+    ),
+  ).then((exit) => (Exit.isFailure(exit) ? null : inInboxOnly(exit.value.messages)));
+}
+
+async function rememberInboxAtReply(draftId: string, conversationId: ConversationId) {
+  const inInbox = await readConversationInbox(conversationId);
+  if (inInbox === null || readDraft(draftId) === undefined) return;
+  updateDraft(draftId, { inboxAtReply: inInbox.map((message) => message.key) });
 }
 
 async function attachOriginalFiles(draftId: string, detail: MessageDetail) {
@@ -904,26 +928,23 @@ export function settlesOnSend(draft: ComposeDraft): boolean {
 
 /**
  * Replying settles: once Mail has taken the reply, the conversation it answered is settled too,
- * as far as its messages are in an inbox then; a conversation with none settles nothing. It
- * happens once, however often the send reports in, and never for a send that failed.
+ * as far as its messages are in an inbox then and were there when the reply began. Anything of
+ * the conversation that reached an inbox since still needs the owner, so then nothing settles.
+ * It happens once, however often the send reports in, and never for a send that failed.
  */
 async function settleAfterSend(draftId: string) {
   const draft = readDraft(draftId);
   if (draft === undefined || draft.settleOnSend !== true || draft.conversationRow === null) return;
   updateDraft(draftId, { settleOnSend: false });
-  const { conversationId } = draft.conversationRow;
-  const exit = await runMail(
-    MailClient.MailClient.use((client) =>
-      client[MAIL_METHODS.messagesConversation]({ conversationId }),
-    ),
-  );
-  if (Exit.isFailure(exit)) return;
-  const inInbox = inInboxOnly(exit.value.messages);
-  if (inInbox.length === 0) return;
+  const seen = new Set(draft.inboxAtReply ?? []);
+  const inInbox = await readConversationInbox(draft.conversationRow.conversationId);
+  if (inInbox === null || inInbox.length === 0) return;
+  if (inInbox.some((message) => !seen.has(message.key))) return;
   stepPastRows(conversationsEmptiedBy(new Set(inInbox.map((message) => message.id))), "app");
   void actOnMessages({ _tag: "archive" }, inInbox, {
     label: "Settled",
     scopeKey: placeScopeKey("inbox", null),
+    onlyFromInbox: true,
   });
 }
 
