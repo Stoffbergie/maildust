@@ -172,6 +172,29 @@ const LOG = Array.from(
     `2026-11-30T09:${String(Math.floor(index / 4)).padStart(2, "0")}:${String((index * 15) % 60).padStart(2, "0")}Z INFO sync account=personal mailbox=INBOX fetched=${index % 7} took=${12 + (index % 9)}ms`,
 ).join("\n");
 
+const QUOTED_CSV = [
+  "Supplier,Note,Amount",
+  '"Smith, Jo","Deposit paid in cash,',
+  'receipt to follow",1200.00',
+  '"Buildwell ""Pro""","Second line\nand a third",480.50',
+  "Plumber,Moved the sink line,950.00",
+  "",
+].join("\n");
+
+const TSV = [
+  "Date\tPlace\tAmount",
+  "2026-11-02\tCape Town\t412.80",
+  "2026-11-04\tStellenbosch\t650.00",
+  "",
+].join("\n");
+
+const WIDE_CSV = [
+  "Name,Kind,Amount",
+  Array.from({ length: 150_000 }, (_, index) => `c${index}`).join(","),
+  ...Array.from({ length: 2_000 }, (_, index) => `row ${index},ordinary,${index * 3}`),
+  "",
+].join("\n");
+
 const HOSTILE_SVG = `<?xml version="1.0"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="320" height="200" onload="alert('svg onload')">
   <script>alert('svg script')</script>
@@ -281,6 +304,12 @@ export const ATTACHMENT_CONVERSATIONS: ReadonlyArray<FeaturedConversation> = [
             fileName: "sync.log",
             mimeType: "application/octet-stream",
             bytes: () => textFile(LOG),
+          },
+          { fileName: "Quotes.csv", mimeType: "text/csv", bytes: () => textFile(QUOTED_CSV) },
+          {
+            fileName: "Rates.tsv",
+            mimeType: "text/tab-separated-values",
+            bytes: () => textFile(TSV),
           },
         ],
       },
@@ -402,6 +431,13 @@ export const ATTACHMENT_CONVERSATIONS: ReadonlyArray<FeaturedConversation> = [
             mimeType: "application/octet-stream",
             bytes: () => textFile("<plist></plist>"),
           },
+          {
+            fileName: "tall.pdf",
+            mimeType: "application/pdf",
+            bytes: () =>
+              pdfFile([{ title: "TALL", lines: ["A page 200,000 points tall."], height: 200_000 }]),
+          },
+          { fileName: "wide.csv", mimeType: "text/csv", bytes: () => textFile(WIDE_CSV) },
           {
             fileName: "invoice‮fdp.exe",
             mimeType: "application/octet-stream",

@@ -112,6 +112,8 @@ function pdfText(text: string): string {
 }
 
 export interface PdfPage {
+  /** The page's height in points; A4 when absent. */
+  readonly height?: number;
   readonly title: string;
   readonly lines: ReadonlyArray<string>;
   readonly rows?: ReadonlyArray<readonly [string, string]>;
@@ -163,7 +165,7 @@ export function pdfFile(
     const pageId = pageIds[index] ?? 0;
     const content = pageContent(page);
     objects[pageId] =
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${pageId + 1} 0 R ` +
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 ${page.height ?? 842}] /Contents ${pageId + 1} 0 R ` +
       `/Resources << /Font << /F1 ${fontRegular} 0 R /F2 ${fontBold} 0 R >> >> >>`;
     objects[pageId + 1] =
       `<< /Length ${Buffer.byteLength(content, "latin1")} >>\nstream\n${content}\nendstream`;
