@@ -21,6 +21,8 @@ const MAX_OPPOSITE_SHARE = 0.25;
 /** Turns dark shapes light and light ones dark, and leaves colours close to what they were. */
 const FLIPPED = "invert(1) hue-rotate(180deg)";
 
+const MAX_TONES = 2_000;
+
 const tones = new Map<string, PictureTone>();
 const reading = new Map<string, Promise<PictureTone>>();
 
@@ -84,11 +86,17 @@ async function readTone(source: string): Promise<PictureTone> {
   return toneOfPixels(context.getImageData(0, 0, canvas.width, canvas.height).data);
 }
 
+function rememberTone(source: string, tone: PictureTone) {
+  tones.set(source, tone);
+  const oldest = tones.keys().next();
+  if (tones.size > MAX_TONES && oldest.done !== true) tones.delete(oldest.value);
+}
+
 function toneOf(source: string): Promise<PictureTone> {
   const started = reading.get(source);
   if (started !== undefined) return started;
   const tone = readTone(source).then((found) => {
-    if (!source.startsWith("data:")) tones.set(source, found);
+    if (!source.startsWith("data:")) rememberTone(source, found);
     reading.delete(source);
     return found;
   });

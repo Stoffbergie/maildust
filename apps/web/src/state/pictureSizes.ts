@@ -24,6 +24,8 @@ const SIZE_GIVE_UP_MILLIS = 10_000;
 const MAX_PICTURES_PER_MESSAGE = 24;
 const MAX_REMEMBERED = 4_000;
 const FINGERPRINT_EDGE = 80;
+/** How far a picture's real shape may differ from its remembered one before it is fitted. */
+const HINT_TOLERANCE = 0.02;
 /** Sizes of pictures on the web are kept across restarts, so a message opened tomorrow has them. */
 const STORAGE_KEY = "mailbridge:picture-sizes";
 const SAVE_DELAY_MILLIS = 2_000;
@@ -85,9 +87,8 @@ function remember(key: string, width: number, height: number) {
   saveSoon();
 }
 
-/** The pictures a message does not give both a width and a height for. Parsing loads nothing. */
-function picturesWithoutSize(html: string): ReadonlyArray<Picture> {
-  const parsed = new DOMParser().parseFromString(html, "text/html");
+/** The pictures a parsed message does not give both a width and a height for. */
+function picturesWithoutSize(parsed: Document): ReadonlyArray<Picture> {
   const found = new Map<string, Picture>();
   for (const image of parsed.images) {
     const source = image.getAttribute("src") ?? "";
@@ -139,9 +140,8 @@ function ask(picture: Picture): Flight {
  * picture has had its short wait, counted from when it was first asked for. A message whose sizes
  * are known resolves at once.
  */
-export function sizePictures(html: string | null): Promise<void> {
-  if (html === null) return Promise.resolve();
-  const unknown = picturesWithoutSize(html).filter((picture) => !answered.has(picture.key));
+export function sizePictures(parsed: Document): Promise<void> {
+  const unknown = picturesWithoutSize(parsed).filter((picture) => !answered.has(picture.key));
   if (unknown.length === 0) return Promise.resolve();
   const asked = unknown.map(ask);
   const lastStart = Math.max(...asked.map((flight) => flight.startedAt));
@@ -162,6 +162,22 @@ function reserve(image: HTMLImageElement, size: PictureSize) {
     image.hasAttribute("width") || image.style.width !== "" || image.style.height !== "";
   if (!senderSized) image.setAttribute("width", String(size.width));
   image.style.aspectRatio = `${size.width} / ${size.height}`;
+  image.dataset.sizeHint = `${size.width}x${size.height}`;
+}
+
+/**
+ * A remembered size is a hint: a picture that turns out to have another shape keeps the space
+ * its hint gave it, so the page does not move, and is drawn whole inside it.
+ */
+function correctHint(image: HTMLImageElement) {
+  const hint = image.dataset.sizeHint;
+  if (hint === undefined || image.naturalWidth === 0 || image.naturalHeight === 0) return;
+  const [width = 0, height = 0] = hint.split("x").map(Number);
+  const hintedRatio = width / height;
+  const realRatio = image.naturalWidth / image.naturalHeight;
+  if (Math.abs(hintedRatio - realRatio) / realRatio > HINT_TOLERANCE) {
+    image.style.setProperty("object-fit", "contain", "important");
+  }
 }
 
 /**
@@ -181,6 +197,7 @@ export function reservePictureSpace(document: Document): void {
       if (target === null || !("naturalWidth" in target)) return;
       const image = target as HTMLImageElement;
       const source = image.getAttribute("src") ?? "";
+      correctHint(image);
       if (source !== "") remember(keyOf(source), image.naturalWidth, image.naturalHeight);
     },
     true,
