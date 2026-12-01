@@ -227,7 +227,7 @@ In the theme, the sender's paper becomes the ground, panels the soft fills, grey
 
 ### Ready when shown
 
-A conversation appears in its final state. The reader prepares it out of sight and shows it once every message frame in it has settled: its style sheets loaded, the fonts its text uses loaded, and the pictures and picture backgrounds of its first screen decoded, with the space of every other picture kept. The app's own typeface is handed to each frame ready to use. The conversation on screen stays until then, for at most 1.5 seconds from the request, after which the new one is shown as it is. Once the open conversation has settled, the one above and the one below it in the list are prepared the same way, so moving with J and K lands on a finished message at once. At most four conversations are kept prepared.
+A conversation appears in its final state. The reader prepares it out of sight and shows it once every message frame in it has settled: its style sheets loaded, the fonts its text uses loaded, and the pictures and picture backgrounds of its first screen decoded, with the space of every other picture kept. The app's own typeface is handed to each frame ready to use. The conversation on screen stays until then, for at most 2.5 seconds from the request, after which the new one is shown as it is. Once the open conversation has settled, the one above and the one below it in the list are prepared the same way, so moving with J and K lands on a finished message at once. At most four conversations are kept prepared.
 
 ### Conversation order
 

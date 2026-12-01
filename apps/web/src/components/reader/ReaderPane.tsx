@@ -236,7 +236,7 @@ function EmptyPlace({ listKey }: { readonly listKey: ListKey }) {
 }
 
 /** How long a conversation opened cold may take to settle before it is shown as it is. */
-const SETTLE_LIMIT_MILLIS = 1_500;
+const SETTLE_LIMIT_MILLIS = 2_500;
 /** The keyboard's neighbours of the open conversation, prepared in full before they are asked for. */
 const NEIGHBOUR_OFFSETS = [1, -1];
 
