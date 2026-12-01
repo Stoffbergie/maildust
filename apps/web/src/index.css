@@ -406,6 +406,10 @@
   pointer-events: none;
 }
 
+[data-previewing] > * > [data-reader-scroll] {
+  visibility: hidden;
+}
+
 .textLayer {
   position: absolute;
   inset: 0;

@@ -277,6 +277,13 @@ function PreviewLayer({
       ?.focus({ preventScroll: true });
   }, [currentId]);
 
+  useEffect(() => {
+    const pane = layer.current?.parentElement;
+    if (pane === null || pane === undefined) return;
+    pane.setAttribute("data-previewing", "");
+    return () => pane.removeAttribute("data-previewing");
+  }, []);
+
   useEffect(
     () => () => {
       const last = lastShown.current;

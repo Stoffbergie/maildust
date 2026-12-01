@@ -47,7 +47,7 @@ export function FileMeta({
   if (status === null) {
     return (
       <span
-        className={cn("tabular truncate text-row-meta text-muted", className)}
+        className={cn("tabular truncate text-row-meta text-row-quiet", className)}
         data-file-meta=""
       >
         {notOnThisMac === true ? `Not on this Mac · ${description}` : description}
