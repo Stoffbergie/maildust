@@ -14,6 +14,8 @@ import { isHiddenVerification } from "./hiddenVerification.ts";
 
 const MAX_FILES_PER_SAVE = 100;
 const MAX_NAME_ATTEMPTS = 1_000;
+/** Room kept in a name for the longest suffix a copy can get, " 1000". */
+const SUFFIX_BYTES = 5;
 
 type IsTrustedSender = (event: Electron.IpcMainInvokeEvent) => boolean;
 
@@ -35,7 +37,7 @@ function splitName(name: string): { readonly stem: string; readonly extension: s
  * extension when that name is taken, the way Finder names copies. Nothing is ever overwritten.
  */
 async function writeUnique(folder: string, fileName: string, data: Uint8Array): Promise<string> {
-  const { stem, extension } = splitName(safeFileName(fileName));
+  const { stem, extension } = splitName(safeFileName(fileName, SUFFIX_BYTES));
   for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
     const name = attempt === 1 ? `${stem}${extension}` : `${stem} ${attempt}${extension}`;
     const path = NodePath.join(folder, name);
