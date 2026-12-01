@@ -21,6 +21,12 @@ import { runMail } from "../rpc/runtime";
 import { refreshAllLists } from "./lists";
 import { failureOf } from "./loadable";
 import { findMailboxByRole, mailboxes, scopeCounts } from "./mailData";
+import {
+  type NeededMailbox,
+  accountsMissing,
+  accountsNamed,
+  missingMailboxSentence,
+} from "./missingMailboxes";
 import { isMoveAction, type PendingAction, pendingActionsAtom } from "./pending";
 import { refreshReaderForChange } from "./reader";
 import { type ScopeKey, currentScopeAtom, refInScope } from "./scopes";
@@ -104,6 +110,20 @@ function failureTitle(action: MessageAction, count: number): string {
     case "move":
       return `Couldn't move ${messages}`;
   }
+}
+
+/** The mailbox each account must have for this action, when it needs one of its own. */
+function neededMailbox(action: MessageAction): NeededMailbox | null {
+  if (action._tag === "archive") return "archive";
+  if (action._tag === "trash") return "trash";
+  return null;
+}
+
+/** The title for an action an account cannot carry out at all. */
+function cannotTitle(needed: NeededMailbox): string {
+  if (needed === "archive") return "Couldn't settle";
+  if (needed === "trash") return "Couldn't delete";
+  return "Couldn't move to Junk";
 }
 
 interface ChunkedResult {
@@ -294,9 +314,19 @@ function putBack(leftBehind: ReadonlyArray<LeftBehind>) {
   }
 }
 
+interface ActOptions {
+  readonly quiet?: boolean;
+  readonly label?: string;
+  readonly onProgress?: (done: number, total: number) => void;
+  readonly scopeKey?: ScopeKey;
+  readonly collectUndo?: boolean;
+  readonly onlyFromInbox?: boolean;
+}
+
 /**
  * Applies an action to messages at once and sends it to Mail. Mail's answer replaces the
- * optimistic state; whatever Mail refused rolls back.
+ * optimistic state; whatever Mail refused rolls back. Mail from an account that has no mailbox
+ * for the action, and cannot be given one, is not sent: a sentence names the account at once.
  */
 export async function actOnMessages(
   action: MessageAction,
@@ -316,6 +346,31 @@ export async function actOnMessages(
     /** Leaves alone, uncounted, any message Mail finds outside an inbox when it acts. */
     readonly onlyFromInbox?: boolean;
   } = {},
+): Promise<Collected> {
+  const needed = neededMailbox(action);
+  let possibleTargets = allTargets;
+  if (needed !== null) {
+    const missing = accountsMissing(
+      needed,
+      allTargets.map((target) => target.accountId),
+    );
+    if (missing.length > 0) {
+      showToast({
+        title: cannotTitle(needed),
+        description: missingMailboxSentence(needed, missing),
+        tone: "error",
+      });
+      const missingIds = new Set(missing.map((account) => account.id));
+      possibleTargets = allTargets.filter((target) => !missingIds.has(target.accountId));
+    }
+  }
+  return actOnPossible(action, possibleTargets, options);
+}
+
+async function actOnPossible(
+  action: MessageAction,
+  allTargets: ReadonlyArray<MessageSummary>,
+  options: ActOptions,
 ): Promise<Collected> {
   if (allTargets.length === 0) return NOTHING_COLLECTED;
   const id = nextPendingId++;
@@ -377,11 +432,24 @@ export async function actOnMessages(
     messageKeys: targets.map((target) => target.key),
   });
   const leftBehind = leftBehindBy(targets, outcomes, scopeKey);
+  const needed = neededMailbox(action);
   const reportedReasons =
     options.onlyFromInbox === true
       ? failedReasons.filter((reason) => reason !== "notFound")
       : failedReasons;
-  if (leftBehind.length > 0) {
+  const noMailbox = outcomes.flatMap((outcome, index) => {
+    const target = targets[index];
+    return outcome._tag === "failed" && outcome.reason === "noMailbox" && target !== undefined
+      ? [target.accountId]
+      : [];
+  });
+  if (needed !== null && noMailbox.length > 0) {
+    showToast({
+      title: cannotTitle(needed),
+      description: missingMailboxSentence(needed, accountsNamed(noMailbox)),
+      tone: "error",
+    });
+  } else if (leftBehind.length > 0) {
     showToast({
       title: failureTitle(action, failedReasons.length),
       description: leftBehindDescription(leftBehind),

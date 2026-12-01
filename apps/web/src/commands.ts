@@ -10,6 +10,7 @@ import { AtomRegistry } from "effect/reactivity";
 
 import { SETTLE_LIMIT_MILLIS } from "./components/reader/frameSettlement";
 import { type QuoteSelection, selectedQuote } from "./components/reader/quoteSelection";
+import { showToast } from "./lib/toasts";
 import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { undoLastAction } from "./state/actions";
@@ -17,6 +18,7 @@ import { openDraftIdAtom, startNewMessage, startReply } from "./state/compose";
 import { appleMailState, toggleAppleMail } from "./state/engine";
 import { visibleMailboxesAtom } from "./state/mail";
 import { findMailboxByRole } from "./state/mailData";
+import { accountsMissing, missingMailboxSentence } from "./state/missingMailboxes";
 import { goToPlace, moveSplit } from "./state/places";
 import {
   copyOpenCode,
@@ -264,6 +266,14 @@ function moveToJunk() {
   const rows = targetRows();
   const allMailboxes = appAtomRegistry.get(visibleMailboxesAtom).value ?? [];
   const accountIds = new Set(rows.map((row) => row.latest.accountId));
+  const missing = accountsMissing("junk", accountIds);
+  if (missing.length > 0) {
+    showToast({
+      title: "Couldn't move to Junk",
+      description: missingMailboxSentence("junk", missing),
+      tone: "error",
+    });
+  }
   for (const accountId of accountIds) {
     const junk = findMailboxByRole(allMailboxes, accountId, "junk");
     if (junk === undefined) continue;
