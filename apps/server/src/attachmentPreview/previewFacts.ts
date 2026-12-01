@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import type { AttachmentMeta, AttachmentPreview } from "@mailbridge/contracts";
 import { declaredDelimiter } from "@mailbridge/shared/tableRecords";
 
+import { prepareSvg } from "../senderIcon/iconImage.ts";
 import { attachmentKindOf } from "./attachmentKind.ts";
 import { packagePicture } from "./packagePicture.ts";
 import { MAX_PICTURE_SIDE, isKnownPicture, pictureSizeOf } from "./pictureSize.ts";
@@ -12,7 +13,8 @@ import { FIRST_LINES_BYTES, firstLinesOf, firstRowsOf, looksLikeText } from "./t
 
 const REMEMBERED_FACTS = 1_000;
 const FINGERPRINT_BYTES = 64 * 1024;
-const SVG_HEAD_BYTES = 4096;
+/** The largest SVG attachment prepared and shown as a picture. */
+export const MAX_DRAWING_BYTES = 2 * 1024 * 1024;
 const PICTURE_HEAD_BYTES = 256 * 1024;
 const PDF_HEAD_BYTES = 1024;
 
@@ -59,20 +61,16 @@ function withinLimits(
   return rounded;
 }
 
-function svgSize(head: Uint8Array): { readonly width: number; readonly height: number } | null {
-  const text = new TextDecoder().decode(head);
-  const tag = /<svg\b[^>]*>/i.exec(text)?.[0];
-  if (tag === undefined) return null;
-  const width = Number(/\swidth\s*=\s*["']?\s*([\d.]+)\s*(px)?["'\s>]/i.exec(tag)?.[1]);
-  const height = Number(/\sheight\s*=\s*["']?\s*([\d.]+)\s*(px)?["'\s>]/i.exec(tag)?.[1]);
-  if (width > 0 && height > 0) return withinLimits(width, height);
-  const viewBox = /\sviewBox\s*=\s*["']\s*[\d.-]+[\s,]+[\d.-]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(
-    tag,
-  );
-  const boxWidth = Number(viewBox?.[1]);
-  const boxHeight = Number(viewBox?.[2]);
-  if (boxWidth > 0 && boxHeight > 0) return withinLimits(boxWidth, boxHeight);
-  return null;
+/**
+ * An SVG's shape from the same single pass that prepares it for showing. Null when the pass
+ * refuses it, so it shows as a quiet row and never as a picture.
+ */
+function drawingPreview(access: RandomAccess): AttachmentPreview | null {
+  if (access.size > MAX_DRAWING_BYTES) return null;
+  const prepared = prepareSvg(access.read(0, access.size), MAX_DRAWING_BYTES);
+  if (prepared === null) return null;
+  const size = withinLimits(prepared.proportions.width, prepared.proportions.height);
+  return { _tag: "picture", width: size?.width ?? null, height: size?.height ?? null };
 }
 
 function picturePreview(head: Uint8Array): AttachmentPreview | null {
@@ -99,7 +97,7 @@ function documentPicture(
 
 /**
  * What the app can show of an attachment, decided first from its name and type and then from
- * only the part of the file each kind needs: a picture's header, an SVG's opening tag, a PDF's
+ * only the part of the file each kind needs: a picture's header, a whole SVG up to its cap, a PDF's
  * header, a text file's first 16 KiB, or a package's central
  * directory. Nothing for a file the app cannot show, or one Mail has not downloaded.
  */
@@ -112,10 +110,8 @@ export function previewFactsOf(
   switch (kind._tag) {
     case "picture":
       return picturePreview(access.read(0, PICTURE_HEAD_BYTES));
-    case "svg": {
-      const size = svgSize(access.read(0, SVG_HEAD_BYTES));
-      return { _tag: "picture", width: size?.width ?? null, height: size?.height ?? null };
-    }
+    case "svg":
+      return drawingPreview(access);
     case "pdf":
       if (!isPdfFile(access.read(0, PDF_HEAD_BYTES))) return null;
       return { _tag: "pdf" };

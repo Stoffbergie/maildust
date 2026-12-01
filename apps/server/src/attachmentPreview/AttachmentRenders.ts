@@ -21,12 +21,13 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Semaphore from "effect/Semaphore";
 
-import { sanitiseSvg, sniffImage } from "../senderIcon/iconImage.ts";
+import { prepareSvg, sniffImage } from "../senderIcon/iconImage.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { attachmentKindOf, extensionOf } from "./attachmentKind.ts";
 import { makeMacTools, type PictureFormat } from "./macTools.ts";
 import { packagePicture } from "./packagePicture.ts";
 import { pictureSizeOf } from "./pictureSize.ts";
+import { MAX_DRAWING_BYTES } from "./previewFacts.ts";
 import { bytesAccess, readToolOutput } from "./randomAccess.ts";
 import { makeRenderCache } from "./renderCache.ts";
 import { decodeText, looksLikeText, readableText } from "./textLines.ts";
@@ -77,7 +78,6 @@ const MAX_CONCURRENT_TOOLS = 2;
 const MAX_PENDING_RENDERS = 4;
 const MAX_PICTURE_TOOL_INPUT_BYTES = 50 * 1024 * 1024;
 const MAX_TEXT_TOOL_INPUT_BYTES = 20 * 1024 * 1024;
-const MAX_DRAWING_BYTES = 2 * 1024 * 1024;
 const MAX_TOOL_OUTPUT_BYTES = 24 * 1024 * 1024;
 const OUTPUT_NAME = "output";
 const PREVIEW_PICTURE_SIDE = 4096;
@@ -136,12 +136,14 @@ function keepsTransparency(bytes: Uint8Array): boolean {
   return PNG_ALPHA_COLOUR_TYPES.has(bytes[PNG_COLOUR_TYPE_OFFSET] ?? 0);
 }
 
-/** An SVG with everything that could run or load stripped, for an image element only. */
+/**
+ * An SVG prepared by the same single pass as sender icons, for an image element only. One that
+ * refers outside itself, brings in a picture, or is larger than the cap is refused.
+ */
 function drawing(content: AttachmentContent): Option.Option<Rendered> {
-  if (content.data.length > MAX_DRAWING_BYTES) return Option.none();
-  const safe = sanitiseSvg(content.data);
-  if (safe === null) return Option.none();
-  return Option.some({ bytes: safe, contentType: "image/svg+xml" });
+  const prepared = prepareSvg(content.data, MAX_DRAWING_BYTES);
+  if (prepared === null) return Option.none();
+  return Option.some({ bytes: prepared.bytes, contentType: "image/svg+xml" });
 }
 
 function textFile(text: string, cut: boolean): Option.Option<Rendered> {
