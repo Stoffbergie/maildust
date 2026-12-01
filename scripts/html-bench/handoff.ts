@@ -739,6 +739,131 @@ async function main() {
       await page.waitForTimeout(1_000);
       log("R again", await composer(page));
     });
+
+    const focusedField = (page: Page) =>
+      page.evaluate(() => {
+        const active = document.activeElement as HTMLElement | null;
+        if (active === null) return null;
+        return {
+          tag: active.tagName.toLowerCase(),
+          label: active.getAttribute("aria-label") ?? active.getAttribute("placeholder") ?? "",
+          editable: active.isContentEditable,
+        };
+      });
+
+    await runScenario("keys after R: lowercase text starting with e", async (page, holder) => {
+      const { code, other } = await findRows(page);
+      await clickRow(page, other.id);
+      await page.waitForTimeout(1_000);
+      holder.hold(code.id, 2_000);
+      await clickRow(page, code.id);
+      await page.waitForTimeout(150);
+      await page.keyboard.press("r");
+      await page.keyboard.type("ethan, thanks", { delay: 40 });
+      await page.waitForTimeout(2_800);
+      log("after the message arrived", {
+        stillListed: (await rows(page)).some((row) => row.id === code.id),
+        shown: (await pane(page)).shownSubject,
+        composer: (await composer(page))?.subject ?? null,
+        editor: await editorText(page),
+      });
+    });
+
+    await runScenario("keys after R on a loaded conversation", async (page) => {
+      const { code, other } = await findRows(page);
+      await clickRow(page, other.id);
+      await page.waitForTimeout(1_000);
+      await clickRow(page, code.id);
+      await page.waitForTimeout(1_500);
+      await page.keyboard.press("r");
+      await page.keyboard.type("got it, see you", { delay: 15 });
+      await page.waitForTimeout(800);
+      log("composer", {
+        stillListed: (await rows(page)).some((row) => row.id === code.id),
+        composer: (await composer(page))?.subject ?? null,
+        editor: await editorText(page),
+      });
+    });
+
+    await runScenario("R, then the command palette", async (page, holder) => {
+      const { code, other } = await findRows(page);
+      await clickRow(page, other.id);
+      await page.waitForTimeout(1_000);
+      holder.hold(code.id, 2_000);
+      await clickRow(page, code.id);
+      await page.waitForTimeout(150);
+      await page.keyboard.press("r");
+      await page.keyboard.press(`${modifierKey}+k`);
+      await page.waitForTimeout(150);
+      await page.keyboard.type("arch", { delay: 40 });
+      await page.waitForTimeout(200);
+      const query = () =>
+        page.evaluate(() => {
+          const input = document.querySelector<HTMLInputElement>(
+            "[role=dialog] input, [data-palette] input, input[aria-label*=command i]",
+          );
+          return input?.value ?? null;
+        });
+      log("palette query before the message arrived", await query());
+      await page.waitForTimeout(2_500);
+      log("after the message arrived", {
+        paletteQuery: await query(),
+        replyComposer: await page.evaluate(
+          () => document.querySelector("[data-compose]")?.getAttribute("data-compose") ?? null,
+        ),
+        stillListed: (await rows(page)).some((row) => row.id === code.id),
+        focus: await focusedField(page),
+        paletteOpen: await page.evaluate(
+          () => document.querySelector("[role=dialog] input") !== null,
+        ),
+      });
+      await page.keyboard.type("ive", { delay: 30 });
+      log("typing more after it arrived", {
+        paletteQuery: await query(),
+        editor: await editorText(page),
+      });
+    });
+
+    await runScenario("single keys with no reply pending", async (page) => {
+      const list = await rows(page);
+      const first = list[0];
+      const second = list[1];
+      if (first === undefined || second === undefined) throw new Error("Short inbox.");
+      await clickRow(page, first.id);
+      await page.waitForTimeout(1_500);
+      await page.keyboard.press("j");
+      await page.waitForTimeout(800);
+      log("j moved to the next conversation", (await pane(page)).shownConversation === second.id);
+      await page.keyboard.press("e");
+      await page.waitForTimeout(1_500);
+      log("e archived it", {
+        stillListed: (await rows(page)).some((row) => row.id === second.id),
+        composer: await composer(page),
+      });
+      await page.keyboard.press("s");
+      await page.waitForTimeout(800);
+      log(
+        "s flagged the next one",
+        await page.evaluate(() => {
+          const open = document.querySelector("[data-conversation-row][data-open]");
+          return open?.querySelector("svg.fill-amber, .text-amber, [data-flag]") !== null;
+        }),
+      );
+    });
+
+    await runScenario("forward without typing", async (page) => {
+      const { code, other } = await findRows(page);
+      await clickRow(page, other.id);
+      await page.waitForTimeout(1_000);
+      await clickRow(page, code.id);
+      await page.waitForTimeout(1_500);
+      await page.keyboard.press("f");
+      await page.waitForTimeout(800);
+      log("forward composer", {
+        composer: (await composer(page))?.text.slice(0, 60) ?? null,
+        focus: await focusedField(page),
+      });
+    });
   } finally {
     await browser.close();
   }
