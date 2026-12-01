@@ -14,6 +14,8 @@ interface LinkWrapper {
 
 /** How many wrappers inside one another are unwrapped before the link is left as it is. */
 const MAX_WRAPPER_DEPTH = 5;
+/** Google's own hosts: `google.com`, a country's `google.de`, `google.co.uk` or `google.com.au`. */
+const GOOGLE_HOST = /^(www\.)?google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/;
 
 function hostIs(url: URL, host: string): boolean {
   return url.hostname === host || url.hostname.endsWith(`.${host}`);
@@ -77,7 +79,7 @@ export const LINK_WRAPPERS: ReadonlyArray<LinkWrapper> = [
   },
   {
     name: "Google",
-    matches: (url) => /^(www\.)?google\.[a-z.]+$/.test(url.hostname) && url.pathname === "/url",
+    matches: (url) => GOOGLE_HOST.test(url.hostname) && url.pathname === "/url",
     destination: (url) => url.searchParams.get("q") ?? url.searchParams.get("url"),
   },
   {
