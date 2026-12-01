@@ -21,17 +21,20 @@ export const FrameSettlementContext = createContext<FrameSettlement>({
  */
 export const SETTLE_LIMIT_MILLIS = 2_500;
 
-/** How far down a frame its pictures are waited for: what can be on screen when it opens. */
-const FIRST_VIEW_HEIGHT = 1_400;
 const MAX_WAITED_PICTURES = 32;
+/**
+ * How long a frame waits for the size of a picture that gave none, which arrives with its first
+ * bytes: a picture whose size is known by then keeps its space; one that is not may move the
+ * page when it arrives.
+ */
+const SIZE_WAIT_MILLIS = 120;
+const SIZE_POLL_MILLIS = 8;
+/**
+ * How long a frame waits for a sender's font. Fonts are used only if they arrive in this short
+ * block, as `font-display: optional` says, so a font that misses it never swaps in later.
+ */
+const FONT_WAIT_MILLIS = 100;
 const MAX_FONT_ROUNDS = 3;
-/** How many elements, from the top, are looked at for a background picture. */
-const MAX_BACKGROUND_CANDIDATES = 4_000;
-
-function isInFirstView(element: Element): boolean {
-  const box = element.getBoundingClientRect();
-  return box.top < FIRST_VIEW_HEIGHT && box.width > 0 && box.height > 0;
-}
 
 /**
  * A picture that is shown but has no space yet, because neither the sender nor the sizes found
@@ -43,40 +46,65 @@ function takesSpaceOnArrival(picture: HTMLImageElement): boolean {
   return box.width === 0 || box.height === 0;
 }
 
-/**
- * A `url()` in a computed background: quoted, which may hold any character but its quote, such
- * as `banner(1).png`, or bare.
- */
-const BACKGROUND_URL = /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)\s]*))\s*\)/g;
+/** Resolves once a picture's size is known, which is long before its last byte. */
+function sizeKnown(picture: HTMLImageElement): Promise<void> {
+  return new Promise((resolve) => {
+    const check = () => {
+      if (picture.naturalWidth > 0 || picture.complete) {
+        resolve();
+        return;
+      }
+      setTimeout(check, SIZE_POLL_MILLIS);
+    };
+    check();
+  });
+}
 
-/** Every picture in an element's background, which can be several layers. */
-function backgroundSources(view: Window, element: Element): ReadonlyArray<string> {
-  const image = view.getComputedStyle(element).backgroundImage;
-  if (image === "none") return [];
-  const sources: Array<string> = [];
-  for (const match of image.matchAll(BACKGROUND_URL)) {
-    const quoted = match[1] ?? match[2];
-    const source = quoted === undefined ? match[3] : quoted.replace(/\\(.)/g, "$1");
-    if (source !== undefined && source !== "") sources.push(source);
+async function settleFonts(document: Document) {
+  for (let round = 0; round < MAX_FONT_ROUNDS; round += 1) {
+    void document.body?.offsetHeight;
+    if (document.fonts.status !== "loading") return;
+    await document.fonts.ready;
   }
-  return sources;
 }
 
 /**
- * The background pictures of the first screen, from whatever set them: an inline style, an
- * attribute or one of the sender's style sheets.
+ * Every font of a frame, including those a linked style sheet declares, is used only if it
+ * arrives in its short block, so text never swaps to it once it is shown.
  */
-function firstViewBackgrounds(view: Window, document: Document): ReadonlyArray<string> {
-  const sources = new Set<string>();
-  const page = [document.documentElement, document.body].filter((element) => element !== null);
-  const inside = document.body?.getElementsByTagName("*") ?? [];
-  const elements = [...page, ...Array.from(inside).slice(0, MAX_BACKGROUND_CANDIDATES)];
-  for (const element of elements) {
-    if (sources.size >= MAX_WAITED_PICTURES) break;
-    if (!isInFirstView(element)) continue;
-    for (const source of backgroundSources(view, element)) sources.add(source);
-  }
-  return [...sources].slice(0, MAX_WAITED_PICTURES);
+function keepFontsOnceShown(document: Document) {
+  document.fonts.forEach((face) => {
+    if (face.display !== "optional") face.display = "optional";
+  });
+}
+
+/** Resolves when the work does, or at the limit, whichever comes first. */
+export function withinLimit(work: Promise<unknown>, millis: number): Promise<void> {
+  const done = work.then(() => undefined);
+  return Promise.race([done, new Promise<void>((resolve) => setTimeout(resolve, millis))]);
+}
+
+/**
+ * Resolves once a frame's layout is final: its fonts have arrived or missed their short block,
+ * and every picture that gave no size has one, or has had a short wait for it. Picture bytes are
+ * not waited for: they paint into the space already kept. Called once the frame's document is
+ * parsed and its style sheets have arrived.
+ */
+export async function frameSettled(document: Document): Promise<void> {
+  keepFontsOnceShown(document);
+  await withinLimit(settleFonts(document), FONT_WAIT_MILLIS);
+  const unsized = [...document.images].filter(takesSpaceOnArrival).slice(0, MAX_WAITED_PICTURES);
+  await withinLimit(Promise.all(unsized.map(sizeKnown)), SIZE_WAIT_MILLIS);
+}
+
+/** A picture that fails keeps its space, empty, with no broken-picture mark or alt text. */
+export function hideFailedPictures(document: Document): () => void {
+  const hide = (event: Event) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.tagName === "IMG") target.style.setProperty("visibility", "hidden", "important");
+  };
+  document.addEventListener("error", hide, true);
+  return () => document.removeEventListener("error", hide, true);
 }
 
 /**
@@ -98,11 +126,6 @@ function sheetsOf(document: Document): ReadonlyArray<Element> {
       /@import/i.test(style.textContent ?? ""),
     ),
   ];
-}
-
-/** Resolves when the work does, or at the limit, whichever comes first. */
-export function withinLimit(work: Promise<void>, millis: number): Promise<void> {
-  return Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, millis))]);
 }
 
 export function watchSheetArrivals(document: Document): SheetArrivals {
@@ -131,39 +154,4 @@ export function watchSheetArrivals(document: Document): SheetArrivals {
       waiting.clear();
     },
   };
-}
-
-function decodePicture(view: Window & typeof globalThis, source: string): Promise<void> {
-  const picture = new view.Image();
-  picture.src = source;
-  return picture.decode().catch(() => undefined);
-}
-
-async function settleFonts(document: Document) {
-  for (let round = 0; round < MAX_FONT_ROUNDS; round += 1) {
-    void document.body?.offsetHeight;
-    if (document.fonts.status !== "loading") return;
-    await document.fonts.ready;
-  }
-}
-
-/**
- * Resolves once everything that changes how a frame looks has arrived: the fonts its text uses,
- * pictures that take space only when they arrive, and the pictures and picture backgrounds in its
- * first screen, decoded. Called once the frame's document is parsed and its style sheets have
- * arrived.
- */
-export async function frameSettled(document: Document): Promise<void> {
-  const view = document.defaultView as (Window & typeof globalThis) | null;
-  if (view === null) return;
-  await settleFonts(document);
-  const pictures = [...document.images]
-    .filter((picture) => isInFirstView(picture) || takesSpaceOnArrival(picture))
-    .slice(0, MAX_WAITED_PICTURES);
-  const backgrounds = firstViewBackgrounds(view, document);
-  await Promise.all([
-    ...pictures.map((picture) => picture.decode().catch(() => undefined)),
-    ...backgrounds.map((source) => decodePicture(view, source)),
-  ]);
-  await settleFonts(document);
 }

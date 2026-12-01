@@ -22,6 +22,7 @@ import {
   FrameSettlementContext,
   SETTLE_LIMIT_MILLIS,
   frameSettled,
+  hideFailedPictures,
   watchSheetArrivals,
   withinLimit,
 } from "./frameSettlement";
@@ -211,6 +212,23 @@ function whenParsed(document: Document): Promise<void> {
 }
 
 /**
+ * A sender's fonts are used only if they arrive within a short block, so text never changes font
+ * after it is shown: every `@font-face` rule says `font-display: optional`, and so does a font
+ * service's style sheet.
+ */
+function withOptionalFonts(html: string): string {
+  return html
+    .replace(/font-display\s*:\s*[a-z-]+\s*;?/gi, "")
+    .replace(/@font-face\s*\{/gi, "@font-face{font-display:optional;")
+    .replace(/https:\/\/fonts\.googleapis\.com\/css2?\?[^"')\s]*/gi, (address) => {
+      const separator = address.includes("&amp;") ? "&amp;" : "&";
+      const withoutDisplay = address.replace(/(?:&amp;|&)?display=[a-z]+/gi, "");
+      const joined = withoutDisplay.endsWith("?") ? "" : separator;
+      return `${withoutDisplay}${joined}display=optional`;
+    });
+}
+
+/**
  * A design shown as sent keeps the colour of its own page: the block its body became sets the
  * paper behind it, so the frame's rounded edges are the sender's page and not plain white.
  */
@@ -288,7 +306,7 @@ export function HtmlFrame({
   const [quotesShown, setQuotesShown] = useState(!foldQuotes);
   const quotesShownNow = useRef(quotesShown);
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const content = frameDocument(html, treatment, colorScheme);
+  const content = frameDocument(withOptionalFonts(html), treatment, colorScheme);
 
   useLayoutEffect(() => {
     const frameDocumentNode = frameRef.current?.contentDocument;
@@ -298,6 +316,7 @@ export function HtmlFrame({
     frameDocumentNode.write(content);
     frameDocumentNode.close();
     giveAppFont(frameDocumentNode);
+    const stopHidingFailures = hideFailedPictures(frameDocumentNode);
     const sheets = watchSheetArrivals(frameDocumentNode);
     let isCurrent = true;
     let frameRequest = 0;
@@ -384,6 +403,7 @@ export function HtmlFrame({
     return () => {
       isCurrent = false;
       sheets.stop();
+      stopHidingFailures();
       settled();
       stopWatching();
       hideLink();
