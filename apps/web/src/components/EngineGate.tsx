@@ -97,5 +97,6 @@ export function EngineGate({ children }: { readonly children: React.ReactNode })
       </GateScreen>
     );
   }
-  return <NotificationStep>{children}</NotificationStep>;
+  const storeReadable = status._tag === "Success" && status.value.store._tag === "readable";
+  return <NotificationStep storeReadable={storeReadable}>{children}</NotificationStep>;
 }

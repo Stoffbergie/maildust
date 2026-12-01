@@ -6,6 +6,7 @@ import {
   allowNotifications,
   confirmMailNotificationsOff,
   finishNotificationStep,
+  giveUpWaitingForAnswer,
   needsNotificationStep,
   notificationStepAtom,
   openMailNotificationSettings,
@@ -17,14 +18,16 @@ import { GateScreen } from "./GateScreen";
 import { Button } from "./ui/button";
 
 const RECHECK_MILLIS = 1500;
+const ANSWER_WAIT_MILLIS = 10_000;
 
-type PermissionState = "ask" | "waiting" | "allowed" | "declined";
+type PermissionState = "ask" | "waiting" | "unconfirmed" | "allowed" | "declined";
 type MailState = "on" | "off" | "unknown";
 
 function permissionState(step: NotificationStepState): PermissionState {
   const permission = step.setup?.permission;
   if (permission === "allowed") return "allowed";
   if (permission === "denied") return "declined";
+  if (step.askedNow && step.answerUnconfirmed) return "unconfirmed";
   if (step.askedNow) return "waiting";
   return "ask";
 }
@@ -78,6 +81,8 @@ function PermissionAction({ state }: { readonly state: PermissionState }) {
       );
     case "waiting":
       return <Outcome>Choose Allow when macOS asks.</Outcome>;
+    case "unconfirmed":
+      return <Outcome>macOS didn't confirm the answer. If you chose Allow, you're set.</Outcome>;
     case "allowed":
       return <Outcome>Allowed.</Outcome>;
     case "declined":
@@ -112,8 +117,8 @@ function MailAction({
 function NotificationSetupScreen({ step }: { readonly step: NotificationStepState }) {
   const permission = permissionState(step);
   const mail = mailState(step);
-  const showsMailStep = permission === "allowed" || permission === "waiting";
-  const isWaiting = permission === "waiting" || (step.mailSettingsOpened && mail === "on");
+  const showsMailStep = permission === "allowed" || permission === "unconfirmed";
+  const isWaiting = permission === "waiting";
 
   useEffect(() => {
     refreshNotificationSetup();
@@ -123,8 +128,12 @@ function NotificationSetupScreen({ step }: { readonly step: NotificationStepStat
 
   useEffect(() => {
     if (!isWaiting) return;
-    const timer = window.setInterval(refreshNotificationSetup, RECHECK_MILLIS);
-    return () => window.clearInterval(timer);
+    const recheck = window.setInterval(refreshNotificationSetup, RECHECK_MILLIS);
+    const giveUp = window.setTimeout(giveUpWaitingForAnswer, ANSWER_WAIT_MILLIS);
+    return () => {
+      window.clearInterval(recheck);
+      window.clearTimeout(giveUp);
+    };
   }, [isWaiting]);
 
   return (
@@ -155,9 +164,18 @@ function NotificationSetupScreen({ step }: { readonly step: NotificationStepStat
   );
 }
 
-/** Shows the notification step once, before the app, until it is finished or skipped. */
-export function NotificationStep({ children }: { readonly children: React.ReactNode }) {
+/**
+ * Shows the notification step once, before the app, until it is finished or skipped, and only
+ * once Mail's store is known to be readable.
+ */
+export function NotificationStep({
+  storeReadable,
+  children,
+}: {
+  readonly storeReadable: boolean;
+  readonly children: React.ReactNode;
+}) {
   const step = useAtomValue(notificationStepAtom);
-  if (!needsNotificationStep(step)) return children;
+  if (!storeReadable || !needsNotificationStep(step)) return children;
   return <NotificationSetupScreen step={step} />;
 }

@@ -17,6 +17,8 @@ export interface NotificationStepState {
   readonly setup: DesktopNotificationSetup | null;
   /** The user pressed the button that lets macOS ask. */
   readonly askedNow: boolean;
+  /** macOS's answer could not be read in time after asking. */
+  readonly answerUnconfirmed: boolean;
   readonly mailSettingsOpened: boolean;
   /** The user says Mail's notifications are off, where the app cannot tell. */
   readonly mailTurnedOff: boolean;
@@ -32,6 +34,7 @@ export const notificationStepAtom = Atom.make<NotificationStepState>({
   finished: wasFinished(),
   setup: null,
   askedNow: false,
+  answerUnconfirmed: false,
   mailSettingsOpened: false,
   mailTurnedOff: false,
 }).pipe(Atom.keepAlive);
@@ -56,6 +59,11 @@ export function allowNotifications(): void {
   if (desktop === undefined) return;
   update({ askedNow: true });
   void desktop.allowNotifications().then((setup) => update({ setup }));
+}
+
+/** Stops waiting for macOS's answer and lets the user carry on. */
+export function giveUpWaitingForAnswer(): void {
+  update({ answerUnconfirmed: true });
 }
 
 export function openMailNotificationSettings(): void {
