@@ -21,3 +21,4 @@ export * from "./signatures.ts";
 export * from "./parcels.ts";
 export * from "./invites.ts";
 export * from "./sweep.ts";
+export * from "./notifications.ts";

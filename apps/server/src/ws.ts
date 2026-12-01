@@ -13,6 +13,7 @@ import * as MailController from "./controller/MailController.ts";
 import * as MailEngine from "./engine/MailEngine.ts";
 import * as IdentityHistory from "./identity/IdentityHistory.ts";
 import { withOwnInvitees } from "./invites/calendarInvite.ts";
+import { makeNotificationSettingsReader } from "./notifications/notificationSettings.ts";
 import { withParcels } from "./parcels/parcelNumbers.ts";
 import { withQuickActions } from "./quickActions/quickActions.ts";
 import * as MailSignatures from "./signatures/MailSignatures.ts";
@@ -33,6 +34,7 @@ const layerHandlers = MailRpcGroup.toLayer(
     const unsubscriber = yield* Unsubscriber.Unsubscriber;
     const signatures = yield* MailSignatures.MailSignatures;
     const sweep = yield* SenderSweep.SenderSweep;
+    const readNotificationSettings = yield* makeNotificationSettingsReader;
     return MailRpcGroup.of({
       [MAIL_METHODS.engineGetStatus]: () => engine.status,
       [MAIL_METHODS.engineSubscribeStatus]: () => engine.statusChanges,
@@ -73,6 +75,7 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.sweepFindSender]: (input) => sweep.find(input),
       [MAIL_METHODS.conversationsList]: (input) => store.listConversations(input),
       [MAIL_METHODS.conversationsSearch]: (input) => store.searchConversations(input),
+      [MAIL_METHODS.notificationsSettings]: (input) => readNotificationSettings(input),
     });
   }),
 );

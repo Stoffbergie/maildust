@@ -48,6 +48,7 @@ import {
   UsuallyIncluded,
   UsuallyIncludedInput,
 } from "./people.ts";
+import { NotificationSettings, NotificationSettingsInput } from "./notifications.ts";
 import { SignaturesResult } from "./signatures.ts";
 import { SenderSweep, SenderSweepInput } from "./sweep.ts";
 import { UnsubscribeInput, UnsubscribeOutcome, UnsubscribeReportPageInput } from "./unsubscribe.ts";
@@ -80,6 +81,7 @@ export const MAIL_METHODS = {
   sweepFindSender: "sweep.findSender",
   conversationsList: "conversations.list",
   conversationsSearch: "conversations.search",
+  notificationsSettings: "notifications.settings",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -305,6 +307,15 @@ export const SweepFindSenderRpc = Rpc.make(MAIL_METHODS.sweepFindSender, {
   error: Schema.Union([MailStoreUnavailableError, MessageNotFoundError]),
 });
 
+/**
+ * Whether macOS lets the asking app notify and whether Apple Mail still notifies, read from the
+ * system's notification settings without changing them.
+ */
+export const NotificationsSettingsRpc = Rpc.make(MAIL_METHODS.notificationsSettings, {
+  payload: NotificationSettingsInput,
+  success: NotificationSettings,
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -333,4 +344,5 @@ export const MailRpcGroup = RpcGroup.make(
   SweepFindSenderRpc,
   ConversationsListRpc,
   ConversationsSearchRpc,
+  NotificationsSettingsRpc,
 );
