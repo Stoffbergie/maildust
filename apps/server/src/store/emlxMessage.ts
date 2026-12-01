@@ -172,6 +172,20 @@ const omittedPartSize = Effect.fn("emlx.omittedPartSize")(function* (
   return Math.max(0, Math.floor((encodedLength * BASE64_DECODED_LINE_BYTES) / BASE64_LINE_BYTES));
 });
 
+/**
+ * Whether a part is a file the message carries rather than a body it is read as: a part with no
+ * file name, not marked as an attachment and of a body type, such as the AMP alternative to the
+ * HTML (`text/x-amp-html`), is not a file. A calendar part stays, since an invite is read from it,
+ * and so does a picture without a name.
+ */
+function isFilePart(attachment: Attachment): boolean {
+  const hasName = attachment.filename !== undefined && attachment.filename.trim() !== "";
+  if (hasName || attachment.contentDisposition === "attachment") return true;
+  const type = attachment.contentType.toLowerCase();
+  if (type === "text/calendar") return true;
+  return !type.startsWith("text/") && !type.startsWith("multipart/");
+}
+
 /** Attachments with their bytes, or where Mail stored them, or neither when not downloaded yet. */
 export const resolveAttachments = Effect.fn("emlx.resolveAttachments")(function* (
   mail: ParsedMail,
@@ -180,6 +194,7 @@ export const resolveAttachments = Effect.fn("emlx.resolveAttachments")(function*
 ) {
   const resolved: Array<ResolvedAttachment> = [];
   for (const attachment of mail.attachments) {
+    if (!isFilePart(attachment)) continue;
     const partId =
       typeof attachment.partId === "string" && attachment.partId !== "" ? attachment.partId : "1";
     const omittedLength = headerText(attachment, OMITTED_PART_HEADER);
