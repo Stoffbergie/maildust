@@ -64,6 +64,8 @@ interface ListController {
   headRunning: boolean;
   headAgain: boolean;
   generation: number;
+  /** The next first page replaces the loaded rows instead of being laid over them. */
+  replaceNext: boolean;
 }
 
 const controllers = new Map<ListKey, ListController>();
@@ -97,7 +99,12 @@ export const listStateFamily = Atom.family((listKey: ListKey) => {
   const source = listSourceFromKey(listKey);
   return Atom.writable(
     (get) => {
-      controllers.set(listKey, { headRunning: false, headAgain: false, generation: 0 });
+      controllers.set(listKey, {
+        headRunning: false,
+        headAgain: false,
+        generation: 0,
+        replaceNext: false,
+      });
       get.addFinalizer(() => controllers.delete(listKey));
       queueMicrotask(() => void refreshList(listKey));
       return INITIAL_STATE;
@@ -224,11 +231,22 @@ export async function refreshList(listKey: ListKey): Promise<void> {
   const requestedAt = Date.now();
   const exit = await runMail(fetchPage(listSourceFromKey(listKey), undefined, HEAD_PAGE_SIZE));
   controller.headRunning = false;
-  if (!controllers.has(listKey) || controller.generation !== generation) return;
+  if (!controllers.has(listKey)) return;
+  if (controller.generation !== generation) {
+    if (controller.headAgain) {
+      controller.headAgain = false;
+      void refreshList(listKey);
+    }
+    return;
+  }
   const previous = readState(listKey);
   if (Exit.isSuccess(exit)) {
     rememberParticipants(exit.value);
-    const merged = mergeHead(previous, exit.value, isInboxSource(listSourceFromKey(listKey)));
+    const replaces = controller.replaceNext;
+    controller.replaceNext = false;
+    const merged = replaces
+      ? { rows: exit.value.conversations, nextCursor: exit.value.nextCursor }
+      : mergeHead(previous, exit.value, isInboxSource(listSourceFromKey(listKey)));
     writeState(listKey, {
       ...previous,
       ...merged,
@@ -426,6 +444,19 @@ export function dropConversations(
     const state = readState(listKey);
     const rows = state.rows.filter((row) => !conversationIds.has(row.conversationId));
     if (rows.length !== state.rows.length) writeState(listKey, { ...state, rows });
+  }
+}
+
+/**
+ * Reads every loaded list of one kind again from its first page, replacing what was loaded, for a
+ * change to what the list holds at all, such as where the inbox starts.
+ */
+export function replaceLists(fromList: (source: ListSource) => boolean) {
+  for (const [listKey, controller] of Array.from(controllers.entries())) {
+    if (!fromList(listSourceFromKey(listKey))) continue;
+    controller.generation += 1;
+    controller.replaceNext = true;
+    void refreshList(listKey);
   }
 }
 

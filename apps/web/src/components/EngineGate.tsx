@@ -7,6 +7,7 @@ import { isDesktop, openSystemSettings, relaunchApp } from "~/lib/desktop";
 import { engineStatusAtom } from "~/state/mail";
 
 import { GateScreen } from "./GateScreen";
+import { DayOneStep } from "./DayOneStep";
 import { NotificationStep } from "./NotificationStep";
 import { Button } from "./ui/button";
 
@@ -73,7 +74,7 @@ const STORE_PROBLEMS: Record<
 
 /**
  * Holds the app back with clear next steps while Mail's store cannot be read, then meets the user
- * once with the step that sets up new-mail notifications.
+ * once with the step that sets up new-mail notifications, then once with where the inbox starts.
  */
 export function EngineGate({ children }: { readonly children: React.ReactNode }) {
   const status = useAtomValue(engineStatusAtom);
@@ -98,5 +99,9 @@ export function EngineGate({ children }: { readonly children: React.ReactNode })
     );
   }
   const storeReadable = status._tag === "Success" && status.value.store._tag === "readable";
-  return <NotificationStep storeReadable={storeReadable}>{children}</NotificationStep>;
+  return (
+    <NotificationStep storeReadable={storeReadable}>
+      <DayOneStep storeReadable={storeReadable}>{children}</DayOneStep>
+    </NotificationStep>
+  );
 }

@@ -49,6 +49,7 @@ import {
 import { inInboxOnly, sweepOpenSender } from "./state/sweep";
 import { askToUnsubscribe, openMessageOffersUnsubscribe } from "./state/unsubscribe";
 import { askToDelete } from "./state/blocking";
+import { changeInboxStart, freshStartTime } from "./state/inboxStart";
 import { canSnoozeTargets, setSnoozeMenuOpen } from "./state/snooze";
 import { type ListKey, PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
 import { startSearch } from "./state/search";
@@ -612,6 +613,20 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     available: hasDesktopSettings,
     state: loginState,
     run: () => void toggleLaunchAtLogin(),
+  },
+  {
+    id: "inbox-start-from-zero",
+    title: "Inbox: start from zero",
+    group: "App",
+    keys: [],
+    run: () => void changeInboxStart(freshStartTime(), "The inbox keeps the last 7 days"),
+  },
+  {
+    id: "inbox-show-everything",
+    title: "Inbox: show everything",
+    group: "App",
+    keys: [],
+    run: () => void changeInboxStart(null, "The inbox shows everything"),
   },
   {
     id: "show-apple-mail",
