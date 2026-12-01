@@ -13,7 +13,7 @@ import {
   type ConversationMember,
   type MessageSummary,
 } from "@mailbridge/contracts";
-import { snippetText } from "@mailbridge/shared/snippet";
+import { rowSnippet } from "@mailbridge/shared/snippet";
 import * as DateTime from "effect/DateTime";
 
 import { listSenderName } from "../senderName/senderDisplayName.ts";
@@ -177,7 +177,7 @@ export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary 
     from,
     ...listSenderName({ name: from.name, address: from.address, subject }),
     receivedAt: isoFromUnixSeconds(numberColumn(row, "receivedAt")),
-    snippet: makeSnippet(snippetText(textColumn(row, "snippet") ?? "")),
+    snippet: makeSnippet(rowSnippet(textColumn(row, "snippet") ?? "", subject)),
     isRead: numberColumn(row, "isRead") !== 0,
     isFlagged: numberColumn(row, "isFlagged") !== 0,
     hasAttachments: numberColumn(row, "hasAttachments") !== 0,
