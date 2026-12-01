@@ -6,13 +6,17 @@ const MIN_NAME_CHARACTERS = 3;
 
 const SPACES = /\s+/g;
 const KEYCAP = "[0-9#*]\\ufe0f?\\u20e3";
-const EMOJI_JOINERS = "\\u200d|\\ufe0f|\\u20e3";
+const BULLET = "[*#](?=\\s)";
+const MARKS_AND_JOINERS = "\\p{M}|\\u200d";
 const EMOJI_TAGS = "[\\u{e0020}-\\u{e007f}]";
-const DECORATION = "[\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\p{So}\\p{Sk}\\s–—•·|:;*~>»]";
+const DECORATION = "[\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\p{So}\\p{Sk}\\s–—•·|:;>»]";
 const LEADING_DECORATION = new RegExp(
-  `^(?:${KEYCAP}|${DECORATION}|${EMOJI_JOINERS}|${EMOJI_TAGS})+`,
+  `^(?:${KEYCAP}|${BULLET}|${DECORATION}|${MARKS_AND_JOINERS}|${EMOJI_TAGS})+`,
   "u",
 );
+const LEADING_LONE_MARKS = new RegExp("^(?:\\p{M}|\\u200d|\\ufe0f)+", "u");
+const TRAILING_JOINERS = /\u200d+$/u;
+const TRAILING_LONE_MARKS = new RegExp("(?:^|\\s)(?:\\p{M}|\\ufe0f)+$", "u");
 const LEADING_TAG = /^\[([^\]]{1,60})\]\s*/;
 const GENERIC_TAGS = new Set([
   "notice",
@@ -66,9 +70,10 @@ const WEEKDAYS = new Set([
   "sun",
 ]);
 const LAST_DAY_OF_MONTH = 31;
-const DATE_TOKEN = /[\p{L}]+|\d+/gu;
-const TIME = /\b\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?\b/gi;
-const NUMERIC_DATE = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/;
+const DATE_PIECE =
+  /(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})|\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]m)?|(\d+)(st|nd|rd|th)?|(\p{L}+)(\.)?|[ ,]+/iuy;
+const YEAR = /^\d{4}$/;
+const DAY = /^\d{1,2}$/;
 const ENDS_IN_DIGIT = /\d$/;
 
 /** What the row knows about a message besides its subject. */
@@ -155,29 +160,67 @@ function localDay(date: Date) {
   return { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
 }
 
+interface LooseDay {
+  year: number | null;
+  month: number | null;
+  day: number | null;
+}
+
+function isShortName(word: string): boolean {
+  const isMonthShortName = MONTHS.some((names) => names.slice(1).includes(word));
+  const isWeekdayShortName = WEEKDAYS.has(word) && !word.endsWith("day");
+  return isMonthShortName || isWeekdayShortName;
+}
+
+/** Adds one piece of a date to `found`; false when the piece is not part of a date. */
+function addDatePiece(found: LooseDay, piece: RegExpExecArray): boolean {
+  const [, numericYear, numericMonth, numericDay, number, ordinal, word, fullStop] = piece;
+  if (numericYear !== undefined) {
+    if (found.year !== null || found.month !== null || found.day !== null) return false;
+    found.year = Number(numericYear);
+    found.month = Number(numericMonth);
+    found.day = Number(numericDay);
+    return true;
+  }
+  if (number !== undefined) {
+    if (ordinal === undefined && YEAR.test(number) && found.year === null) {
+      found.year = Number(number);
+      return true;
+    }
+    if (DAY.test(number) && found.day === null) {
+      found.day = Number(number);
+      return true;
+    }
+    return false;
+  }
+  if (word !== undefined) {
+    const lowered = word.toLowerCase();
+    if (fullStop !== undefined && !isShortName(lowered)) return false;
+    const monthIndex = MONTHS.findIndex((names) => names.includes(lowered));
+    if (monthIndex !== -1 && found.month === null) {
+      found.month = monthIndex + 1;
+      return true;
+    }
+    return WEEKDAYS.has(lowered);
+  }
+  return true;
+}
+
 /**
- * "Tuesday, 01 December 2026", "Monday, 30 Nov" or "2026-11-27 01:17:45" read as a day. Every word
- * must be a whole month or weekday name, so "(Mayfield 12)" is not a date.
+ * "Tuesday, 01 December 2026", "Monday, 30 Nov", "Dec. 1" or "2026-11-27 01:17:45" read as a day.
+ * The whole text must be date: whole month and weekday names, numbers, a time, spaces, commas and a
+ * full stop after a short name. "(Mayfield 12)" and "(May: 12%)" are not dates.
  */
 function looseDay(text: string): { year: number | null; month: number; day: number } | null {
-  const withoutTime = text.replace(TIME, " ").trim();
-  const numeric = NUMERIC_DATE.exec(withoutTime);
-  if (numeric !== null) {
-    return { year: Number(numeric[1]), month: Number(numeric[2]), day: Number(numeric[3]) };
+  const found: LooseDay = { year: null, month: null, day: null };
+  const trimmed = text.trim();
+  DATE_PIECE.lastIndex = 0;
+  while (DATE_PIECE.lastIndex < trimmed.length) {
+    const piece = DATE_PIECE.exec(trimmed);
+    if (piece === null) return null;
+    if (!addDatePiece(found, piece)) return null;
   }
-  let year: number | null = null;
-  let month: number | null = null;
-  let day: number | null = null;
-  for (const token of withoutTime.match(DATE_TOKEN) ?? []) {
-    const lowered = token.toLowerCase();
-    const monthIndex = MONTHS.findIndex((names) => names.includes(lowered));
-    if (/^\d{4}$/.test(token) && year === null) year = Number(token);
-    else if (/^\d{1,2}$/.test(token) && day === null) day = Number(token);
-    else if (/^\d{1,2}(st|nd|rd|th)$/i.test(token) && day === null) day = Number.parseInt(token);
-    else if (monthIndex !== -1 && month === null) month = monthIndex + 1;
-    else if (WEEKDAYS.has(lowered)) continue;
-    else return null;
-  }
+  const { year, month, day } = found;
   if (month === null || day === null) return null;
   if (day < 1 || day > LAST_DAY_OF_MONTH) return null;
   return { year, month, day };
@@ -234,6 +277,17 @@ function withoutOwnDate(subject: string, receivedAt: Date): string {
   return head;
 }
 
+/** Without accents, selectors or joiners left at either end with nothing to attach to. */
+function withoutDanglingMarks(text: string): string {
+  let rest = text.replace(LEADING_LONE_MARKS, "");
+  for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+    const before = rest;
+    rest = rest.replace(TRAILING_JOINERS, "").replace(TRAILING_LONE_MARKS, "").trimEnd();
+    if (rest === before) break;
+  }
+  return rest;
+}
+
 function letterCount(text: string): number {
   return text.match(LETTER)?.length ?? 0;
 }
@@ -246,7 +300,7 @@ function letterCount(text: string): number {
  * cleaning would leave fewer than three letters.
  */
 export function rowSubject(subject: string, context: RowSubjectContext): string {
-  const original = subject.replace(SPACES, " ").trim();
+  const original = withoutDanglingMarks(subject.replace(SPACES, " ").trim());
   const senders = senderWordSets(context);
   let rest = original;
   let forward: string | null = null;
@@ -267,7 +321,7 @@ export function rowSubject(subject: string, context: RowSubjectContext): string 
   }
   rest = withoutLeadingSender(rest, senders);
   rest = withoutTrailingSender(rest, senders);
-  rest = withoutOwnDate(rest, context.receivedAt);
+  rest = withoutDanglingMarks(withoutOwnDate(rest, context.receivedAt));
   if (letterCount(rest) < MIN_LETTERS) return original;
   if (forward !== null && context.messageCount === 1) return `${forward} ${rest}`;
   return rest;
