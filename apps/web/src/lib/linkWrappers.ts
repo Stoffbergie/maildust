@@ -14,6 +14,8 @@ interface LinkWrapper {
 
 /** How many wrappers inside one another are unwrapped before the link is left as it is. */
 const MAX_WRAPPER_DEPTH = 5;
+/** A link longer than this is left as written, unread. */
+const MAX_UNWRAPPED_LENGTH = 8_192;
 /** Google's own hosts: `google.com`, a country's `google.de`, `google.co.uk` or `google.com.au`. */
 const GOOGLE_HOST = /^(www\.)?google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/;
 
@@ -23,10 +25,10 @@ function hostIs(url: URL, host: string): boolean {
 
 function base64Text(encoded: string): string | null {
   try {
-    const binary = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
-    return new TextDecoder().decode(
-      Uint8Array.from(binary, (character) => character.charCodeAt(0)),
-    );
+    const standard = encoded.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(standard.padEnd(Math.ceil(standard.length / 4) * 4, "="));
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     return null;
   }
@@ -41,21 +43,55 @@ function proofpointV2(encoded: string): string | null {
   }
 }
 
+/** What a run length character in Proofpoint v3 stands for: `A` is 2 characters, `_` is 65. */
+const PROOFPOINT_RUN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
 /**
- * Proofpoint URL Defense v3 keeps the address between `__` and `__;`, with each character it had
- * to take out written as `*` and the characters themselves, in order, as base64 after `;`. A
- * run of them (`**`) is written differently and is not read here.
+ * Proofpoint URL Defense v3 keeps the address between `/v3/__` and `__;`, percent-encoded, with
+ * each character it took out written as `*`, or a run of them as `**` and a character giving its
+ * length, and the characters themselves, in order, as base64 between `;` and the next `!`.
+ * Read from the delimiters in one pass, as Proofpoint's own decoder reads it; anything that does
+ * not add up leaves the link as written.
  */
 function proofpointV3(href: string): string | null {
-  const match = /\/v3\/__(.+?)__;([A-Za-z0-9+/=_-]*)!!/.exec(href);
-  if (match === null) return null;
-  const [, address = "", replaced = ""] = match;
-  if (address.includes("**")) return null;
-  const characters = [...(base64Text(replaced) ?? "")];
+  const start = href.indexOf("/v3/__");
+  if (start === -1) return null;
+  const addressStart = start + "/v3/__".length;
+  const addressEnd = href.indexOf("__;", addressStart);
+  if (addressEnd === -1) return null;
+  const replacedStart = addressEnd + "__;".length;
+  const replacedEnd = href.indexOf("!", replacedStart);
+  if (replacedEnd === -1) return null;
+  let address: string;
+  try {
+    address = decodeURIComponent(href.slice(addressStart, addressEnd));
+  } catch {
+    return null;
+  }
+  const encoded = href.slice(replacedStart, replacedEnd);
+  const decoded = encoded === "" ? "" : base64Text(encoded);
+  if (decoded === null) return null;
+  const replacements = [...decoded];
   let next = 0;
-  const restored = address.replace(/\*/g, () => characters[next++] ?? "\u0000");
-  if (restored.includes("\u0000") || next !== characters.length) return null;
-  return restored;
+  let restored = "";
+  for (let index = 0; index < address.length; index += 1) {
+    const character = address[index] ?? "";
+    if (character !== "*") {
+      restored += character;
+      continue;
+    }
+    let length = 1;
+    if (address[index + 1] === "*") {
+      const run = PROOFPOINT_RUN_ALPHABET.indexOf(address[index + 2] ?? "");
+      if (run === -1) return null;
+      length = run + 2;
+      index += 2;
+    }
+    if (next + length > replacements.length) return null;
+    restored += replacements.slice(next, next + length).join("");
+    next += length;
+  }
+  return next === replacements.length ? restored : null;
 }
 
 /** Mandrill keeps the address in `p`: base64 of JSON whose own `p` is JSON holding `url`. */
@@ -150,6 +186,7 @@ export function wrapperOf(href: string): string | null {
  * deep, leaves the link exactly as written. Text only: nothing is ever fetched to find out.
  */
 export function linkDestination(href: string): string {
+  if (href.length > MAX_UNWRAPPED_LENGTH) return href;
   let current = webAddress(href);
   if (current === null) return href;
   for (let depth = 0; depth < MAX_WRAPPER_DEPTH; depth += 1) {
