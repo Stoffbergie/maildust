@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
@@ -69,7 +70,8 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.messagesAct]: (input) => controller.apply(input),
       [MAIL_METHODS.sendSubmit]: (input) => send.submit(input),
       [MAIL_METHODS.sendSubscribeStatus]: (input) => send.statusChanges(input.sendId),
-      [MAIL_METHODS.changesSubscribe]: () => watcher.changes,
+      [MAIL_METHODS.changesSubscribe]: () =>
+        Stream.merge(watcher.changes, blockedMail.invalidations),
       [MAIL_METHODS.identityHistory]: (input) => identities.history(input),
       [MAIL_METHODS.unsubscribeRun]: (input) => unsubscriber.run(input),
       [MAIL_METHODS.unsubscribeReportPage]: (input) => unsubscriber.reportPage(input),
