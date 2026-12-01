@@ -7,6 +7,7 @@ import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useS
 import type * as React from "react";
 
 import { htmlToText } from "~/lib/html";
+import { linkDestination } from "~/lib/linkWrappers";
 import { isWebLink, openWebLink } from "~/lib/links";
 import { cn } from "~/lib/utils";
 import { startMessageFromLink } from "~/state/compose";
@@ -75,13 +76,16 @@ function linkAt(target: EventTarget | null): Element | null {
   return link === null ? null : (link as Element);
 }
 
-/** Follows a link from a message: `mailto:` starts a new message, web links open outside the app. */
+/**
+ * Follows a link from a message: `mailto:` starts a new message, web links open outside the app,
+ * at the destination a wrapping service carries inside the link when it reads cleanly.
+ */
 export function followMessageLink(href: string) {
   if (/^mailto:/i.test(href)) {
     startMessageFromLink(href);
     return;
   }
-  if (isWebLink(href)) openWebLink(href);
+  if (isWebLink(href)) openWebLink(linkDestination(href));
 }
 
 function token(name: string): string {
