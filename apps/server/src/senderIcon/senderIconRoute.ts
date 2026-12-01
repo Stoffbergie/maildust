@@ -18,6 +18,8 @@ const ADDRESS_PATTERN = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const ICON_HEADERS = {
   "cache-control": "private, max-age=86400",
   "x-content-type-options": "nosniff",
+  "access-control-allow-origin": "*",
+  "cross-origin-resource-policy": "cross-origin",
   "content-security-policy":
     "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
 };

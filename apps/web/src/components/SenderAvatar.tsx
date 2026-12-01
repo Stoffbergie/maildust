@@ -52,7 +52,7 @@ export function SenderAvatar({
       {icon === null ? (
         initials(address)
       ) : (
-        <img src={icon} alt="" className="absolute inset-0 size-full bg-paper object-cover" />
+        <img src={icon} alt="" className="absolute inset-0 size-full" />
       )}
     </span>
   );

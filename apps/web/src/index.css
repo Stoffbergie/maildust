@@ -256,6 +256,10 @@
     color: var(--tint-fg);
   }
 
+  .sender-icon[data-sender-avatar="icon"] {
+    background: none;
+  }
+
   .sender-icon[data-tint="0"] {
     --tint-bg: #3b3024;
     --tint-fg: #e6c29a;
