@@ -4,16 +4,19 @@ import type { SnoozeReason } from "@mailbridge/contracts";
 import { MAX_SNOOZE_INPUT, parseSnoozeTime, snoozeChoices } from "@mailbridge/shared/snoozeTimes";
 import { daysBetween } from "@mailbridge/shared/timeWords";
 import { ClockIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { blurActiveElement } from "~/lib/focus";
 import { longDay, shortWakeTime } from "~/lib/snoozeWords";
 import { cn } from "~/lib/utils";
+import { visibleMailboxesAtom } from "~/state/mail";
 import { openLatestDetailAtom } from "~/state/openMessage";
 import {
   returnToInbox,
   setSnoozeMenuOpen,
+  canSnoozeRows,
   snoozeMenuAtom,
+  snoozeTargetKey,
   snoozeTargets,
   targetsAreSnoozed,
 } from "~/state/snooze";
@@ -90,10 +93,17 @@ export function SnoozeMenu({
   readonly settling: boolean;
 }) {
   const menu = useAtomValue(snoozeMenuAtom);
-  const open = menu.open && !disabled;
   const detail = useAtomValue(openLatestDetailAtom);
-  const picked = useAtomValue(resolvedSelectionAtom).picked.size;
+  useAtomValue(resolvedSelectionAtom);
   useAtomValue(openConversationAtom);
+  useAtomValue(visibleMailboxesAtom);
+  const targets = targetRows();
+  const refused = !canSnoozeRows(targets);
+  const targetKey = snoozeTargetKey();
+  const open = menu.open && !disabled && !refused && targetKey === menu.targetKey;
+  useEffect(() => {
+    if (menu.open && targetKey !== menu.targetKey) setSnoozeMenuOpen(false);
+  }, [menu.open, menu.targetKey, targetKey]);
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [wasOpen, setWasOpen] = useState(open);
@@ -105,7 +115,10 @@ export function SnoozeMenu({
     }
   }
   const openedAt = new Date(menu.openedAt);
-  const dueOn = picked <= 1 ? (detail?.deadline?.dueOn ?? null) : null;
+  const onlyTarget = targets.length === 1 ? targets[0] : undefined;
+  const deadlineIsTargets =
+    onlyTarget !== undefined && detail?.summary.conversationId === onlyTarget.conversationId;
+  const dueOn = deadlineIsTargets ? (detail.deadline?.dueOn ?? null) : null;
   const options = open ? optionsFor(query, openedAt, dueOn, targetsAreSnoozed()) : [];
   const active = Math.min(highlight, Math.max(0, options.length - 1));
 
@@ -124,7 +137,7 @@ export function SnoozeMenu({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Tooltip label="Snooze">
         <Popover.Trigger
-          disabled={disabled}
+          disabled={disabled || refused}
           aria-label="Snooze"
           className="app-no-drag flex size-icon-button shrink-0 items-center justify-center rounded-button text-icon outline-none hover:bg-soft focus-visible:bg-soft disabled:pointer-events-none disabled:opacity-40 data-popup-open:bg-soft"
           data-snooze-trigger=""

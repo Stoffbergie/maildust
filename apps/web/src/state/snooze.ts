@@ -8,6 +8,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { clearUndo, setUndo } from "./actions";
 import { isInboxSource } from "./inboxOrder";
 import { dropConversations } from "./lists";
+import { visibleMailboxesAtom } from "./mail";
 import { sendSnoozeCommand } from "./snoozeCommands";
 import { addOverride, removeOverride, settleOverride } from "./snoozeOverrides";
 import { listSourceFromKey, locationOf } from "./scopes";
@@ -17,13 +18,47 @@ import { currentListKeyAtom, stepPastRows, targetRows } from "./selection";
  * Whether the snooze menu is open, so H can open it from anywhere, and when it opened: its times
  * are worked out from that moment.
  */
-export const snoozeMenuAtom = Atom.make({ open: false, openedAt: 0 }).pipe(Atom.keepAlive);
+export const snoozeMenuAtom = Atom.make({ open: false, openedAt: 0, targetKey: "" }).pipe(
+  Atom.keepAlive,
+);
+
+/** The conversations the menu would snooze now, as one key, to notice when they change. */
+export function snoozeTargetKey(): string {
+  return targetRows()
+    .map((row) => row.conversationId)
+    .join(",");
+}
 
 export function setSnoozeMenuOpen(open: boolean) {
   appAtomRegistry.update(snoozeMenuAtom, (current) => {
     if (current.open === open) return current;
-    return { open, openedAt: open ? Date.now() : current.openedAt };
+    if (!open) return { ...current, open };
+    return { open, openedAt: Date.now(), targetKey: snoozeTargetKey() };
   });
+}
+
+/**
+ * Whether conversations can be snoozed: each must have a message in an inbox, since snoozing
+ * holds inbox mail back and anything else would show nowhere.
+ */
+export function canSnoozeRows(rows: ReadonlyArray<ConversationSummary>): boolean {
+  const allMailboxes = appAtomRegistry.get(visibleMailboxesAtom).value ?? [];
+  const inboxIds = new Set(
+    allMailboxes.filter((mailbox) => mailbox.role === "inbox").map((mailbox) => mailbox.id),
+  );
+  return (
+    rows.length > 0 &&
+    rows.every((row) =>
+      row.members.some(
+        (member) =>
+          inboxIds.has(member.mailboxId) || member.labels.some((label) => inboxIds.has(label)),
+      ),
+    )
+  );
+}
+
+export function canSnoozeTargets(): boolean {
+  return canSnoozeRows(targetRows());
 }
 
 function isSnoozedSource(source: ReturnType<typeof listSourceFromKey>): boolean {
@@ -52,7 +87,7 @@ export async function snoozeConversations(
   const source = listSourceFromKey(appAtomRegistry.get(currentListKeyAtom));
   if (isInboxSource(source)) stepPastRows(conversationIds);
   const overrideId = addOverride("hideFromInbox", rows);
-  const done = await sendSnoozeCommand(
+  const problem = await sendSnoozeCommand(
     {
       _tag: "snooze",
       wakeAt: DateTime.formatIso(DateTime.makeUnsafe(wakeAt.getTime())),
@@ -60,9 +95,9 @@ export async function snoozeConversations(
     },
     rows,
   );
-  settleOverride(overrideId, done);
-  if (!done) {
-    showToast({ title: "Couldn't snooze", tone: "error" });
+  settleOverride(overrideId, problem === null);
+  if (problem !== null) {
+    showToast({ title: "Couldn't snooze", description: problem, tone: "error" });
     return;
   }
   dropConversations(conversationIds, isInboxSource);
@@ -89,10 +124,10 @@ export async function returnToInbox(rows: ReadonlyArray<ConversationSummary>) {
   const source = listSourceFromKey(appAtomRegistry.get(currentListKeyAtom));
   if (isSnoozedSource(source)) stepPastRows(conversationIds);
   const overrideId = addOverride("hideFromSnoozed", snoozed);
-  const done = await sendSnoozeCommand({ _tag: "wake" }, snoozed);
-  settleOverride(overrideId, done);
-  if (!done) {
-    showToast({ title: "Couldn't bring it back", tone: "error" });
+  const problem = await sendSnoozeCommand({ _tag: "wake" }, snoozed);
+  settleOverride(overrideId, problem === null);
+  if (problem !== null) {
+    showToast({ title: "Couldn't bring it back", description: problem, tone: "error" });
     return;
   }
   dropConversations(conversationIds, isSnoozedSource);

@@ -45,7 +45,7 @@ import {
   toggleSwitchedLook,
   togglePlainReading,
 } from "./state/messageView";
-import { setSnoozeMenuOpen } from "./state/snooze";
+import { canSnoozeTargets, setSnoozeMenuOpen } from "./state/snooze";
 import { sweepOpenSender } from "./state/sweep";
 import { openMessageOffersUnsubscribe, unsubscribeFromOpen } from "./state/unsubscribe";
 import { type ListKey, PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
@@ -368,6 +368,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     group: "Conversations",
     keys: [["H"]],
     needsConversation: true,
+    available: canSnoozeTargets,
     run: () => setSnoozeMenuOpen(true),
   },
   {
