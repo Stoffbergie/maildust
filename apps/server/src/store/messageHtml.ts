@@ -121,7 +121,7 @@ const HIDDEN_TEXT_TAGS = ["script", "style", "textarea", "option", "xmp", "title
 /** A line of plain text in a div just before a quote, where Mailbridge writes its attribution. */
 const LINE_BEFORE_QUOTE = /<div>([^<>]*)<\/div>(?=<blockquote type="cite")/g;
 /** "…, Name <address> wrote:" or "…, address wrote:", as Mailbridge ends that line. */
-const ADDRESS_BEFORE_WROTE = /(?:&lt;[^\s&<>]+@[^\s&<>]+&gt;|, [^\s,<>&]+@[^\s,<>&]+) wrote:$/;
+const ADDRESS_BEFORE_WROTE = /(?:&lt;[^\s&<>@]+@[^\s&<>]+&gt;|, [^\s,<>&@]+@[^\s,<>&]+) wrote:$/;
 const MAX_ATTRIBUTION_LENGTH = 300;
 /** The class mail clients give that line, so it folds away with the quote. */
 const ATTRIBUTION_CLASS = "moz-cite-prefix";

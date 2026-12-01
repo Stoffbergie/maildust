@@ -5,7 +5,7 @@ import {
   type MessageBody,
   type ReplyHeaders,
 } from "@mailbridge/contracts";
-import { decodeEncodedWords } from "@mailbridge/shared/encodedWords";
+import { headerDisplayText } from "@mailbridge/shared/encodedWords";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -277,7 +277,7 @@ function toAddresses(
     }
     const address = entry.address?.trim() ?? "";
     if (address === "") return;
-    const name = decodeEncodedWords(entry.name).trim();
+    const name = headerDisplayText(entry.name);
     addresses.push({ name: name === "" ? null : name, address });
   };
   for (const object of objects) {

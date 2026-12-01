@@ -13,7 +13,7 @@ import {
   type ConversationMember,
   type MessageSummary,
 } from "@mailbridge/contracts";
-import { decodeEncodedWords } from "@mailbridge/shared/encodedWords";
+import { headerDisplayText } from "@mailbridge/shared/encodedWords";
 import { rowSnippet } from "@mailbridge/shared/snippet";
 import * as DateTime from "effect/DateTime";
 
@@ -173,8 +173,7 @@ export function readableName(
 ): string | null {
   if (stored === null || stored.trim() === "") return null;
   const repaired = repairs.get(repairKey(address, stored));
-  if (repaired !== undefined) return repaired;
-  const name = decodeEncodedWords(stored).trim();
+  const name = headerDisplayText(repaired ?? stored);
   return name === "" ? null : name;
 }
 
@@ -198,7 +197,7 @@ export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary 
   const mailboxRowId = numberColumn(row, "mailboxRowId");
   const mailbox = catalog.byRowId.get(mailboxRowId);
   const prefix = textColumn(row, "subjectPrefix") ?? "";
-  const subject = `${prefix}${decodeEncodedWords(textColumn(row, "subject") ?? "")}`;
+  const subject = `${prefix}${headerDisplayText(textColumn(row, "subject") ?? "")}`;
   const from = senderOf(row, catalog);
   return {
     id: MessageId.make(String(rowId)),

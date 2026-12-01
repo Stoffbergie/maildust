@@ -2,6 +2,11 @@ const ENCODED_WORD = /=\?([^?\s]+)\?([bq])\?([^?]*)\?=/gi;
 const HEX_PAIR = /^[0-9a-f]{2}$/i;
 const NOT_BASE64 = /[^A-Za-z0-9+/]/g;
 const FOLD = /\r?\n[ \t]*/g;
+/** Longer than any real name or subject; text past it is not decoded. */
+const MAX_HEADER_LENGTH = 2_000;
+const SPACES_AND_LINE_BREAKS = /[ \t\n\r\v\f]+/g;
+/** Other control characters, and the direction marks, embeddings, overrides and isolates. */
+const HIDDEN_CONTROLS = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 const FALLBACK_CHARSET = "utf-8";
 
 interface PendingWords {
@@ -67,7 +72,8 @@ function decoded(pending: PendingWords | null): string {
  * such as `utf8`, either encoding letter in either case, spaces or line folds inside a word, and
  * adjacent words joined before decoding, so a character split across two words survives.
  */
-export function decodeEncodedWords(text: string): string {
+export function decodeEncodedWords(header: string): string {
+  const text = header.length > MAX_HEADER_LENGTH ? header.slice(0, MAX_HEADER_LENGTH) : header;
   if (!text.includes("=?")) return text;
   let result = "";
   let pending: PendingWords | null = null;
@@ -90,4 +96,16 @@ export function decodeEncodedWords(text: string): string {
     position = match.index + match[0].length;
   }
   return result + decoded(pending) + text.slice(position);
+}
+
+/**
+ * A name or subject from a header as text to show: decoded, with line breaks as spaces, and with
+ * control characters and direction overrides removed, so the text cannot be made to read as
+ * something else. Right-to-left letters stay as they are.
+ */
+export function headerDisplayText(header: string): string {
+  return decodeEncodedWords(header)
+    .replace(SPACES_AND_LINE_BREAKS, " ")
+    .replace(HIDDEN_CONTROLS, "")
+    .trim();
 }
