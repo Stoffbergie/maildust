@@ -63,10 +63,15 @@ export function displayName(address: Address): string {
   return address.address;
 }
 
+/** A name stored as "Last, First", the way company directories write them. */
+const LAST_COMMA_FIRST = /^[^,]+,\s*([^,\s][^,]*)$/;
+
+/** The first name, the part of an address before the `@`, or the first word of a name. */
 export function shortName(address: Address): string {
   const name = displayName(address);
   if (name.includes("@")) return name.split("@")[0] ?? name;
-  return name.split(" ")[0] ?? name;
+  const given = LAST_COMMA_FIRST.exec(name)?.[1] ?? name;
+  return given.split(" ")[0] ?? given;
 }
 
 export function formatAddress(address: Address): string {
