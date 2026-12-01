@@ -115,6 +115,39 @@ function roleFor(path: ReadonlyArray<string>, isGmail: boolean): MailboxRole {
   return ROLE_BY_TOP_LEVEL_NAME[first] ?? "other";
 }
 
+/**
+ * The names Mail and mail services give an account's trash, most usual first. Mail records no
+ * trash mailbox of its own for an account, so an account whose folders match several names has
+ * its trash in the first and the others are ordinary folders. Exchange calls it Deleted Items.
+ */
+const TRASH_NAMES = ["trash", "deleted messages", "deleted items", "bin"];
+const EXCHANGE_TRASH_NAMES = ["deleted items", ...TRASH_NAMES];
+
+function trashRank(mailbox: CatalogMailbox): number {
+  if (mailbox.path.length === 2) return -1;
+  const names = mailbox.scheme === "ews" ? EXCHANGE_TRASH_NAMES : TRASH_NAMES;
+  const rank = names.indexOf((mailbox.path[0] ?? "").toLowerCase());
+  return rank === -1 ? names.length : rank;
+}
+
+/** One trash for each account: its best-named trash mailbox keeps the role, others lose it. */
+function oneTrashEach(mailboxes: ReadonlyArray<CatalogMailbox>): ReadonlyArray<CatalogMailbox> {
+  const trashByAccount = new Map<string, CatalogMailbox>();
+  for (const mailbox of mailboxes) {
+    if (mailbox.role !== "trash") continue;
+    const current = trashByAccount.get(mailbox.accountId);
+    if (current === undefined || trashRank(mailbox) < trashRank(current)) {
+      trashByAccount.set(mailbox.accountId, mailbox);
+    }
+  }
+  return mailboxes.map((mailbox) => {
+    if (mailbox.role !== "trash" || trashByAccount.get(mailbox.accountId) === mailbox) {
+      return mailbox;
+    }
+    return { ...mailbox, role: "other" };
+  });
+}
+
 const IMPORT_FOLDER = /^import(-\d+)?$/i;
 
 export function isImportedMailbox(mailbox: CatalogMailbox, mailboxName: string): boolean {
@@ -164,9 +197,10 @@ export function buildCatalog(rows: ReadonlyArray<MailboxRow>): MailboxCatalog {
       unreadCount: Math.max(0, row.unreadCount),
     });
   }
+  const withOneTrash = oneTrashEach(mailboxes);
   return {
-    mailboxes,
-    byRowId: new Map(mailboxes.map((mailbox) => [mailbox.rowId, mailbox])),
+    mailboxes: withOneTrash,
+    byRowId: new Map(withOneTrash.map((mailbox) => [mailbox.rowId, mailbox])),
     accounts,
     nameRepairs: new Map(),
   };
