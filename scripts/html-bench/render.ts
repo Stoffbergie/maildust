@@ -62,7 +62,12 @@ export interface Measurement {
   readonly shiftScore: number;
   readonly probe: ProbeResult | null;
   readonly repeat: boolean;
+  /** Whether opening it had to ask the server for the conversation or its message. */
+  readonly fetchedAtOpen?: boolean;
 }
+
+/** When the page last asked the server for a conversation or a message, by the page's clock. */
+const readerRequests = new WeakMap<Page, Array<number>>();
 
 interface Options {
   readonly build: string;
@@ -300,6 +305,9 @@ async function measureOpen(
     };
   }
   const visibleSeenAt = Date.now();
+  const fetchedAtOpen = (readerRequests.get(page) ?? []).some(
+    (sentAt) => sentAt >= askedAt && sentAt <= visibleSeenAt,
+  );
   const firstRegions = (await page.evaluate(() =>
     (
       window as unknown as { mailbridgeBench: { regions: () => unknown } }
@@ -371,6 +379,7 @@ async function measureOpen(
     heightChanges,
     shiftScore,
     probe,
+    fetchedAtOpen,
   };
 }
 
@@ -385,6 +394,14 @@ async function openApp(browser: Browser, appUrl: string, colorScheme: "dark" | "
   if (process.argv.includes("--console")) {
     page.on("console", (message) => console.log(`    page: ${message.text().slice(0, 160)}`));
   }
+  const requests: Array<number> = [];
+  readerRequests.set(page, requests);
+  page.on("websocket", (socket) => {
+    socket.on("framesent", (frame) => {
+      const payload = typeof frame.payload === "string" ? frame.payload : "";
+      if (/"messages\.(detail|conversation)"/.test(payload)) requests.push(Date.now());
+    });
+  });
   await page.exposeFunction("benchVisible", () => {
     (page as unknown as { benchSignal?: () => void }).benchSignal?.();
   });

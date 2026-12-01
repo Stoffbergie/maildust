@@ -52,9 +52,14 @@ if (import.meta.main) {
           `   layout moved: ${entry.messageId} ${entry.sender.split("@")[1] ?? entry.sender} h${entry.heightChanges} shift ${entry.shiftScore.toFixed(4)} after ${entry.openMillis?.toFixed(0)}ms`,
         );
       }
+      const fetched = visible.filter((entry) => entry.fetchedAtOpen === true).length;
+      if (fetched > 0) console.log(`   asked the server at open: ${fetched}`);
       const slow = visible.filter((entry) => (entry.openMillis ?? 0) > 50);
       for (const entry of slow.slice(0, 12)) {
-        console.log(`   over 50 ms: ${entry.messageId} ${(entry.openMillis ?? 0).toFixed(0)}ms`);
+        const asked = entry.fetchedAtOpen === true ? " (asked the server)" : "";
+        console.log(
+          `   over 50 ms: ${entry.messageId} ${(entry.openMillis ?? 0).toFixed(0)}ms${asked}`,
+        );
       }
     }
   }
