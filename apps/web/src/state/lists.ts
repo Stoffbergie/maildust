@@ -19,7 +19,7 @@ import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
 import { rememberAddresses } from "./contacts";
 import { failureOf } from "./loadable";
-import { mailboxes } from "./mailData";
+import { inboxStart, mailboxes } from "./mailData";
 import { inboxSortTime, isInboxSource, isPinned, orderInbox } from "./inboxOrder";
 import { applyPendingToRows, pendingActionsAtom } from "./pending";
 import { applySnoozeOverrides, snoozeOverridesAtom } from "./snoozeOverrides";
@@ -330,7 +330,19 @@ function belongsToScope(message: MessageSummary, scopeKey: ScopeKey | null): boo
   if (location.place === "flagged") return message.isFlagged && !hiddenFromFlaggedAndUnread;
   if (location.place === "unread") return !message.isRead && !hiddenFromFlaggedAndUnread;
   const place = location.place === "snoozed" ? "inbox" : location.place;
-  return [message.mailboxId, ...message.labels].some((id) => roleOf(id) === place);
+  const homes = [message.mailboxId, ...message.labels];
+  if (homes.some((id) => roleOf(id) === place)) return true;
+  return place === "archive" && isSettledByStart(message, homes.map(roleOf));
+}
+
+/** Whether inbox mail counts as settled because it arrived before where the inbox starts. */
+function isSettledByStart(
+  message: MessageSummary,
+  roles: ReadonlyArray<MailboxRole | undefined>,
+): boolean {
+  const startsAt = appAtomRegistry.get(inboxStart.atom).value?.startsAt ?? null;
+  if (startsAt === null || !roles.includes("inbox")) return false;
+  return Date.parse(message.receivedAt) < Date.parse(startsAt);
 }
 
 function rebuildRow(
@@ -456,6 +468,8 @@ export function replaceLists(fromList: (source: ListSource) => boolean) {
     if (!fromList(listSourceFromKey(listKey))) continue;
     controller.generation += 1;
     controller.replaceNext = true;
+    const state = readState(listKey);
+    if (state.loadingMore) writeState(listKey, { ...state, loadingMore: false });
     void refreshList(listKey);
   }
 }

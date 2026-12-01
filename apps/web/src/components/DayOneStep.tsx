@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type * as React from "react";
 
 import { FRESH_START_DAYS, freshStartTime, inboxStart, setInboxStart } from "~/state/inboxStart";
@@ -7,9 +7,12 @@ import { FRESH_START_DAYS, freshStartTime, inboxStart, setInboxStart } from "~/s
 import { GateScreen } from "./GateScreen";
 import { Button } from "./ui/button";
 
+const RETRY_MILLIS = 1_000;
+
 /**
  * Asks once, after the notification step and only once Mail's store is readable, whether the
- * inbox starts from the last seven days. Old mail stays where it is on the server.
+ * inbox starts from the last seven days. Old mail stays where it is on the server. Until the
+ * saved answer has been read, the app stays behind a blank gate, and a failed read is tried again.
  */
 export function DayOneStep({
   storeReadable,
@@ -18,10 +21,23 @@ export function DayOneStep({
   readonly storeReadable: boolean;
   readonly children: React.ReactNode;
 }) {
-  const start = useAtomValue(inboxStart.atom).value;
+  const loaded = useAtomValue(inboxStart.atom);
+  const start = loaded.value;
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  if (!storeReadable || start === null || start.decided) return children;
+  useEffect(() => {
+    if (storeReadable) void inboxStart.refresh();
+  }, [storeReadable]);
+  useEffect(() => {
+    if (!storeReadable || start !== null || loaded.error === null) return;
+    const retry = window.setTimeout(() => void inboxStart.refresh(), RETRY_MILLIS);
+    return () => window.clearTimeout(retry);
+  }, [storeReadable, start, loaded.error]);
+  if (!storeReadable) return children;
+  if (start === null) {
+    return <div className="app-drag h-full bg-ground" data-gate="" data-day-one-loading="" />;
+  }
+  if (start.decided) return children;
   const answer = async (startsAt: string | null) => {
     setSaving(true);
     setProblem(await setInboxStart(startsAt));
@@ -30,8 +46,11 @@ export function DayOneStep({
   return (
     <GateScreen title="Start from zero">
       <p className="text-body text-secondary" data-day-one="">
-        Your inboxes hold {start.conversations.toLocaleString()} conversations. Mailbridge keeps the
-        last {FRESH_START_DAYS} days in the inbox and treats the rest as settled.
+        {start.conversations === null
+          ? null
+          : `Your inboxes hold ${start.conversations.toLocaleString()} conversations. `}
+        Mailbridge keeps the last {FRESH_START_DAYS} days in the inbox and treats the rest as
+        settled.
       </p>
       <p className="text-body text-secondary">
         Nothing moves in your mail accounts, and nothing is deleted. Older mail stays in Settled and

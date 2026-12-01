@@ -16,6 +16,11 @@ export const scopeCounts = makeLoadable(
   MailClient.MailClient.use((client) => client[MAIL_METHODS.messagesCounts]({})),
 );
 
+/** Where the inbox starts, whether the day-one question was answered, and the full count. */
+export const inboxStart = makeLoadable(
+  MailClient.MailClient.use((client) => client[MAIL_METHODS.inboxStartGet]({})),
+);
+
 export function findMailboxByRole(
   allMailboxes: ReadonlyArray<Mailbox>,
   accountId: Account["id"],

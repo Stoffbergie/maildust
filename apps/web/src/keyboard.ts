@@ -207,9 +207,13 @@ function handleTypeAhead(event: KeyboardEvent): boolean {
   return true;
 }
 
-/** The app's keyboard map. Dialogs, menus and text fields keep their own keys. */
+/**
+ * The app's keyboard map. Dialogs, menus and text fields keep their own keys, and a first-run
+ * screen keeps all of them, so Tab and Enter reach its buttons.
+ */
 export function handleGlobalKeyDown(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing) return;
+  if (document.querySelector("[data-gate]") !== null) return;
   const mod = isMac ? event.metaKey : event.ctrlKey;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   if (mod && !event.shiftKey && key === "k") {

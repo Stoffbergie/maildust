@@ -9,18 +9,15 @@ import { runMail } from "../rpc/runtime";
 import { clearUndo, setUndo } from "./actions";
 import { isInboxSource } from "./inboxOrder";
 import { replaceLists } from "./lists";
-import { failureOf, makeLoadable } from "./loadable";
-import { scopeCounts } from "./mailData";
+import { failureOf } from "./loadable";
+import { inboxStart, scopeCounts } from "./mailData";
 import { type ListSource, locationOf } from "./scopes";
 
 /** How many days a fresh start keeps in the inbox. */
 export const FRESH_START_DAYS = 7;
 const DAY_MILLIS = 86_400_000;
 
-/** Where the inbox starts, whether the day-one question was answered, and the full count. */
-export const inboxStart = makeLoadable(
-  MailClient.MailClient.use((client) => client[MAIL_METHODS.inboxStartGet]({})),
-);
+export { inboxStart };
 
 function showsSettled(source: ListSource): boolean {
   if (source._tag !== "scope") return false;
