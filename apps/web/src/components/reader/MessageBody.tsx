@@ -1,6 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import hankenLatinExtended from "@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-ext-wght-normal.woff2?inline";
-import hankenLatin from "@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2?inline";
 import type { MessageBody as MessageBodyContent, ParcelTracking } from "@mailbridge/contracts";
 import type { MessageRefKey } from "~/state/scopes";
 import { CloudDownloadIcon, EllipsisIcon } from "lucide-react";
@@ -12,6 +10,7 @@ import { isWebLink, openWebLink } from "~/lib/links";
 import { cn } from "~/lib/utils";
 import { startMessageFromLink } from "~/state/compose";
 import { reservePictureSpace } from "~/state/pictureSizes";
+import { interfaceFontAtom } from "~/state/interfaceFont";
 import { enlargeImage, setHoveredLink } from "~/state/messageView";
 
 import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
@@ -69,8 +68,6 @@ function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-const FRAME_FONT_FACES = `@font-face{font-family:"Hanken Grotesk";font-style:normal;font-weight:100 900;font-display:block;src:url(${hankenLatin}) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:"Hanken Grotesk";font-style:normal;font-weight:100 900;font-display:block;src:url(${hankenLatinExtended}) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}`;
-
 /**
  * How a message's HTML is set. One that sets no colours of its own is `themed`: written in the
  * app's type and colours. One its sender designed is `adapted`, re-set in the app's theme, or
@@ -100,7 +97,7 @@ function themePalette(scheme: ColorScheme): ThemePalette {
     strong: token("--fg"),
     soft: token("--icon"),
     quiet: token("--secondary"),
-    fontFamily: '"Hanken Grotesk", system-ui, sans-serif',
+    fontFamily: token("--font-sans"),
     isDark: scheme === "dark",
   };
 }
@@ -115,7 +112,12 @@ function frameScheme(look: FrameLook, scheme: ColorScheme): ColorScheme {
  * written with the sender's defaults, to be re-set in the theme once it is laid out, or left as
  * sent on a paper ground.
  */
-function frameDocument(html: string, scheme: ColorScheme, look: FrameLook): string {
+function frameDocument(
+  html: string,
+  scheme: ColorScheme,
+  look: FrameLook,
+  fontFaces: string,
+): string {
   const themed = look === "themed";
   const text = themed ? token("--fg-body") : SENDER_DEFAULTS.text;
   const strong = themed ? token("--fg") : SENDER_DEFAULTS.strong;
@@ -130,12 +132,12 @@ function frameDocument(html: string, scheme: ColorScheme, look: FrameLook): stri
     .map((selector) => `body:not(.${SHOW_QUOTES_CLASS}) ${selector}`)
     .join(",");
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>
-${FRAME_FONT_FACES}
+${fontFaces}
 :root{color-scheme:${colorScheme}}
 html{margin:0;padding:0;background:${ground}}
 body{margin:0;padding:0;background:transparent}
 ${hideQuotes}{display:none!important}
-body{font:15px/25px "Hanken Grotesk",system-ui,sans-serif;color:${text};overflow-wrap:anywhere;-webkit-font-smoothing:antialiased;font-synthesis:none}
+body{font:15px/25px ${token("--font-sans")};color:${text};overflow-wrap:anywhere;-webkit-font-smoothing:antialiased;font-synthesis:none}
 ${themed ? `b,strong{color:${strong};font-weight:600}a{color:${strong};text-decoration-color:${quote};text-underline-offset:.18em}p{margin:0 0 16px}p:last-child{margin-bottom:0}` : "p:first-child{margin-top:0}"}
 img{max-width:100%;height:auto}
 table{max-width:100%}
@@ -206,7 +208,8 @@ export function HtmlFrame({
   const [quotesShown, setQuotesShown] = useState(!foldQuotes);
   const quotesShownNow = useRef(quotesShown);
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const content = frameDocument(html, scheme, look);
+  const fontFaces = useAtomValue(interfaceFontAtom).faces;
+  const content = frameDocument(html, scheme, look, fontFaces);
 
   useLayoutEffect(() => {
     const frameDocumentNode = frameRef.current?.contentDocument;

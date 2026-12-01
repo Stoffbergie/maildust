@@ -17,7 +17,12 @@ import * as DesktopBackend from "./backend/DesktopBackend.ts";
 import * as DesktopMailClient from "./backend/DesktopMailClient.ts";
 import { keepInboxBadge } from "./backend/inboxBadge.ts";
 import { startMailIfStopped } from "./backend/startMail.ts";
-import { APP_URL, handleAppProtocol, registerAppSchemePrivileges } from "./electron/appProtocol.ts";
+import {
+  APP_URL,
+  handleAppProtocol,
+  registerAppSchemePrivileges,
+  serverOriginOf,
+} from "./electron/appProtocol.ts";
 import { clearDragFolder, handleAttachmentDrag } from "./electron/attachmentDrag.ts";
 import { clearAttachmentFolder, openAttachment } from "./electron/attachments.ts";
 import { openExternalUrl } from "./electron/externalLinks.ts";
@@ -139,7 +144,9 @@ const program = Effect.gen(function* () {
   yield* Effect.promise(clearAttachmentFolder);
   clearDragFolder();
   const backend = yield* DesktopBackend.DesktopBackend;
-  if (devServerUrl === undefined) handleAppProtocol(webDirectory);
+  if (devServerUrl === undefined) {
+    handleAppProtocol(webDirectory, serverOriginOf(backend.connection.socketUrl));
+  }
   handleBridge(backend.connection);
   yield* handleAttachmentDrag(isFromAppMainFrame);
   openMainWindow(

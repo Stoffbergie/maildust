@@ -17,7 +17,7 @@ Constraints: the owner's approved design is the contract (`DESIGN.md`; source pi
 
 THESIS: Three quiet panes on one dark ground that the keyboard drives end to end, with a message always open. It refuses cards, raised surfaces, hover actions, printed shortcuts and any status without a job.
 
-OWN-WORLD: One ground #0E0F10, one soft fill #17191B, hairlines #1B1D1F, a ladder of warm greys from #ECEAE4 to #6E7175, and amber #F2A93B only for unread and flagged. Hanken Grotesk throughout. Icons only for actions, Lucide 16px at a 2.2 stroke. Light theme derived from the same structure.
+OWN-WORLD: One true-neutral ground #0A0A0A, a hover step #121212, a soft fill #171717, hairlines on the hover step, a ladder of neutral greys from #EEEEEE to #858585, and amber #F2A93B only for a flag. Unread is weight, not colour. Hanken Grotesk throughout. Icons only for actions, Lucide 16px at a 2.2 stroke. Light theme derived from the same steps.
 
 STORY: The owner opens on the unified inbox with the newest conversation already open, moves with J and K, archives with E and lands on the next, replies by starting to type into one composer window, and finds anything else in the command palette.
 

@@ -60,6 +60,7 @@ import {
 } from "./state/selection";
 import { takeTypeAhead } from "./state/typeAhead";
 import { openPalette, setShortcutsOpen, toggleSidebar } from "./state/ui";
+import { INTERFACE_FONTS, chooseInterfaceFont, interfaceFontState } from "./state/interfaceFont";
 
 export type CommandGroup = "Move around" | "Conversations" | "Write" | "Go to" | "App";
 
@@ -490,6 +491,14 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     keys: [],
     run: () => setShortcutsOpen(true),
   },
+  ...INTERFACE_FONTS.map((font): AppCommand => ({
+    id: `font:${font.id}`,
+    title: `Font: ${font.name}`,
+    group: "App",
+    keys: [],
+    state: () => interfaceFontState(font.id),
+    run: () => void chooseInterfaceFont(font.id),
+  })),
 ];
 
 /** Shortcuts that only exist inside the composer, for the reference. */

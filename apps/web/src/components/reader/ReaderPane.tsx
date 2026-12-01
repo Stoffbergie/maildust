@@ -256,7 +256,7 @@ export function ReaderPane() {
   return (
     <section
       aria-label="Message"
-      className="relative flex h-full min-w-0 flex-1 flex-col"
+      className="reader-ground relative flex h-full min-w-0 flex-1 flex-col"
       data-reader={empty ? "empty" : "open"}
     >
       <Actions row={showing} settling={requested !== null && shown !== requested} />
