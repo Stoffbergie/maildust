@@ -89,7 +89,9 @@ export function handleNotificationSetup(
     if (isHiddenVerification)
       return { permission: isAsked() ? "allowed" : "notAsked", mail: "unknown" };
     const settings = await readSettings(bundleId ?? MAIL_ONLY_BUNDLE_ID);
-    return { permission: bundleId === null ? "unknown" : settings.app, mail: settings.mail };
+    if (bundleId === null) return { permission: "unknown", mail: settings.mail };
+    if (settings.app === "allowed") markAsked();
+    return { permission: settings.app, mail: settings.mail };
   };
 
   Electron.ipcMain.handle(GET_NOTIFICATION_SETUP_CHANNEL, (event) => {

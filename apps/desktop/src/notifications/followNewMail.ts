@@ -169,19 +169,15 @@ export const followNewMail = Effect.fn("desktop.followNewMail")(function* (
   ) {
     const { inbox, context } = yield* readNow;
     const byKey = new Map(inbox.map((message) => [message.key, message]));
-    const floorNow = floorOf(inbox);
-    const eligible: Array<MessageSummary> = [];
+    const eligible = new Map<MessageKey, MessageSummary>();
     for (const message of burst) {
       const current = byKey.get(message.key);
-      if (current === undefined) {
-        if (Date.parse(message.receivedAt) <= floorNow) eligible.push(message);
-        continue;
-      }
+      if (current === undefined) continue;
       if (!deservesNotice(current, context)) continue;
       if (options.isInFront(current.conversationId)) continue;
-      eligible.push(current);
+      eligible.set(current.key, current);
     }
-    return eligible;
+    return [...eligible.values()];
   });
 
   const postBurst = Effect.fn("desktop.newMail.postBurst")(function* (

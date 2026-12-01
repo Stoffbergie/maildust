@@ -155,7 +155,7 @@ function NotificationSetupScreen({ step }: { readonly step: NotificationStepStat
           </StepItem>
         ) : null}
       </ol>
-      {permission === "ask" ? null : (
+      {permission === "ask" || isWaiting ? null : (
         <Button onClick={() => finishNotificationStep("done")} data-continue="">
           Continue
         </Button>
