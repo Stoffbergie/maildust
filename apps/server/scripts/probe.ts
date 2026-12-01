@@ -24,6 +24,7 @@ import {
   type UnsubscribeOutcome,
 } from "@mailbridge/contracts";
 import { makeSocketUrl } from "@mailbridge/shared/connectionUrl";
+import { messageCounts } from "@mailbridge/shared/messageCopies";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -334,13 +335,15 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
   check(
     "conversations.list gives each conversation one row, built from its messages in scope",
     new Set(conversationRows.map((row) => row.conversationId)).size === conversationRows.length &&
-      conversationRows.every(
-        (row) =>
-          row.members[0]?.id === row.latest.id &&
+      conversationRows.every((row) => {
+        const counts = messageCounts(row.members);
+        return (
+          row.members[0]?.identity === row.latest.identity &&
           row.members.every(inUnifiedInbox) &&
-          row.messageCount >= row.members.length &&
-          row.unreadCount === row.members.filter((member) => !member.isRead).length,
-      ),
+          row.messageCount >= counts.messageCount &&
+          row.unreadCount === counts.unreadCount
+        );
+      }),
     `${conversationRows.reduce((total, row) => total + row.messageCount, 0)} messages in ${conversationRows.length} rows`,
   );
   if (conversations.value.nextCursor !== null) {
