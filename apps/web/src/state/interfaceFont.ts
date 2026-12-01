@@ -128,8 +128,29 @@ interface PreparedFont {
   readonly style: HTMLStyleElement | null;
 }
 
+const FONT_LOAD_LIMIT_MILLIS = 1_000;
+
+/** The work's result, or a failure once it has taken longer than a bundled font ever should. */
+function withinLoadLimit<T>(work: Promise<T>, fontName: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${fontName} took too long to load`));
+    }, FONT_LOAD_LIMIT_MILLIS);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 async function prepareFont(font: InterfaceFontChoice): Promise<PreparedFont> {
-  const files = await font.loadFiles();
+  const files = await withinLoadLimit(font.loadFiles(), font.name);
   if (font.family === null || files === null) {
     return { loaded: { id: font.id, stack: SYSTEM_STACK, faces: "" }, style: null };
   }
@@ -140,7 +161,10 @@ async function prepareFont(font: InterfaceFontChoice): Promise<PreparedFont> {
   style.textContent = faces;
   document.head.append(style);
   try {
-    const ready = await document.fonts.load(`400 14px "${font.family}"`);
+    const ready = await withinLoadLimit(
+      document.fonts.load(`400 14px "${font.family}"`),
+      font.name,
+    );
     if (ready.length === 0) throw new Error(`${font.name} did not load`);
   } catch (error) {
     style.remove();
