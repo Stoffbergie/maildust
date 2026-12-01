@@ -88,13 +88,12 @@ function hasTag(error: unknown, tag: string): boolean {
 }
 
 /**
- * Whether a failed request still told us the place has nothing: the body was over the limit, or
- * the host does not exist. A host refused as not public is not counted, since a lookup that
- * merely timed out is refused the same way.
+ * Whether a failed request still told us the place has nothing: only a body over the limit. A
+ * host refused as not public, or not found when connecting, is not counted, since a lookup that
+ * merely failed for now looks the same.
  */
 function failureMeansNothing(error: unknown): boolean {
-  if (error === tooLarge) return true;
-  return errorCode(error) === "ENOTFOUND";
+  return error === tooLarge;
 }
 
 function asksToComeBack(status: number): boolean {
