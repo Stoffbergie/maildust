@@ -1,6 +1,7 @@
 import {
   MAIL_METHODS,
   type Account,
+  type BlockedSenders,
   type AccountNotFoundError,
   type InvalidCursorError,
   type MailboxNotFoundError,
@@ -62,6 +63,7 @@ export interface NewMailSource {
   readonly readInbox: Effect.Effect<ReadonlyArray<MessageSummary>, NewMailReadError>;
   readonly readAccounts: Effect.Effect<ReadonlyArray<Account>, NewMailReadError>;
   readonly readMailboxes: Effect.Effect<ReadonlyArray<Mailbox>, NewMailReadError>;
+  readonly readBlocked: Effect.Effect<BlockedSenders, NewMailReadError>;
 }
 
 /** The follower's reads over a connection to the server, the same queries the list makes. */
@@ -76,6 +78,7 @@ export function newMailSourceOf(
     }).pipe(Effect.map((page) => page.messages)),
     readAccounts: client[MAIL_METHODS.accountsList]({}),
     readMailboxes: client[MAIL_METHODS.mailboxesList]({}),
+    readBlocked: client[MAIL_METHODS.blockedList]({}),
   };
 }
 
@@ -156,12 +159,13 @@ export const followNewMail = Effect.fn("desktop.followNewMail")(function* (
   let summaries = 0;
 
   const readNow = Effect.gen(function* () {
-    const [accounts, mailboxes, inbox] = yield* Effect.all([
+    const [accounts, mailboxes, blocked, inbox] = yield* Effect.all([
       source.readAccounts,
       source.readMailboxes,
+      source.readBlocked,
       source.readInbox,
     ]);
-    return { inbox, context: mailboxContextOf(accounts, mailboxes) };
+    return { inbox, context: mailboxContextOf(accounts, mailboxes, blocked) };
   }).pipe(Effect.retry(READ_RETRY));
 
   const stillEligible = Effect.fn("desktop.newMail.stillEligible")(function* (
