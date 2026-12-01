@@ -15,7 +15,7 @@ import {
   type ReplyHeaders,
   type UnsubscribeOffer,
 } from "@mailbridge/contracts";
-import { headerDisplayText } from "@mailbridge/shared/encodedWords";
+import { decodeEncodedWords, headerDisplayText } from "@mailbridge/shared/encodedWords";
 import { snippetText } from "@mailbridge/shared/snippet";
 import * as DateTime from "effect/DateTime";
 
@@ -439,7 +439,7 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
     ...draft.from,
     name: readableName(draft.from.address, draft.from.name, new Map()),
   };
-  const subject = headerDisplayText(draft.subject);
+  const subject = decodeEncodedWords(draft.subject);
   const sentAt = isoAt(draft.receivedAtMillis - 30_000);
   return {
     bodyDownloaded: draft.bodyDownloaded ?? true,
@@ -451,7 +451,11 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
       mailboxId: draft.mailbox.id,
       subject,
       from,
-      ...listSenderName({ name: from.name, address: from.address, subject }),
+      ...listSenderName({
+        name: from.name === null ? null : headerDisplayText(from.name),
+        address: from.address,
+        subject,
+      }),
       receivedAt: isoAt(draft.receivedAtMillis),
       snippet: snippetText(draft.body).slice(0, 140),
       isRead: draft.isRead,

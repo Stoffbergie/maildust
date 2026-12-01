@@ -13,7 +13,7 @@ import {
   type ConversationMember,
   type MessageSummary,
 } from "@mailbridge/contracts";
-import { headerDisplayText } from "@mailbridge/shared/encodedWords";
+import { decodeEncodedWords, headerDisplayText } from "@mailbridge/shared/encodedWords";
 import { rowSnippet } from "@mailbridge/shared/snippet";
 import * as DateTime from "effect/DateTime";
 
@@ -148,8 +148,9 @@ export function decodeCursor(cursor: string): { receivedAt: number; rowId: numbe
 }
 
 /**
- * A display name from Mail's index, readable: encoded words Mail left in it are decoded, and a name
- * Mail half decoded is taken from its repair.
+ * A display name from Mail's index, decoded: encoded words Mail left in it are decoded, and a name
+ * Mail half decoded is taken from its repair. It is the original, for replies; the app cleans it
+ * only where it draws it.
  */
 export function readableName(
   address: string,
@@ -158,7 +159,7 @@ export function readableName(
 ): string | null {
   if (stored === null || stored.trim() === "") return null;
   const repaired = repairs.get(repairKey(address, stored));
-  const name = headerDisplayText(repaired ?? stored);
+  const name = decodeEncodedWords(repaired ?? stored).trim();
   return name === "" ? null : name;
 }
 
@@ -182,7 +183,7 @@ export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary 
   const mailboxRowId = numberColumn(row, "mailboxRowId");
   const mailbox = catalog.byRowId.get(mailboxRowId);
   const prefix = textColumn(row, "subjectPrefix") ?? "";
-  const subject = `${prefix}${headerDisplayText(textColumn(row, "subject") ?? "")}`;
+  const subject = `${prefix}${decodeEncodedWords(textColumn(row, "subject") ?? "")}`;
   const from = senderOf(row, catalog);
   return {
     id: MessageId.make(String(rowId)),
@@ -192,7 +193,11 @@ export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary 
     mailboxId: MailboxId.make(String(mailboxRowId)),
     subject,
     from,
-    ...listSenderName({ name: from.name, address: from.address, subject }),
+    ...listSenderName({
+      name: from.name === null ? null : headerDisplayText(from.name),
+      address: from.address,
+      subject,
+    }),
     receivedAt: isoFromUnixSeconds(numberColumn(row, "receivedAt")),
     snippet: makeSnippet(rowSnippet(textColumn(row, "snippet") ?? "", subject)),
     isRead: numberColumn(row, "isRead") !== 0,

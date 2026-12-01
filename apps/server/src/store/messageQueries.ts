@@ -17,6 +17,8 @@ import {
   type SearchFilters,
 } from "@mailbridge/contracts";
 
+import { headerDisplayText } from "@mailbridge/shared/encodedWords";
+
 import { encodedHeaders } from "./encodedHeaders.ts";
 import type { CatalogMailbox, MailboxCatalog } from "./mailboxCatalog.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
@@ -397,7 +399,8 @@ function matchingSenderIds(
   const needle = query.toLocaleLowerCase();
   const decoded: Array<number> = [];
   for (const [id, name] of encodedHeaders(store).names) {
-    const shown = catalog.nameRepairs.get(repairKey(name.address, name.stored)) ?? name.shown;
+    const repaired = catalog.nameRepairs.get(repairKey(name.address, name.stored));
+    const shown = repaired === undefined ? name.shown : headerDisplayText(repaired);
     if (shown.toLocaleLowerCase().includes(needle)) decoded.push(id);
   }
   return [...new Set([...stored, ...decoded])];

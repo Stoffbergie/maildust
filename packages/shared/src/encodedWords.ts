@@ -2,8 +2,8 @@ const ENCODED_WORD = /=\?([^?\s]+)\?([bq])\?([^?]*)\?=/gi;
 const HEX_PAIR = /^[0-9a-f]{2}$/i;
 const NOT_BASE64 = /[^A-Za-z0-9+/]/g;
 const FOLD = /\r?\n[ \t]*/g;
-/** Longer than any real name or subject; text past it is not decoded. */
-const MAX_HEADER_LENGTH = 2_000;
+/** Longer than any real name or subject; a longer one is cut where it is shown. */
+const MAX_DISPLAY_LENGTH = 2_000;
 const SPACES_AND_LINE_BREAKS = /[ \t\n\r\v\f]+/g;
 /** Other control characters, and the direction marks, embeddings, overrides and isolates. */
 const HIDDEN_CONTROLS = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
@@ -72,8 +72,7 @@ function decoded(pending: PendingWords | null): string {
  * such as `utf8`, either encoding letter in either case, spaces or line folds inside a word, and
  * adjacent words joined before decoding, so a character split across two words survives.
  */
-export function decodeEncodedWords(header: string): string {
-  const text = header.length > MAX_HEADER_LENGTH ? header.slice(0, MAX_HEADER_LENGTH) : header;
+export function decodeEncodedWords(text: string): string {
   if (!text.includes("=?")) return text;
   let result = "";
   let pending: PendingWords | null = null;
@@ -88,7 +87,7 @@ export function decodeEncodedWords(header: string): string {
     const charset = charsetOf(match[1] ?? "");
     const bytes = wordBytes(match[2] ?? "q", match[3] ?? "");
     if (pending !== null && pending.charset === charset) {
-      pending.bytes.push(...bytes);
+      for (const byte of bytes) pending.bytes.push(byte);
     } else {
       result += decoded(pending);
       pending = { charset, bytes };
@@ -99,12 +98,14 @@ export function decodeEncodedWords(header: string): string {
 }
 
 /**
- * A name or subject from a header as text to show: decoded, with line breaks as spaces, and with
- * control characters and direction overrides removed, so the text cannot be made to read as
- * something else. Right-to-left letters stay as they are.
+ * A name or subject as text to draw: decoded, with line breaks as spaces, with control characters
+ * and direction overrides removed so it cannot be made to read as something else, and cut to a
+ * length that fits on screen. Right-to-left letters stay as they are. Only for showing: what is
+ * sent or replied to keeps the decoded original.
  */
 export function headerDisplayText(header: string): string {
   return decodeEncodedWords(header)
+    .slice(0, MAX_DISPLAY_LENGTH)
     .replace(SPACES_AND_LINE_BREAKS, " ")
     .replace(HIDDEN_CONTROLS, "")
     .trim();

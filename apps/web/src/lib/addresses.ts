@@ -1,4 +1,5 @@
 import type { Address } from "@mailbridge/contracts";
+import { headerDisplayText } from "@mailbridge/shared/encodedWords";
 
 const ADDRESS_PATTERN = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
 const NAME_AND_ADDRESS = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/;
@@ -57,8 +58,10 @@ export function hasAddress(address: Address): boolean {
   return address.address.includes("@");
 }
 
+/** A name to draw, cleaned of control and direction characters; the address keeps the original. */
 export function displayName(address: Address): string {
-  if (address.name !== null && address.name.trim() !== "") return address.name;
+  const name = address.name === null ? "" : headerDisplayText(address.name);
+  if (name !== "") return name;
   if (!hasAddress(address)) return UNKNOWN_SENDER;
   return address.address;
 }

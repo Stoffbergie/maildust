@@ -5,6 +5,7 @@ import type {
   MessageDetail,
   MessageSummary,
 } from "@mailbridge/contracts";
+import { headerDisplayText } from "@mailbridge/shared/encodedWords";
 import { useState } from "react";
 
 import { displayName, formatAddress } from "~/lib/addresses";
@@ -244,6 +245,7 @@ export function Conversation({
     .map((message) => applyPendingToSummary(message, pending, loadedAt))
     .toSorted((left, right) => (left.receivedAt < right.receivedAt ? -1 : 1));
   const newest = messages.at(-1) ?? focus;
+  const shownSubject = headerDisplayText(focus.subject);
   const linkedMessage = useAtomValue(linkedMessageAtom);
   const accountName = everyAccount.length > 1 ? (names.get(focus.accountId) ?? null) : null;
 
@@ -272,7 +274,7 @@ export function Conversation({
   return (
     <div ref={anchor} className="flex flex-col" data-conversation={row.conversationId}>
       <h2 className="select-text text-balance text-subject text-fg" data-reader-subject="">
-        {focus.subject === "" ? "(No subject)" : focus.subject}
+        {shownSubject === "" ? "(No subject)" : shownSubject}
       </h2>
       {messages.map((message, index) => {
         const next = messages[index + 1];
