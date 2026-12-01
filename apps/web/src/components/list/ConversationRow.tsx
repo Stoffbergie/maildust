@@ -1,4 +1,5 @@
 import type { ConversationSummary } from "@mailbridge/contracts";
+import { rowSubject } from "@mailbridge/shared/rowSubject";
 import { CalendarIcon, CheckIcon, FlagIcon, PaperclipIcon, SquarePenIcon } from "lucide-react";
 import { memo } from "react";
 import type * as React from "react";
@@ -13,7 +14,7 @@ import { SenderAvatar } from "../SenderAvatar";
 import { MARKER_ICON } from "../ui/icons";
 
 /** A row's height plus the gap below it, which is what the list lays out. */
-export const ROW_SLOT_HEIGHT = 70;
+export const ROW_SLOT_HEIGHT = 54;
 
 function participantsLabel(row: ConversationSummary): string {
   const recipients = row.recipients;
@@ -26,6 +27,23 @@ function participantsLabel(row: ConversationSummary): string {
   const people = row.participants;
   if (people.length <= 1) return row.latest.fromDisplay ?? displayName(row.latest.from);
   return people.map(shortName).join(", ");
+}
+
+function subjectLine(row: ConversationSummary): string {
+  const subject = row.latest.subject;
+  if (subject === "") return "(No subject)";
+  const inSentOrDrafts = row.recipients !== undefined;
+  const senderNames: Array<string> = [];
+  if (!inSentOrDrafts && row.latest.fromDisplay !== undefined) {
+    senderNames.push(row.latest.fromDisplay);
+  }
+  if (!inSentOrDrafts && row.latest.from.name !== null) senderNames.push(row.latest.from.name);
+  return rowSubject(subject, {
+    senderNames,
+    senderAddress: inSentOrDrafts ? null : row.latest.from.address,
+    messageCount: row.messageCount,
+    receivedAt: new Date(row.latest.receivedAt),
+  });
 }
 
 /** Whose icon leads the row: the first recipient in Sent and Drafts, else the sender. */
@@ -66,16 +84,16 @@ function PickedMark() {
   return (
     <span
       aria-hidden="true"
-      className="flex size-5 shrink-0 items-center justify-center rounded-full bg-fg text-ground"
+      className="flex size-7 shrink-0 items-center justify-center rounded-full bg-fg text-ground"
     >
-      <CheckIcon size={12} strokeWidth={3} />
+      <CheckIcon size={14} strokeWidth={3} />
     </span>
   );
 }
 
 /**
- * One conversation in three lines: who and when, the subject, the first words. The open
- * conversation is filled; that is the whole selected state. Picked rows trade the sender's icon
+ * One conversation in two lines beside the sender's icon: who and when, then the subject. Unread
+ * rows are brighter throughout. The open conversation is filled; that is the whole selected state. Picked rows trade the sender's icon
  * for a check, and the row the keyboard is on during a selection carries the hover fill.
  */
 export const ConversationRow = memo(function ConversationRow({
@@ -93,7 +111,7 @@ export const ConversationRow = memo(function ConversationRow({
   readonly hasDraft: boolean;
 }) {
   const unread = row.unreadCount > 0;
-  const subject = row.latest.subject === "" ? "(No subject)" : row.latest.subject;
+  const subject = subjectLine(row);
   const filled = open || picked;
   return (
     <div className="h-row-slot pb-0.5">
@@ -113,52 +131,58 @@ export const ConversationRow = memo(function ConversationRow({
           choose(event, row);
         }}
         className={cn(
-          "flex h-row flex-col rounded-row px-3.5 py-1.5 text-row outline-none",
+          "flex h-row items-center gap-2.5 rounded-row px-3.5 outline-none",
           filled && "bg-soft",
           !filled && focused && "bg-faint",
           !filled && !focused && "hover:bg-faint",
         )}
       >
-        <div className="flex h-5 items-center gap-2">
-          {picked ? <PickedMark /> : <SenderAvatar address={leadingAddress(row)} size={20} />}
-          <span className="flex min-w-0 flex-1 items-baseline overflow-hidden whitespace-nowrap">
-            <span className={cn("truncate", unread ? "font-medium text-fg" : "text-fg-read")}>
-              {participantsLabel(row)}
+        {picked ? <PickedMark /> : <SenderAvatar address={leadingAddress(row)} size={28} />}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex h-5 items-center gap-2">
+            <span className="flex min-w-0 flex-1 items-baseline overflow-hidden whitespace-nowrap text-row">
+              <span
+                className={cn("truncate", unread ? "font-semibold text-fg" : "text-sender-read")}
+              >
+                {participantsLabel(row)}
+              </span>
+              {row.messageCount > 1 ? (
+                <span className="tabular shrink-0 pl-1 text-row-meta text-row-quiet">
+                  {row.messageCount}
+                </span>
+              ) : null}
             </span>
-            {row.messageCount > 1 ? (
-              <span className="tabular shrink-0 pl-1 text-secondary">{row.messageCount}</span>
+            {hasDraft ? (
+              <SquarePenIcon
+                {...MARKER_ICON}
+                aria-label="Unsent draft"
+                className="shrink-0 text-secondary"
+                data-draft-marker=""
+              />
             ) : null}
-          </span>
-          {hasDraft ? (
-            <SquarePenIcon
-              {...MARKER_ICON}
-              aria-label="Unsent draft"
-              className="shrink-0 text-secondary"
-              data-draft-marker=""
-            />
-          ) : null}
-          <FilesMarker row={row} />
-          {row.isFlagged ? (
-            <FlagIcon
-              {...MARKER_ICON}
-              aria-label="Flagged"
-              className="shrink-0 fill-amber text-amber"
-            />
-          ) : null}
-          {unread ? (
-            <span aria-label="Unread" className="size-1.5 shrink-0 rounded-full bg-amber" />
-          ) : null}
-          <ExactTime
-            iso={row.latest.receivedAt}
-            className="tabular shrink-0 text-meta text-secondary"
-          >
-            {formatListDate(row.latest.receivedAt)}
-          </ExactTime>
+            <FilesMarker row={row} />
+            {row.isFlagged ? (
+              <FlagIcon
+                {...MARKER_ICON}
+                aria-label="Flagged"
+                className="shrink-0 fill-amber text-amber"
+              />
+            ) : null}
+            {unread ? <span className="sr-only">Unread</span> : null}
+            <ExactTime
+              iso={row.latest.receivedAt}
+              className={cn(
+                "tabular shrink-0 text-row-meta",
+                unread ? "text-icon" : "text-row-quiet",
+              )}
+            >
+              {formatListDate(row.latest.receivedAt)}
+            </ExactTime>
+          </div>
+          <p className={cn("truncate text-label", unread ? "text-icon" : "text-row-quiet")}>
+            {subject}
+          </p>
         </div>
-        <p className={cn("truncate", unread ? "font-medium text-fg" : "text-fg-read")}>{subject}</p>
-        <p className="truncate text-secondary">
-          {row.latest.snippet === "" ? " " : row.latest.snippet}
-        </p>
       </div>
     </div>
   );

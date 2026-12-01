@@ -15,6 +15,8 @@
   --icon: #505357;
   --secondary: #5f6266;
   --muted: #6c6f73;
+  --sender-read: #56595d;
+  --row-quiet: #686b6f;
   --amber: #e39a26;
   --amber-text: #9c5c00;
   --danger: #b2382a;
@@ -48,6 +50,8 @@
     --icon: #a9abad;
     --secondary: #8c8f93;
     --muted: #7a7d81;
+    --sender-read: #9da0a3;
+    --row-quiet: #7f8286;
     --amber: #f2a93b;
     --amber-text: #f2a93b;
     --danger: #e8806f;
@@ -85,6 +89,8 @@
   --text-ui--line-height: 20px;
   --text-row: 14px;
   --text-row--line-height: 18px;
+  --text-row-meta: 12px;
+  --text-row-meta--line-height: 16px;
   --text-meta: 13px;
   --text-meta--line-height: 20px;
   --text-label: 13px;
@@ -104,8 +110,8 @@
   --spacing-topline: 56px;
   --spacing-topline-pad: 12px;
   --spacing-list-header: 60px;
-  --spacing-row: 68px;
-  --spacing-row-slot: 70px;
+  --spacing-row: 52px;
+  --spacing-row-slot: 54px;
   --spacing-window-buttons: 52px;
   --spacing-place: 34px;
   --spacing-account: 30px;
@@ -144,6 +150,8 @@
   --color-icon: var(--icon);
   --color-secondary: var(--secondary);
   --color-muted: var(--muted);
+  --color-sender-read: var(--sender-read);
+  --color-row-quiet: var(--row-quiet);
   --color-amber: var(--amber);
   --color-amber-text: var(--amber-text);
   --color-danger: var(--danger);
