@@ -1245,6 +1245,19 @@ const ODD_MESSAGES: ReadonlyArray<OddMessage> = [
   {
     accountId: "acct-personal",
     role: "inbox",
+    from: {
+      name: "=?utf-8?Q?Records_Office_=E2=80=8F(Archive)?=",
+      address: UNKNOWN_SENDER_ADDRESS,
+    },
+    subject: "Archived statement",
+    paragraphs: ["Your archived statement for October."],
+    ago: 4 * DAY + 2 * HOUR + 49 * MINUTE,
+    isRead: true,
+    conversation: "conv-odd-no-address",
+  },
+  {
+    accountId: "acct-personal",
+    role: "inbox",
     from: NOAH,
     subject: "Re: Rollout notes",
     paragraphs: [],

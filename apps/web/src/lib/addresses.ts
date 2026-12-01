@@ -126,9 +126,14 @@ export function shortName(address: Address): string {
   return first === "" ? name : first;
 }
 
+/**
+ * An address as written, `Name <address>`, with the name decoded but not cleaned for display: it
+ * goes into what is sent, such as a forward's From line or a reply's attribution.
+ */
 export function formatAddress(address: Address): string {
-  if (!hasAddress(address)) return displayName(address);
-  if (address.name === null || address.name === "") return address.address;
+  const name = address.name?.trim() ?? "";
+  if (!hasAddress(address)) return name === "" ? UNKNOWN_SENDER : name;
+  if (name === "") return address.address;
   return `${address.name} <${address.address}>`;
 }
 
