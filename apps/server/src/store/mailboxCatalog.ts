@@ -41,7 +41,7 @@ export interface MailboxCatalog {
   readonly byRowId: ReadonlyMap<number, CatalogMailbox>;
   /** Accounts in the order their first mailbox appears. */
   readonly accounts: ReadonlyArray<{ readonly id: AccountId; readonly scheme: string }>;
-  /** Display names Mail stored half decoded, by the stored text, as their messages give them. */
+  /** Display names Mail stored half decoded, as their messages give them, by `repairKey`. */
   readonly nameRepairs: ReadonlyMap<string, string>;
 }
 
@@ -306,7 +306,7 @@ export function readCatalog(store: OpenMailStore): MailboxCatalog {
       sourceRowId: row.sourceRowId === null ? null : numberColumn(row, "sourceRowId"),
     }));
   const mailboxes = buildCatalog(rows);
-  const catalog = { ...mailboxes, nameRepairs: storedNameRepairs(store, mailboxes.byRowId) };
+  const catalog = { ...mailboxes, nameRepairs: storedNameRepairs(store) };
   catalogs.set(store, { version, catalog });
   return catalog;
 }

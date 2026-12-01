@@ -664,7 +664,9 @@ function recipientsOf(
     .flatMap((row) => {
       const address = textColumn(row, "address");
       if (address === null || address === "") return [];
-      return [{ address, name: readableName(textColumn(row, "name"), catalog.nameRepairs) }];
+      return [
+        { address, name: readableName(address, textColumn(row, "name"), catalog.nameRepairs) },
+      ];
     });
 }
 

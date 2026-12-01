@@ -70,10 +70,12 @@ import {
 } from "./messageRows.ts";
 import * as SearchIndexer from "./SearchIndexer.ts";
 import { readSentIdentities, type SentIdentity } from "./sentIdentities.ts";
+import { repairSomeNames } from "./storedNames.ts";
 import { unsubscribeOfferOf } from "./unsubscribeHeaders.ts";
 
 const ALL_SEARCH_FIELDS: ReadonlyArray<SearchField> = ["subject", "sender", "body"];
 const ACCOUNTS_CACHE_MILLIS = 5 * 60 * 1000;
+const NAME_REPAIR_INTERVAL = "15 seconds";
 const RECIPIENT_TO = 0;
 const RECIPIENT_CC = 1;
 
@@ -169,7 +171,11 @@ function detailFromIndex(store: OpenMailStore, located: LocatedMessage): Message
   for (const recipient of recipients) {
     const address = textColumn(recipient, "address") ?? "";
     if (address === "") continue;
-    const name = readableName(textColumn(recipient, "name"), readCatalog(store).nameRepairs);
+    const name = readableName(
+      address,
+      textColumn(recipient, "name"),
+      readCatalog(store).nameRepairs,
+    );
     const entry: Address = { name, address };
     const type = numberColumn(recipient, "type");
     if (type === RECIPIENT_TO) to.push(entry);
@@ -387,6 +393,16 @@ const make = Effect.gen(function* () {
       data,
     };
   }, withFileSystem);
+
+  yield* Clock.currentTimeMillis.pipe(
+    Effect.flatMap((now) =>
+      database.use((store) => repairSomeNames(store, readCatalog(store).byRowId, now)),
+    ),
+    Effect.ignore,
+    Effect.andThen(Effect.sleep(NAME_REPAIR_INTERVAL)),
+    Effect.forever,
+    Effect.forkScoped,
+  );
 
   return MailStore.MailStore.of({
     access: database.access,

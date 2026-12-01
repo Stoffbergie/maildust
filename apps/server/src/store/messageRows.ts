@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import { listSenderName } from "../senderName/senderDisplayName.ts";
 
 import type { MailboxCatalog } from "./mailboxCatalog.ts";
+import { repairKey } from "./storedNames.ts";
 
 export type SqlRow = Record<string, SQLOutputValue>;
 
@@ -166,11 +167,12 @@ export function decodeCursor(cursor: string): { receivedAt: number; rowId: numbe
  * Mail half decoded is taken from its repair.
  */
 export function readableName(
+  address: string,
   stored: string | null,
   repairs: ReadonlyMap<string, string>,
 ): string | null {
   if (stored === null || stored.trim() === "") return null;
-  const repaired = repairs.get(stored);
+  const repaired = repairs.get(repairKey(address, stored));
   if (repaired !== undefined) return repaired;
   const name = decodeEncodedWords(stored).trim();
   return name === "" ? null : name;
@@ -178,9 +180,10 @@ export function readableName(
 
 function senderOf(row: SqlRow, catalog: MailboxCatalog): Address {
   const senderAddress = textColumn(row, "senderAddress");
+  const address = senderAddress === null || senderAddress === "" ? UNKNOWN_SENDER : senderAddress;
   return {
-    name: readableName(textColumn(row, "senderName"), catalog.nameRepairs),
-    address: senderAddress === null || senderAddress === "" ? UNKNOWN_SENDER : senderAddress,
+    name: readableName(address, textColumn(row, "senderName"), catalog.nameRepairs),
+    address,
   };
 }
 

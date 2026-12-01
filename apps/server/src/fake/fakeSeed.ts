@@ -437,7 +437,10 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
     paragraphs === null
       ? `<p>Hi ${escapeHtml(greeting)},</p><p>${escapeHtml(draft.body)}</p><p>Thanks,<br>${escapeHtml(signature)}</p>${draft.extraHtml ?? ""}`
       : `${paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("")}${draft.extraHtml ?? ""}`;
-  const from: Address = { ...draft.from, name: readableName(draft.from.name, new Map()) };
+  const from: Address = {
+    ...draft.from,
+    name: readableName(draft.from.address, draft.from.name, new Map()),
+  };
   const subject = decodeEncodedWords(draft.subject);
   const sentAt = isoAt(draft.receivedAtMillis - 30_000);
   return {
