@@ -13,10 +13,8 @@ import { Parser } from "htmlparser2";
 
 import {
   fitsDecodeLimit,
-  sanitiseSvg,
+  prepareSvg,
   sniffImage,
-  svgProportions,
-  withIntrinsicSize,
   type IconImage,
   type PixelSize,
 } from "./iconImage.ts";
@@ -117,11 +115,10 @@ function acceptImage(bytes: Uint8Array): Option.Option<FoundImage> {
   const sniffed = sniffImage(bytes);
   if (sniffed === null) return Option.none();
   if (sniffed.contentType === "image/svg+xml") {
-    const safe = sanitiseSvg(bytes);
-    const sized = safe === null ? null : withIntrinsicSize(safe);
-    if (safe === null || sized === null) return Option.none();
-    const image: IconImage = { bytes: sized, contentType: sniffed.contentType };
-    return Option.some({ image, size: null, proportions: svgProportions(safe) });
+    const prepared = prepareSvg(bytes);
+    if (prepared === null) return Option.none();
+    const image: IconImage = { bytes: prepared.bytes, contentType: sniffed.contentType };
+    return Option.some({ image, size: null, proportions: prepared.proportions });
   }
   const size = sniffed.size;
   if (size === null || Math.max(size.width, size.height) < MIN_ICON_PIXELS) return Option.none();
