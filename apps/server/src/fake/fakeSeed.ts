@@ -332,8 +332,6 @@ interface MessageDraft {
     readonly content?: string;
   }>;
   readonly cc?: ReadonlyArray<Address>;
-  /** A Message-ID of its own, in place of one made from the row id. */
-  readonly key?: MessageKey;
 }
 
 /** Each fake newsletter offers a different mix, so every unsubscribe method has a message. */
@@ -389,7 +387,7 @@ const NEWSLETTER_OFFERS: Readonly<Record<string, UnsubscribeOffer>> = {
 };
 
 function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
-  const key = draft.key ?? MessageKey.make(`<fake-${draft.rowId}@mailbridge.example>`);
+  const key = MessageKey.make(`<fake-${draft.rowId}@mailbridge.example>`);
   const attachments: Array<FakeAttachment> = [];
   for (const [index, file] of (draft.files ?? []).entries()) {
     const data =
@@ -448,7 +446,6 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
     summary: {
       id: MessageId.make(String(draft.rowId)),
       key,
-      identity: fakeIdentity(key, subject, sentAt, draft.rowId),
       conversationId: ConversationId.make(draft.conversationKey),
       accountId: draft.account.id,
       mailboxId: draft.mailbox.id,
@@ -1158,7 +1155,6 @@ function addFeatured(
   return rowId;
 }
 
-const PRIYA: Address = { name: "Priya Natarajan", address: "priya@example.net" };
 const NOAH: Address = { name: "Noah Berger", address: "noah@harbour.example" };
 
 interface OddMessage {
@@ -1171,15 +1167,13 @@ interface OddMessage {
   readonly ago: number;
   readonly isRead: boolean;
   readonly conversation: string;
-  readonly key?: string;
   readonly cc?: ReadonlyArray<Address>;
 }
 
 /**
- * Mail that tests how copies, trash and quotes are shown: a conversation that lives in a trash, one
- * message delivered to two accounts (read in one, unread in the other), two different messages
- * that share a Message-ID, a reply with a short last line above its quote, a body that is only a
- * quote, a sender name with direction overrides, and names written with commas.
+ * Mail that tests how trash and quotes are shown: a conversation that lives in a trash, a reply
+ * with a short last line above its quote, a body that is only a quote, a sender name with
+ * direction overrides, and names written with commas.
  */
 const ODD_MESSAGES: ReadonlyArray<OddMessage> = [
   ...[3, 2, 1].map((index) => ({
@@ -1192,61 +1186,6 @@ const ODD_MESSAGES: ReadonlyArray<OddMessage> = [
     isRead: true,
     conversation: "conv-odd-trash",
   })),
-  {
-    accountId: "acct-personal",
-    role: "inbox",
-    from: PRIYA,
-    subject: "Quarterly numbers",
-    paragraphs: ["The quarterly numbers are in the shared folder."],
-    ago: 4 * DAY + 2 * HOUR + 10 * MINUTE,
-    isRead: true,
-    conversation: "conv-odd-copies",
-    key: "<quarterly@example.net>",
-  },
-  {
-    accountId: "acct-work",
-    role: "inbox",
-    from: PRIYA,
-    subject: "Quarterly numbers",
-    paragraphs: ["The quarterly numbers are in the shared folder."],
-    ago: 4 * DAY + 2 * HOUR + 10 * MINUTE,
-    isRead: false,
-    conversation: "conv-odd-copies",
-    key: "<quarterly@example.net>",
-  },
-  {
-    accountId: "acct-personal",
-    role: "inbox",
-    from: NOAH,
-    subject: "Test run",
-    paragraphs: ["First test run, from Monday."],
-    ago: 4 * DAY + 2 * HOUR + 30 * MINUTE,
-    isRead: true,
-    conversation: "conv-odd-shared-id",
-    key: "<test-run@harbour.example>",
-  },
-  {
-    accountId: "acct-personal",
-    role: "inbox",
-    from: NOAH,
-    subject: "Test run",
-    paragraphs: ["Second test run, from Tuesday, a different message with the same Message-ID."],
-    ago: 4 * DAY + 2 * HOUR + 20 * MINUTE,
-    isRead: true,
-    conversation: "conv-odd-shared-id",
-    key: "<test-run@harbour.example>",
-  },
-  {
-    accountId: "acct-personal",
-    role: "inbox",
-    from: NOAH,
-    subject: "Re: Test run",
-    paragraphs: ["A reply with no Message-ID at all."],
-    ago: 4 * DAY + 2 * HOUR + 15 * MINUTE,
-    isRead: true,
-    conversation: "conv-odd-shared-id",
-    key: "<global-990001@mailbridge.invalid>",
-  },
   {
     accountId: "acct-personal",
     role: "inbox",
@@ -1339,7 +1278,6 @@ function addOddMessages(
       isFlagged: false,
       attachmentCount: 0,
       attachmentsDownloaded: true,
-      ...(odd.key === undefined ? {} : { key: MessageKey.make(odd.key) }),
     });
     messages.set(message.summary.id, message);
   }
@@ -1515,20 +1453,6 @@ export function makeArrival(
   const messages = new Map(state.messages);
   messages.set(message.summary.id, message);
   return [message, { ...state, messages, nextRowId: rowId + 1, randomState: random.state }];
-}
-
-/**
- * Which message a made-up row is a copy of, the way the store decides it: the Message-ID with the
- * subject and date sent, and a row with no Message-ID only ever itself.
- */
-export function fakeIdentity(
-  key: MessageKey,
-  subject: string,
-  sentAt: string,
-  rowId: number,
-): string {
-  if (/@mailbridge\.invalid>$/.test(key)) return `row-${rowId}`;
-  return `${key}.${subject}.${sentAt}`;
 }
 
 export function makeRowId(rowId: number): MessageId {

@@ -9,7 +9,6 @@ import {
   type MessageCursor,
   type MessageSummary,
 } from "@mailbridge/contracts";
-import { messageCounts } from "@mailbridge/shared/messageCopies";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -265,14 +264,12 @@ function rebuildRow(
   latest: MessageSummary,
 ): ConversationSummary | null {
   if (members.length === 0) return null;
-  const before = messageCounts(row.members);
-  const after = messageCounts(members);
-  const removed = before.messageCount - after.messageCount;
+  const removed = row.members.length - members.length;
   return {
     ...row,
     latest,
-    messageCount: Math.max(after.messageCount, row.messageCount - removed),
-    unreadCount: after.unreadCount,
+    messageCount: Math.max(members.length, row.messageCount - removed),
+    unreadCount: members.filter((member) => !member.isRead).length,
     isFlagged: members.some((member) => member.isFlagged),
     members,
   };

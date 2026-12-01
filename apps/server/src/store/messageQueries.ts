@@ -18,13 +18,11 @@ import {
 } from "@mailbridge/contracts";
 
 import { headerDisplayText } from "@mailbridge/shared/encodedWords";
-import { messageCounts, oneCopyEach } from "@mailbridge/shared/messageCopies";
 
 import type { CatalogMailbox, MailboxCatalog } from "./mailboxCatalog.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import {
   encodeCursor,
-  identityOf,
   MEMBER_COLUMNS,
   MEMBER_JOINS,
   numberColumn,
@@ -595,33 +593,20 @@ function distinctSenders(senders: ReadonlyArray<Address>): ReadonlyArray<Address
 }
 
 function toConversation(
-  store: OpenMailStore,
-  walkedRow: SqlRow,
+  latestRow: SqlRow,
   memberRows: ReadonlyArray<SqlRow>,
   catalog: MailboxCatalog,
 ): ConversationSummary {
-  const members = memberRows.map((row) => toMember(row, catalog));
-  const shown = oneCopyEach(members, (entry) => ({
-    identity: entry.member.identity,
-    isRead: entry.member.isRead,
-    inScope: true,
-  }));
-  const newestShown = shown[0];
-  const walkedIsShown =
-    newestShown === undefined || Number(newestShown.member.id) === numberColumn(walkedRow, "rowId");
-  const latestRow = walkedIsShown
-    ? walkedRow
-    : (rowById(store, Number(newestShown.member.id)) ?? walkedRow);
   const latest = toSummary(latestRow, catalog);
-  const counts = messageCounts(members.map((entry) => entry.member));
+  const members = memberRows.map((row) => toMember(row, catalog));
   return {
     conversationId: latest.conversationId,
     latest,
-    messageCount: counts.messageCount,
-    unreadCount: counts.unreadCount,
+    messageCount: members.length,
+    unreadCount: members.filter((entry) => !entry.member.isRead).length,
     isFlagged: members.some((entry) => entry.member.isFlagged),
     hasAttachments: members.some((entry) => entry.hasAttachments),
-    participants: distinctSenders(shown.map((entry) => entry.from)),
+    participants: distinctSenders(members.map((entry) => entry.from)),
     members: members.slice(0, MAX_CONVERSATION_MEMBERS).map((entry) => entry.member),
   };
 }
@@ -656,7 +641,7 @@ function conversationPage(
       if (newest !== undefined && numberColumn(newest, "rowId") !== numberColumn(row, "rowId")) {
         continue;
       }
-      conversations.push({ summary: toConversation(store, row, memberRows, catalog), row });
+      conversations.push({ summary: toConversation(row, memberRows, catalog), row });
       if (conversations.length > page.limit) break;
     }
   }
@@ -745,10 +730,7 @@ function isTrashScope(catalog: MailboxCatalog, scope: ListScope | undefined): bo
   return catalog.byRowId.get(Number(scope.mailboxId))?.role === "trash";
 }
 
-/**
- * A conversation's messages, oldest first, each once, as the list it is opened from sees them:
- * the copy inside that list stands for a message, and trashed messages show only from a trash.
- */
+/** A conversation's messages, oldest first. Trashed messages show only from a trash. */
 export function conversationRows(
   store: OpenMailStore,
   catalog: MailboxCatalog,
@@ -758,18 +740,12 @@ export function conversationRows(
   const storage = isTrashScope(catalog, scope)
     ? visibleStorage(catalog)
     : storageOutsideTrash(catalog);
-  const inScope =
-    scope === undefined ? { sql: "0", params: [] } : joinFilters(scopePlan(catalog, scope).filters);
-  const sql = `SELECT ${SUMMARY_COLUMNS}, (${inScope.sql}) AS inScope
+  const sql = `SELECT ${SUMMARY_COLUMNS}
     FROM messages m INDEXED BY messages_conversation_id_index
     ${SUMMARY_JOINS}
     WHERE m.conversation_id = ? AND m.deleted = 0 AND m.mailbox IN (${idList(storage)})
     ORDER BY m.date_received ASC, m.ROWID ASC`;
-  return oneCopyEach(store.statement(sql).all(...inScope.params, conversationId), (row) => ({
-    identity: identityOf(row),
-    isRead: numberColumn(row, "isRead") !== 0,
-    inScope: numberColumn(row, "inScope") !== 0,
-  }));
+  return store.statement(sql).all(conversationId);
 }
 
 export function rowById(store: OpenMailStore, rowId: number): SqlRow | undefined {

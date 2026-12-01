@@ -8,7 +8,6 @@ import type {
   MessageId,
   MessageSummary,
 } from "@mailbridge/contracts";
-import { messageCounts } from "@mailbridge/shared/messageCopies";
 import { Atom } from "effect/reactivity";
 
 import { type ListSource, locationOf } from "./scopes";
@@ -92,16 +91,15 @@ function patchMembers(
     if (!removed) members.push(current);
   }
   if (!changed) return row;
-  const before = messageCounts(row.members);
-  const after = messageCounts(members);
-  const remaining = row.messageCount - (before.messageCount - after.messageCount);
+  const removedCount = row.members.length - members.length;
+  const remaining = row.messageCount - removedCount;
   if (members.length === 0 && remaining <= 0) return null;
   if (members.length === 0) return row;
   return {
     ...row,
     latest,
     messageCount: remaining,
-    unreadCount: after.unreadCount,
+    unreadCount: members.filter((member) => !member.isRead).length,
     isFlagged: members.some((member) => member.isFlagged),
     members,
   };

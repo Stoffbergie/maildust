@@ -65,10 +65,7 @@ export type SearchMessagesInput = typeof SearchMessagesInput.Type;
 
 export const ConversationInput = Schema.Struct({
   conversationId: ConversationId,
-  /**
-   * The list it is opened from. Its copies stand for their messages, and only a trash list shows
-   * the conversation's messages in the trash.
-   */
+  /** The list it is opened from. Only a trash list shows the conversation's trashed messages. */
   scope: Schema.optionalKey(ListScope),
 });
 export type ConversationInput = typeof ConversationInput.Type;
@@ -99,8 +96,6 @@ export const MAX_CONVERSATION_MEMBERS = 200;
 export const ConversationMember = Schema.Struct({
   id: MessageId,
   key: MessageKey,
-  /** The message this is a copy of, as `MessageSummary.identity`. */
-  identity: Schema.String,
   mailboxId: MailboxId,
   labels: Schema.Array(MailboxId),
   isRead: Schema.Boolean,
@@ -121,10 +116,7 @@ export const ConversationSummary = Schema.Struct({
   hasAttachments: Schema.Boolean,
   /** Distinct senders, newest first, at most four. */
   participants: Schema.Array(Address),
-  /**
-   * Every copy of the messages in scope, newest first, at most `MAX_CONVERSATION_MEMBERS`. An
-   * action on the row acts on each; the counts count copies of one message once.
-   */
+  /** The messages in scope, newest first, at most `MAX_CONVERSATION_MEMBERS`. */
   members: Schema.Array(ConversationMember),
   /** Who the newest message went to, at most four. Set only in Sent and Drafts. */
   recipients: Schema.optionalKey(Schema.Array(Address)),
