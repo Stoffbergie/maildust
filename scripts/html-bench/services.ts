@@ -14,7 +14,10 @@ export interface Services {
   readonly stop: () => Promise<void>;
 }
 
-/** Every process group this script started and has not stopped yet. */
+/**
+ * Every process group this script started and has not finished stopping. A group stays here after
+ * its leader exits, since the tools a leader started can still be running.
+ */
 const runningGroups = new Set<NodeChildProcess.ChildProcess>();
 let cleanupInstalled = false;
 const SIGNAL_NUMBERS: ReadonlyArray<readonly [NodeJS.Signals, number]> = [
@@ -63,7 +66,6 @@ function spawnGroup(
     detached: true,
   });
   runningGroups.add(child);
-  child.once("exit", () => runningGroups.delete(child));
   const forward = (chunk: Buffer) => {
     const text = chunk.toString().trim();
     if (/error|fail/i.test(text)) console.log(`[${logPrefix}] ${text.slice(0, 300)}`);
@@ -99,6 +101,7 @@ async function stopGroup(child: NodeChildProcess.ChildProcess): Promise<void> {
     new Promise<void>((resolve) => setTimeout(resolve, STOP_WAIT_MILLIS)),
   ]);
   signalGroup(pid, "SIGKILL");
+  runningGroups.delete(child);
 }
 
 async function waitFor(url: string, label: string) {
