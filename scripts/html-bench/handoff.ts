@@ -32,7 +32,17 @@ class Holder {
   clear() {
     this.held.clear();
     this.heldMessages.clear();
+    this.allDetailsUntil = 0;
   }
+
+  /** Holds back every message's detail asked for during the next `window` milliseconds. */
+  holdAllDetails(window: number, millis: number) {
+    this.allDetailsUntil = Date.now() + window;
+    this.allDetailsMillis = millis;
+  }
+
+  private allDetailsUntil = 0;
+  private allDetailsMillis = 0;
 
   async install(page: Page) {
     await page.routeWebSocket(/\/ws/, (socket) => {
@@ -50,7 +60,11 @@ class Holder {
           if (request._tag === "Request" && request.id !== undefined) {
             const conversationDelay = this.held.get(request.payload?.conversationId ?? "");
             const messageDelay = this.heldMessages.get(request.payload?.message?.id ?? "");
-            const delay = conversationDelay ?? messageDelay;
+            const allDetails =
+              request.tag === "messages.detail" && Date.now() < this.allDetailsUntil
+                ? this.allDetailsMillis
+                : undefined;
+            const delay = conversationDelay ?? messageDelay ?? allDetails;
             if (delay !== undefined) delays.set(request.id, delay);
           }
         } catch {}
@@ -166,10 +180,11 @@ async function main() {
     const runScenario = async (
       name: string,
       scenario: (page: Page, holder: Holder) => Promise<void>,
+      mode: "fake" | "readonly" = "fake",
     ) => {
       if (only !== undefined && !name.includes(only)) return;
       console.log(`\n== ${name}`);
-      const services = await startServices(build, "fake");
+      const services = await startServices(build, mode);
       const context = await browser.newContext({
         viewport: { width: 1512, height: 945 },
         colorScheme: "dark",
@@ -178,6 +193,14 @@ async function main() {
         origin: new URL(services.appUrl).origin,
       });
       const page = await context.newPage();
+      await page.addInitScript(() => {
+        const opened: Array<string> = [];
+        (window as unknown as { openedLinks: Array<string> }).openedLinks = opened;
+        window.open = (url?: string | URL) => {
+          opened.push(String(url ?? ""));
+          return null;
+        };
+      });
       const holder = new Holder();
       await holder.install(page);
       await openApp(page, services.appUrl);
@@ -289,7 +312,7 @@ async function main() {
 
     await runScenario("reply in a thread whose newest message is the owner's own", async (page) => {
       await page.keyboard.press("/");
-      await page.locator("[data-search-field]").fill("Keys for the flat");
+      await page.locator("[data-search-field]").fill("any time after six");
       await page.waitForTimeout(2_000);
       const keys = (await rows(page)).find((row) => /Keys for the flat/i.test(row.subject));
       if (keys === undefined) throw new Error("No keys thread.");
@@ -381,6 +404,258 @@ async function main() {
         ),
       );
     });
+
+    await runScenario("reply bound to the conversation it was asked for", async (page, holder) => {
+      const { code, other, list } = await findRows(page);
+      const third = list.find((row) => row.id !== code.id && row.id !== other.id && !row.unread);
+      if (third === undefined) throw new Error("No third row.");
+      await clickRow(page, other.id);
+      await page.waitForTimeout(2_000);
+      const selected = await page.evaluate(() => {
+        const layer = [...document.querySelectorAll<HTMLElement>("[data-reader-scroll]")].find(
+          (candidate) => !candidate.hasAttribute("data-staged"),
+        );
+        const frame = layer?.querySelector("iframe");
+        const frameDocument = frame?.contentDocument;
+        const paragraph = frameDocument?.querySelector("p, div, span");
+        if (
+          frameDocument === null ||
+          frameDocument === undefined ||
+          paragraph === null ||
+          paragraph === undefined
+        )
+          return null;
+        const range = frameDocument.createRange();
+        range.selectNodeContents(paragraph);
+        frameDocument.getSelection()?.removeAllRanges();
+        frameDocument.getSelection()?.addRange(range);
+        frameDocument.dispatchEvent(new Event("selectionchange"));
+        frameDocument.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+        return frameDocument.getSelection()?.toString().slice(0, 40) ?? null;
+      });
+      log("text selected in the outgoing conversation", selected);
+      holder.hold(code.id, 2_000);
+      await clickRow(page, code.id);
+      await page.waitForTimeout(100);
+      await page.keyboard.press("r");
+      await page.waitForTimeout(3_000);
+      log(
+        "R in the held-back conversation, with text selected in the outgoing one",
+        await composer(page),
+      );
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(500);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(500);
+      holder.hold(third.id, 2_000);
+      await clickRow(page, third.id);
+      await page.waitForTimeout(100);
+      await page.keyboard.press("r");
+      await page.waitForTimeout(300);
+      await clickRow(page, other.id);
+      await page.waitForTimeout(3_500);
+      log("R in a held-back conversation, then another chosen before it arrived", {
+        asked: third.subject.slice(0, 50),
+        nowShown: (await pane(page)).shownSubject,
+        composer: await composer(page),
+      });
+    });
+
+    await runScenario("reply on one picked row that is not the open one", async (page) => {
+      const list = await rows(page);
+      const open = list.find((row) => !row.unread && !/Keys for the flat/i.test(row.subject));
+      if (open === undefined) throw new Error("No row to open.");
+      await clickRow(page, open.id);
+      await page.waitForTimeout(1_500);
+      await page.keyboard.press("/");
+      await page.locator("[data-search-field]").fill("any time after six");
+      await page.waitForTimeout(2_000);
+      const keys = (await rows(page)).find((row) => /Keys for the flat/i.test(row.subject));
+      if (keys === undefined) throw new Error("No keys thread.");
+      log("the picked row names", keys.subject.slice(0, 90));
+      const modifier = process.platform === "darwin" ? "Meta" : "Control";
+      await page
+        .locator(`[data-list-pane] [data-conversation-row][data-conversation-id="${keys.id}"]`)
+        .click({ modifiers: [modifier] });
+      await page.waitForTimeout(500);
+      log("the picked row names", keys.subject.slice(0, 90));
+      log("open conversation and picked row", {
+        open: (await pane(page)).shownSubject,
+        picked: await page.$$eval("[data-conversation-row][data-picked]", (picked) =>
+          picked.map((row) => (row.textContent ?? "").slice(0, 60)),
+        ),
+      });
+      await page.locator("body").click({ position: { x: 1300, y: 20 } });
+      await page.keyboard.press("r");
+      await page.waitForTimeout(2_000);
+      log("R", await composer(page));
+    });
+
+    await runScenario("type to reply while the conversation is held back", async (page, holder) => {
+      const { code, other } = await findRows(page);
+      await clickRow(page, other.id);
+      await page.waitForTimeout(1_500);
+      holder.hold(code.id, 3_000);
+      await clickRow(page, code.id);
+      await page.waitForTimeout(100);
+      const started = Date.now();
+      await page.keyboard.type("Hello there, e and j stay text", { delay: 40 });
+      log("typed while held", `${Date.now() - started} ms`);
+      await page.waitForTimeout(4_000);
+      const editor = await page.evaluate(
+        () => document.querySelector("[contenteditable=true]")?.textContent ?? null,
+      );
+      log("after it arrived", {
+        editor,
+        stillListed: (await rows(page)).some((row) => row.id === code.id),
+      });
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(500);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(800);
+      const warm = await pane(page);
+      const neighbour = warm.staged.find((layer) => layer.settled)?.conversation ?? null;
+      log("a prepared neighbour", neighbour);
+      await page.keyboard.press("j");
+      await page.waitForTimeout(200);
+      const asked = Date.now();
+      await page.keyboard.type("Thanks", { delay: 20 });
+      await page.waitForFunction(() => document.querySelector("[contenteditable=true]") !== null);
+      log("type to reply on a prepared conversation", {
+        composerAfter: `${Date.now() - asked} ms`,
+        editor: await page.evaluate(
+          () => document.querySelector("[contenteditable=true]")?.textContent ?? null,
+        ),
+      });
+    });
+
+    await runScenario("a held key waits once", async (page, holder) => {
+      const list = await rows(page);
+      const action = list.find((row) => /Confirm your email address/i.test(row.subject));
+      const other = list.find((row) => !row.unread && row.id !== action?.id);
+      if (action === undefined || other === undefined) throw new Error("No action message.");
+      await clickRow(page, other.id);
+      await page.waitForTimeout(1_500);
+      holder.hold(action.id, 2_000);
+      await clickRow(page, action.id);
+      await page.waitForTimeout(100);
+      for (let press = 0; press < 12; press += 1) await page.keyboard.press("l");
+      await page.waitForTimeout(3_000);
+      log(
+        "links opened after twelve presses of L while it was held",
+        await page.evaluate(
+          () => (window as unknown as { openedLinks: Array<string> }).openedLinks.length,
+        ),
+      );
+    });
+
+    await runScenario(
+      "a prepared conversation whose newest message changes",
+      async (page, holder) => {
+        await page.keyboard.press("/");
+        await page.locator("[data-search-field]").fill("Lena");
+        await page.waitForTimeout(2_000);
+        const list = await rows(page);
+        const index = list.findIndex((row) => /Keys for the flat/i.test(row.subject));
+        const keys = list[index];
+        const below = list[index + 1] ?? list[index - 1];
+        const back = list[index + 1] === undefined ? "j" : "k";
+        if (keys === undefined || below === undefined) throw new Error("Keys has no neighbour.");
+        await clickRow(page, keys.id);
+        await page.waitForTimeout(2_000);
+        await page.keyboard.press("r");
+        await page.waitForTimeout(800);
+        await page.keyboard.type("Back on Monday.");
+        await page.keyboard.press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
+        await page.waitForTimeout(500);
+        await clickRow(page, below.id);
+        await page.waitForTimeout(2_000);
+        log("keys prepared as a neighbour", (await pane(page)).staged);
+        await page.evaluate((keysId) => {
+          const events: Array<string> = [];
+          (window as unknown as { settleEvents: Array<string> }).settleEvents = events;
+          const started = performance.now();
+          new MutationObserver((records) => {
+            for (const record of records) {
+              const layer = record.target as HTMLElement;
+              const id =
+                layer.querySelector("[data-conversation]")?.getAttribute("data-conversation") ??
+                layer.getAttribute("data-conversation-id");
+              if (id !== keysId) continue;
+              events.push(
+                `${(performance.now() - started).toFixed(0)}ms ${record.attributeName}=${layer.getAttribute(record.attributeName ?? "") ?? "removed"}`,
+              );
+            }
+          }).observe(document.body, {
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["data-settled", "data-role"],
+          });
+        }, keys.id);
+        holder.holdAllDetails(15_000, 3_000);
+        await page.waitForFunction(
+          (keysId) => {
+            const layer = [...document.querySelectorAll("[data-reader-scroll][data-staged]")].find(
+              (candidate) => candidate.querySelector(`[data-conversation="${keysId}"]`) !== null,
+            );
+            return layer === undefined || !layer.hasAttribute("data-settled");
+          },
+          keys.id,
+          { timeout: 20_000 },
+        );
+        log("the sent reply landed; keys no longer settled", (await pane(page)).staged);
+        const pressedAt = Date.now();
+        void back;
+        await clickRow(page, keys.id);
+        for (let sample = 0; sample < 8; sample += 1) {
+          await page.waitForTimeout(500);
+          const now = await pane(page);
+          log(`t=${Date.now() - pressedAt} ms after choosing keys`, {
+            shown: now.shownConversation === keys.id ? "keys" : now.shownSubject,
+            role: now.role,
+            keysLayer: now.staged.find((layer) => layer.conversation === keys.id) ?? null,
+          });
+        }
+      },
+    );
+
+    await runScenario(
+      "a style sheet that never arrives",
+      async (page) => {
+        await page.route(/uptime\.betterstack\.com|fonts\.googleapis\.com/, () => undefined);
+        await page.keyboard.press("/");
+        await page.locator("[data-search-field]").fill("alerts@alerts.betterstack.com");
+        await page.waitForTimeout(3_000);
+        const row = (await rows(page)).find((candidate) => !candidate.unread);
+        if (row === undefined) throw new Error("No read message from that sender.");
+        const started = Date.now();
+        await clickRow(page, row.id);
+        for (const wait of [1_000, 1_700, 1_000]) {
+          await page.waitForTimeout(wait);
+          const state = await page.evaluate(() => {
+            const layers = [...document.querySelectorAll<HTMLElement>("[data-reader-scroll]")];
+            return layers.map((layer) => {
+              const frame = layer.querySelector("iframe");
+              return {
+                staged: layer.hasAttribute("data-staged"),
+                conversation:
+                  layer.querySelector("[data-conversation]")?.getAttribute("data-conversation") ??
+                  null,
+                prepared:
+                  frame?.contentDocument?.documentElement.hasAttribute("data-prepared") ?? null,
+                parsing: frame?.contentDocument?.readyState ?? null,
+                frameHeight: frame?.style.height ?? null,
+              };
+            });
+          });
+          log(
+            `t=${Date.now() - started} ms`,
+            state.filter((layer) => layer.conversation === row.id),
+          );
+        }
+      },
+      "readonly",
+    );
   } finally {
     await browser.close();
   }

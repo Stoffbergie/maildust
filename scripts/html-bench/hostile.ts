@@ -10,6 +10,7 @@ const HOSTILE: Readonly<Record<string, (size: number) => string>> = {
   "unterminated style": (size) => `${"<style>a{}".repeat(size)}`,
   "colour rules without end": (size) => `<style>${"color: ".repeat(size)}</style>`,
   "unterminated link": (size) => `${"<link x ".repeat(size)}`,
+  "colour value of spaces": (size) => `<div style="color: #fff${" ".repeat(size * 4)}x">a</div>`,
 };
 
 /** Times a classifier on each hostile input, at two sizes so growth shows. */

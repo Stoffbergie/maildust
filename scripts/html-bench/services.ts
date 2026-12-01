@@ -15,7 +15,7 @@ export interface Services {
 }
 
 /** Every process group this script started and has not stopped yet. */
-const runningGroups = new Set<number>();
+const runningGroups = new Set<NodeChildProcess.ChildProcess>();
 let cleanupInstalled = false;
 const SIGNAL_NUMBERS: ReadonlyArray<readonly [NodeJS.Signals, number]> = [
   ["SIGHUP", 1],
@@ -23,13 +23,14 @@ const SIGNAL_NUMBERS: ReadonlyArray<readonly [NodeJS.Signals, number]> = [
   ["SIGTERM", 15],
 ];
 
-function killRunningGroups() {
-  for (const pid of runningGroups) {
+/** The last word when the script exits without a chance to wait: every group is asked to stop. */
+function signalRunningGroups() {
+  for (const child of runningGroups) {
+    if (child.pid === undefined) continue;
     try {
-      process.kill(-pid, "SIGTERM");
+      process.kill(-child.pid, "SIGTERM");
     } catch {}
   }
-  runningGroups.clear();
 }
 
 /**
@@ -39,11 +40,10 @@ function killRunningGroups() {
 function installCleanup() {
   if (cleanupInstalled) return;
   cleanupInstalled = true;
-  process.on("exit", killRunningGroups);
+  process.on("exit", signalRunningGroups);
   for (const [signal, number] of SIGNAL_NUMBERS) {
     process.on(signal, () => {
-      killRunningGroups();
-      process.exit(128 + number);
+      void Promise.all([...runningGroups].map(stopGroup)).then(() => process.exit(128 + number));
     });
   }
 }
@@ -62,11 +62,8 @@ function spawnGroup(
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,
   });
-  const pid = child.pid;
-  if (pid !== undefined) runningGroups.add(pid);
-  child.once("exit", () => {
-    if (pid !== undefined) runningGroups.delete(pid);
-  });
+  runningGroups.add(child);
+  child.once("exit", () => runningGroups.delete(child));
   const forward = (chunk: Buffer) => {
     const text = chunk.toString().trim();
     if (/error|fail/i.test(text)) console.log(`[${logPrefix}] ${text.slice(0, 300)}`);
@@ -76,26 +73,32 @@ function spawnGroup(
   return child;
 }
 
-function stopGroup(child: NodeChildProcess.ChildProcess): Promise<void> {
-  return new Promise((resolve) => {
-    const pid = child.pid;
-    if (pid === undefined || child.exitCode !== null) {
-      resolve();
-      return;
-    }
-    child.once("exit", () => resolve());
-    try {
-      process.kill(-pid, "SIGTERM");
-    } catch {
-      resolve();
-    }
-    setTimeout(() => {
-      try {
-        process.kill(-pid, "SIGKILL");
-      } catch {}
-      resolve();
-    }, 3_000).unref();
-  });
+const STOP_WAIT_MILLIS = 3_000;
+
+function exited(child: NodeChildProcess.ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => child.once("exit", () => resolve()));
+}
+
+function signalGroup(pid: number, signal: NodeJS.Signals) {
+  try {
+    process.kill(-pid, signal);
+  } catch {}
+}
+
+/**
+ * Asks a process group to stop, waits for its leader to exit or a few seconds, then stops what
+ * is left of the group by force: the tools a leader starts can outlive it.
+ */
+async function stopGroup(child: NodeChildProcess.ChildProcess): Promise<void> {
+  const pid = child.pid;
+  if (pid === undefined) return;
+  signalGroup(pid, "SIGTERM");
+  await Promise.race([
+    exited(child),
+    new Promise<void>((resolve) => setTimeout(resolve, STOP_WAIT_MILLIS)),
+  ]);
+  signalGroup(pid, "SIGKILL");
 }
 
 async function waitFor(url: string, label: string) {
