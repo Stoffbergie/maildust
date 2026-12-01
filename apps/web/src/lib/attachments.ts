@@ -24,8 +24,9 @@ function cannotRunScript(mimeType: string): boolean {
 
 /**
  * Fetches an attachment and opens it in its default app, previews it with Quick Look, or saves it
- * to Downloads. Without the desktop shell, opening and previewing fall back to a new tab for types
- * that cannot run script, and to a download for everything else.
+ * to Downloads, under the file name and type of the `attachment` given. Without the desktop shell,
+ * opening and previewing fall back to a new tab for types that cannot run script, and to a
+ * download for everything else.
  */
 export async function deliverAttachment(
   message: MessageRef,
@@ -43,7 +44,7 @@ export async function deliverAttachment(
   const desktop = window.mailbridgeDesktop;
   if (desktop !== undefined && mode !== "save") {
     const opened = await desktop.openAttachment(
-      { fileName: content.fileName, data: content.data },
+      { fileName: attachment.fileName, data: content.data },
       mode,
     );
     if (!opened) {
@@ -55,12 +56,12 @@ export async function deliverAttachment(
     }
     return;
   }
-  const blob = new Blob([content.data.slice()], { type: content.mimeType });
+  const blob = new Blob([content.data.slice()], { type: attachment.mimeType });
   const url = URL.createObjectURL(blob);
-  if (mode === "save" || !cannotRunScript(content.mimeType)) {
+  if (mode === "save" || !cannotRunScript(attachment.mimeType)) {
     const link = document.createElement("a");
     link.href = url;
-    link.download = content.fileName;
+    link.download = attachment.fileName;
     link.click();
   } else {
     window.open(url, "_blank");

@@ -24,6 +24,7 @@ import { SenderAvatar } from "../SenderAvatar";
 import { Attachments } from "./Attachments";
 import { useOpenAtFirstUnread } from "./firstUnread";
 import { FrameSettlementContext } from "./frameSettlement";
+import { InviteCard, filesBesideInvite } from "./InviteCard";
 import { QuickActionChips } from "./QuickActionChips";
 import { MessageBody } from "./MessageBody";
 
@@ -157,6 +158,7 @@ function OpenMessage({
       ) : (
         <>
           <QuickActionChips detail={loaded} />
+          <InviteCard detail={loaded} />
           <MessageBody
             body={loaded.body}
             parcels={loaded.parcels}
@@ -164,7 +166,7 @@ function OpenMessage({
             switched={switched}
             message={messageRefKey(refOf(summary))}
           />
-          <Attachments message={refOf(loaded.summary)} attachments={loaded.attachments} />
+          <Attachments message={refOf(loaded.summary)} attachments={filesBesideInvite(loaded)} />
         </>
       )}
     </article>

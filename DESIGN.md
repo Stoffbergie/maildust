@@ -52,6 +52,11 @@ typography:
     fontSize: 14px
     fontWeight: 400
     lineHeight: 20px
+  row:
+    fontFamily: Hanken Grotesk
+    fontSize: 14px
+    fontWeight: 400
+    lineHeight: 18px
   meta:
     fontFamily: Hanken Grotesk
     fontSize: 13px
@@ -73,7 +78,7 @@ spacing:
   list: 404px
   top-line: 56px
   list-header: 60px
-  row: 88px
+  row: 68px
   reader-margin: 44px
   actions-margin: 36px
   composer-width: 760px
@@ -88,8 +93,8 @@ components:
   list-row-open:
     backgroundColor: "{colors.soft-fill}"
     rounded: "{rounded.row}"
-    height: 88px
-    padding: 12px 14px
+    height: 68px
+    padding: 6px 14px
   place-row-active:
     backgroundColor: "{colors.soft-fill}"
     textColor: "{colors.text-primary}"
@@ -168,7 +173,8 @@ Times and counts use tabular numerals (`tabular`). Nothing is smaller than 13px 
 - **List title** (600, 22/28, -0.01em): the place name. While searching, the query takes its place at the same size.
 - **Subject** (600, 24/32, -0.015em): the open conversation's subject, and the empty state's title.
 - **Body** (400, 15/25, 16px between paragraphs): message text in the reader and the composer.
-- **UI** (400, 14/20; 500 for unread sender and subject, the active place, the sender name in the reader, Send): everything in the list, sidebar and fields.
+- **UI** (400, 14/20; 500 for unread sender and subject, the active place, the sender name in the reader, Send): everything in the sidebar and fields.
+- **Row** (400, 14/18; 500 when unread): the list rows, set tighter so more of the list fits.
 - **Meta and label** (400, 13/20 and 13/18): times, sizes, "to you, at Personal", the Accounts label.
 - **Monograms** (600, .02em): 9/12 in a 20px icon, 11/14 in 28px, 13/16 in 36px.
 
@@ -178,7 +184,7 @@ Three panes side by side, no cards, no raised surfaces, no shadows in the main w
 
 - **Top line**: 56px tall with 12px top padding, so everything on it is centred 34px from the top: the window buttons and sidebar toggle, the list title with search and new message, and the message actions.
 - **Sidebar**: 208px, 14px side padding. Places 24px below the top line, 34px rows 2px apart. Accounts 28px below that: a 13px label, 30px rows, the first four then "N more".
-- **List**: 404px with 10px side padding and a hairline on its right. Header 60px. Rows 88px with 2px between them.
+- **List**: 404px with 10px side padding and a hairline on its right. Header 60px. Rows 68px with 2px between them: 6px above and below, the first line 20px (the sender icon's height), the subject and snippet 18px each with no gap.
 - **Message**: the rest. Actions with 36px side padding (left: archive, delete, flag, mark unread, more; right: reply, reply all, forward); content with 44px side padding filling the width.
 - **Sidebar folded**: the list starts at the window edge; the window buttons and the toggle move to the left of the list's title line.
 - **Composer**: 760px wide, 104px from the top, centred, over the app faded to a third of its strength.
@@ -242,6 +248,7 @@ To, From and Subject rows, 48px each with a 56px label. Recipients are chips; Cc
 Each of these is drawn only when it has something to say, in the existing vocabulary.
 
 - **Quick chips**: a code to copy or the one button a message is about, above the body in the attachment chip's shape (soft fill, 36px, radius 8, icon, value in text, a 13px meta word). Nothing on mail without them.
+- **Invite card**: a calendar invite above the body, 22px clear of it, at most 672px wide, in the attachment chip's soft fill (radius 8, 12px padding, 14px on the left). A 16px calendar icon, then the title at 500 or, for a reply, who answered and how; the day and time in the owner's zone with the length; then the repeat, the place or meeting link, and who was invited in secondary text, each line only when there is something to say. One button at the right, "Add to Calendar", or "Open in Calendar" for a reply or a cancellation, opens the invite in Calendar under a name taken from its title. A cancellation says who cancelled in the read-text colour. The card stands in for its calendar file, so that file is not shown among the attachments; a row whose newest message is an invite shows a calendar where the paperclip would be.
 - **Parcel numbers** are ordinary links in the body.
 - **Link status**: the hovered link's address at the reader's bottom left, 13px secondary text on the popover surface, gone when the pointer leaves.
 - **Seen line**: a 32px line in the list under what arrived since the user last looked, "Already seen" in 13px secondary with a strong hairline after it.

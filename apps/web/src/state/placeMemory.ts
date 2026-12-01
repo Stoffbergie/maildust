@@ -7,7 +7,7 @@ import { selectionAtom } from "./selection";
 
 const PLACE_KEY = "place";
 const OPEN_KEY = "place.open";
-const SCROLL_KEY = "place.scroll";
+const SCROLL_KEY = "place.scroll.compact";
 const MAX_REMEMBERED = 40;
 const WRITE_DELAY_MILLIS = 400;
 

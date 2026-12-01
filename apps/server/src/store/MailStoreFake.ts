@@ -24,6 +24,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as FakeMailData from "../fake/FakeMailData.ts";
+import { inviteFromParts, isCalendarPart } from "../invites/calendarInvite.ts";
 import { type FakeMailState, type FakeMessage, findMessage } from "../fake/fakeSeed.ts";
 import * as MailStore from "./MailStore.ts";
 import { sanitizeMessageHtml } from "./messageHtml.ts";
@@ -370,6 +371,11 @@ const make = Effect.gen(function* () {
       const html = message.bodyDownloaded
         ? sanitizeMessageHtml(message.html, { inlineImages: new Map() })
         : null;
+      const invite = inviteFromParts(
+        message.attachments
+          .filter((attachment) => isCalendarPart(attachment.meta) && attachment.meta.isDownloaded)
+          .map((attachment) => ({ id: attachment.meta.id, bytes: attachment.data })),
+      );
       return {
         summary: message.summary,
         sentAt: message.sentAt,
@@ -385,6 +391,7 @@ const make = Effect.gen(function* () {
         },
         attachments: message.attachments.map((attachment) => attachment.meta),
         ...(message.unsubscribe === undefined ? {} : { unsubscribe: message.unsubscribe }),
+        ...(invite === null ? {} : { invite }),
       };
     }),
     findMessagesByKey: Effect.fn("MailStoreFake.findMessagesByKey")(function* (key) {

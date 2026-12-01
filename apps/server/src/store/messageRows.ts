@@ -41,6 +41,7 @@ export const SUMMARY_COLUMNS = `
   m.read AS isRead,
   m.flagged AS isFlagged,
   EXISTS (SELECT 1 FROM attachments att WHERE att.message = m.ROWID) AS hasAttachments,
+  EXISTS (SELECT 1 FROM attachments att WHERE att.message = m.ROWID AND att.name LIKE '%.ics') AS hasInvite,
   (SELECT group_concat(l.mailbox_id) FROM labels l WHERE l.message_id = m.ROWID) AS labelIds,
   g.message_id_header AS messageIdHeader`;
 
@@ -180,6 +181,7 @@ export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary 
     isRead: numberColumn(row, "isRead") !== 0,
     isFlagged: numberColumn(row, "isFlagged") !== 0,
     hasAttachments: numberColumn(row, "hasAttachments") !== 0,
+    ...(numberColumn(row, "hasInvite") === 0 ? {} : { hasInvite: true }),
     labels: labelsOf(row),
   };
 }

@@ -615,6 +615,7 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
     `${signatures.value.signatures.length} signatures, ${signatures.value.accounts.filter((entry) => entry.selectedId !== null).length} accounts with one, ${signatures.ms.toFixed(1)} ms`,
   );
   yield* exerciseUnsubscribeOffers(client, unified.value.messages);
+  yield* exerciseInvites(client, mode);
 
   return { accounts: accounts.value, inbox, ref, changes, changeFiber };
 });
@@ -734,6 +735,64 @@ const exercisePeople = Effect.fn("probe.exercisePeople")(function* (
     greetingsWellFormed,
     `${greeted} of ${correspondents.length} senders have one`,
   );
+});
+
+/** Rows flagged as invites carry a readable invite whose part holds a calendar. */
+const exerciseInvites = Effect.fn("probe.exerciseInvites")(function* (
+  client: MailClient,
+  mode: ProbeMode,
+) {
+  const page = yield* client[MAIL_METHODS.messagesList]({
+    scope: { _tag: "unifiedInbox" },
+    limit: 200,
+  });
+  const flagged = page.messages.filter((message) => message.hasInvite === true);
+  if (flagged.length === 0) {
+    if (mode === "fake") check("messages.list flags invites", false, "no row has an invite");
+    else skip("messages.detail reads calendar invites", "no invite among the newest 200 rows");
+    return;
+  }
+  const methods = new Set<string>();
+  let read = 0;
+  let wellFormed = true;
+  let holdsCalendar = true;
+  let ownerMarked = false;
+  for (const message of flagged) {
+    const messageRef = { id: message.id, key: message.key, mailboxId: message.mailboxId };
+    const detail = yield* client[MAIL_METHODS.messagesDetail]({ message: messageRef });
+    const invite = detail.invite;
+    if (invite === undefined) continue;
+    read += 1;
+    methods.add(invite.method);
+    ownerMarked ||= invite.attendees.some((attendee) => attendee.isOwner);
+    let startIsTime = invite.method === "cancel" || invite.method === "reply";
+    if (invite.start !== null && invite.allDay) {
+      startIsTime = /^\d{4}-\d{2}-\d{2}$/.test(invite.start);
+    }
+    if (invite.start !== null && !invite.allDay) {
+      startIsTime = !Number.isNaN(Date.parse(invite.start));
+    }
+    wellFormed &&= startIsTime && invite.attachmentIds.includes(invite.attachmentId);
+    const part = yield* client[MAIL_METHODS.messagesAttachment]({
+      message: messageRef,
+      attachmentId: invite.attachmentId,
+    });
+    holdsCalendar &&= new TextDecoder().decode(part.data).includes("BEGIN:VCALENDAR");
+  }
+  const detailText = `${read} of ${flagged.length} flagged rows, ${[...methods].join(", ")}`;
+  if (mode === "fake") {
+    check(
+      "messages.detail reads a request, a cancellation and a reply",
+      read === flagged.length &&
+        ["request", "cancel", "reply"].every((method) => methods.has(method)),
+      detailText,
+    );
+    check("messages.detail marks the owner among invitees", ownerMarked);
+  } else {
+    check("messages.detail reads calendar invites", read > 0, detailText);
+  }
+  check("an invite's times and parts are well formed", wellFormed);
+  check("an invite's part holds a calendar", holdsCalendar);
 });
 
 /** Which unified-inbox messages offer an unsubscribe, read from their detail. Nothing is acted on. */

@@ -16,6 +16,12 @@ import {
   type ParsedMail,
 } from "mailparser";
 
+import {
+  type CalendarPart,
+  MAX_CALENDAR_PART_BYTES,
+  inviteFromParts,
+  isCalendarPart,
+} from "../invites/calendarInvite.ts";
 import type { CatalogMailbox } from "./mailboxCatalog.ts";
 import type { MailStoreLocation } from "./MailStoreDatabase.ts";
 import { htmlToPlainText, sanitizeMessageHtml, type InlineImages } from "./messageHtml.ts";
@@ -123,7 +129,9 @@ function fileNameFor(attachment: Attachment, partId: string): string {
   if (attachment.filename !== undefined && attachment.filename.trim() !== "")
     return attachment.filename;
   const subtype = attachment.contentType.split("/")[1]?.split(";")[0]?.trim();
-  return subtype === undefined || subtype === "" ? `part-${partId}` : `part-${partId}.${subtype}`;
+  if (subtype === undefined || subtype === "") return `part-${partId}`;
+  const extension = subtype === "calendar" ? "ics" : subtype;
+  return `part-${partId}.${extension}`;
 }
 
 const findDownloadedPart = Effect.fn("emlx.findDownloadedPart")(function* (
@@ -240,6 +248,19 @@ const inlineImagesOf = Effect.fn("emlx.inlineImagesOf")(function* (
   return inlineImages;
 });
 
+const calendarPartsOf = Effect.fn("emlx.calendarPartsOf")(function* (
+  attachments: ReadonlyArray<ResolvedAttachment>,
+) {
+  const parts: Array<CalendarPart> = [];
+  for (const attachment of attachments) {
+    if (!isCalendarPart(attachment.meta)) continue;
+    if (attachment.meta.size > MAX_CALENDAR_PART_BYTES) continue;
+    const bytes = yield* attachmentBytes(attachment);
+    if (bytes !== null) parts.push({ id: attachment.meta.id, bytes });
+  }
+  return parts;
+});
+
 function toAddresses(
   value: AddressObject | ReadonlyArray<AddressObject> | undefined,
 ): ReadonlyArray<Address> {
@@ -287,6 +308,7 @@ export const messageContent = Effect.fn("emlx.messageContent")(function* (parsed
     inReplyTo: mail.inReplyTo ?? null,
     references,
   };
+  const invite = inviteFromParts(yield* calendarPartsOf(parsed.attachments));
   return {
     to: toAddresses(mail.to),
     cc: toAddresses(mail.cc),
@@ -295,5 +317,6 @@ export const messageContent = Effect.fn("emlx.messageContent")(function* (parsed
     replyHeaders,
     body,
     attachments: parsed.attachments.map((attachment) => attachment.meta),
+    ...(invite === null ? {} : { invite }),
   };
 });

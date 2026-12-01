@@ -12,6 +12,7 @@ import {
   MessageKey,
   NonNegativeInt,
 } from "./baseSchemas.ts";
+import { CalendarInvite } from "./invites.ts";
 import { ParcelTracking } from "./parcels.ts";
 import { QuickActions } from "./quickActions.ts";
 import { UnsubscribeOffer } from "./unsubscribeOffer.ts";
@@ -89,6 +90,8 @@ export const MessageSummary = Schema.Struct({
   isRead: Schema.Boolean,
   isFlagged: Schema.Boolean,
   hasAttachments: Schema.Boolean,
+  /** Set when the message carries a calendar invite. */
+  hasInvite: Schema.optionalKey(Schema.Boolean),
   /** Other mailboxes this message appears in, such as Gmail labels. */
   labels: Schema.Array(MailboxId),
 });
@@ -139,6 +142,8 @@ export const MessageDetail = Schema.Struct({
   quickActions: Schema.optionalKey(QuickActions),
   /** Courier tracking numbers in the message, each with its tracking page. */
   parcels: Schema.optionalKey(Schema.Array(ParcelTracking)),
+  /** Present when the message carries a calendar invite that could be read. */
+  invite: Schema.optionalKey(CalendarInvite),
 });
 export type MessageDetail = typeof MessageDetail.Type;
 

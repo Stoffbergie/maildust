@@ -1,5 +1,5 @@
 import type { ConversationSummary } from "@mailbridge/contracts";
-import { CheckIcon, FlagIcon, PaperclipIcon, SquarePenIcon } from "lucide-react";
+import { CalendarIcon, CheckIcon, FlagIcon, PaperclipIcon, SquarePenIcon } from "lucide-react";
 import { memo } from "react";
 import type * as React from "react";
 
@@ -13,7 +13,7 @@ import { SenderAvatar } from "../SenderAvatar";
 import { MARKER_ICON } from "../ui/icons";
 
 /** A row's height plus the gap below it, which is what the list lays out. */
-export const ROW_SLOT_HEIGHT = 90;
+export const ROW_SLOT_HEIGHT = 70;
 
 function participantsLabel(row: ConversationSummary): string {
   const recipients = row.recipients;
@@ -38,6 +38,28 @@ function choose(event: React.PointerEvent, row: ConversationSummary) {
   if (event.shiftKey) extendPickedTo(row);
   else if (toggle) togglePicked(row);
   else openConversation(row);
+}
+
+/** A calendar when the newest message is an invite, else a paperclip when there are files. */
+function FilesMarker({ row }: { readonly row: ConversationSummary }) {
+  if (row.latest.hasInvite === true) {
+    return (
+      <CalendarIcon
+        {...MARKER_ICON}
+        aria-label="Calendar invite"
+        className="shrink-0 text-secondary"
+        data-invite-marker=""
+      />
+    );
+  }
+  if (!row.hasAttachments) return null;
+  return (
+    <PaperclipIcon
+      {...MARKER_ICON}
+      aria-label="Has attachments"
+      className="shrink-0 text-secondary"
+    />
+  );
 }
 
 function PickedMark() {
@@ -91,13 +113,13 @@ export const ConversationRow = memo(function ConversationRow({
           choose(event, row);
         }}
         className={cn(
-          "flex h-row flex-col gap-0.5 rounded-row px-3.5 py-3 outline-none",
+          "flex h-row flex-col rounded-row px-3.5 py-1.5 text-row outline-none",
           filled && "bg-soft",
           !filled && focused && "bg-faint",
           !filled && !focused && "hover:bg-faint",
         )}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex h-5 items-center gap-2">
           {picked ? <PickedMark /> : <SenderAvatar address={leadingAddress(row)} size={20} />}
           <span className="flex min-w-0 flex-1 items-baseline overflow-hidden whitespace-nowrap">
             <span className={cn("truncate", unread ? "font-medium text-fg" : "text-fg-read")}>
@@ -115,13 +137,7 @@ export const ConversationRow = memo(function ConversationRow({
               data-draft-marker=""
             />
           ) : null}
-          {row.hasAttachments ? (
-            <PaperclipIcon
-              {...MARKER_ICON}
-              aria-label="Has attachments"
-              className="shrink-0 text-secondary"
-            />
-          ) : null}
+          <FilesMarker row={row} />
           {row.isFlagged ? (
             <FlagIcon
               {...MARKER_ICON}

@@ -83,6 +83,8 @@
   --text-body--line-height: 25px;
   --text-ui: 14px;
   --text-ui--line-height: 20px;
+  --text-row: 14px;
+  --text-row--line-height: 18px;
   --text-meta: 13px;
   --text-meta--line-height: 20px;
   --text-label: 13px;
@@ -102,8 +104,8 @@
   --spacing-topline: 56px;
   --spacing-topline-pad: 12px;
   --spacing-list-header: 60px;
-  --spacing-row: 88px;
-  --spacing-row-slot: 90px;
+  --spacing-row: 68px;
+  --spacing-row-slot: 70px;
   --spacing-window-buttons: 52px;
   --spacing-place: 34px;
   --spacing-account: 30px;
