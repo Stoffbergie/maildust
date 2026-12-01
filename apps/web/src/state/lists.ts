@@ -147,10 +147,10 @@ function isNewer(left: MessageSummary, right: MessageSummary): boolean {
  * and returned conversations, which can be older than the rest and say nothing about where the
  * page ends.
  */
-function oldestPaged(page: ConversationPage): ConversationSummary | undefined {
-  const paged = page.conversations.filter(
-    (row) => !isPinned(row) && row.snooze?._tag !== "returned",
-  );
+function oldestPaged(page: ConversationPage, isInbox: boolean): ConversationSummary | undefined {
+  const paged = isInbox
+    ? page.conversations.filter((row) => !isPinned(row) && row.snooze?._tag !== "returned")
+    : page.conversations;
   return paged.reduce<ConversationSummary | undefined>((oldest, row) => {
     if (oldest === undefined) return row;
     return inboxSortTime(row) < inboxSortTime(oldest) ? row : oldest;
@@ -185,15 +185,16 @@ function asOrdinary(row: ConversationSummary): ConversationSummary {
 function mergeHead(
   previous: ListState,
   page: ConversationPage,
+  isInbox: boolean,
 ): Pick<ListState, "rows" | "nextCursor"> {
   const loadedBeyondHead = previous.rows.length > page.conversations.length;
-  const oldest = oldestPaged(page);
+  const oldest = oldestPaged(page, isInbox);
   if (page.nextCursor === null || !loadedBeyondHead || oldest === undefined) {
     return { rows: page.conversations, nextCursor: page.nextCursor };
   }
   const headIds = new Set(page.conversations.map((row) => row.conversationId));
   const oldestLoaded = previous.rows
-    .filter((row) => !isLeadingRow(row))
+    .filter((row) => !isInbox || !isLeadingRow(row))
     .reduce<ConversationSummary | undefined>((found, row) => {
       if (found === undefined) return row;
       return isNewer(found.latest, row.latest) ? row : found;
@@ -201,7 +202,7 @@ function mergeHead(
   const tail: Array<ConversationSummary> = [];
   for (const row of previous.rows) {
     if (headIds.has(row.conversationId) || !isNewer(oldest.latest, row.latest)) continue;
-    if (!isLeadingRow(row)) {
+    if (!isInbox || !isLeadingRow(row)) {
       tail.push(row);
       continue;
     }
@@ -227,7 +228,7 @@ export async function refreshList(listKey: ListKey): Promise<void> {
   const previous = readState(listKey);
   if (Exit.isSuccess(exit)) {
     rememberParticipants(exit.value);
-    const merged = mergeHead(previous, exit.value);
+    const merged = mergeHead(previous, exit.value, isInboxSource(listSourceFromKey(listKey)));
     writeState(listKey, {
       ...previous,
       ...merged,
