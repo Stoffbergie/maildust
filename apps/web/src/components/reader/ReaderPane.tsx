@@ -1,15 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ConversationId, ConversationSummary } from "@mailbridge/contracts";
 import {
-  ArchiveIcon,
+  CheckIcon,
   EllipsisIcon,
   FlagIcon,
   ForwardIcon,
-  MailIcon,
-  MailOpenIcon,
   ReplyAllIcon,
   ReplyIcon,
-  Trash2Icon,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -32,11 +29,14 @@ import {
   toggleFlagOnRows,
   toggleReadOnRows,
 } from "~/state/selection";
+import { askToDelete } from "~/state/blocking";
+import { askToUnsubscribe } from "~/state/unsubscribe";
 import { openPalette } from "~/state/ui";
 
+import { Button } from "../ui/button";
 import { ICON } from "../ui/icons";
 import { IconButton } from "../ui/icon-button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
 import { AttachmentPreview } from "./attachments/AttachmentPreview";
 import { Conversation } from "./Conversation";
@@ -50,13 +50,16 @@ import { LinkStatus } from "./LinkStatus";
 function MoreMenu({
   disabled,
   settling,
+  unread,
 }: {
   readonly disabled: boolean;
   readonly settling: boolean;
+  readonly unread: boolean;
 }) {
-  const run = (id: string) => () => {
-    if (!settling) commandById(id)?.run();
+  const onceShown = (run: () => void) => () => {
+    if (!settling) run();
   };
+  const run = (id: string) => onceShown(() => commandById(id)?.run());
   const detail = useAtomValue(openLatestDetailAtom);
   const picked = useAtomValue(resolvedSelectionAtom).picked.size;
   const single = detail !== null && picked <= 1;
@@ -75,20 +78,14 @@ function MoreMenu({
         </MenuTrigger>
       </Tooltip>
       <MenuPopup>
-        <MenuItem
-          onClick={() => {
-            if (!settling) openPalette("move");
-          }}
-        >
-          Move to mailbox…
+        <MenuItem onClick={onceShown(toggleReadOnRows)}>
+          {unread ? "Mark read" : "Mark unread"}
         </MenuItem>
+        <MenuItem onClick={onceShown(() => openPalette("move"))}>Move to mailbox</MenuItem>
         <MenuItem onClick={run("junk")}>Move to Junk</MenuItem>
-        {single && detail.unsubscribe !== undefined ? (
-          <MenuItem onClick={run("unsubscribe")}>Unsubscribe</MenuItem>
-        ) : null}
         {single ? (
           <MenuItem onClick={run("sweep-sender")}>
-            Archive everything from {displayName(detail.summary.from)}
+            Settle everything from {displayName(detail.summary.from)}
           </MenuItem>
         ) : null}
         {single && detail.body.html !== null ? (
@@ -106,8 +103,27 @@ function MoreMenu({
         {single && isDesktop() ? (
           <MenuItem onClick={run("copy-link")}>Copy link to this email</MenuItem>
         ) : null}
+        <MenuSeparator />
+        <MenuItem onClick={onceShown(() => void askToDelete())}>Delete</MenuItem>
       </MenuPopup>
     </Menu>
+  );
+}
+
+/** The worded Unsubscribe, there only while the open email offers a way to unsubscribe. */
+function UnsubscribeButton({
+  picked,
+  onClick,
+}: {
+  readonly picked: number;
+  readonly onClick: () => void;
+}) {
+  const detail = useAtomValue(openLatestDetailAtom);
+  if (detail === null || detail.unsubscribe === undefined || picked > 1) return null;
+  return (
+    <Button className="mx-0.5" onClick={onClick} data-unsubscribe-button="">
+      Unsubscribe
+    </Button>
   );
 }
 
@@ -143,18 +159,11 @@ function Actions({
       data-reader-actions=""
     >
       <IconButton
-        label="Archive"
+        label="Settle"
         disabled={none}
         onClick={onceShown(() => actOnRows({ _tag: "archive" }))}
       >
-        <ArchiveIcon {...ICON} />
-      </IconButton>
-      <IconButton
-        label="Delete"
-        disabled={none}
-        onClick={onceShown(() => actOnRows({ _tag: "trash" }))}
-      >
-        <Trash2Icon {...ICON} />
+        <CheckIcon {...ICON} />
       </IconButton>
       <IconButton
         label={flagged ? "Unflag" : "Flag"}
@@ -163,14 +172,8 @@ function Actions({
       >
         <FlagIcon {...ICON} className={flagged ? "fill-amber text-amber" : undefined} />
       </IconButton>
-      <IconButton
-        label={unread ? "Mark read" : "Mark unread"}
-        disabled={none}
-        onClick={onceShown(toggleReadOnRows)}
-      >
-        {unread ? <MailOpenIcon {...ICON} /> : <MailIcon {...ICON} />}
-      </IconButton>
-      <MoreMenu disabled={none} settling={settling} />
+      <UnsubscribeButton picked={picked} onClick={onceShown(() => void askToUnsubscribe())} />
+      <MoreMenu disabled={none} settling={settling} unread={unread} />
       {picked > 1 ? (
         <span className="tabular pl-3 text-meta text-secondary" data-picked-count="">
           {picked} selected

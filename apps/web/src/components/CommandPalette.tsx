@@ -10,10 +10,11 @@ import { draftTitle, draftsAtom, reopenDraft } from "~/state/compose";
 import { desktopSettingsAtom, refreshDesktopSettings } from "~/state/desktopSettings";
 import { engineStatusAtom, visibleMailboxesAtom } from "~/state/mail";
 import { accounts } from "~/state/mailData";
+import { blockedSendersAtom, refreshBlockedSenders, unblock } from "~/state/blocking";
 import { splitsAtom } from "~/state/places";
 import { mailboxScopeKey } from "~/state/scopes";
 import { actOnRows, selectScope, targetRows } from "~/state/selection";
-import { closePalette, paletteAtom } from "~/state/ui";
+import { type PaletteMode, closePalette, paletteAtom } from "~/state/ui";
 
 import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
 import { ICON } from "./ui/icons";
@@ -52,6 +53,36 @@ function useMoveItems(): ReadonlyArray<PaletteItem> {
       })),
     );
 }
+
+function useBlockedItems(): ReadonlyArray<PaletteItem> {
+  const senders = useAtomValue(blockedSendersAtom);
+  useEffect(() => {
+    void refreshBlockedSenders();
+  }, []);
+  return senders.map((sender) => ({
+    id: `blocked:${sender.address}`,
+    title: sender.address,
+    section: "Choose one to unblock",
+    run: () => void unblock(sender),
+  }));
+}
+
+const PALETTE_WORDS: Record<
+  PaletteMode,
+  { readonly label: string; readonly placeholder: string; readonly empty: string }
+> = {
+  commands: {
+    label: "Find a command or mailbox",
+    placeholder: "Find a command, place or mailbox",
+    empty: "Nothing to show.",
+  },
+  move: { label: "Move to mailbox", placeholder: "Move to…", empty: "No mailbox to move to." },
+  blocked: {
+    label: "Blocked senders",
+    placeholder: "Unblock a sender…",
+    empty: "No one is blocked.",
+  },
+};
 
 function useCommandItems(): ReadonlyArray<PaletteItem> {
   "use no memo";
@@ -118,12 +149,17 @@ function useCommandItems(): ReadonlyArray<PaletteItem> {
   return items;
 }
 
-function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
+function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const commandItems = useCommandItems();
   const moveItems = useMoveItems();
-  const shown = (mode === "move" ? moveItems : commandItems).filter((item) => matches(item, query));
+  const blockedItems = useBlockedItems();
+  const words = PALETTE_WORDS[mode];
+  let items = commandItems;
+  if (mode === "move") items = moveItems;
+  if (mode === "blocked") items = blockedItems;
+  const shown = items.filter((item) => matches(item, query));
   const active = Math.min(highlight, Math.max(0, shown.length - 1));
 
   function choose(item: PaletteItem | undefined) {
@@ -139,8 +175,8 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
         <input
           autoFocus
           value={query}
-          aria-label={mode === "move" ? "Move to mailbox" : "Find a command or mailbox"}
-          placeholder={mode === "move" ? "Move to…" : "Find a command, place or mailbox"}
+          aria-label={words.label}
+          placeholder={words.placeholder}
           onChange={(event) => {
             setQuery(event.target.value);
             setHighlight(0);
@@ -163,7 +199,7 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
       <div className="min-h-0 flex-1 overflow-y-auto p-1" role="listbox">
         {shown.length === 0 ? (
           <p className="flex h-option items-center px-4 text-secondary">
-            Nothing matches “{query}”.
+            {query.trim() === "" ? words.empty : `Nothing matches “${query}”.`}
           </p>
         ) : null}
         {shown.map((item, index) => {
@@ -202,6 +238,12 @@ function PaletteBody({ mode }: { readonly mode: "commands" | "move" }) {
   );
 }
 
+const PALETTE_TITLES: Record<PaletteMode, string> = {
+  commands: "Command palette",
+  move: "Move to",
+  blocked: "Blocked senders",
+};
+
 /** Everything the app can do, and every place and mailbox, found by typing. */
 export function CommandPalette() {
   const palette = useAtomValue(paletteAtom);
@@ -216,9 +258,7 @@ export function CommandPalette() {
         className="max-h-[min(30rem,72vh)] w-[min(560px,calc(100vw-32px))]"
         data-palette-dialog=""
       >
-        <DialogTitle className="sr-only">
-          {palette.mode === "move" ? "Move to" : "Command palette"}
-        </DialogTitle>
+        <DialogTitle className="sr-only">{PALETTE_TITLES[palette.mode]}</DialogTitle>
         {palette.open ? <PaletteBody key={palette.mode} mode={palette.mode} /> : null}
       </DialogPopup>
     </Dialog>

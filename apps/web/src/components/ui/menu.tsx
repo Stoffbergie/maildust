@@ -44,4 +44,14 @@ function MenuItem({ className, ...props }: MenuPrimitive.Item.Props) {
   );
 }
 
-export { Menu, MenuItem, MenuPopup, MenuTrigger };
+/** A hairline between groups of a menu. */
+function MenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props) {
+  return (
+    <MenuPrimitive.Separator
+      className={cn("mx-2 my-0.5 h-px bg-popover-border", className)}
+      {...props}
+    />
+  );
+}
+
+export { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger };

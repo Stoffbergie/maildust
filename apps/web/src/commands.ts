@@ -46,7 +46,8 @@ import {
   togglePlainReading,
 } from "./state/messageView";
 import { sweepOpenSender } from "./state/sweep";
-import { openMessageOffersUnsubscribe, unsubscribeFromOpen } from "./state/unsubscribe";
+import { askToUnsubscribe, openMessageOffersUnsubscribe } from "./state/unsubscribe";
+import { askToDelete } from "./state/blocking";
 import { type ListKey, PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
 import { startSearch } from "./state/search";
 import {
@@ -365,9 +366,9 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     id: "trash",
     title: "Delete",
     group: "Conversations",
-    keys: [["#"], ["⌫"]],
+    keys: [],
     needsConversation: true,
-    run: () => actOnRows({ _tag: "trash" }),
+    run: () => void askToDelete(),
   },
   {
     id: "toggle-flag",
@@ -426,7 +427,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     keys: [["B"]],
     needsConversation: true,
     available: openMessageOffersUnsubscribe,
-    run: () => void unsubscribeFromOpen(),
+    run: () => void askToUnsubscribe(),
   },
   {
     id: "sweep-sender",
@@ -468,6 +469,13 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     needsConversation: true,
     available: canCopyMessageLink,
     run: () => void copyLinkToOpenMessage(),
+  },
+  {
+    id: "blocked-senders",
+    title: "Blocked senders",
+    group: "Conversations",
+    keys: [],
+    run: () => openPalette("blocked"),
   },
   {
     id: "undo",
@@ -613,7 +621,7 @@ export const COMPOSE_SHORTCUTS: ReadonlyArray<{
   readonly keys: ReadonlyArray<string>;
 }> = [
   { title: "Send", keys: [MOD, "↩"] },
-  { title: "Send and archive the conversation", keys: [MOD, "⇧", "↩"] },
+  { title: "Send and keep in the inbox", keys: [MOD, "⇧", "↩"] },
   { title: "Send anyway, after a concern", keys: [MOD, "↩"] },
   { title: "Attach the latest screenshot", keys: [MOD, "⇧", "S"] },
   { title: "Attach the latest download", keys: [MOD, "⇧", "D"] },

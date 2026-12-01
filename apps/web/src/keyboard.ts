@@ -3,6 +3,7 @@ import { revealListRow } from "./lib/listReveal";
 import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { openDraftIdAtom } from "./state/compose";
+import { isQuestionOpen } from "./state/questions";
 import { GO_KEYS, goToPlace } from "./state/places";
 import { searchAtom } from "./state/search";
 import { searchChipsAtom } from "./state/searchChips";
@@ -34,6 +35,7 @@ function panelOpen(): boolean {
   return (
     appAtomRegistry.get(paletteAtom).open ||
     appAtomRegistry.get(shortcutsOpenAtom) ||
+    isQuestionOpen() ||
     document.querySelector("[role=menu]") !== null
   );
 }
@@ -61,10 +63,7 @@ const PLAIN_KEYS: Readonly<Record<string, string>> = {
   o: "open",
   x: "pick",
   e: "done",
-  "#": "trash",
   "!": "junk",
-  Backspace: "trash",
-  Delete: "trash",
   s: "toggle-flag",
   u: "toggle-read",
   v: "move",
@@ -168,7 +167,7 @@ function handleSearchChip(event: KeyboardEvent): boolean {
 /**
  * Typing to reply. A capital letter, typed with Shift and nothing else, starts a sentence: it
  * opens the composer with that letter in it. Lowercase letters stay single-key shortcuts, and
- * Shift with a symbol (#, !) or with J and K, which extend the selection, is a shortcut too.
+ * Shift with a symbol (!) or with J and K, which extend the selection, is a shortcut too.
  * Every key after the first goes into the reply.
  */
 function isSentenceStart(event: KeyboardEvent): boolean {

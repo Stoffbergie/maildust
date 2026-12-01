@@ -180,14 +180,19 @@ function undoLabel(action: MessageAction, count: number): string {
  */
 let movesBack: Promise<void> = Promise.resolve();
 
-function offerUndo(
-  action: MessageAction,
+/** Puts back what an action moved, when undone. */
+export type MoveBack = () => Promise<void>;
+
+/** Runs a step that puts mail back after the steps already putting mail back. */
+export function queueMoveBack(moveBack: MoveBack) {
+  movesBack = movesBack.then(moveBack).catch(() => undefined);
+}
+
+function moveBackFor(
   targets: ReadonlyArray<MessageSummary>,
   outcomes: ReadonlyArray<MessageActionOutcome>,
   scopeKey: ScopeKey,
-  labelOverride: string | undefined,
-) {
-  if (!isMoveAction(action)) return;
+): MoveBack | null {
   const movedBack: Array<{ readonly home: MailboxId; readonly now: MessageSummary }> = [];
   outcomes.forEach((outcome, index) => {
     const original = targets[index];
@@ -196,14 +201,8 @@ function offerUndo(
     if (outcome.message.mailboxId === home || outcome.message.labels.includes(home)) return;
     movedBack.push({ home, now: outcome.message });
   });
-  const appliedCount = outcomes.filter((outcome) => outcome._tag === "applied").length;
-  if (appliedCount === 0) return;
-  const label = labelOverride ?? undoLabel(action, appliedCount);
-  if (movedBack.length === 0) {
-    showToast({ title: label });
-    return;
-  }
-  const moveBack = async () => {
+  if (movedBack.length === 0) return null;
+  return async () => {
     const byHome = new Map<MailboxId, Array<MessageSummary>>();
     for (const entry of movedBack) {
       const group = byHome.get(entry.home) ?? [];
@@ -216,9 +215,27 @@ function offerUndo(
       ),
     );
   };
+}
+
+function offerUndo(
+  action: MessageAction,
+  targets: ReadonlyArray<MessageSummary>,
+  outcomes: ReadonlyArray<MessageActionOutcome>,
+  scopeKey: ScopeKey,
+  labelOverride: string | undefined,
+) {
+  if (!isMoveAction(action)) return;
+  const appliedCount = outcomes.filter((outcome) => outcome._tag === "applied").length;
+  if (appliedCount === 0) return;
+  const label = labelOverride ?? undoLabel(action, appliedCount);
+  const moveBack = moveBackFor(targets, outcomes, scopeKey);
+  if (moveBack === null) {
+    showToast({ title: label });
+    return;
+  }
   const run = () => {
     clearUndo(run);
-    movesBack = movesBack.then(moveBack).catch(() => undefined);
+    queueMoveBack(moveBack);
   };
   setUndo({ label, run });
   showToast({ title: label, action: { label: "Undo", run }, id: "undo" });
@@ -281,9 +298,14 @@ export async function actOnMessages(
     readonly onProgress?: (done: number, total: number) => void;
     /** The place or mailbox the messages were seen in, when it is not the one on screen. */
     readonly scopeKey?: ScopeKey;
+    /**
+     * Hands back the step that puts the moved mail back instead of offering Undo, for an action
+     * that is undone together with others.
+     */
+    readonly collectUndo?: boolean;
   } = {},
-): Promise<void> {
-  if (allTargets.length === 0) return;
+): Promise<MoveBack | null> {
+  if (allTargets.length === 0) return null;
   const id = nextPendingId++;
   const firstTarget = allTargets[0];
   const destination = firstTarget === undefined ? null : resolveDestination(action, firstTarget);
@@ -308,7 +330,7 @@ export async function actOnMessages(
   }
   if (outcomes.length === 0) {
     replacePending(id, null);
-    return;
+    return null;
   }
   const targets = allTargets.slice(0, outcomes.length);
   const appliedIds = new Set<string>();
@@ -358,10 +380,12 @@ export async function actOnMessages(
       tone: "error",
     });
   }
-  if (options.quiet) return;
+  if (options.quiet) return null;
+  if (options.collectUndo === true) return moveBackFor(targets, outcomes, scopeKey);
   const allApplied = failure === null && failedReasons.length === 0;
   const label = allApplied ? options.label : undefined;
   offerUndo(action, targets, outcomes, scopeKey, label);
+  return null;
 }
 
 export function undoLastAction() {

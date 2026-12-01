@@ -28,11 +28,20 @@ function findSender(message: MessageRef) {
   );
 }
 
+/** Every inbox message the sender of this message wrote, across accounts, or null when unknown. */
+export async function findSenderMail(
+  message: MessageRef,
+): Promise<ReadonlyArray<MessageRef> | null> {
+  const found = await findSender(message);
+  if (Exit.isFailure(found)) return null;
+  return found.value.messages;
+}
+
 /**
  * A message a sweep found, as a summary an action can carry. The sweep gives only where each
  * message is; the account comes from its mailbox, and the rest stays as the open message.
  */
-function asSummary(ref: MessageRef, template: MessageSummary): MessageSummary {
+export function asSummary(ref: MessageRef, template: MessageSummary): MessageSummary {
   const all = appAtomRegistry.get(mailboxes.atom).value ?? [];
   const accountId = all.find((mailbox) => mailbox.id === ref.mailboxId)?.accountId;
   return {
@@ -46,7 +55,7 @@ function asSummary(ref: MessageRef, template: MessageSummary): MessageSummary {
 }
 
 /** The rows on screen a sweep empties: every message in them is one it takes. */
-function conversationsEmptiedBy(ids: ReadonlySet<string>): ReadonlySet<ConversationId> {
+export function conversationsEmptiedBy(ids: ReadonlySet<string>): ReadonlySet<ConversationId> {
   const { rows } = appAtomRegistry.get(resolvedSelectionAtom);
   return new Set(
     rows

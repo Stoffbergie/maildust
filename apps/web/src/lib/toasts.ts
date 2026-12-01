@@ -12,7 +12,7 @@ export function showToast(options: {
   readonly title: string;
   readonly description?: string | undefined;
   readonly tone?: ToastData["tone"];
-  readonly action?: { readonly label: string; readonly run: () => void };
+  readonly action?: { readonly label: string; readonly run: () => void } | undefined;
   readonly id?: string;
   readonly timeout?: number;
 }): string {

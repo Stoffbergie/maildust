@@ -6,14 +6,25 @@ import {
 } from "@mailbridge/contracts";
 import * as Exit from "effect/Exit";
 
+import { displayName } from "../lib/addresses";
 import { openWebLink } from "../lib/links";
 import { showToast } from "../lib/toasts";
+import { pluralize } from "../lib/utils";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
+import { actOnMessages, clearUndo, queueMoveBack, setUndo } from "./actions";
 import { failureOf } from "./loadable";
 import { actOnOpenDetail, openDetailMight } from "./openMessage";
-import { refOf } from "./scopes";
-import { acknowledgeOpenConversation } from "./selection";
+import { type UnsubscribeQuestion, ask, closeQuestion } from "./questions";
+import { currentScopeAtom, memberSummary, refOf } from "./scopes";
+import {
+  acknowledgeOpenConversation,
+  openConversationAtom,
+  stepPastRows,
+  targetRows,
+} from "./selection";
+import { asSummary, conversationsEmptiedBy, findSenderMail } from "./sweep";
 
 const TOAST_ID = "unsubscribe";
 
@@ -98,34 +109,131 @@ function report(finished: Finished) {
   });
 }
 
-/**
- * Unsubscribes from the list the open message came from, the best way it offers: one click, an
- * email or its page finished out of sight. The outcome is said in a few words; when the page needs
- * the user, it is one click away.
- */
-export function unsubscribeFromOpen(): Promise<void> {
-  return actOnOpenDetail("unsubscribe", unsubscribeFrom);
-}
+type Attempt =
+  | { readonly _tag: "finished"; readonly finished: Finished }
+  | { readonly _tag: "failed"; readonly description: string | undefined };
 
-async function unsubscribeFrom(detail: MessageDetail) {
-  if (detail.unsubscribe === undefined) return;
-  acknowledgeOpenConversation(detail.summary.conversationId);
+/**
+ * Unsubscribes the best way the message offers: one click, an email or its page finished out of
+ * sight in the desktop shell.
+ */
+async function attemptUnsubscribe(detail: MessageDetail): Promise<Attempt> {
   showToast({ id: TOAST_ID, title: "Unsubscribing…", timeout: 0 });
   const exit = await runServer(detail);
   if (Exit.isFailure(exit)) {
+    return { _tag: "failed", description: errorText(failureOf(exit)) };
+  }
+  let finished: Finished | null = { outcome: exit.value, pageId: null };
+  if (exit.value._tag === "runPage") finished = await finishPage(exit.value);
+  if (finished === null) return { _tag: "failed", description: undefined };
+  return { _tag: "finished", finished };
+}
+
+/**
+ * Asks how to unsubscribe from the list the open message came from: only unsubscribe, or also
+ * settle this conversation and the sender's other inbox mail.
+ */
+export function askToUnsubscribe(): Promise<void> {
+  return actOnOpenDetail("unsubscribe", askAbout);
+}
+
+async function askAbout(detail: MessageDetail) {
+  if (detail.unsubscribe === undefined) return;
+  const open = appAtomRegistry.get(openConversationAtom);
+  const [row] = targetRows();
+  if (open === null || row === undefined || row.conversationId !== detail.summary.conversationId) {
+    return;
+  }
+  const memberIds = new Set<string>(row.members.map((member) => member.id));
+  const found = (await findSenderMail(refOf(detail.summary))) ?? [];
+  ask({
+    _tag: "unsubscribe",
+    detail,
+    row,
+    scopeKey: appAtomRegistry.get(currentScopeAtom),
+    senderName: detail.summary.fromDisplay ?? displayName(detail.summary.from),
+    others: found.filter((ref) => !memberIds.has(ref.id)),
+  });
+}
+
+/** Unsubscribes and leaves the mail where it is. The outcome is said in a few words. */
+export async function unsubscribeOnly(question: UnsubscribeQuestion) {
+  closeQuestion();
+  acknowledgeOpenConversation(question.row.conversationId);
+  const attempt = await attemptUnsubscribe(question.detail);
+  if (attempt._tag === "failed") {
     showToast({
       id: TOAST_ID,
       title: "Not unsubscribed",
-      description: errorText(failureOf(exit)),
+      description: attempt.description,
       tone: "error",
     });
     return;
   }
-  let finished: Finished | null = { outcome: exit.value, pageId: null };
-  if (exit.value._tag === "runPage") finished = await finishPage(exit.value);
-  if (finished === null) {
-    showToast({ id: TOAST_ID, title: "Not unsubscribed", tone: "error" });
+  report(attempt.finished);
+}
+
+function unsubscribedWords(finished: Finished, senderName: string): string {
+  const outcome = finished.outcome;
+  if (outcome._tag === "done" && !outcome.alreadyDone) return `Unsubscribed from ${senderName}`;
+  return describeUnsubscribeOutcome(outcome);
+}
+
+/**
+ * Settles this conversation and the sender's other inbox mail at once, then unsubscribes. One
+ * toast says both; Undo brings the mail back but cannot take the unsubscribe back.
+ */
+export async function unsubscribeAndSettle(question: UnsubscribeQuestion) {
+  closeQuestion();
+  const { row, detail } = question;
+  const conversation = row.members.map((member) => memberSummary(row, member));
+  const others = question.others.map((ref) => asSummary(ref, detail.summary));
+  const leaving = new Set([row.conversationId]);
+  for (const conversationId of conversationsEmptiedBy(new Set(others.map((ref) => ref.id)))) {
+    leaving.add(conversationId);
+  }
+  stepPastRows(leaving);
+  const settling = Promise.all([
+    actOnMessages({ _tag: "archive" }, conversation, {
+      scopeKey: question.scopeKey,
+      collectUndo: true,
+    }),
+    actOnMessages({ _tag: "archive" }, others, { collectUndo: true }),
+  ]);
+  const [attempt, movesBack] = await Promise.all([attemptUnsubscribe(detail), settling]);
+  const undoSteps = movesBack.filter((moveBack) => moveBack !== null);
+  const settled = `${pluralize(conversation.length + others.length, "email")} settled`;
+  const run = () => {
+    clearUndo(run);
+    for (const moveBack of undoSteps) queueMoveBack(moveBack);
+  };
+  if (undoSteps.length > 0) setUndo({ label: settled, run });
+  const undoAction = undoSteps.length > 0 ? { label: "Undo", run } : undefined;
+  if (attempt._tag === "failed") {
+    showToast({
+      id: TOAST_ID,
+      title: `Not unsubscribed. ${settled}`,
+      description: attempt.description,
+      tone: "error",
+      action: undoAction,
+    });
     return;
   }
-  report(finished);
+  const { finished } = attempt;
+  const title = `${unsubscribedWords(finished, question.senderName)}. ${settled}`;
+  if (finished.outcome._tag === "needsYou") {
+    showToast({
+      id: TOAST_ID,
+      title,
+      timeout: 0,
+      action: { label: "Show page", run: () => showPage(finished) },
+    });
+    return;
+  }
+  showToast({
+    id: TOAST_ID,
+    title,
+    tone: finished.outcome._tag === "failed" ? "error" : "neutral",
+    action: undoAction,
+  });
 }
