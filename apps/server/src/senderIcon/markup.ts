@@ -14,6 +14,8 @@ export interface StartTag {
 
 const NO_ATTRIBUTES: ReadonlyMap<string, string> = new Map();
 const FOREIGN_ROOTS = new Set(["svg", "math"]);
+/** Inline SVG and MathML nested deeper than this are not followed further. */
+const MAX_FOREIGN_DEPTH = 64;
 /** Page elements that end inline SVG or MathML when they appear inside it, as browsers read it. */
 const FOREIGN_BREAKOUTS = new Set([
   "b",
@@ -74,8 +76,9 @@ export interface MarkupHandlers {
  * attributes and text in order, with entities decoded, and no element tree, so nesting costs
  * nothing. Comments, declarations and processing instructions are skipped, and the contents of
  * script, style and the other raw-text elements are text, never tags. In a page, inline SVG and
- * MathML are followed with a counter rather than a tree: inside them nothing is raw text, as in a
- * browser, and their tags are marked as foreign.
+ * MathML are followed with a short stack of their open roots rather than a tree: inside them
+ * nothing is raw text, as in a browser, closing one closes those opened inside it, and their tags
+ * are marked as foreign.
  */
 export function readMarkup(
   markup: string,
@@ -87,17 +90,18 @@ export function readMarkup(
   let attributeName = "";
   let attributeValue = "";
   let pendingText = "";
-  let foreignDepth = 0;
+  const openForeignRoots: Array<string> = [];
   const isBreakout = (name: string) =>
     FOREIGN_BREAKOUTS.has(name) ||
     (name === "font" && FONT_BREAKOUT_ATTRIBUTES.some((attribute) => attributes?.has(attribute)));
   const followForeignContent = (endIndex: number): boolean => {
     if (options.xml) return false;
     const name = tagName.toLowerCase();
-    if (foreignDepth > 0 && isBreakout(name)) foreignDepth = 0;
-    const inForeignContent = foreignDepth > 0;
+    if (openForeignRoots.length > 0 && isBreakout(name)) openForeignRoots.length = 0;
+    const inForeignContent = openForeignRoots.length > 0;
     const writtenSelfClosed = markup[endIndex - 1] === "/";
-    if (FOREIGN_ROOTS.has(name) && !writtenSelfClosed) foreignDepth += 1;
+    const canNest = openForeignRoots.length < MAX_FOREIGN_DEPTH;
+    if (FOREIGN_ROOTS.has(name) && !writtenSelfClosed && canNest) openForeignRoots.push(name);
     return inForeignContent;
   };
   const flushText = () => {
@@ -144,9 +148,9 @@ export function readMarkup(
       onclosetag(start, endIndex) {
         flushText();
         const name = markup.slice(start, endIndex);
-        if (!options.xml && foreignDepth > 0 && FOREIGN_ROOTS.has(name.toLowerCase())) {
-          foreignDepth -= 1;
-        }
+        const closing = name.toLowerCase();
+        const open = options.xml ? -1 : openForeignRoots.lastIndexOf(closing);
+        if (open !== -1) openForeignRoots.length = open;
         handlers.endTag?.(name);
       },
       ontext(start, endIndex) {
@@ -165,7 +169,7 @@ export function readMarkup(
         flushText();
       },
       isInForeignContext() {
-        return foreignDepth > 0;
+        return openForeignRoots.length > 0;
       },
     },
   );
