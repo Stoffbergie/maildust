@@ -152,3 +152,21 @@ export class SendNotFoundError extends Schema.TaggedError<SendNotFoundError>()(
     return "That send is not known to this session.";
   }
 }
+
+/** Why a snooze command was not applied: the book could not be saved, or a target is not in an inbox. */
+export const SnoozeRefusedReason = Schema.Literals(["notSaved", "notInInbox"]);
+export type SnoozeRefusedReason = typeof SnoozeRefusedReason.Type;
+
+export class SnoozeRefusedError extends Schema.TaggedError<SnoozeRefusedError>()(
+  "SnoozeRefusedError",
+  { reason: SnoozeRefusedReason },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "notSaved":
+        return "The snooze could not be saved.";
+      case "notInInbox":
+        return "Only mail in an inbox can be snoozed.";
+    }
+  }
+}

@@ -17,6 +17,7 @@ import {
   MailStoreUnavailableError,
   MessageNotFoundError,
   SendNotFoundError,
+  SnoozeRefusedError,
 } from "./errors.ts";
 import {
   Conversation,
@@ -337,7 +338,7 @@ export const NotificationsSettingsRpc = Rpc.make(MAIL_METHODS.notificationsSetti
 export const SnoozeApplyRpc = Rpc.make(MAIL_METHODS.snoozeApply, {
   payload: SnoozeInput,
   success: Schema.Struct({}),
-  error: MailStoreUnavailableError,
+  error: Schema.Union([MailStoreUnavailableError, SnoozeRefusedError]),
 });
 
 export const MailRpcGroup = RpcGroup.make(
