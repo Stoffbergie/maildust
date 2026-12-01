@@ -123,9 +123,12 @@ function frameDocument(html: string, scheme: ColorScheme, look: FrameLook): stri
   const rule = themed ? token("--hairline-strong") : SENDER_DEFAULTS.rule;
   const colorScheme = frameScheme(look, scheme);
   const ground = look === "original" ? token("--paper") : "transparent";
-  const hideQuotes = QUOTE_SELECTORS.map(
-    (selector) => `body:not(.${SHOW_QUOTES_CLASS}) ${selector}`,
-  ).join(",");
+  const lineBreaksBeforeQuotes = QUOTE_SELECTORS.filter((selector) => !selector.includes("~")).map(
+    (selector) => `br:has(+ ${selector})`,
+  );
+  const hideQuotes = [...QUOTE_SELECTORS, ...lineBreaksBeforeQuotes]
+    .map((selector) => `body:not(.${SHOW_QUOTES_CLASS}) ${selector}`)
+    .join(",");
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>
 ${FRAME_FONT_FACES}
 :root{color-scheme:${colorScheme}}
@@ -169,6 +172,15 @@ function forwardKeys(event: KeyboardEvent) {
   });
   window.dispatchEvent(forwarded);
   if (forwarded.defaultPrevented) event.preventDefault();
+}
+
+/** Whether a frame shows no text and no picture, as when folding hid its whole body. */
+function showsNothing(frameDocumentNode: Document): boolean {
+  const body = frameDocumentNode.body;
+  if (body === null) return true;
+  if (body.innerText.trim() !== "") return false;
+  const media = Array.from(body.querySelectorAll("img, video, svg"));
+  return media.every((element) => element.getClientRects().length === 0);
 }
 
 export function HtmlFrame({
@@ -215,6 +227,9 @@ export function HtmlFrame({
     const quotes = frameDocumentNode.querySelector(QUOTE_SELECTORS.join(","));
     const markQuotes = () => setHasQuotes(quotes !== null);
     markQuotes();
+    if (quotes !== null && !quotesShownNow.current && showsNothing(frameDocumentNode)) {
+      setQuotesShown(true);
+    }
     let frameRequest = 0;
     const measure = () => {
       const next = Math.max(
