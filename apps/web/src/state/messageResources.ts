@@ -412,9 +412,10 @@ function heldSheetText(url: string): string | null {
   if (sheet === undefined) return null;
   const imported = sheet.imports.flatMap((address) => {
     const found = sheets.get(address);
-    return found === undefined ? [] : [`${found.layers}\n${found.text}`];
+    if (found === undefined) return [];
+    return [[found.layers, found.text].filter((part) => part !== "").join("\n")];
   });
-  return [sheet.layers, ...imported, sheet.text].join("\n");
+  return [sheet.layers, ...imported, sheet.text].filter((part) => part !== "").join("\n");
 }
 
 /** A message's own CSS with the held sheets it imports first and its fonts from the web out. */
@@ -424,7 +425,7 @@ function localCss(css: string): string {
     return held === null ? [] : [held];
   });
   const own = readCss(css);
-  return [own.layers, ...imported, own.text].join("\n");
+  return [own.layers, ...imported, own.text].filter((part) => part !== "").join("\n");
 }
 
 /** A style a frame is given through the DOM, never through its markup. */
