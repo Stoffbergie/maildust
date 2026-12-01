@@ -73,7 +73,7 @@ export function ListBanners() {
   if (engine.mode === "readOnly") {
     return (
       <Banner title="Read-only">
-        Mailbridge is reading your mail without changing it. Archiving, flagging, moving and sending
+        Mailbridge is reading your mail without changing it. Settling, flagging, moving and sending
         are off.
       </Banner>
     );

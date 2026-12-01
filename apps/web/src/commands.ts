@@ -355,7 +355,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
   },
   {
     id: "done",
-    title: "Archive",
+    title: "Settle",
     group: "Conversations",
     keys: [["E"]],
     needsConversation: true,
@@ -430,7 +430,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
   },
   {
     id: "sweep-sender",
-    title: "Archive everything from this sender",
+    title: "Settle everything from this sender",
     group: "Conversations",
     keys: [["W"]],
     needsConversation: true,

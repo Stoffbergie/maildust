@@ -435,7 +435,7 @@ function messagesFor(
 
 function doneLabel(action: MessageAction, count: number): string | undefined {
   const conversations = count === 1 ? "" : `${count.toLocaleString()} conversations `;
-  if (action._tag === "archive") return count === 1 ? "Done" : `${conversations}done`;
+  if (action._tag === "archive") return count === 1 ? "Settled" : `${conversations}settled`;
   if (action._tag === "trash") return `${conversations}moved to Trash`.replace(/^m/, "M");
   return undefined;
 }

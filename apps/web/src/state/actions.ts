@@ -98,7 +98,7 @@ function failureTitle(action: MessageAction, count: number): string {
     case "unflag":
       return `Couldn't unflag ${messages}`;
     case "archive":
-      return `Couldn't archive ${messages}`;
+      return `Couldn't settle ${messages}`;
     case "trash":
       return `Couldn't move ${messages} to Trash`;
     case "move":
@@ -165,7 +165,7 @@ function homeMailbox(message: MessageSummary, scopeKey: ScopeKey): MailboxId {
 
 function undoLabel(action: MessageAction, count: number): string {
   const messages = pluralize(count, "message");
-  if (action._tag === "archive") return `Archived ${messages}`;
+  if (action._tag === "archive") return `Settled ${messages}`;
   if (action._tag === "trash") return `Moved ${messages} to Trash`;
   const all = appAtomRegistry.get(mailboxes.atom).value ?? [];
   const target =

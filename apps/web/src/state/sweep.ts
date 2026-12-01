@@ -56,7 +56,7 @@ function conversationsEmptiedBy(ids: ReadonlySet<string>): ReadonlySet<Conversat
 }
 
 /**
- * Archives every inbox conversation the open message's sender is in, across accounts, as one
+ * Settles every inbox conversation the open message's sender is in, across accounts, as one
  * action that undo takes back. A large sender shows how far it has got.
  */
 export function sweepOpenSender(): Promise<void> {
@@ -76,12 +76,12 @@ async function sweepSenderOf(detail: MessageDetail) {
   if (messages.length === 0) return;
   const targets = messages.map((ref) => asSummary(ref, detail.summary));
   stepPastRows(conversationsEmptiedBy(new Set(messages.map((ref) => ref.id))), "app");
-  const label = `Archived ${pluralize(conversations, "conversation")} from ${sender}`;
+  const label = `Settled ${pluralize(conversations, "conversation")} from ${sender}`;
   const large = messages.length > MAX_ACTION_MESSAGES;
   if (large) {
     showToast({
       id: TOAST_ID,
-      title: `Archiving mail from ${sender}`,
+      title: `Settling mail from ${sender}`,
       description: `0 of ${messages.length.toLocaleString()}`,
       timeout: 0,
     });
@@ -92,7 +92,7 @@ async function sweepSenderOf(detail: MessageDetail) {
       if (!large || done >= total) return;
       showToast({
         id: TOAST_ID,
-        title: `Archiving mail from ${sender}`,
+        title: `Settling mail from ${sender}`,
         description: `${done.toLocaleString()} of ${total.toLocaleString()}`,
         timeout: 0,
       });
