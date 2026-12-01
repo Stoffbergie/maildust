@@ -192,7 +192,9 @@ function EarlierMessage({
       <span className={cn("shrink-0", summary.isRead ? "text-fg-read" : "font-medium text-fg")}>
         {senderName(summary.from, own)}
       </span>
-      <span className="min-w-0 flex-1 truncate text-secondary">{summary.snippet}</span>
+      <span className="min-w-0 flex-1 truncate text-secondary">
+        {summary.snippet === "" ? "No text" : summary.snippet}
+      </span>
       <ExactTime iso={summary.receivedAt} className="tabular shrink-0 text-meta text-secondary">
         {formatShortDay(summary.receivedAt)}
       </ExactTime>
