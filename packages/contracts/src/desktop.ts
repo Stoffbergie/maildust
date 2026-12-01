@@ -30,6 +30,12 @@ export interface DesktopUnsubscribePageRequest {
   readonly address: string;
 }
 
+/** An attachment to save, named by its message and id. */
+export interface DesktopAttachmentToSave {
+  readonly message: MessageRef;
+  readonly attachmentId: AttachmentId;
+}
+
 export interface DesktopAttachmentFile {
   readonly fileName: string;
   readonly data: Uint8Array;
@@ -165,6 +171,16 @@ export interface DesktopBridge {
     message: MessageRef,
     attachmentId: AttachmentId,
   ) => Promise<boolean>;
+
+  /**
+   * Saves attachments to Downloads under their own names, never overwriting a file. Answers with
+   * each file's saved path in order, or null for one that could not be saved.
+   */
+  readonly saveAttachments: (
+    files: ReadonlyArray<DesktopAttachmentToSave>,
+  ) => Promise<ReadonlyArray<string | null>>;
+  /** Shows a file saved by `saveAttachments` in this run in Finder. */
+  readonly showSavedAttachment: (path: string) => Promise<boolean>;
 
   /** Files dropped on the Dock icon or opened with Mailbridge from Finder, one event per drop. */
   readonly onOpenFiles: (

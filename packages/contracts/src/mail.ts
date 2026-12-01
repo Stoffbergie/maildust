@@ -12,6 +12,7 @@ import {
   MessageKey,
   NonNegativeInt,
 } from "./baseSchemas.ts";
+import { AttachmentPreview } from "./attachmentPreview.ts";
 import { CalendarInvite } from "./invites.ts";
 import { ParcelTracking } from "./parcels.ts";
 import { QuickActions } from "./quickActions.ts";
@@ -106,6 +107,8 @@ export const AttachmentMeta = Schema.Struct({
   contentId: Schema.NullOr(Schema.String),
   /** False while Mail has the body but has not downloaded this attachment yet. */
   isDownloaded: Schema.Boolean,
+  /** What the app can show of the file in the message and the preview; absent for neither. */
+  preview: Schema.optionalKey(AttachmentPreview),
 });
 export type AttachmentMeta = typeof AttachmentMeta.Type;
 

@@ -7,16 +7,48 @@ import type { DesktopAttachmentMode } from "@mailbridge/contracts";
 import * as Electron from "electron";
 
 const FOLDER_NAME = "Mailbridge Attachments";
-const MAX_FILE_NAME_LENGTH = 200;
+const MAX_FILE_NAME_BYTES = 255;
+/** The fewest bytes of a name kept before its extension: one character, so any extension that fits is kept whole. */
+const MIN_STEM_BYTES = 1;
+const HIDDEN_CHARACTERS =
+  /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
 
-/** A file name that cannot leave its folder or hide itself: no separators, no control characters. */
-export function safeFileName(fileName: string): string {
-  const cleaned = NodePath.basename(fileName.replaceAll("\\", "/"))
-    .replace(/[\u0000-\u001f\u007f/:]/g, "_")
-    .replace(/^\.+/, "")
-    .trim()
-    .slice(0, MAX_FILE_NAME_LENGTH);
-  return cleaned === "" ? "attachment" : cleaned;
+function byteLength(text: string): number {
+  return Buffer.byteLength(text, "utf8");
+}
+
+/** The longest start of `text` that fits in `limit` UTF-8 bytes, never splitting a character. */
+function cutToBytes(text: string, limit: number): string {
+  let kept = "";
+  for (const character of text) {
+    if (byteLength(kept + character) > limit) break;
+    kept += character;
+  }
+  return kept;
+}
+
+/**
+ * A file name that cannot leave its folder, hide itself or disguise its type: only the last part
+ * of any path, no control, invisible or direction-changing characters, no separators, no leading
+ * dots, and short enough in UTF-8 bytes to leave `reservedBytes` free for a suffix such as " 2"
+ * while keeping its extension.
+ */
+export function safeFileName(fileName: string, reservedBytes = 0): string {
+  const lastPart = NodePath.basename(fileName.replaceAll("\\", "/"));
+  const cleaned = lastPart
+    .replace(HIDDEN_CHARACTERS, "")
+    .replace(/[/:]/g, "_")
+    .replace(/^[\s.]+/, "")
+    .trimEnd();
+  const name = cleaned === "" ? "attachment" : cleaned;
+  const limit = MAX_FILE_NAME_BYTES - reservedBytes;
+  if (byteLength(name) <= limit) return name;
+  const extension = NodePath.extname(name);
+  const roomForStem = limit - byteLength(extension);
+  if (extension === "" || roomForStem < MIN_STEM_BYTES) return cutToBytes(name, limit).trimEnd();
+  const stem = cutToBytes(name.slice(0, -extension.length), roomForStem).trimEnd();
+  const keptStem = stem === "" ? cutToBytes("attachment", roomForStem) : stem;
+  return `${keptStem}${extension}`;
 }
 
 /** Removes attachments written by earlier runs. */

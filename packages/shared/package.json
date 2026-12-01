@@ -39,6 +39,10 @@
       "types": "./src/snippet.ts",
       "import": "./src/snippet.ts"
     },
+    "./tableRecords": {
+      "types": "./src/tableRecords.ts",
+      "import": "./src/tableRecords.ts"
+    },
     "./subjectPrefix": {
       "types": "./src/subjectPrefix.ts",
       "import": "./src/subjectPrefix.ts"

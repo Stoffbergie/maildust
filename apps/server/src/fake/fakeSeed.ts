@@ -20,6 +20,8 @@ import { snippetText } from "@mailbridge/shared/snippet";
 import * as DateTime from "effect/DateTime";
 
 import { listSenderName } from "../senderName/senderDisplayName.ts";
+import { ATTACHMENT_CONVERSATIONS } from "./fakeAttachmentMail.ts";
+import { pdfFile } from "./fakeFiles.ts";
 import { readableName } from "../store/messageRows.ts";
 
 export interface FakeAttachment {
@@ -303,6 +305,31 @@ interface FakeThread {
   readonly lastKey: string;
 }
 
+export interface FeaturedFile {
+  readonly fileName: string;
+  readonly mimeType: string;
+  /** How large the made-up bytes are, when neither `content` nor `bytes` gives the file. */
+  readonly size?: number;
+  /** The file's text, in place of made-up bytes. */
+  readonly content?: string;
+  /** The file itself, made only when the made-up mailbox is built. */
+  readonly bytes?: () => Uint8Array;
+  /** False for a file Mail has not downloaded yet, whatever the rest of the message says. */
+  readonly downloaded?: boolean;
+}
+
+function featuredFileBytes(file: FeaturedFile): Uint8Array {
+  if (file.bytes !== undefined) return file.bytes();
+  if (file.content !== undefined) return new TextEncoder().encode(file.content);
+  if (file.mimeType === "application/pdf") {
+    const title = file.fileName.replace(/\.pdf$/i, "").toUpperCase();
+    return pdfFile([
+      { title, lines: [file.fileName, "A made-up document for the made-up mailbox."] },
+    ]);
+  }
+  return makeAttachmentBytes(file.fileName, file.size ?? 4_096);
+}
+
 interface MessageDraft {
   readonly rowId: number;
   readonly account: Account;
@@ -324,13 +351,7 @@ interface MessageDraft {
   /** The whole body, paragraph by paragraph, in place of the made-up greeting and sign-off. */
   readonly paragraphs?: ReadonlyArray<string>;
   /** Exactly these files, in place of made-up ones. */
-  readonly files?: ReadonlyArray<{
-    readonly fileName: string;
-    readonly mimeType: string;
-    readonly size: number;
-    /** The file's text, in place of made-up bytes. */
-    readonly content?: string;
-  }>;
+  readonly files?: ReadonlyArray<FeaturedFile>;
   readonly cc?: ReadonlyArray<Address>;
   /** A body that is only this plain text, with no HTML part. */
   readonly plainText?: string;
@@ -392,10 +413,7 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
   const key = MessageKey.make(`<fake-${draft.rowId}@mailbridge.example>`);
   const attachments: Array<FakeAttachment> = [];
   for (const [index, file] of (draft.files ?? []).entries()) {
-    const data =
-      file.content === undefined
-        ? makeAttachmentBytes(file.fileName, file.size)
-        : new TextEncoder().encode(file.content);
+    const data = featuredFileBytes(file);
     attachments.push({
       meta: {
         id: AttachmentId.make(`${draft.rowId}.${index + 1}`),
@@ -404,7 +422,7 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
         size: data.length,
         isInline: false,
         contentId: null,
-        isDownloaded: draft.attachmentsDownloaded,
+        isDownloaded: file.downloaded ?? draft.attachmentsDownloaded,
       },
       data,
     });
@@ -543,7 +561,7 @@ const GENERATED_AFTER_MILLIS = 4 * DAY + 6 * HOUR;
 
 const OWNER_NAME = "Alex Rivera";
 
-interface FeaturedMessage {
+export interface FeaturedMessage {
   readonly from: Address | "owner";
   readonly ago: number;
   readonly paragraphs: ReadonlyArray<string>;
@@ -558,7 +576,7 @@ interface FeaturedMessage {
   readonly trashCopy?: boolean;
 }
 
-interface FeaturedConversation {
+export interface FeaturedConversation {
   readonly subject: string;
   readonly messages: ReadonlyArray<FeaturedMessage>;
 }
@@ -1101,7 +1119,7 @@ function addFeatured(
   );
   if (account === undefined || inbox === undefined || sent === undefined) return rowId;
   const owner: Address = { name: OWNER_NAME, address: account.identities[0]?.address ?? "" };
-  for (const conversation of FEATURED) {
+  for (const conversation of [...FEATURED, ...ATTACHMENT_CONVERSATIONS]) {
     rowId += 1;
     const conversationKey = `conv-featured-${rowId}`;
     let lastKey: string | null = null;

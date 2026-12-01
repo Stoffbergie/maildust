@@ -220,10 +220,11 @@ export interface PreparedSvg {
  * whole as an image is refused, so the site's next source is used: one that brings in a picture or
  * refers to anything outside itself, or that would be served larger than the byte limit. The
  * route also serves it with a policy that forbids script, so this is the second of two locks. The
- * work grows with the file's length and nothing else.
+ * work grows with the file's length and nothing else. `maxBytes` caps the file before and after;
+ * a sender icon keeps the picture limit.
  */
-export function prepareSvg(svg: Uint8Array): PreparedSvg | null {
-  if (svg.byteLength > MAX_PICTURE_BYTES) return null;
+export function prepareSvg(svg: Uint8Array, maxBytes = MAX_PICTURE_BYTES): PreparedSvg | null {
+  if (svg.byteLength > maxBytes) return null;
   const text = new TextDecoder().decode(svg);
   if (/<!ENTITY/i.test(text)) return null;
   const output: Array<string> = [];
@@ -296,7 +297,7 @@ export function prepareSvg(svg: Uint8Array): PreparedSvg | null {
   if (refused || proportions === null) return null;
   while (openElements.length > 0) closeInnermost();
   const bytes = new TextEncoder().encode(output.join(""));
-  if (bytes.byteLength > MAX_PICTURE_BYTES) return null;
+  if (bytes.byteLength > maxBytes) return null;
   return { bytes, proportions };
 }
 
