@@ -5,7 +5,16 @@ import { Plugin, type Transaction } from "@tiptap/pm/state";
 
 import { isAllowedLinkAddress, linkAddressFrom } from "./linkAddress";
 
-const ENDS_WITH_SCHEME = /[a-z][a-z0-9+.-]*:\/*$/i;
+const EXPLICIT_ADDRESS = /^(https?:\/\/|mailto:)/i;
+
+function isInsideAnotherAddress(
+  text: string,
+  match: { readonly text: string; readonly index: number },
+) {
+  if (EXPLICIT_ADDRESS.test(match.text)) return false;
+  const before = text.charAt(match.index - 1);
+  return before === ":" || before === "/";
+}
 
 function linkMarkOf(marks: ReadonlyArray<Mark>, linkType: MarkType): Mark | undefined {
   return marks.find((mark) => mark.type === linkType);
@@ -31,8 +40,8 @@ function carryAllowedAddresses(doc: Node, linkType: MarkType, tr: Transaction) {
  * Links in the composer go to web pages and email addresses only, however they arrive: typed,
  * pasted, pasted over selected text or parsed from pasted HTML. Every link carries its address in
  * full, as read by the URL parser; one with any other scheme is kept as plain text. A host found
- * right after a scheme the link reader does not know, such as the `example.com` of
- * `ftp://example.com`, is left alone rather than linked to the web.
+ * right after a colon or a slash, such as the `example.com` of `//example.com` or
+ * `ftp://example.com`, is part of another address and is not linked on its own.
  */
 export const WebAndMailLink = Link.extend({
   addPasteRules() {
@@ -42,7 +51,7 @@ export const WebAndMailLink = Link.extend({
       if (typeof find !== "function") return rule;
       return new PasteRule({
         find: (text, event) =>
-          find(text, event)?.filter((match) => !ENDS_WITH_SCHEME.test(text.slice(0, match.index))),
+          find(text, event)?.filter((match) => !isInsideAnotherAddress(text, match)),
         handler: rule.handler,
       });
     });
