@@ -211,28 +211,33 @@ function svgViewBox(root: string): PixelSize | null {
   return width > 0 && height > 0 ? { width, height } : null;
 }
 
+/** The proportions an SVG declares on its root: its viewBox, or else its width and height. */
+export function svgProportions(svg: Uint8Array): PixelSize | null {
+  const root = SVG_ROOT.exec(new TextDecoder().decode(svg))?.[0];
+  if (root === undefined) return null;
+  const viewBox = svgViewBox(root);
+  if (viewBox !== null) return viewBox;
+  const width = svgRootNumber(root, "width");
+  const height = svgRootNumber(root, "height");
+  return width === null || height === null ? null : { width, height };
+}
+
 /**
  * An SVG draws sharp at any size but tells the app nothing about it, and many give no size at
  * all. Its root is given a large size in its own proportions, so the app draws it from as many
- * pixels as the display needs. One whose proportions cannot be read is left as it is.
+ * pixels as the display needs and never from a size the file made up. One whose proportions
+ * cannot be read is refused.
  */
-export function withIntrinsicSize(svg: Uint8Array): Uint8Array {
+export function withIntrinsicSize(svg: Uint8Array): Uint8Array | null {
   const text = new TextDecoder().decode(svg);
   const root = SVG_ROOT.exec(text)?.[0];
-  if (root === undefined) return svg;
-  const viewBox = svgViewBox(root);
-  const declaredWidth = svgRootNumber(root, "width");
-  const declaredHeight = svgRootNumber(root, "height");
-  let proportions = viewBox;
-  let addedViewBox = "";
-  if (proportions === null && declaredWidth !== null && declaredHeight !== null) {
-    proportions = { width: declaredWidth, height: declaredHeight };
-    addedViewBox = ` viewBox="0 0 ${declaredWidth} ${declaredHeight}"`;
-  }
-  if (proportions === null) return svg;
+  const proportions = svgProportions(svg);
+  if (root === undefined || proportions === null) return null;
+  const addedViewBox =
+    svgViewBox(root) === null ? ` viewBox="0 0 ${proportions.width} ${proportions.height}"` : "";
   const scale = SVG_INTRINSIC_PIXELS / Math.max(proportions.width, proportions.height);
-  const width = Math.round(proportions.width * scale);
-  const height = Math.round(proportions.height * scale);
+  const width = Math.max(1, Math.round(proportions.width * scale));
+  const height = Math.max(1, Math.round(proportions.height * scale));
   const sized = root
     .replace(SVG_SIZE_ATTRIBUTES, "")
     .replace(/^<svg\b/i, `<svg width="${width}" height="${height}"${addedViewBox}`);

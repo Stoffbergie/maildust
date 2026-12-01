@@ -12,6 +12,7 @@ import type { PublicHttpClient } from "../net/publicHosts.ts";
 import {
   sanitiseSvg,
   sniffImage,
+  svgProportions,
   withIntrinsicSize,
   type IconImage,
   type PixelSize,
@@ -131,6 +132,8 @@ interface FoundImage {
   readonly image: IconImage;
   /** Null for SVG, which is sharp at any size. */
   readonly size: PixelSize | null;
+  /** The shape it is drawn in: its pixel size, or the proportions an SVG declares. */
+  readonly proportions: PixelSize | null;
 }
 
 /** How many pixels an image can be drawn from: its smaller side, or infinity for SVG. */
@@ -145,21 +148,26 @@ function acceptImage(bytes: Uint8Array): Option.Option<FoundImage> {
   if (sniffed === null) return Option.none();
   if (sniffed.contentType === "image/svg+xml") {
     const safe = sanitiseSvg(bytes);
-    if (safe === null) return Option.none();
-    const image: IconImage = { bytes: withIntrinsicSize(safe), contentType: sniffed.contentType };
-    return Option.some({ image, size: null });
+    const sized = safe === null ? null : withIntrinsicSize(safe);
+    if (safe === null || sized === null) return Option.none();
+    const image: IconImage = { bytes: sized, contentType: sniffed.contentType };
+    return Option.some({ image, size: null, proportions: svgProportions(safe) });
   }
   const size = sniffed.size;
   if (size === null || Math.max(size.width, size.height) < MIN_ICON_PIXELS) return Option.none();
-  return Option.some({ image: { bytes, contentType: sniffed.contentType }, size });
+  return Option.some({
+    image: { bytes, contentType: sniffed.contentType },
+    size,
+    proportions: size,
+  });
 }
 
 function isSquare(found: FoundImage): boolean {
-  if (found.size === null) return true;
-  const longest = Math.max(found.size.width, found.size.height);
-  return (
-    longest / Math.max(1, Math.min(found.size.width, found.size.height)) <= MAX_PAGE_IMAGE_ASPECT
-  );
+  const shape = found.proportions;
+  if (shape === null) return false;
+  const longest = Math.max(shape.width, shape.height);
+  const shortest = Math.min(shape.width, shape.height);
+  return shortest > 0 && longest / shortest <= MAX_PAGE_IMAGE_ASPECT;
 }
 
 const fetchFound = Effect.fn("SenderIcons.fetchFound")(function* (
@@ -228,7 +236,8 @@ interface SiteCandidate {
 }
 
 const LINK_TAG = /<link\b[^>]*>/gi;
-const META_TAG = /<meta\b[^>]*>/gi;
+const PAGE_IMAGE_TAG = /<(meta|link|img)\b[^>]*>/gi;
+const PAGE_IMAGE_ADDRESS: Record<string, string> = { meta: "content", link: "href", img: "src" };
 const BASE_TAG = /<base\b[^>]*>/i;
 const SVG_SCORE = 256;
 const TOUCH_ICON_SCORE = 180;
@@ -295,7 +304,10 @@ export interface SiteDeclarations {
   readonly icons: ReadonlyArray<string>;
   /** Its web app manifest, which lists the app's own icons. */
   readonly manifest: string | null;
-  /** The image its schema.org markup gives for the page, often the organisation's logo. */
+  /**
+   * The image its schema.org markup gives for the page, often the organisation's logo, from a
+   * `meta`, `link` or `img` with `itemprop="image"`.
+   */
   readonly pageImage: string | null;
 }
 
@@ -319,10 +331,10 @@ export function siteDeclarations(html: string, pageUrl: string): SiteDeclaration
     declared.push({ url, score });
   }
   let pageImage: string | null = null;
-  for (const [tag] of html.matchAll(META_TAG)) {
+  for (const [tag, name] of html.matchAll(PAGE_IMAGE_TAG)) {
     if (attributeOf(tag, "itemprop")?.toLowerCase() !== "image") continue;
-    const content = attributeOf(tag, "content");
-    pageImage = content === null ? null : resolve(content.trim(), base);
+    const address = attributeOf(tag, PAGE_IMAGE_ADDRESS[(name ?? "").toLowerCase()] ?? "content");
+    pageImage = address === null ? null : resolve(address.trim(), base);
     break;
   }
   return { icons: rankedUrls(declared, MAX_SITE_CANDIDATES), manifest, pageImage };
