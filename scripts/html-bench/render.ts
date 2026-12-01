@@ -10,7 +10,7 @@ import { freeMemoryShare, startServices } from "./services.ts";
 
 const HEADLESS_SHELL = `${NodeOs.homedir()}/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
 const VIEWPORT = { width: 1512, height: 945 };
-const OBSERVE_MILLIS = 3_000;
+export const OBSERVE_MILLIS = 3_000;
 const VISIBLE_TIMEOUT_MILLIS = 15_000;
 const MIN_FREE_MEMORY = 0.2;
 /** A pixel counts as changed when a channel moved this much; a message changed past this many. */

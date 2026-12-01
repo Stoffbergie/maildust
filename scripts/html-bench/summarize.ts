@@ -4,7 +4,7 @@ import * as NodeFs from "node:fs";
 import type { MessageKind } from "@mailbridge/shared/messageLook";
 
 import { BENCH_ROOT } from "./paths.ts";
-import { CHANGED_PIXELS, type Measurement } from "./render.ts";
+import { CHANGED_PIXELS, type Measurement, OBSERVE_MILLIS } from "./render.ts";
 
 type Mode = Measurement["mode"];
 
@@ -25,13 +25,28 @@ function percentile(values: ReadonlyArray<number>, share: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor(share * (sorted.length - 1)))] ?? 0;
 }
 
-/** Why a message counts as changed after it became visible, or null when it did not change. */
+/**
+ * Why a message counts as changed in the three seconds after it became visible, or null when it
+ * did not change. Heights and shifts the probe saw after those three seconds are left out.
+ */
 export function changeOf(measurement: Measurement): ReadonlyArray<string> | null {
   if (!measurement.visible) return ["never visible"];
   const reasons: Array<string> = [];
+  const probe = measurement.probe;
+  const inWindow = (at: number) => at > 0 && at <= OBSERVE_MILLIS;
+  const heightChanges =
+    probe === null
+      ? measurement.heightChanges
+      : probe.frameHeights.filter((entry) => inWindow(entry.at)).length;
+  const shiftScore =
+    probe === null
+      ? measurement.shiftScore
+      : probe.shifts
+          .filter((shift) => shift.at <= OBSERVE_MILLIS)
+          .reduce((total, shift) => total + shift.value, 0);
   if ((measurement.changedPixels ?? 0) > CHANGED_PIXELS) reasons.push("pixels");
-  if (measurement.heightChanges > 0) reasons.push("height");
-  if (measurement.shiftScore > 0) reasons.push("layout shift");
+  if (heightChanges > 0) reasons.push("height");
+  if (shiftScore > 0) reasons.push("layout shift");
   return reasons.length === 0 ? null : reasons;
 }
 
