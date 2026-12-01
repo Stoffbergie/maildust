@@ -9,8 +9,6 @@ import { HttpClientRequest } from "effect/http";
 
 import type { PublicHttpClient } from "../net/publicHosts.ts";
 
-import { Parser } from "htmlparser2";
-
 import {
   fitsDecodeLimit,
   prepareSvg,
@@ -18,6 +16,7 @@ import {
   type IconImage,
   type PixelSize,
 } from "./iconImage.ts";
+import { readMarkup } from "./markup.ts";
 
 const FETCH_TIMEOUT = "4 seconds";
 const DNS_TIMEOUT = "3 seconds";
@@ -281,110 +280,85 @@ interface DeclaredIcon {
   readonly score: number;
 }
 
-/**
- * Reads a home page as it arrives, with a real HTML tokenizer, and keeps what its elements
- * declare: icon links, the manifest link, the `base` address and the first `itemprop="image"` on a
- * `meta`, `link` or `img`. Comments, scripts, styles and attribute values are never mistaken for
- * elements, and how the page is split into pieces makes no difference.
- *
- * Reading is done once the head has ended with a sharp icon declared, since nothing later could
- * be chosen over it; elements after that point are ignored however the page arrives.
- */
-class PageReader {
-  private readonly icons: Array<DeclaredIcon> = [];
-  private manifest: string | null = null;
-  private pageImage: string | null = null;
-  private baseHref: string | null = null;
-  private done = false;
-  private readonly parser = new Parser(
-    {
-      onopentag: (name, attributes) => this.element(name, attributes),
-      onclosetag: (name) => {
-        if (name === "head") this.headEnded();
-      },
-    },
-    { lowerCaseTags: true, lowerCaseAttributeNames: true, decodeEntities: true },
-  );
-
-  get isDone(): boolean {
-    return this.done;
+function lowerCaseNames(attributes: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+  const lowered = new Map<string, string>();
+  for (const [name, value] of attributes) {
+    const key = name.toLowerCase();
+    if (!lowered.has(key)) lowered.set(key, value);
   }
-
-  write(text: string) {
-    if (!this.done) this.parser.write(text);
-  }
-
-  end() {
-    if (!this.done) this.parser.end();
-  }
-
-  declarations(pageUrl: string): SiteDeclarations {
-    const base = (this.baseHref === null ? null : resolve(this.baseHref, pageUrl)) ?? pageUrl;
-    const icons: Array<SiteCandidate> = [];
-    for (const icon of this.icons) {
-      const url = resolve(icon.href, base);
-      if (url !== null) icons.push({ url, score: icon.score });
-    }
-    return {
-      icons: [...new Set(rankedUrls(icons, MAX_SITE_CANDIDATES))],
-      manifest: this.manifest === null ? null : resolve(this.manifest, base),
-      pageImage: this.pageImage === null ? null : resolve(this.pageImage, base),
-    };
-  }
-
-  private headEnded() {
-    if (this.icons.some((icon) => icon.score >= SHARP_ICON_PIXELS)) this.done = true;
-  }
-
-  private element(name: string, attributes: Readonly<Record<string, string>>) {
-    if (this.done) return;
-    switch (name) {
-      case "body":
-        this.headEnded();
-        return;
-      case "base":
-        if (this.baseHref === null && attributes["href"] !== undefined) {
-          this.baseHref = attributes["href"].trim();
-        }
-        return;
-      case "link":
-        this.link(attributes);
-        return;
-      case "meta":
-        this.itemImage(attributes, attributes["content"]);
-        return;
-      case "img":
-        this.itemImage(attributes, attributes["src"]);
-        return;
-    }
-  }
-
-  private link(attributes: Readonly<Record<string, string>>) {
-    this.itemImage(attributes, attributes["href"]);
-    const rel = attributes["rel"];
-    const href = attributes["href"]?.trim();
-    if (rel === undefined || href === undefined || href === "") return;
-    if (this.manifest === null && rel.toLowerCase().split(/\s+/).includes("manifest")) {
-      this.manifest = href;
-      return;
-    }
-    const score = scoreOf(rel, href, attributes["type"] ?? null, attributes["sizes"] ?? null);
-    if (score === null || score < MIN_ICON_PIXELS) return;
-    this.icons.push({ href, score });
-  }
-
-  private itemImage(attributes: Readonly<Record<string, string>>, address: string | undefined) {
-    if (this.pageImage !== null || address === undefined || address.trim() === "") return;
-    const itemprop = attributes["itemprop"]?.toLowerCase().split(/\s+/) ?? [];
-    if (itemprop.includes("image")) this.pageImage = address.trim();
-  }
+  return lowered;
 }
 
+function isItemImage(attributes: ReadonlyMap<string, string>): boolean {
+  const itemprop = attributes.get("itemprop")?.toLowerCase().split(/\s+/) ?? [];
+  return itemprop.includes("image");
+}
+
+/**
+ * What a home page declares, read once with a tokenizer: its icon links, its manifest link, its
+ * `base` address and the first `itemprop="image"` on a `meta`, `link` or `img`, wherever each
+ * falls. Comments, scripts, styles and attribute values are never mistaken for elements.
+ */
 export function siteDeclarations(html: string, pageUrl: string): SiteDeclarations {
-  const reader = new PageReader();
-  reader.write(html);
-  reader.end();
-  return reader.declarations(pageUrl);
+  const icons: Array<DeclaredIcon> = [];
+  let manifest: string | null = null;
+  let pageImage: string | null = null;
+  let baseHref: string | null = null;
+  const notePageImage = (attributes: ReadonlyMap<string, string>, address: string | undefined) => {
+    if (pageImage !== null || address === undefined || address.trim() === "") return;
+    if (isItemImage(attributes)) pageImage = address.trim();
+  };
+  const noteLink = (attributes: ReadonlyMap<string, string>) => {
+    notePageImage(attributes, attributes.get("href"));
+    const rel = attributes.get("rel");
+    const href = attributes.get("href")?.trim();
+    if (rel === undefined || href === undefined || href === "") return;
+    if (manifest === null && rel.toLowerCase().split(/\s+/).includes("manifest")) {
+      manifest = href;
+      return;
+    }
+    const score = scoreOf(
+      rel,
+      href,
+      attributes.get("type") ?? null,
+      attributes.get("sizes") ?? null,
+    );
+    if (score !== null && score >= MIN_ICON_PIXELS) icons.push({ href, score });
+  };
+  readMarkup(
+    html,
+    {
+      startTag(tag) {
+        const attributes = lowerCaseNames(tag.attributes);
+        switch (tag.name.toLowerCase()) {
+          case "base":
+            if (baseHref === null) baseHref = attributes.get("href")?.trim() ?? null;
+            return;
+          case "link":
+            noteLink(attributes);
+            return;
+          case "meta":
+            notePageImage(attributes, attributes.get("content"));
+            return;
+          case "img":
+            notePageImage(attributes, attributes.get("src"));
+            return;
+        }
+      },
+    },
+    { xml: false },
+  );
+  const base = (baseHref === null ? null : resolve(baseHref, pageUrl)) ?? pageUrl;
+  const resolvedIcons: Array<SiteCandidate> = [];
+  for (const icon of icons) {
+    const url = resolve(icon.href, base);
+    if (url !== null) resolvedIcons.push({ url, score: icon.score });
+  }
+  return {
+    icons: [...new Set(rankedUrls(resolvedIcons, MAX_SITE_CANDIDATES))],
+    manifest: manifest === null ? null : resolve(manifest, base),
+    pageImage: pageImage === null ? null : resolve(pageImage, base),
+  };
 }
 
 function textField(entry: object, name: string): string | null {
@@ -426,8 +400,9 @@ interface HomePage {
 }
 
 /**
- * A page's declarations, read as its bytes arrive until the reader has what it needs or
- * `maxBytes` have arrived. Characters split across pieces are decoded whole.
+ * A page's declarations from what arrived within the time limit, up to `maxBytes`. A page cut
+ * short by either still gives everything declared in the part that did arrive, and characters
+ * split across pieces are decoded whole.
  */
 const readPage = Effect.fn("SenderIcons.readPage")(function* (
   client: PublicHttpClient,
@@ -435,28 +410,26 @@ const readPage = Effect.fn("SenderIcons.readPage")(function* (
   maxBytes: number,
 ) {
   const request = getRequest(url);
-  return yield* Effect.gen(function* () {
+  const decoder = new TextDecoder();
+  const pieces: Array<string> = [];
+  const answer: { url: string | null } = { url: null };
+  let received = 0;
+  const isEnough = (chunk: Uint8Array) => {
+    const allowed = chunk.subarray(0, Math.max(0, maxBytes - received));
+    received += allowed.byteLength;
+    pieces.push(decoder.decode(allowed, { stream: true }));
+    return received >= maxBytes;
+  };
+  yield* Effect.gen(function* () {
     const response = yield* client.execute(request);
-    if (response.status !== 200) return Option.none<HomePage>();
-    const reader = new PageReader();
-    const decoder = new TextDecoder();
-    let received = 0;
-    const isEnough = (chunk: Uint8Array) => {
-      const allowed = chunk.subarray(0, Math.max(0, maxBytes - received));
-      received += allowed.byteLength;
-      reader.write(decoder.decode(allowed, { stream: true }));
-      return received >= maxBytes || reader.isDone;
-    };
+    if (response.status !== 200) return;
+    answer.url = response.url || url;
     yield* response.stream.pipe(Stream.takeUntil(isEnough), Stream.runDrain);
-    reader.write(decoder.decode());
-    reader.end();
-    const finalUrl = response.url || url;
-    return Option.some<HomePage>({ declarations: reader.declarations(finalUrl), url: finalUrl });
-  }).pipe(
-    Effect.scoped,
-    Effect.timeout(FETCH_TIMEOUT),
-    Effect.orElseSucceed(() => Option.none<HomePage>()),
-  );
+  }).pipe(Effect.scoped, Effect.timeout(FETCH_TIMEOUT), Effect.ignore);
+  if (answer.url === null) return Option.none<HomePage>();
+  pieces.push(decoder.decode());
+  const declarations = siteDeclarations(pieces.join(""), answer.url);
+  return Option.some<HomePage>({ declarations, url: answer.url });
 });
 
 const homePage = Effect.fn("SenderIcons.homePage")(function* (
