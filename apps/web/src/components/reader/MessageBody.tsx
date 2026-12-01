@@ -18,7 +18,7 @@ import { enlargeImage, setHoveredLink } from "~/state/messageView";
 import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
 
 import { ICON } from "../ui/icons";
-import { FrameSettlementContext, frameSettled } from "./frameSettlement";
+import { FrameSettlementContext, frameSettled, watchSheetArrivals } from "./frameSettlement";
 import { linkParcels, splitByParcels } from "./parcelLinks";
 import { fitPicturesToGround } from "./pictureTone";
 import { watchPlainTextSelection, watchQuoteSelection } from "./quoteSelection";
@@ -130,7 +130,6 @@ function treatmentOf(kind: MessageKind, switched: boolean): Treatment {
 const SENDER_DEFAULTS = {
   paper: "#ffffff",
   text: "#1d1d1f",
-  strong: "#000",
   quote: "#6e6e73",
   rule: "rgba(0,0,0,.14)",
 };
@@ -191,13 +190,15 @@ blockquote{margin:16px 0;padding-left:14px;border-left:2px solid ${SENDER_DEFAUL
 
 /**
  * A style sheet in a message holds up the frame's parser until it has loaded, so the rest of the
- * message is not in the frame yet when it is written.
+ * message is not in the frame yet when it is written. A sheet that does not hold up the parser
+ * is waited for apart from it.
  */
 function isStillParsing(document: Document): boolean {
   return document.readyState === "loading";
 }
 
 function whenParsed(document: Document): Promise<void> {
+  if (!isStillParsing(document)) return Promise.resolve();
   return new Promise((resolve) => {
     document.addEventListener("DOMContentLoaded", () => resolve(), { once: true });
   });
@@ -291,6 +292,7 @@ export function HtmlFrame({
     frameDocumentNode.write(content);
     frameDocumentNode.close();
     giveAppFont(frameDocumentNode);
+    const sheets = watchSheetArrivals(frameDocumentNode);
     let isCurrent = true;
     let frameRequest = 0;
     const measure = () => {
@@ -332,9 +334,12 @@ export function HtmlFrame({
       measure();
       return Promise.all([frameSettled(frameDocumentNode), picturesFitted]);
     };
-    const prepared = isStillParsing(frameDocumentNode)
-      ? whenParsed(frameDocumentNode).then(() => (isCurrent ? prepare() : undefined))
-      : prepare();
+    const isFinished = !isStillParsing(frameDocumentNode) && !sheets.isWaiting();
+    const prepared = isFinished
+      ? prepare()
+      : whenParsed(frameDocumentNode)
+          .then(() => sheets.all())
+          .then(() => (isCurrent ? prepare() : undefined));
     void prepared.then(() => {
       if (isCurrent) measure();
       settled();
@@ -370,6 +375,7 @@ export function HtmlFrame({
     }
     return () => {
       isCurrent = false;
+      sheets.stop();
       settled();
       stopWatching();
       hideLink();

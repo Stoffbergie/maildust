@@ -16,6 +16,8 @@ export const FrameSettlementContext = createContext<FrameSettlement>({
 const FIRST_VIEW_HEIGHT = 1_400;
 const MAX_WAITED_PICTURES = 32;
 const MAX_FONT_ROUNDS = 3;
+/** How many elements, from the top, are looked at for a background picture. */
+const MAX_BACKGROUND_CANDIDATES = 4_000;
 
 function isInFirstView(element: Element): boolean {
   const box = element.getBoundingClientRect();
@@ -32,11 +34,76 @@ function takesSpaceOnArrival(picture: HTMLImageElement): boolean {
   return box.width === 0 || box.height === 0;
 }
 
-function backgroundSource(element: Element): string | null {
-  const view = element.ownerDocument.defaultView;
-  if (view === null) return null;
+function backgroundSource(view: Window, element: Element): string | null {
   const image = view.getComputedStyle(element).backgroundImage;
+  if (image === "none") return null;
   return /url\(["']?([^"')]+)["']?\)/.exec(image)?.[1] ?? null;
+}
+
+/**
+ * The background pictures of the first screen, from whatever set them: an inline style, an
+ * attribute or one of the sender's style sheets.
+ */
+function firstViewBackgrounds(view: Window, document: Document): ReadonlyArray<string> {
+  const sources = new Set<string>();
+  const elements = document.body?.getElementsByTagName("*") ?? [];
+  const count = Math.min(elements.length, MAX_BACKGROUND_CANDIDATES);
+  for (let index = 0; index < count && sources.size < MAX_WAITED_PICTURES; index += 1) {
+    const element = elements[index];
+    if (element === undefined || !isInFirstView(element)) continue;
+    const source = backgroundSource(view, element);
+    if (source !== null) sources.add(source);
+  }
+  return [...sources];
+}
+
+/**
+ * Notes every style sheet of a frame as it arrives or fails. Installed right after the document
+ * is written: a sheet's load or error event always comes later, so none is missed.
+ */
+export interface SheetArrivals {
+  /** Resolves once every linked or imported sheet in the parsed document has arrived or failed. */
+  readonly all: () => Promise<void>;
+  /** True when a sheet in the parsed document has not arrived yet. */
+  readonly isWaiting: () => boolean;
+  readonly stop: () => void;
+}
+
+function sheetsOf(document: Document): ReadonlyArray<Element> {
+  return [
+    ...document.querySelectorAll("link[rel~=stylesheet]"),
+    ...[...document.querySelectorAll("style")].filter((style) =>
+      /@import/i.test(style.textContent ?? ""),
+    ),
+  ];
+}
+
+export function watchSheetArrivals(document: Document): SheetArrivals {
+  const arrived = new WeakSet<EventTarget>();
+  const waiting = new Map<EventTarget, () => void>();
+  const onArrival = (event: Event) => {
+    const target = event.target;
+    if (target === null) return;
+    arrived.add(target);
+    waiting.get(target)?.();
+    waiting.delete(target);
+  };
+  document.addEventListener("load", onArrival, true);
+  document.addEventListener("error", onArrival, true);
+  const pending = () => sheetsOf(document).filter((sheet) => !arrived.has(sheet));
+  return {
+    isWaiting: () => pending().length > 0,
+    all: () =>
+      Promise.all(
+        pending().map((sheet) => new Promise<void>((resolve) => waiting.set(sheet, resolve))),
+      ).then(() => undefined),
+    stop: () => {
+      document.removeEventListener("load", onArrival, true);
+      document.removeEventListener("error", onArrival, true);
+      for (const resolve of waiting.values()) resolve();
+      waiting.clear();
+    },
+  };
 }
 
 function decodePicture(view: Window & typeof globalThis, source: string): Promise<void> {
@@ -56,8 +123,8 @@ async function settleFonts(document: Document) {
 /**
  * Resolves once everything that changes how a frame looks has arrived: the fonts its text uses,
  * pictures that take space only when they arrive, and the pictures and picture backgrounds in its
- * first screen, decoded. Called once the frame's document is parsed, which is also when its style
- * sheets have arrived, because a style sheet holds up the parser.
+ * first screen, decoded. Called once the frame's document is parsed and its style sheets have
+ * arrived.
  */
 export async function frameSettled(document: Document): Promise<void> {
   const view = document.defaultView as (Window & typeof globalThis) | null;
@@ -66,11 +133,7 @@ export async function frameSettled(document: Document): Promise<void> {
   const pictures = [...document.images]
     .filter((picture) => isInFirstView(picture) || takesSpaceOnArrival(picture))
     .slice(0, MAX_WAITED_PICTURES);
-  const backgrounds = [...document.querySelectorAll("[style*='url('], [background]")]
-    .filter(isInFirstView)
-    .map(backgroundSource)
-    .filter((source) => source !== null)
-    .slice(0, MAX_WAITED_PICTURES);
+  const backgrounds = firstViewBackgrounds(view, document);
   await Promise.all([
     ...pictures.map((picture) => picture.decode().catch(() => undefined)),
     ...backgrounds.map((source) => decodePicture(view, source)),
