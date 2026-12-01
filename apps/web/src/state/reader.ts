@@ -38,6 +38,8 @@ const liveConversations = new Set<ConversationId>();
  * ready to use before this; only showing its body waits. A mark goes with its message.
  */
 const preparedBodies = new Map<DetailKey, string>();
+/** The body each loaded message has now, which a finished preparation must match to count. */
+const currentBodies = new Map<DetailKey, string>();
 const preparedVersionAtom = Atom.make(0).pipe(Atom.keepAlive);
 
 /**
@@ -53,12 +55,16 @@ function bodyMark(html: string | null): string {
  * again at once and keeps its mark, so a shown conversation does not lose its readiness.
  */
 function forgetPreparedUnlessLive(key: DetailKey) {
-  if (liveDetails.has(key) || !preparedBodies.delete(key)) return;
+  if (liveDetails.has(key)) return;
+  currentBodies.delete(key);
+  if (!preparedBodies.delete(key)) return;
   appAtomRegistry.update(preparedVersionAtom, (version) => version + 1);
 }
 
+/** Marks a body prepared, unless the message has another body by the time it finishes. */
 function markPrepared(key: DetailKey, mark: string) {
-  if (!liveDetails.has(key) || preparedBodies.get(key) === mark) return;
+  if (!liveDetails.has(key) || currentBodies.get(key) !== mark) return;
+  if (preparedBodies.get(key) === mark) return;
   preparedBodies.set(key, mark);
   appAtomRegistry.update(preparedVersionAtom, (version) => version + 1);
 }
@@ -88,6 +94,7 @@ export const messageDetailFamily = Atom.family((key: DetailKey) =>
         Effect.tap((detail) =>
           Effect.sync(() => {
             const mark = bodyMark(detail.body.html);
+            currentBodies.set(key, mark);
             void prepareBody(detail.body.html).then(() => markPrepared(key, mark));
           }),
         ),
