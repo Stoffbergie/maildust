@@ -20,6 +20,8 @@ import { senderDomainOf } from "./senderDomain.ts";
 import * as SenderIcons from "./SenderIcons.ts";
 
 const NOTHING_EXTENSION = "none";
+/** Named for the rules that chose the icons in it, so answers chosen by older rules are not used. */
+const CACHE_FOLDER = "sender-icons-v2";
 const FOUND_FRESH_MILLIS = 30 * 24 * 60 * 60 * 1000;
 const NOTHING_FRESH_MILLIS = 7 * 24 * 60 * 60 * 1000;
 const CONTACTS_FRESH_MILLIS = 10 * 60 * 1000;
@@ -56,7 +58,7 @@ const make = Effect.gen(function* () {
     HttpClient.followRedirects(MAX_ICON_REDIRECTS),
   );
   const home = yield* Config.String("HOME");
-  const directory = `${home}/Library/Application Support/Mailbridge/sender-icons`;
+  const directory = `${home}/Library/Application Support/Mailbridge/${CACHE_FOLDER}`;
   const addressBookRoot = `${home}/Library/Application Support/AddressBook`;
   const lookups = yield* Semaphore.make(MAX_CONCURRENT_LOOKUPS);
 

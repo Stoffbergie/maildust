@@ -11,10 +11,15 @@ export interface IconImage {
   readonly contentType: IconContentType;
 }
 
+export interface PixelSize {
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface SniffedImage {
   readonly contentType: IconContentType;
-  /** The largest side in pixels, or null for SVG, which scales to any size. */
-  readonly pixels: number | null;
+  /** The size in pixels, or null for SVG, which scales to any size. */
+  readonly size: PixelSize | null;
 }
 
 const EXTENSIONS: Record<IconContentType, string> = {
@@ -61,11 +66,11 @@ function uint32BigEndian(bytes: Uint8Array, offset: number): number {
   return uint16BigEndian(bytes, offset) * 0x10000 + uint16BigEndian(bytes, offset + 2);
 }
 
-function pngPixels(bytes: Uint8Array): number {
-  return Math.max(uint32BigEndian(bytes, 16), uint32BigEndian(bytes, 20));
+function pngSize(bytes: Uint8Array): PixelSize {
+  return { width: uint32BigEndian(bytes, 16), height: uint32BigEndian(bytes, 20) };
 }
 
-function jpegPixels(bytes: Uint8Array): number | null {
+function jpegSize(bytes: Uint8Array): PixelSize | null {
   let offset = 2;
   while (offset + 9 < bytes.length) {
     if (bytes[offset] !== 0xff) return null;
@@ -73,49 +78,56 @@ function jpegPixels(bytes: Uint8Array): number | null {
     const length = uint16BigEndian(bytes, offset + 2);
     const isFrame = marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
     if (isFrame) {
-      return Math.max(uint16BigEndian(bytes, offset + 5), uint16BigEndian(bytes, offset + 7));
+      return {
+        width: uint16BigEndian(bytes, offset + 7),
+        height: uint16BigEndian(bytes, offset + 5),
+      };
     }
     offset += 2 + length;
   }
   return null;
 }
 
-function gifPixels(bytes: Uint8Array): number {
-  return Math.max(uint16LittleEndian(bytes, 6), uint16LittleEndian(bytes, 8));
+function gifSize(bytes: Uint8Array): PixelSize {
+  return { width: uint16LittleEndian(bytes, 6), height: uint16LittleEndian(bytes, 8) };
 }
 
-function webpPixels(bytes: Uint8Array): number | null {
+function webpSize(bytes: Uint8Array): PixelSize | null {
   const chunk = String.fromCharCode(...bytes.subarray(12, 16));
   switch (chunk) {
     case "VP8 ":
-      return Math.max(
-        uint16LittleEndian(bytes, 26) & 0x3fff,
-        uint16LittleEndian(bytes, 28) & 0x3fff,
-      );
+      return {
+        width: uint16LittleEndian(bytes, 26) & 0x3fff,
+        height: uint16LittleEndian(bytes, 28) & 0x3fff,
+      };
     case "VP8L": {
       const bits =
         (bytes[21] ?? 0) |
         ((bytes[22] ?? 0) << 8) |
         ((bytes[23] ?? 0) << 16) |
         ((bytes[24] ?? 0) << 24);
-      return Math.max((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
     }
     case "VP8X":
-      return Math.max(uint24LittleEndian(bytes, 24) + 1, uint24LittleEndian(bytes, 27) + 1);
+      return {
+        width: uint24LittleEndian(bytes, 24) + 1,
+        height: uint24LittleEndian(bytes, 27) + 1,
+      };
     default:
       return null;
   }
 }
 
-function icoPixels(bytes: Uint8Array): number {
+/** The largest picture inside an icon file, the one the app draws. */
+function icoSize(bytes: Uint8Array): PixelSize {
   const count = uint16LittleEndian(bytes, 4);
-  let largest = 0;
+  let largest: PixelSize = { width: 0, height: 0 };
   for (let index = 0; index < count; index += 1) {
     const entry = 6 + index * 16;
     if (entry + 16 > bytes.length) break;
     const width = bytes[entry] === 0 ? 256 : (bytes[entry] ?? 0);
     const height = bytes[entry + 1] === 0 ? 256 : (bytes[entry + 1] ?? 0);
-    largest = Math.max(largest, width, height);
+    if (width * height > largest.width * largest.height) largest = { width, height };
   }
   return largest;
 }
@@ -128,26 +140,26 @@ function looksLikeSvg(bytes: Uint8Array): boolean {
 /** The image type from its first bytes, never from what the server claimed, and its size. */
 export function sniffImage(bytes: Uint8Array): SniffedImage | null {
   if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
-    return { contentType: "image/png", pixels: pngPixels(bytes) };
+    return { contentType: "image/png", size: pngSize(bytes) };
   }
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) {
-    const pixels = jpegPixels(bytes);
-    return pixels === null ? null : { contentType: "image/jpeg", pixels };
+    const size = jpegSize(bytes);
+    return size === null ? null : { contentType: "image/jpeg", size };
   }
   if (startsWith(bytes, [0x47, 0x49, 0x46, 0x38])) {
-    return { contentType: "image/gif", pixels: gifPixels(bytes) };
+    return { contentType: "image/gif", size: gifSize(bytes) };
   }
   if (
     startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) &&
     startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8)
   ) {
-    const pixels = webpPixels(bytes);
-    return pixels === null ? null : { contentType: "image/webp", pixels };
+    const size = webpSize(bytes);
+    return size === null ? null : { contentType: "image/webp", size };
   }
   if (startsWith(bytes, [0x00, 0x00, 0x01, 0x00])) {
-    return { contentType: "image/x-icon", pixels: icoPixels(bytes) };
+    return { contentType: "image/x-icon", size: icoSize(bytes) };
   }
-  if (looksLikeSvg(bytes)) return { contentType: "image/svg+xml", pixels: null };
+  if (looksLikeSvg(bytes)) return { contentType: "image/svg+xml", size: null };
   return null;
 }
 
@@ -172,4 +184,57 @@ export function sanitiseSvg(bytes: Uint8Array): Uint8Array | null {
     .replace(/javascript:/gi, "");
   if (!/<svg\b/i.test(cleaned)) return null;
   return new TextEncoder().encode(cleaned);
+}
+
+const SVG_INTRINSIC_PIXELS = 512;
+const SVG_ROOT = /<svg\b[^>]*>/i;
+const SVG_SIZE_ATTRIBUTES = /\s(width|height)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi;
+
+function svgRootNumber(root: string, name: string): number | null {
+  const match = new RegExp(`\\s${name}\\s*=\\s*["']?\\s*([\\d.]+)(px)?\\s*["'\\s>/]`, "i").exec(
+    root,
+  );
+  if (match === null) return null;
+  const value = Number(match[1]);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function svgViewBox(root: string): PixelSize | null {
+  const match = /\sviewBox\s*=\s*["']([^"']*)["']/i.exec(root);
+  if (match === null) return null;
+  const parts = (match[1] ?? "")
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  const width = parts[2] ?? 0;
+  const height = parts[3] ?? 0;
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
+/**
+ * An SVG draws sharp at any size but tells the app nothing about it, and many give no size at
+ * all. Its root is given a large size in its own proportions, so the app draws it from as many
+ * pixels as the display needs. One whose proportions cannot be read is left as it is.
+ */
+export function withIntrinsicSize(svg: Uint8Array): Uint8Array {
+  const text = new TextDecoder().decode(svg);
+  const root = SVG_ROOT.exec(text)?.[0];
+  if (root === undefined) return svg;
+  const viewBox = svgViewBox(root);
+  const declaredWidth = svgRootNumber(root, "width");
+  const declaredHeight = svgRootNumber(root, "height");
+  let proportions = viewBox;
+  let addedViewBox = "";
+  if (proportions === null && declaredWidth !== null && declaredHeight !== null) {
+    proportions = { width: declaredWidth, height: declaredHeight };
+    addedViewBox = ` viewBox="0 0 ${declaredWidth} ${declaredHeight}"`;
+  }
+  if (proportions === null) return svg;
+  const scale = SVG_INTRINSIC_PIXELS / Math.max(proportions.width, proportions.height);
+  const width = Math.round(proportions.width * scale);
+  const height = Math.round(proportions.height * scale);
+  const sized = root
+    .replace(SVG_SIZE_ATTRIBUTES, "")
+    .replace(/^<svg\b/i, `<svg width="${width}" height="${height}"${addedViewBox}`);
+  return new TextEncoder().encode(text.replace(root, () => sized));
 }
