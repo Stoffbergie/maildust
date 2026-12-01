@@ -24,21 +24,19 @@ export const SETTLE_LIMIT_MILLIS = 2_500;
 const MAX_WAITED_PICTURES = 32;
 /**
  * How long a frame waits for the size of a picture that gave none, which arrives with its first
- * bytes: a picture whose size is known by then keeps its space; one that is not may move the
- * page when it arrives.
+ * bytes. A warmed message knows its sizes already and does not wait.
  */
 const SIZE_WAIT_MILLIS = 120;
 const SIZE_POLL_MILLIS = 8;
-/**
- * How long a frame waits for a sender's font. Fonts are used only if they arrive in this short
- * block, as `font-display: optional` says, so a font that misses it never swaps in later.
- */
-const FONT_WAIT_MILLIS = 100;
-const MAX_FONT_ROUNDS = 3;
+/** The box a picture keeps when its size is still unknown at the deadline. */
+const FALLBACK_RATIO = "2 / 1";
+const FALLBACK_MAX_HEIGHT = "240px";
+/** A picture this small once it arrives is a tracking pixel, not something to look at. */
+const TRACKING_PIXEL_SIZE = 3;
 
 /**
  * A picture that is shown but has no space yet, because neither the sender nor the sizes found
- * ahead gave it one: the page moves when it arrives, wherever it is.
+ * ahead gave it one: the page would move when it arrives.
  */
 function takesSpaceOnArrival(picture: HTMLImageElement): boolean {
   if (picture.complete || picture.getClientRects().length === 0) return false;
@@ -46,11 +44,17 @@ function takesSpaceOnArrival(picture: HTMLImageElement): boolean {
   return box.width === 0 || box.height === 0;
 }
 
-/** Resolves once a picture's size is known, which is long before its last byte. */
-function sizeKnown(picture: HTMLImageElement): Promise<void> {
+function hasSize(picture: HTMLImageElement): boolean {
+  return picture.naturalWidth > 0 || picture.complete;
+}
+
+/** Resolves when every picture has a size, at the deadline, or when the frame is taken down. */
+function sizesKnown(pictures: ReadonlyArray<HTMLImageElement>, stop: AbortSignal): Promise<void> {
+  const deadline = performance.now() + SIZE_WAIT_MILLIS;
   return new Promise((resolve) => {
     const check = () => {
-      if (picture.naturalWidth > 0 || picture.complete) {
+      const done = stop.aborted || performance.now() >= deadline || pictures.every(hasSize);
+      if (done) {
         resolve();
         return;
       }
@@ -60,17 +64,35 @@ function sizeKnown(picture: HTMLImageElement): Promise<void> {
   });
 }
 
-async function settleFonts(document: Document) {
-  for (let round = 0; round < MAX_FONT_ROUNDS; round += 1) {
-    void document.body?.offsetHeight;
-    if (document.fonts.status !== "loading") return;
-    await document.fonts.ready;
-  }
+/**
+ * Gives a picture whose size never arrived a box of its own, so it paints into kept space when
+ * it does arrive: the sender's width, or the full width, at a 2:1 shape no taller than 240px,
+ * with the picture fitted inside. One that turns out to be a tracking pixel stays empty.
+ */
+function keepFallbackBox(picture: HTMLImageElement) {
+  const width = picture.getAttribute("width");
+  const setStyle = (property: string, value: string) =>
+    picture.style.setProperty(property, value, "important");
+  setStyle("width", width !== null && /^\d+$/.test(width) ? `${width}px` : "100%");
+  setStyle("max-width", "100%");
+  setStyle("height", "auto");
+  setStyle("aspect-ratio", FALLBACK_RATIO);
+  setStyle("max-height", FALLBACK_MAX_HEIGHT);
+  setStyle("object-fit", "contain");
+  picture.addEventListener(
+    "load",
+    () => {
+      const isTrackingPixel =
+        picture.naturalWidth <= TRACKING_PIXEL_SIZE || picture.naturalHeight <= TRACKING_PIXEL_SIZE;
+      if (isTrackingPixel) setStyle("visibility", "hidden");
+    },
+    { once: true },
+  );
 }
 
 /**
- * Every font of a frame, including those a linked style sheet declares, is used only if it
- * arrives in its short block, so text never swaps to it once it is shown.
+ * Every font of a frame, including those a linked style sheet declares, is used only if it is
+ * there when the frame is shown, so text never swaps to it afterwards.
  */
 function keepFontsOnceShown(document: Document) {
   document.fonts.forEach((face) => {
@@ -85,16 +107,20 @@ export function withinLimit(work: Promise<unknown>, millis: number): Promise<voi
 }
 
 /**
- * Resolves once a frame's layout is final: its fonts have arrived or missed their short block,
- * and every picture that gave no size has one, or has had a short wait for it. Picture bytes are
- * not waited for: they paint into the space already kept. Called once the frame's document is
- * parsed and its style sheets have arrived.
+ * Resolves once a frame's layout is final: every picture that gave no size has one, or has had a
+ * short wait and then a box of its own. Fonts are never waited for, and picture bytes are not
+ * waited for: they paint into the space already kept. Called once the frame's document is parsed
+ * and its style sheets have arrived.
  */
-export async function frameSettled(document: Document): Promise<void> {
+export async function frameSettled(document: Document, stop: AbortSignal): Promise<void> {
   keepFontsOnceShown(document);
-  await withinLimit(settleFonts(document), FONT_WAIT_MILLIS);
   const unsized = [...document.images].filter(takesSpaceOnArrival).slice(0, MAX_WAITED_PICTURES);
-  await withinLimit(Promise.all(unsized.map(sizeKnown)), SIZE_WAIT_MILLIS);
+  if (unsized.length === 0) return;
+  await sizesKnown(unsized, stop);
+  if (stop.aborted) return;
+  for (const picture of unsized) {
+    if (!hasSize(picture)) keepFallbackBox(picture);
+  }
 }
 
 /** A picture that fails keeps its space, empty, with no broken-picture mark or alt text. */

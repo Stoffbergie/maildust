@@ -318,6 +318,7 @@ export function HtmlFrame({
     giveAppFont(frameDocumentNode);
     const stopHidingFailures = hideFailedPictures(frameDocumentNode);
     const sheets = watchSheetArrivals(frameDocumentNode);
+    const teardown = new AbortController();
     let isCurrent = true;
     let frameRequest = 0;
     const measure = () => {
@@ -353,12 +354,12 @@ export function HtmlFrame({
       linkParcels(frameDocumentNode, parcelsToLink);
       frameDocumentNode.body?.classList.toggle(SHOW_QUOTES_CLASS, quotesShownNow.current);
       const isShown = (picture: PictureOnNewGround) => picture.image.getClientRects().length > 0;
-      const picturesFitted = fitPicturesToGround(onNewGround.filter(isShown));
+      void fitPicturesToGround(onNewGround.filter(isShown));
       void fitPicturesToGround(onNewGround.filter((picture) => !isShown(picture)));
       setHasQuotes(frameDocumentNode.querySelector(QUOTE_SELECTORS.join(",")) !== null);
       frameDocumentNode.documentElement.dataset.prepared = "";
       measure();
-      return Promise.all([frameSettled(frameDocumentNode), picturesFitted]);
+      return frameSettled(frameDocumentNode, teardown.signal);
     };
     const isFinished = !isStillParsing(frameDocumentNode) && !sheets.isWaiting();
     const arrived = whenParsed(frameDocumentNode).then(() => sheets.all());
@@ -402,6 +403,7 @@ export function HtmlFrame({
     }
     return () => {
       isCurrent = false;
+      teardown.abort();
       sheets.stop();
       stopHidingFailures();
       settled();
