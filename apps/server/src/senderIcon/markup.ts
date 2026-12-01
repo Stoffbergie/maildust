@@ -5,9 +5,63 @@ export interface StartTag {
   /** Each attribute once, the first written winning, as a browser reads them. */
   readonly attributes: ReadonlyMap<string, string>;
   readonly selfClosing: boolean;
+  /**
+   * In a page, whether the tag lies inside inline SVG or MathML, where it is not an element of the
+   * page itself. Always false for XML.
+   */
+  readonly inForeignContent: boolean;
 }
 
 const NO_ATTRIBUTES: ReadonlyMap<string, string> = new Map();
+const FOREIGN_ROOTS = new Set(["svg", "math"]);
+/** Page elements that end inline SVG or MathML when they appear inside it, as browsers read it. */
+const FOREIGN_BREAKOUTS = new Set([
+  "b",
+  "big",
+  "blockquote",
+  "body",
+  "br",
+  "center",
+  "code",
+  "dd",
+  "div",
+  "dl",
+  "dt",
+  "em",
+  "embed",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "head",
+  "hr",
+  "i",
+  "img",
+  "li",
+  "listing",
+  "menu",
+  "meta",
+  "nobr",
+  "ol",
+  "p",
+  "pre",
+  "ruby",
+  "s",
+  "small",
+  "span",
+  "strong",
+  "strike",
+  "sub",
+  "sup",
+  "table",
+  "tt",
+  "u",
+  "ul",
+  "var",
+]);
+const FONT_BREAKOUT_ATTRIBUTES = ["color", "face", "size"];
 
 export interface MarkupHandlers {
   readonly startTag: (tag: StartTag) => void;
@@ -19,7 +73,9 @@ export interface MarkupHandlers {
  * Reads markup once with htmlparser2's tokenizer, in time proportional to its length: tags,
  * attributes and text in order, with entities decoded, and no element tree, so nesting costs
  * nothing. Comments, declarations and processing instructions are skipped, and the contents of
- * script, style and the other raw-text elements are text, never tags.
+ * script, style and the other raw-text elements are text, never tags. In a page, inline SVG and
+ * MathML are followed with a counter rather than a tree: inside them nothing is raw text, as in a
+ * browser, and their tags are marked as foreign.
  */
 export function readMarkup(
   markup: string,
@@ -31,12 +87,31 @@ export function readMarkup(
   let attributeName = "";
   let attributeValue = "";
   let pendingText = "";
+  let foreignDepth = 0;
+  const isBreakout = (name: string) =>
+    FOREIGN_BREAKOUTS.has(name) ||
+    (name === "font" && FONT_BREAKOUT_ATTRIBUTES.some((attribute) => attributes?.has(attribute)));
+  const followForeignContent = (endIndex: number): boolean => {
+    if (options.xml) return false;
+    const name = tagName.toLowerCase();
+    if (foreignDepth > 0 && isBreakout(name)) foreignDepth = 0;
+    const inForeignContent = foreignDepth > 0;
+    const writtenSelfClosed = markup[endIndex - 1] === "/";
+    if (FOREIGN_ROOTS.has(name) && !writtenSelfClosed) foreignDepth += 1;
+    return inForeignContent;
+  };
   const flushText = () => {
     if (pendingText !== "") handlers.text?.(pendingText);
     pendingText = "";
   };
-  const emitStartTag = (selfClosing: boolean) => {
-    handlers.startTag({ name: tagName, attributes: attributes ?? NO_ATTRIBUTES, selfClosing });
+  const emitStartTag = (selfClosing: boolean, endIndex: number) => {
+    const inForeignContent = followForeignContent(endIndex);
+    handlers.startTag({
+      name: tagName,
+      attributes: attributes ?? NO_ATTRIBUTES,
+      selfClosing,
+      inForeignContent,
+    });
     attributes = null;
   };
   const tokenizer = new Tokenizer(
@@ -60,15 +135,19 @@ export function readMarkup(
         attributes ??= new Map();
         if (!attributes.has(attributeName)) attributes.set(attributeName, attributeValue);
       },
-      onopentagend() {
-        emitStartTag(false);
+      onopentagend(endIndex) {
+        emitStartTag(false, endIndex);
       },
-      onselfclosingtag() {
-        emitStartTag(true);
+      onselfclosingtag(endIndex) {
+        emitStartTag(true, endIndex);
       },
       onclosetag(start, endIndex) {
         flushText();
-        handlers.endTag?.(markup.slice(start, endIndex));
+        const name = markup.slice(start, endIndex);
+        if (!options.xml && foreignDepth > 0 && FOREIGN_ROOTS.has(name.toLowerCase())) {
+          foreignDepth -= 1;
+        }
+        handlers.endTag?.(name);
       },
       ontext(start, endIndex) {
         pendingText += markup.slice(start, endIndex);
@@ -84,6 +163,9 @@ export function readMarkup(
       onprocessinginstruction() {},
       onend() {
         flushText();
+      },
+      isInForeignContext() {
+        return foreignDepth > 0;
       },
     },
   );

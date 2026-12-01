@@ -330,6 +330,7 @@ export function siteDeclarations(html: string, pageUrl: string): SiteDeclaration
     html,
     {
       startTag(tag) {
+        if (tag.inForeignContent) return;
         const attributes = lowerCaseNames(tag.attributes);
         switch (tag.name.toLowerCase()) {
           case "base":
