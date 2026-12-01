@@ -1,11 +1,13 @@
 import {
+  MAX_PICTURE_BYTES,
   fitsDecodeLimit,
   readPictureHeader,
   type DeclaredPicture,
   type PictureType,
   type PixelSize,
 } from "@mailbridge/shared/pictureHeader";
-import { Parser } from "htmlparser2";
+
+import { readMarkup, type StartTag } from "./markup.ts";
 
 export type IconContentType = PictureType;
 export type SniffedImage = DeclaredPicture;
@@ -46,7 +48,6 @@ export function sniffImage(bytes: Uint8Array): SniffedImage | null {
 }
 
 const SVG_INTRINSIC_PIXELS = 512;
-const SVG_READ_STEP = 16 * 1024;
 const MAX_LENGTH_TEXT = 64;
 const MAX_VIEW_BOX_TEXT = 256;
 const SVG_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
@@ -70,7 +71,9 @@ const SCRIPT_CAPABLE_ELEMENTS = new Set([
   "handler",
   "listener",
 ]);
+const PICTURE_ELEMENTS = new Set(["image", "feimage"]);
 const REFERENCE_ATTRIBUTES = new Set(["href", "xlink:href"]);
+const CSS_SPACE = new Set([" ", "\t", "\n", "\r", "\f", "'", '"']);
 
 function localName(name: string): string {
   return name.slice(name.indexOf(":") + 1).toLowerCase();
@@ -108,12 +111,61 @@ function viewBoxSize(value: string | undefined): PixelSize | null {
 }
 
 /** The shape a root element declares: its viewBox, or else its absolute width and height. */
-function rootProportions(attributes: Readonly<Record<string, string>>): PixelSize | null {
-  const viewBox = viewBoxSize(attributes["viewBox"]);
+function rootProportions(attributes: ReadonlyMap<string, string>): PixelSize | null {
+  const viewBox = viewBoxSize(attributes.get("viewBox"));
   if (viewBox !== null) return viewBox;
-  const width = lengthInPixels(attributes["width"]);
-  const height = lengthInPixels(attributes["height"]);
+  const width = lengthInPixels(attributes.get("width"));
+  const height = lengthInPixels(attributes.get("height"));
   return width === null || height === null ? null : { width, height };
+}
+
+/**
+ * Whether text can bring a picture in: an embedded data address, or a `url()` to anything but a
+ * fragment of this file. In a style sheet an import, an image set or an escape, which could spell
+ * either, counts too.
+ */
+function bringsPicture(text: string, isStyleSheet: boolean): boolean {
+  const lowered = text.toLowerCase();
+  if (lowered.includes("data:")) return true;
+  const isRisky =
+    lowered.includes("@import") || lowered.includes("image-set") || lowered.includes("\\");
+  if (isStyleSheet && isRisky) return true;
+  let found = lowered.indexOf("url(");
+  while (found !== -1) {
+    let position = found + 4;
+    while (position < lowered.length && CSS_SPACE.has(lowered[position] ?? "")) position += 1;
+    if (lowered[position] !== "#") return true;
+    found = lowered.indexOf("url(", position);
+  }
+  return false;
+}
+
+type AttributeVerdict = "keep" | "drop" | "refuse";
+
+/**
+ * Event handlers, script addresses and references outside the file are dropped. Anything that
+ * brings in a picture refuses the whole SVG: its pictures would skip the size limits, and the
+ * logo without them would be incomplete.
+ */
+function attributeVerdict(name: string, value: string): AttributeVerdict {
+  const lowered = name.toLowerCase();
+  if (lowered.startsWith("on") || /javascript:/i.test(value)) return "drop";
+  if (bringsPicture(value, lowered === "style")) return "refuse";
+  if (REFERENCE_ATTRIBUTES.has(lowered) && !value.trim().startsWith("#")) return "drop";
+  return "keep";
+}
+
+const NONE_KEPT: ReadonlyArray<readonly [string, string]> = [];
+
+function keptAttributes(tag: StartTag): ReadonlyArray<readonly [string, string]> | null {
+  if (tag.attributes.size === 0) return NONE_KEPT;
+  const kept: Array<readonly [string, string]> = [];
+  for (const [name, value] of tag.attributes) {
+    const verdict = attributeVerdict(name, value);
+    if (verdict === "refuse") return null;
+    if (verdict === "keep") kept.push([name, value]);
+  }
+  return kept;
 }
 
 function escapeAttribute(value: string): string {
@@ -124,39 +176,34 @@ function escapeText(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-function isSafeAttribute(name: string, value: string): boolean {
-  const lowered = name.toLowerCase();
-  if (lowered.startsWith("on")) return false;
-  if (/javascript:/i.test(value)) return false;
-  if (REFERENCE_ATTRIBUTES.has(lowered))
-    return value.startsWith("#") || value.startsWith("data:image/");
-  return true;
-}
-
 function startTag(name: string, attributes: ReadonlyArray<readonly [string, string]>): string {
+  if (attributes.length === 0) return `<${name}>`;
   const written = attributes.map(
     ([attribute, value]) => ` ${attribute}="${escapeAttribute(value)}"`,
   );
   return `<${name}${written.join("")}>`;
 }
 
-/** The root's attributes with a large size in its own proportions, and a viewBox to keep them. */
+/** The root's kept attributes with a large size in its own proportions, and a viewBox to keep them. */
 function sizedRootAttributes(
-  attributes: Readonly<Record<string, string>>,
+  kept: ReadonlyArray<readonly [string, string]>,
+  viewBox: string | undefined,
   proportions: PixelSize,
 ): Array<readonly [string, string]> {
   const scale = SVG_INTRINSIC_PIXELS / Math.max(proportions.width, proportions.height);
   const width = Math.max(1, Math.round(proportions.width * scale));
   const height = Math.max(1, Math.round(proportions.height * scale));
-  const hasViewBox = viewBoxSize(attributes["viewBox"]) !== null;
-  const kept = Object.entries(attributes).filter(
-    ([name, value]) =>
-      name !== "width" && name !== "height" && name !== "viewBox" && isSafeAttribute(name, value),
+  const ownViewBox = viewBoxSize(viewBox) === null ? undefined : viewBox;
+  const writtenViewBox = ownViewBox ?? `0 0 ${proportions.width} ${proportions.height}`;
+  const others = kept.filter(
+    ([name]) => name !== "width" && name !== "height" && name !== "viewBox",
   );
-  const viewBox = hasViewBox
-    ? (attributes["viewBox"] ?? "")
-    : `0 0 ${proportions.width} ${proportions.height}`;
-  return [...kept, ["viewBox", viewBox], ["width", String(width)], ["height", String(height)]];
+  return [
+    ...others,
+    ["viewBox", writtenViewBox],
+    ["width", String(width)],
+    ["height", String(height)],
+  ];
 }
 
 export interface PreparedSvg {
@@ -166,72 +213,88 @@ export interface PreparedSvg {
 }
 
 /**
- * Reads an SVG once as markup and writes it back safe and sized. Its root must be an `svg`
- * element whose shape can be read; the root is given a large size in that shape so the app draws
- * it from as many pixels as the display needs. Everything that could run script or load anything
- * is left out: script-capable elements, event handlers, references outside the document, any
- * value naming `javascript:`, comments, declarations and processing instructions. The route also
- * serves it with a policy that forbids script, so this is the second of two locks. The work grows
- * with the file's length and nothing else.
+ * Reads an SVG once as markup, with a tokenizer and no element tree, and writes it back safe and
+ * sized. The document's first element must be an `svg` root whose shape can be read, checked
+ * before anything is left out; it is given a large size in that shape so the app draws it from as
+ * many pixels as the display needs. Script-capable elements, event handlers, script addresses,
+ * references outside the file, comments, declarations and processing instructions are left out.
+ * An SVG that brings in any picture, embedded or not, is refused, so the site's next source is
+ * used. The route also serves it with a policy that forbids script, so this is the second of two
+ * locks. The work grows with the file's length and nothing else.
  */
 export function prepareSvg(svg: Uint8Array): PreparedSvg | null {
+  if (svg.byteLength > MAX_PICTURE_BYTES) return null;
   const text = new TextDecoder().decode(svg);
   if (/<!ENTITY/i.test(text)) return null;
   const output: Array<string> = [];
+  const openElements: Array<string> = [];
   let proportions: PixelSize | null = null;
   let refused = false;
   let rootSeen = false;
-  let openElements = 0;
-  let droppedDepth = 0;
   let rootClosed = false;
-  const parser = new Parser(
+  let droppedDepth = 0;
+  const closeInnermost = () => {
+    const name = openElements.pop();
+    if (name === undefined) return;
+    output.push(`</${name}>`);
+    if (openElements.length === 0) rootClosed = true;
+  };
+  const openRoot = (tag: StartTag) => {
+    rootSeen = true;
+    proportions = localName(tag.name) === "svg" ? rootProportions(tag.attributes) : null;
+    const kept = keptAttributes(tag);
+    if (proportions === null || kept === null) {
+      refused = true;
+      return;
+    }
+    output.push(
+      startTag(tag.name, sizedRootAttributes(kept, tag.attributes.get("viewBox"), proportions)),
+    );
+    openElements.push(tag.name);
+    if (tag.selfClosing) closeInnermost();
+  };
+  const openChild = (tag: StartTag) => {
+    const name = localName(tag.name);
+    if (droppedDepth > 0 || SCRIPT_CAPABLE_ELEMENTS.has(name)) {
+      if (!tag.selfClosing) droppedDepth += 1;
+      return;
+    }
+    const kept = keptAttributes(tag);
+    if (PICTURE_ELEMENTS.has(name) || kept === null) {
+      refused = true;
+      return;
+    }
+    output.push(startTag(tag.name, kept));
+    openElements.push(tag.name);
+    if (tag.selfClosing) closeInnermost();
+  };
+  readMarkup(
+    text,
     {
-      onopentag(name, attributes) {
+      startTag(tag) {
         if (refused || rootClosed) return;
-        if (droppedDepth > 0 || SCRIPT_CAPABLE_ELEMENTS.has(localName(name))) {
-          droppedDepth += 1;
-          return;
-        }
-        if (!rootSeen) {
-          rootSeen = true;
-          proportions = localName(name) === "svg" ? rootProportions(attributes) : null;
-          if (proportions === null) {
-            refused = true;
-            return;
-          }
-          output.push(startTag(name, sizedRootAttributes(attributes, proportions)));
-          openElements = 1;
-          return;
-        }
-        const safe = Object.entries(attributes).filter(([attribute, value]) =>
-          isSafeAttribute(attribute, value),
-        );
-        output.push(startTag(name, safe));
-        openElements += 1;
+        if (rootSeen) openChild(tag);
+        else openRoot(tag);
       },
-      ontext(value) {
+      endTag() {
+        if (refused || rootClosed) return;
+        if (droppedDepth > 0) droppedDepth -= 1;
+        else closeInnermost();
+      },
+      text(value) {
         if (refused || rootClosed || !rootSeen || droppedDepth > 0) return;
+        const isStyleSheet = localName(openElements.at(-1) ?? "") === "style";
+        if (isStyleSheet && bringsPicture(value, true)) {
+          refused = true;
+          return;
+        }
         output.push(escapeText(value));
       },
-      onclosetag(name) {
-        if (refused || rootClosed) return;
-        if (droppedDepth > 0) {
-          droppedDepth -= 1;
-          return;
-        }
-        if (openElements === 0) return;
-        output.push(`</${name}>`);
-        openElements -= 1;
-        if (openElements === 0) rootClosed = true;
-      },
     },
-    { xmlMode: true },
+    { xml: true },
   );
-  for (let offset = 0; offset < text.length && !refused && !rootClosed; offset += SVG_READ_STEP) {
-    parser.write(text.slice(offset, offset + SVG_READ_STEP));
-  }
-  if (!refused && !rootClosed) parser.end();
   if (refused || proportions === null) return null;
+  while (openElements.length > 0) closeInnermost();
   return { bytes: new TextEncoder().encode(output.join("")), proportions };
 }
 
