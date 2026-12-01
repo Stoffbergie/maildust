@@ -1,4 +1,5 @@
 import { ATTACHMENT_CUT_HEADER, type TextFormat } from "@mailbridge/contracts";
+import type { TableDelimiter } from "@mailbridge/shared/tableRecords";
 import { useEffect, useMemo, useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -65,11 +66,14 @@ function Table({ table }: { readonly table: PreviewTable }) {
 export function PreviewText({
   url,
   format,
+  delimiter,
   onDetail,
   onFailed,
 }: {
   readonly url: string;
   readonly format: TextFormat;
+  /** The delimiter the file declares by its name or type, for a table. */
+  readonly delimiter: TableDelimiter | null;
   readonly onDetail: (detail: string) => void;
   readonly onFailed: () => void;
 }) {
@@ -95,8 +99,8 @@ export function PreviewText({
   const text = state._tag === "ready" ? state.text : null;
   const textCut = state._tag === "ready" && state.cut;
   const table = useMemo(
-    () => (text !== null && format === "table" ? previewTable(text) : null),
-    [text, format],
+    () => (text !== null && format === "table" ? previewTable(text, delimiter) : null),
+    [text, format, delimiter],
   );
   useEffect(() => {
     if (text === null) return;

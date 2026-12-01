@@ -1,4 +1,4 @@
-import { readTableRecords } from "@mailbridge/shared/tableRecords";
+import { readTableRecords, type TableDelimiter } from "@mailbridge/shared/tableRecords";
 
 /**
  * How much of a table the preview reads and draws. Cells are counted as drawn, padding included,
@@ -16,8 +16,8 @@ export interface PreviewTable {
 }
 
 /** A CSV or TSV read quote-aware and fitted into the drawn-cell budget, keeping whole rows. */
-export function previewTable(text: string): PreviewTable {
-  const records = readTableRecords(text, TABLE_LIMITS);
+export function previewTable(text: string, delimiter: TableDelimiter | null): PreviewTable {
+  const records = readTableRecords(text, TABLE_LIMITS, delimiter);
   const columns = Math.max(1, records.columns);
   const [header = [], ...body] = records.rows;
   const rowBudget = Math.max(0, Math.floor(MAX_DRAWN_CELLS / columns) - 1);

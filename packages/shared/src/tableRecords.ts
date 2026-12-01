@@ -17,20 +17,54 @@ export interface TableRecords {
   readonly cut: boolean;
 }
 
-/** A tab-separated file has tabs in its first line and no commas; anything else is CSV. */
-export function tableDelimiter(text: string): "," | "\t" {
+export type TableDelimiter = "," | "\t";
+
+const DELIMITERS_BY_EXTENSION: Readonly<Record<string, TableDelimiter>> = {
+  tsv: "\t",
+  tab: "\t",
+  csv: ",",
+};
+const DELIMITERS_BY_TYPE: Readonly<Record<string, TableDelimiter>> = {
+  "text/tab-separated-values": "\t",
+  "text/csv": ",",
+  "application/csv": ",",
+  "text/comma-separated-values": ",",
+};
+
+/**
+ * The delimiter a file declares by its name or type: a tab for `.tsv` or
+ * `text/tab-separated-values`, a comma for `.csv` or `text/csv`. Null when neither says, or when
+ * the name and the type disagree.
+ */
+export function declaredDelimiter(fileName: string, mimeType: string): TableDelimiter | null {
+  const dot = fileName.lastIndexOf(".");
+  const extension = dot < 0 ? "" : fileName.slice(dot + 1).toLowerCase();
+  const type = (mimeType.split(";")[0] ?? "").trim().toLowerCase();
+  const byName = DELIMITERS_BY_EXTENSION[extension];
+  const byType = DELIMITERS_BY_TYPE[type];
+  if (byName !== undefined && byType !== undefined && byName !== byType) return null;
+  return byName ?? byType ?? null;
+}
+
+/** A guess for a file that declares nothing: tabs in its first line and no commas mean TSV. */
+function guessedDelimiter(text: string): TableDelimiter {
   const firstLineEnd = text.indexOf("\n");
   const firstLine = firstLineEnd === -1 ? text : text.slice(0, firstLineEnd);
   return firstLine.includes("\t") && !firstLine.includes(",") ? "\t" : ",";
 }
 
 /**
- * Reads CSV or TSV into records the way spreadsheets do: a quoted cell may hold the delimiter,
+ * Reads CSV or TSV into records, split on the declared delimiter or, when the file declares none,
+ * a guessed one, the way spreadsheets do: a quoted cell may hold the delimiter,
  * doubled quotes and line breaks. Reading is bounded before anything is kept, so one enormous
  * record or a file of countless rows costs no more than the limits allow.
  */
-export function readTableRecords(text: string, limits: TableLimits): TableRecords {
-  const delimiter = tableDelimiter(text);
+export function readTableRecords(
+  text: string,
+  limits: TableLimits,
+  declared: TableDelimiter | null,
+): TableRecords {
+  const delimiter = declared ?? guessedDelimiter(text);
   const rows: Array<Array<string>> = [];
   let row: Array<string> = [];
   let cell = "";

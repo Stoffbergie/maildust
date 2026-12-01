@@ -1,4 +1,4 @@
-import { readTableRecords } from "@mailbridge/shared/tableRecords";
+import { readTableRecords, type TableDelimiter } from "@mailbridge/shared/tableRecords";
 
 const SNIFF_BYTES = 8192;
 export const FIRST_LINES_BYTES = 16 * 1024;
@@ -56,11 +56,12 @@ export function firstLinesOf(head: Uint8Array): ReadonlyArray<string> {
 export function firstRowsOf(
   head: Uint8Array,
   isWhole: boolean,
+  delimiter: TableDelimiter | null,
 ): ReadonlyArray<ReadonlyArray<string>> {
   const text = decodeText(head.subarray(0, FIRST_LINES_BYTES))
     .replace(BYTE_ORDER_MARK, "")
     .replace(HIDDEN_CHARACTERS, "");
-  const records = readTableRecords(text, FIRST_ROWS);
+  const records = readTableRecords(text, FIRST_ROWS, delimiter);
   const lastMayBeCut = !isWhole && records.rows.length < FIRST_ROWS.maxRows;
   const rows = lastMayBeCut ? records.rows.slice(0, -1) : records.rows;
   return rows.map((row) => row.map((cell) => cell.replace(/\s+/g, " ").trim()));

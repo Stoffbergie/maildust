@@ -5,7 +5,11 @@ import type {
   MessageSummary,
   TextFormat,
 } from "@mailbridge/contracts";
-import { readTableRecords } from "@mailbridge/shared/tableRecords";
+import {
+  declaredDelimiter,
+  readTableRecords,
+  type TableDelimiter,
+} from "@mailbridge/shared/tableRecords";
 import { ArrowUpRightIcon, DownloadIcon } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useState } from "react";
 
@@ -214,13 +218,15 @@ function TextLines({
   format,
   lines,
   rows: givenRows,
+  delimiter,
 }: {
   readonly format: TextFormat;
   readonly lines: ReadonlyArray<string>;
   readonly rows: ReadonlyArray<ReadonlyArray<string>> | undefined;
+  readonly delimiter: TableDelimiter | null;
 }) {
   if (format === "table") {
-    const rows = givenRows ?? readTableRecords(lines.join("\n"), FIRST_ROWS).rows;
+    const rows = givenRows ?? readTableRecords(lines.join("\n"), FIRST_ROWS, delimiter).rows;
     const columns = Math.max(1, ...rows.map((row) => row.length));
     return (
       <div
@@ -270,7 +276,12 @@ function TextPlate({ message, attachment, onOpen }: FileProps) {
     >
       <OpenCover attachment={attachment} onOpen={onOpen} />
       <div className="pointer-events-none overflow-hidden rounded-clip bg-ground px-4 py-3">
-        <TextLines format={preview.format} lines={preview.firstLines} rows={preview.firstRows} />
+        <TextLines
+          format={preview.format}
+          lines={preview.firstLines}
+          rows={preview.firstRows}
+          delimiter={declaredDelimiter(attachment.fileName, attachment.mimeType)}
+        />
       </div>
       <FileFooter
         message={message}
