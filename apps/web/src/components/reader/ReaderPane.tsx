@@ -243,7 +243,12 @@ function EmptyPlace({ listKey }: { readonly listKey: ListKey }) {
 /** How long a handoff lasts before the conversation still on screen shows it is on its way out. */
 const OUTGOING_DIM_MILLIS = 150;
 /** The keyboard's neighbours of the open conversation, prepared in full before they are asked for. */
-const NEIGHBOUR_OFFSETS = [1, -1];
+/**
+ * The rows around the open one, nearest first, that are prepared in full so opening one shows it
+ * at once: the two neighbours, then the rest of the screen. Each is added only once every nearer
+ * one has settled, so they are prepared one at a time.
+ */
+const PREPARED_OFFSETS = [1, -1, 2, -2, 3, 4, -3, 5, 6, -4, 7, 8];
 
 /** What a conversation in the pane is doing: being prepared, on screen, or on its way out. */
 type LayerRole = "staged" | "shown" | "outgoing" | "fading";
@@ -356,15 +361,21 @@ function nextLayerIds(
   return unchanged ? current : next;
 }
 
-function neighboursOf(
+function preparedAround(
   rows: ReadonlyArray<ConversationSummary>,
   row: ConversationSummary,
+  settledIds: ReadonlySet<ConversationId>,
 ): ReadonlyArray<ConversationSummary> {
   const index = rows.findIndex((candidate) => candidate.conversationId === row.conversationId);
   if (index === -1) return [];
-  return NEIGHBOUR_OFFSETS.map((offset) => rows[index + offset]).filter(
-    (neighbour) => neighbour !== undefined,
-  );
+  const prepared: Array<ConversationSummary> = [];
+  for (const offset of PREPARED_OFFSETS) {
+    const near = rows[index + offset];
+    if (near === undefined) continue;
+    prepared.push(near);
+    if (!settledIds.has(near.conversationId)) break;
+  }
+  return prepared;
 }
 
 /**
@@ -414,7 +425,8 @@ export function ReaderPane() {
   const handingOff = requested !== null && showing?.conversationId !== requestedId;
   const isShownRequested = showing !== null && showing.conversationId === requestedId;
   const shownIsDone = isShownRequested && (settledIds.has(showing.conversationId) || isOverdue);
-  const neighbours = requested !== null && shownIsDone ? neighboursOf(rows, requested) : [];
+  const neighbours =
+    requested !== null && shownIsDone ? preparedAround(rows, requested, settledIds) : [];
   const wanted = [showing, requested, ...neighbours].filter((row) => row !== null);
   const nextIds = nextLayerIds(
     layerIds,

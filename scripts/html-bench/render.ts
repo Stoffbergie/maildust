@@ -11,6 +11,9 @@ import { freeMemoryShare, startServices } from "./services.ts";
 const HEADLESS_SHELL = `${NodeOs.homedir()}/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
 const VIEWPORT = { width: 1512, height: 945 };
 export const OBSERVE_MILLIS = 3_000;
+/** How long the speed protocol watches each message after it is visible. */
+const SPEED_WATCH_MILLIS = 2_000;
+let watchMillis = OBSERVE_MILLIS;
 const VISIBLE_TIMEOUT_MILLIS = 15_000;
 const MIN_FREE_MEMORY = 0.2;
 /** A pixel counts as changed when a channel moved this much; a message changed past this many. */
@@ -28,7 +31,7 @@ export interface SampledSender {
   readonly look: string;
 }
 
-type Mode = "cold" | "neighbour";
+type Mode = "cold" | "neighbour" | "warmed" | "neverSeen";
 
 interface Box {
   readonly x: number;
@@ -50,6 +53,11 @@ export interface Measurement {
   readonly changedPixels: number | null;
   readonly changedPixelsPane: number | null;
   readonly changedArea?: Box | null;
+  /** Pixels that changed outside every picture's box: text, colours or fonts. */
+  readonly textPixels?: number;
+  /** Pixels that changed inside pictures' boxes: pictures painting into kept space. */
+  readonly picturePixels?: number;
+  readonly watchMillis?: number;
   readonly heightChanges: number;
   readonly shiftScore: number;
   readonly probe: ProbeResult | null;
@@ -217,6 +225,7 @@ interface Regions {
   readonly pane: Box;
   readonly body: Box | null;
   readonly moving: ReadonlyArray<Box>;
+  readonly pictures?: ReadonlyArray<Box>;
   readonly viewHeight: number;
 }
 
@@ -305,7 +314,7 @@ async function measureOpen(
   };
   const first = await capture(cdp, clip);
   const screenshotLagMillis = Date.now() - visibleSeenAt;
-  const remaining = OBSERVE_MILLIS - (Date.now() - visibleSeenAt);
+  const remaining = watchMillis - (Date.now() - visibleSeenAt);
   if (remaining > 0) await page.waitForTimeout(remaining);
   const second = await capture(cdp, clip);
   await page.waitForTimeout(ANIMATION_CHECK_MILLIS);
@@ -328,6 +337,8 @@ async function measureOpen(
   const bodyBox = settledRegions?.body ?? firstRegions?.body ?? null;
   const bodyRegion = bodyBox === null ? relative(clip, clip) : relative(bodyBox, clip);
   const changed = await countChanged(page, first, second, bodyRegion, holes);
+  const pictureHoles = (settledRegions?.pictures ?? []).map((box) => relative(box, clip));
+  const textOnly = await countChanged(page, first, second, bodyRegion, [...holes, ...pictureHoles]);
   const changedPixels = changed.body;
   const changedPixelsPane = changed.pane;
   const messageId = probe?.messageId ?? null;
@@ -354,6 +365,9 @@ async function measureOpen(
     changedPixels,
     changedPixelsPane,
     changedArea: changed.area,
+    textPixels: textOnly.body,
+    picturePixels: Math.max(0, changed.body - textOnly.body),
+    watchMillis,
     heightChanges,
     shiftScore,
     probe,
@@ -473,6 +487,159 @@ async function runPass(
   }
 }
 
+interface ListRow {
+  readonly id: string;
+  readonly unread: boolean;
+  readonly inView: boolean;
+}
+
+async function listRows(page: Page): Promise<ReadonlyArray<ListRow>> {
+  return page.evaluate(() => {
+    const pane = document.querySelector("[data-list-pane]")?.getBoundingClientRect();
+    return [...document.querySelectorAll("[data-list-pane] [data-conversation-row]")]
+      .map((element) => {
+        const box = element.getBoundingClientRect();
+        return {
+          id: element.getAttribute("data-conversation-id") ?? "",
+          unread: element.hasAttribute("data-unread"),
+          inView: pane !== undefined && box.top >= pane.top + 60 && box.bottom <= pane.bottom,
+          top: box.top,
+        };
+      })
+      .toSorted((left, right) => left.top - right.top)
+      .map(({ id, unread, inView }) => ({ id, unread, inView }));
+  });
+}
+
+async function openRowId(page: Page): Promise<string | null> {
+  return page.evaluate(
+    () =>
+      document
+        .querySelector("[data-list-pane] [data-conversation-row][data-open]")
+        ?.getAttribute("data-conversation-id") ?? null,
+  );
+}
+
+async function scrollList(page: Page, by: number) {
+  await page.evaluate((distance) => {
+    for (const element of document.querySelectorAll("[data-list-pane] *")) {
+      if (element.scrollHeight > element.clientHeight + 10) element.scrollTop += distance;
+    }
+  }, by);
+}
+
+/**
+ * The speed protocol. Warmed: read rows in view in the real inbox, clicked once they have had a
+ * moment to warm, never a prepared neighbour. Neighbour: J from there. Never seen: a sender
+ * searched for and the first read result clicked the moment it appears.
+ */
+async function runSpeed(
+  browser: Browser,
+  appUrl: string,
+  senders: ReadonlyArray<SampledSender>,
+  output: number,
+  shotsFolder: string,
+  stopFile: string,
+  counts: { readonly warmed: number; readonly neverSeen: number },
+) {
+  const { context, page, cdp } = await openApp(browser, appUrl, "dark");
+  const measured = new Set<string>();
+  const write = (measurement: Measurement) => {
+    NodeFs.writeSync(output, `${JSON.stringify(measurement)}\n`);
+    measured.add(measurement.conversationId);
+    const status = measurement.visible
+      ? `${measurement.openMillis?.toFixed(0)}ms text ${measurement.textPixels}px pictures ${measurement.picturePixels}px h${measurement.heightChanges}`
+      : "never visible";
+    console.log(`  ${measurement.mode.padEnd(9)} ${status}`);
+  };
+  const sender = { sender: "inbox", look: "unknown" };
+  try {
+    await page.waitForTimeout(4_000);
+    let warmedDone = 0;
+    let scrolls = 0;
+    while (warmedDone < counts.warmed && scrolls < 60 && !NodeFs.existsSync(stopFile)) {
+      const rows = await listRows(page);
+      const open = await openRowId(page);
+      const openIndex = rows.findIndex((row) => row.id === open);
+      const candidate = rows.find(
+        (row, index) =>
+          row.inView &&
+          !row.unread &&
+          !measured.has(row.id) &&
+          (openIndex === -1 || index >= openIndex + 2 || index <= openIndex - 2),
+      );
+      if (candidate === undefined) {
+        await scrollList(page, 400);
+        scrolls += 1;
+        await page.waitForTimeout(2_500);
+        continue;
+      }
+      const center = await rowCenter(page, candidate.id);
+      const warmed = await measureOpen(
+        page,
+        cdp,
+        candidate.id,
+        async () => {
+          await page.mouse.click(center.x, center.y);
+        },
+        { sender, pass: "A", mode: "warmed", shotsFolder, repeat: false },
+      );
+      write(warmed);
+      warmedDone += 1;
+      const after = await listRows(page);
+      const index = after.findIndex((row) => row.id === candidate.id);
+      const next = after[index + 1];
+      if (next !== undefined && !next.unread && !measured.has(next.id)) {
+        const neighbour = await measureOpen(
+          page,
+          cdp,
+          next.id,
+          async () => {
+            await page.keyboard.press("j");
+          },
+          { sender, pass: "A", mode: "neighbour", shotsFolder, repeat: false },
+        );
+        write(neighbour);
+      }
+      await page.waitForTimeout(1_200);
+    }
+    for (const entry of senders.slice(0, counts.neverSeen)) {
+      if (NodeFs.existsSync(stopFile)) break;
+      const before = JSON.stringify((await listRows(page)).map((row) => row.id));
+      const field = page.locator("[data-search-field]");
+      if ((await field.count()) === 0) await page.keyboard.press("/");
+      await field.fill(entry.sender);
+      let rows: ReadonlyArray<ListRow> = [];
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        rows = await listRows(page);
+        const loading = await page.$("[data-list-loading]");
+        if (
+          loading === null &&
+          rows.length > 0 &&
+          JSON.stringify(rows.map((row) => row.id)) !== before
+        )
+          break;
+        await page.waitForTimeout(20);
+      }
+      const target = rows.find((row) => !row.unread && !measured.has(row.id));
+      if (target === undefined) continue;
+      const center = await rowCenter(page, target.id);
+      const neverSeen = await measureOpen(
+        page,
+        cdp,
+        target.id,
+        async () => {
+          await page.mouse.click(center.x, center.y);
+        },
+        { sender: entry, pass: "B", mode: "neverSeen", shotsFolder, repeat: false },
+      );
+      write(neverSeen);
+    }
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   const options = readOptions();
   const runFolder = `${BENCH_ROOT}/runs/${options.label}`;
@@ -490,6 +657,23 @@ async function main() {
   let output: number | null = null;
   try {
     output = NodeFs.openSync(`${runFolder}/results.jsonl`, "a");
+    if (process.argv.includes("--speed")) {
+      watchMillis = SPEED_WATCH_MILLIS;
+      const browser = await chromium.launch({
+        executablePath: HEADLESS_SHELL,
+        headless: true,
+        args: ["--blink-settings=preferredColorScheme=0"],
+      });
+      try {
+        await runSpeed(browser, services.appUrl, senders, output, shotsFolder, stopFile, {
+          warmed: Number(process.argv[process.argv.indexOf("--warmed") + 1] ?? "40") || 40,
+          neverSeen: options.limit,
+        });
+      } finally {
+        await browser.close();
+      }
+      return;
+    }
     for (let start = 0; start < senders.length; start += options.batch) {
       if (NodeFs.existsSync(stopFile)) {
         console.log("Stopping: asked to stop.");

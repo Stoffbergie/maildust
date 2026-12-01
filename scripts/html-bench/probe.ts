@@ -288,10 +288,32 @@ export function installProbe() {
         width: box.width,
         height: box.height,
       });
+      const pictures: Array<{ x: number; y: number; width: number; height: number }> = [];
+      if (frameDocument !== null && frameBox !== null) {
+        const view = frameDocument.defaultView;
+        const elements = [...frameDocument.querySelectorAll("img, video, *")].slice(0, 3_000);
+        for (const element of elements) {
+          const isPicture = element.tagName === "IMG" || element.tagName === "VIDEO";
+          const hasBackground =
+            !isPicture &&
+            view !== null &&
+            view.getComputedStyle(element).backgroundImage.includes("url(");
+          if (!isPicture && !hasBackground) continue;
+          const box = element.getBoundingClientRect();
+          if (frameBox.top + box.top > window.innerHeight || box.width * box.height === 0) continue;
+          pictures.push({
+            x: frameBox.left + box.left,
+            y: frameBox.top + box.top,
+            width: box.width,
+            height: box.height,
+          });
+        }
+      }
       return {
         pane: toPlain(pane),
         body: body === null ? null : toPlain(body),
         moving,
+        pictures,
         viewHeight: window.innerHeight,
       };
     },
