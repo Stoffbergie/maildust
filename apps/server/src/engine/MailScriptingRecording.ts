@@ -35,7 +35,11 @@ import {
 } from "./MailScripting.ts";
 import { MAIL_TARGET, quietLauncherCommandText } from "./quietMail.ts";
 import { MESSAGE_APPLIED } from "./scripts/messageActionScripts.ts";
-import { FAILED_BEFORE_SEND_ERROR, SENDER_REJECTED_ERROR } from "./scripts/sendScripts.ts";
+import {
+  FAILED_BEFORE_SEND_ERROR,
+  SENDER_REJECTED_ERROR,
+  keepMailInvisibleScript,
+} from "./scripts/sendScripts.ts";
 
 /**
  * Situations the recording backend can play out, chosen with `MAILBRIDGE_RECORDING_SCENARIO` as a
@@ -514,6 +518,13 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const keepMailOutOfSight = Effect.fn("MailScriptingRecording.keepMailOutOfSight")(function* () {
+    const app = yield* Ref.get(mailApp);
+    const outOfSight = app.hidden || app.quiet;
+    if (!outOfSight) return "0";
+    return yield* run(keepMailInvisibleScript());
+  });
+
   const showMail = Effect.gen(function* () {
     yield* record("showMail", "open -b com.apple.mail");
     yield* Ref.update(mailApp, (app) => ({ ...app, running: true, hidden: false, quiet: false }));
@@ -528,6 +539,7 @@ const make = Effect.gen(function* () {
     run,
     processState,
     launchHidden,
+    keepMailOutOfSight,
     showMail,
     automationAccess,
     readOnly: false,

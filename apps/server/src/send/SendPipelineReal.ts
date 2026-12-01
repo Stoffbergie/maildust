@@ -38,7 +38,6 @@ import * as MailScriptingLayer from "../engine/MailScriptingLayer.ts";
 import {
   deleteImportedScript,
   importMailboxScript,
-  keepMailInvisibleScript,
   redirectAndSendScript,
 } from "../engine/scripts/sendScripts.ts";
 import * as MailStore from "../store/MailStore.ts";
@@ -237,10 +236,9 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((error) => notSent(sendFailureFor(error))));
 
   const keepMailInvisible = Effect.gen(function* () {
-    const mailProcess = yield* scripting.processState;
-    const outOfSight = mailProcess.hidden || mailProcess.quiet;
-    if (!outOfSight) return;
-    const minimised = yield* runScript(keepMailInvisibleScript());
+    const minimised = yield* scripting
+      .keepMailOutOfSight({ timeoutMillis: SEND_SCRIPT_TIMEOUT_MILLIS })
+      .pipe(Effect.mapError((error) => notSent(sendFailureFor(error))));
     yield* Effect.logDebug(`Minimised ${minimised} hidden Mail viewer window(s) before sending.`);
   });
 

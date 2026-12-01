@@ -19,6 +19,11 @@ const make = Effect.gen(function* () {
     Effect.andThen(Effect.fail(readOnlyRefusal("launchHidden"))),
   );
 
+  const keepMailOutOfSight = () =>
+    Effect.logInfo("Refused Mail script keepMailInvisible: read-only mode.").pipe(
+      Effect.andThen(Effect.fail(readOnlyRefusal("keepMailInvisible"))),
+    );
+
   const showMail = Effect.logInfo("Refused to show Mail: read-only mode.").pipe(
     Effect.andThen(Effect.fail(readOnlyRefusal("showMail"))),
   );
@@ -27,6 +32,7 @@ const make = Effect.gen(function* () {
     run,
     processState: readMailProcessState(spawner),
     launchHidden,
+    keepMailOutOfSight,
     showMail,
     automationAccess: Effect.succeed("unknown"),
     readOnly: true,

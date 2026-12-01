@@ -24,6 +24,7 @@ import {
   type MailScript,
 } from "./MailScripting.ts";
 import { MAIL_TARGET, showNormally, startInBackground, type QuietTarget } from "./quietMail.ts";
+import { keepMailInvisibleScript } from "./scripts/sendScripts.ts";
 
 const DEFAULT_TIMEOUT_MILLIS = 30_000;
 const MAIL_BUNDLE_ID = MAIL_TARGET.bundleId;
@@ -292,6 +293,19 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     }),
   );
 
+  const keepMailOutOfSight = (options?: { readonly timeoutMillis?: number }) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const state = yield* processState;
+        const outOfSight = state.hidden || state.quiet;
+        if (!outOfSight) return "0";
+        return yield* runLocked(
+          keepMailInvisibleScript(),
+          options?.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS,
+        );
+      }),
+    );
+
   const showMail = lock.withPermits(1)(showNormally(spawner, target, processState));
 
   const checkAutomation = spawner
@@ -331,6 +345,7 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     run,
     processState,
     launchHidden,
+    keepMailOutOfSight,
     showMail,
     automationAccess,
     readOnly: false,

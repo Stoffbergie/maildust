@@ -96,6 +96,14 @@ export class MailScripting extends Context.Service<
      */
     readonly launchHidden: Effect.Effect<void, MailScriptError>;
     /**
+     * Before a send: while Mail is hidden or runs with no Dock icon, minimises its viewer windows,
+     * deciding and minimising in one queued step so a Mail shown meanwhile is left alone. Returns
+     * how many windows it minimised.
+     */
+    readonly keepMailOutOfSight: (options?: {
+      readonly timeoutMillis?: number;
+    }) => Effect.Effect<string, MailScriptError>;
+    /**
      * Opens Mail as a normal app, in front, with its Dock icon and window, queued behind every
      * script, and fails unless Mail then runs as a normal app.
      */
