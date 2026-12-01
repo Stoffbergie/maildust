@@ -808,7 +808,6 @@ function settledPlan(
   catalog: MailboxCatalog,
   accountId: AccountId | undefined,
   before: number,
-  excluding: ReadonlyArray<number>,
 ): Plan {
   const archive = placeMailboxes(catalog, "archive", accountId);
   const inbox = placeMailboxes(catalog, "inbox", accountId);
@@ -821,12 +820,6 @@ function settledPlan(
       params: [before],
     },
   ];
-  if (excluding.length > 0) {
-    filters.push({
-      sql: "m.conversation_id NOT IN (SELECT value FROM json_each(?))",
-      params: [JSON.stringify(excluding)],
-    });
-  }
   return {
     filters,
     walkIndex: DATE_WALK_INDEX,
@@ -844,15 +837,30 @@ function settledPlan(
   };
 }
 
+/**
+ * Filters that decide which conversations a page walks to, but not which of a conversation's
+ * messages it counts: where the inbox starts, and what Settled leaves out.
+ */
+function walkOnlyFilters(scope: ListScope, options: ListOptions): ReadonlyArray<Filter> {
+  const filters: Array<Filter> = [];
+  if (options.receivedSince !== undefined) {
+    filters.push({ sql: "m.date_received >= ?", params: [options.receivedSince] });
+  }
+  const excluding = options.settledExcluding ?? [];
+  const isSettled = scope._tag === "place" && scope.role === "archive";
+  if (isSettled && options.settledBefore !== undefined && excluding.length > 0) {
+    filters.push({
+      sql: "m.conversation_id NOT IN (SELECT value FROM json_each(?))",
+      params: [JSON.stringify(excluding)],
+    });
+  }
+  return filters;
+}
+
 function planFor(catalog: MailboxCatalog, scope: ListScope, options: ListOptions): Plan {
   const isArchivePlace = scope._tag === "place" && scope.role === "archive";
   if (isArchivePlace && options.settledBefore !== undefined) {
-    return settledPlan(
-      catalog,
-      scope.accountId,
-      options.settledBefore,
-      options.settledExcluding ?? [],
-    );
+    return settledPlan(catalog, scope.accountId, options.settledBefore);
   }
   return scopePlan(catalog, scope);
 }
@@ -865,11 +873,7 @@ export function listConversationPage(
   options: ListOptions = {},
 ): ConversationPage {
   const plan = planFor(catalog, scope, options);
-  const since = options.receivedSince;
-  const walk =
-    since === undefined
-      ? plan
-      : { ...plan, filters: [...plan.filters, { sql: "m.date_received >= ?", params: [since] }] };
+  const walk = { ...plan, filters: [...plan.filters, ...walkOnlyFilters(scope, options)] };
   const result = conversationPage(
     store,
     catalog,
