@@ -264,6 +264,18 @@ The search icon or / turns the list title into the query. Results narrow while t
 
 Quiet blocks at the top of the list, set apart by a hairline: Mail not running (with a button to start it hidden), Automation denied, read-only, reconnecting. A healthy state says nothing.
 
+### Apple Mail in the background
+
+Mailbridge keeps Apple Mail running with no Dock icon and no window, so mail keeps arriving and Mail is never in the way.
+
+- **Mail not running when Mailbridge needs it:** start it quietly: no Dock icon, not in the app switcher, never activated, no window.
+- **Mail running with its Dock icon:** at start, and each time Mailbridge comes to the front, quit it and start it quietly, only when nobody can be interrupted and nothing can be lost. Mail must not be the front app, must be hidden or have no window on screen, and must have no message open for writing (Mail's own count of outgoing messages, read without showing anything). When any of that cannot be read, leave Mail alone and look again next time. Never show a prompt.
+- **Mail opened by the person**, from the Dock, Spotlight or a mail link, or a quiet Mail they open: it is a normal app, left alone until the rule above finds it unused.
+- **Show Apple Mail**, in the command palette, opens Mail as a normal app in front, with its Dock icon and window. No key printed, no permanent control.
+- **When Mailbridge quits**, Mail is left running as it is, so mail keeps arriving. Opening a quiet Mail turns it back into a normal app with its Dock icon and window, so nobody is left with a Mail they cannot reach.
+- **This relies on an undocumented macOS option**, `_kLSOpenOptionUIElementLaunchKey`, checked before every use. When macOS does not offer it, or the quiet start fails, Mail starts the old way, hidden with its Dock icon, and the reason is logged. An app started quietly cannot be hidden from outside, so if Mail puts a window on screen while starting it is opened again normally and hidden, which is the old way too.
+- No setting. The fallback is the old behaviour, so there is nothing to turn off.
+
 ## Do's and Don'ts
 
 ### Do:

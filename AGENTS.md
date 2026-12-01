@@ -67,7 +67,8 @@ Measured: about half a second per send, sixteen of sixteen delivered intact from
 
 - When Mail is hidden, `redirect` un-hides it and its window reappears. With Mail's viewer window minimised, sends leave it minimised. Before any send, if Mail is hidden and its viewer window is not minimised, minimise it first; that is invisible while Mail is hidden.
 - If the user has Mail open and visible, leave its windows alone.
-- Start Mail with `open -g -j -a Mail` when it is not running. Never activate it.
+- Start Mail quietly, with no Dock icon, through `apps/server/src/engine/quietMail.ts`; the rules are in `DESIGN.md` under "Apple Mail in the background". It falls back to `open -g -j -a Mail`. Never activate it.
+- Measured on a stand-in app on macOS 27.2.1: an app started with `_kLSOpenOptionUIElementLaunchKey` runs as an accessory (type `UIElement`, absent from `lsappinfo visibleProcessList`) and cannot be hidden from outside (`NSRunningApplication.hide` returns false). Opening it again normally (`open -a`, or `open -g -j`) turns it back into a foreground app with its Dock icon.
 - Never use anything that shows a dialog or sheet in Mail. A sheet forces the window on screen.
 
 ## Safety rules while developing
