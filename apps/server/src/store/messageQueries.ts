@@ -17,8 +17,7 @@ import {
   type SearchFilters,
 } from "@mailbridge/contracts";
 
-import { headerDisplayText } from "@mailbridge/shared/encodedWords";
-
+import { encodedHeaders } from "./encodedHeaders.ts";
 import type { CatalogMailbox, MailboxCatalog } from "./mailboxCatalog.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import {
@@ -34,6 +33,7 @@ import {
   toSummary,
   type SqlRow,
 } from "./messageRows.ts";
+import { repairKey } from "./storedNames.ts";
 
 /**
  * Below this many candidate rows a query reads them all and sorts; above it, walking a date index
@@ -360,10 +360,6 @@ function idsOf(rows: ReadonlyArray<SqlRow>): Array<number> {
   return rows.map((row) => numberColumn(row, "id"));
 }
 
-function readsLike(text: string, needle: string): boolean {
-  return text.toLocaleLowerCase().includes(needle);
-}
-
 /**
  * Subjects that match the query as Mail stored them or as the list shows them: a subject Mail
  * left encoded matches by its decoded text.
@@ -375,11 +371,11 @@ function matchingSubjectIds(store: OpenMailStore, query: string): ReadonlyArray<
       .all(likePattern(query)),
   );
   const needle = query.toLocaleLowerCase();
-  const decoded = store
-    .statement("SELECT ROWID AS id, subject FROM subjects WHERE subject LIKE '%=?%'")
-    .all()
-    .filter((row) => readsLike(headerDisplayText(textColumn(row, "subject") ?? ""), needle));
-  return [...new Set([...stored, ...idsOf(decoded)])];
+  const decoded: Array<number> = [];
+  for (const [id, shown] of encodedHeaders(store).subjects) {
+    if (shown.includes(needle)) decoded.push(id);
+  }
+  return [...new Set([...stored, ...decoded])];
 }
 
 /**
@@ -399,15 +395,12 @@ function matchingSenderIds(
       .all(likePattern(query)),
   );
   const needle = query.toLocaleLowerCase();
-  const decoded = store
-    .statement("SELECT ROWID AS id, address, comment FROM addresses WHERE comment LIKE '%=?%'")
-    .all()
-    .filter((row) => {
-      const address = textColumn(row, "address") ?? "";
-      const name = readableName(address, textColumn(row, "comment"), catalog.nameRepairs);
-      return name !== null && readsLike(name, needle);
-    });
-  return [...new Set([...stored, ...idsOf(decoded)])];
+  const decoded: Array<number> = [];
+  for (const [id, name] of encodedHeaders(store).names) {
+    const shown = catalog.nameRepairs.get(repairKey(name.address, name.stored)) ?? name.shown;
+    if (shown.toLocaleLowerCase().includes(needle)) decoded.push(id);
+  }
+  return [...new Set([...stored, ...decoded])];
 }
 
 /** Filters that narrow a search in the store; each one given must hold. */
