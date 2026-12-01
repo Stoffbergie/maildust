@@ -21,7 +21,12 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as MailStoreWatcher from "../store/MailStoreWatcher.ts";
 import { resolveEntries } from "./snoozeRows.ts";
-import { type SnoozeEntry, SnoozeEntry as SnoozeEntrySchema, Snoozes, hasNewMail } from "./Snoozes.ts";
+import {
+  type SnoozeEntry,
+  SnoozeEntry as SnoozeEntrySchema,
+  Snoozes,
+  hasNewMail,
+} from "./Snoozes.ts";
 
 const REAL_FILE_NAME = "snoozed.json";
 const SAMPLE_FILE_NAME = "snoozed-sample.json";
@@ -59,16 +64,14 @@ function applyCommand(
   switch (command._tag) {
     case "snooze": {
       const kept = entries.filter((entry) => !overlaps(entry, touched));
-      const added = input.targets.map(
-        (target): SnoozeEntry => ({
-          keys: [...new Set(target.keys)].slice(0, MAX_SNOOZE_KEYS),
-          conversationId: target.conversationId,
-          state: "snoozed",
-          wakeAt: command.wakeAt,
-          reason: command.reason,
-          snoozedAt: isoAt(nowMillis),
-        }),
-      );
+      const added = input.targets.map((target): SnoozeEntry => ({
+        keys: [...new Set(target.keys)].slice(0, MAX_SNOOZE_KEYS),
+        conversationId: target.conversationId,
+        state: "snoozed",
+        wakeAt: command.wakeAt,
+        reason: command.reason,
+        snoozedAt: isoAt(nowMillis),
+      }));
       return [...kept, ...added].slice(-MAX_ENTRIES);
     }
     case "cancel":
@@ -188,11 +191,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  yield* quietly(wakeDue).pipe(
-    Effect.andThen(untilNextWake),
-    Effect.forever,
-    Effect.forkScoped,
-  );
+  yield* quietly(wakeDue).pipe(Effect.andThen(untilNextWake), Effect.forever, Effect.forkScoped);
 
   yield* watcher.changes.pipe(
     Stream.filter(needsReconcile),

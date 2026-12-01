@@ -387,7 +387,9 @@ const make = Effect.gen(function* () {
       const flagged = [...state.messages.values()].filter(
         (message) => message.summary.isFlagged && inScope(state, scope, message),
       );
-      return [...new Set(flagged.sort(newestFirst).map((message) => message.summary.conversationId))];
+      return [
+        ...new Set(flagged.sort(newestFirst).map((message) => message.summary.conversationId)),
+      ];
     }),
     conversationsByIds: Effect.fn("MailStoreFake.conversationsByIds")(
       function* (scope, conversationIds) {
@@ -395,8 +397,7 @@ const make = Effect.gen(function* () {
         yield* checkScope(state, scope);
         const wanted = new Set(conversationIds);
         const matching = [...state.messages.values()].filter(
-          (message) =>
-            wanted.has(message.summary.conversationId) && inScope(state, scope, message),
+          (message) => wanted.has(message.summary.conversationId) && inScope(state, scope, message),
         );
         return toConversations(matching);
       },

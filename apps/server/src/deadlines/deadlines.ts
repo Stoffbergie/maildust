@@ -70,7 +70,11 @@ export function leadingTextOfHtml(html: string): string {
       continue;
     }
     let nameEnd = index + 1;
-    while (nameEnd < source.length && nameEnd - index < 12 && /[a-zA-Z]/.test(source.charAt(nameEnd))) {
+    while (
+      nameEnd < source.length &&
+      nameEnd - index < 12 &&
+      /[a-zA-Z]/.test(source.charAt(nameEnd))
+    ) {
       nameEnd += 1;
     }
     const name = source.slice(index + 1, nameEnd).toLowerCase();
