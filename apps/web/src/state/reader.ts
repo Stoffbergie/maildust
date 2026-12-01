@@ -152,6 +152,25 @@ export function detailAtomFor(message: Pick<MessageSummary, "id" | "key" | "mail
   return messageDetailFamily(messageRefKey(refOf(message)));
 }
 
+/** A conversation longer than this is kept warm as data and laid out only when it is opened. */
+const MAX_PREPARED_MESSAGES = 20;
+/** Nor is one whose newest message is larger than this, in characters of HTML. */
+const MAX_PREPARED_BODY_CHARACTERS = 250_000;
+
+/**
+ * Whether a conversation is small enough to lay out ahead, as a neighbour: laying out a very long
+ * thread or a very large message ahead costs more memory than the moment it saves when opened.
+ * One whose data has not arrived counts as small.
+ */
+export function isLightEnoughToPrepare(row: ConversationSummary): boolean {
+  if (row.messageCount > MAX_PREPARED_MESSAGES) return false;
+  const conversation = appAtomRegistry.get(conversationFamily(row.conversationId));
+  const fromServer = conversation._tag === "Success" ? conversation.value.messages : [];
+  const detail = appAtomRegistry.get(detailAtomFor(newestMessage(row.latest, fromServer)));
+  if (detail._tag !== "Success") return true;
+  return (detail.value.body.html?.length ?? 0) <= MAX_PREPARED_BODY_CHARACTERS;
+}
+
 /** Starts loading a conversation and its newest message, for a row the keyboard is near. */
 export function prefetchConversation(row: ConversationSummary) {
   appAtomRegistry.get(detailAtomFor(row.latest));

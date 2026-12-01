@@ -21,7 +21,7 @@ import { openMessageShownAsSent, plainReadingAtom, switchedLookAtom } from "~/st
 import { openLatestDetailAtom } from "~/state/openMessage";
 import { visibleListFamily } from "~/state/lists";
 import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
-import { conversationReadyAtom } from "~/state/reader";
+import { conversationReadyAtom, isLightEnoughToPrepare } from "~/state/reader";
 import {
   acknowledgeOpenConversation,
   actOnRows,
@@ -379,9 +379,9 @@ function neighboursOf(
 ): ReadonlyArray<ConversationSummary> {
   const index = rows.findIndex((candidate) => candidate.conversationId === row.conversationId);
   if (index === -1) return [];
-  return NEIGHBOUR_OFFSETS.map((offset) => rows[index + offset]).filter(
-    (neighbour) => neighbour !== undefined,
-  );
+  return NEIGHBOUR_OFFSETS.map((offset) => rows[index + offset])
+    .filter((neighbour) => neighbour !== undefined)
+    .filter(isLightEnoughToPrepare);
 }
 
 /**
