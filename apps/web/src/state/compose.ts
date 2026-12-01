@@ -628,7 +628,7 @@ function buildDraft(draft: ComposeDraft): Draft | null {
   const quotedHtml = draft.quoted === null ? "" : `<br>${draft.quoted.html}`;
   const quotedText = draft.quoted === null ? "" : `\n\n${draft.quoted.text}`;
   const signature = signatureFor(draft.accountId);
-  const signatureHtml = signature === null ? "" : `<br><div>${signature.html}</div>`;
+  const signatureHtml = signature === null ? "" : `<div>${signature.html}</div>`;
   const signatureText = signature === null ? "" : `\n\n${signature.text}`;
   return {
     accountId: draft.accountId,
