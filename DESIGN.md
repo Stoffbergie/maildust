@@ -293,6 +293,19 @@ The search icon or / turns the list title into the query. Results narrow while t
 
 Quiet blocks at the top of the list, set apart by a hairline: Mail not running (with a button to start it hidden), Automation denied, read-only, reconnecting. A healthy state says nothing.
 
+### Apple Mail in the background
+
+Mailbridge keeps Apple Mail running with no Dock icon and no window, so mail keeps arriving and Mail is never in the way. Mailbridge never quits Mail.
+
+- **Mail not running when Mailbridge needs it:** start it quietly: no Dock icon, not in the app switcher, never activated, no window. Then read back what happened. If the quiet start was refused, failed, timed out, answered nonsense or left a window on screen, finish the start the old way, hidden with its Dock icon, and log what was found.
+- **Mail already running, in whatever form, is left exactly as it is.** A person who opened Mail and wants its Dock icon gone quits Mail themselves.
+- **Mail quit while Mailbridge runs** stays quit: nothing watches Mail. The list shows the "Mail not running" notice, and its button brings Mail back, without its Dock icon. Mail is started only at Mailbridge's start when it is not running, by that button, and when an action or a send needs it.
+- **Show Apple Mail**, in the command palette, opens Mail as a normal app in front, with its Dock icon and window. It waits its turn behind any action or send in progress, and reports an error if Mail did not come up as a normal app. No key printed, no permanent control.
+- **When Mailbridge quits**, Mail is left running as it is, so mail keeps arriving. Opening a quiet Mail turns it back into a normal app with its Dock icon and window, so nobody is left with a Mail they cannot reach.
+- **Sending from a quiet Mail** minimises Mail's viewer windows before the send, as for a hidden Mail, so the send leaves nothing on screen.
+- **This relies on an undocumented macOS option**, `_kLSOpenOptionUIElementLaunchKey`, checked before every use. When macOS does not offer it, Mail starts the old way, hidden with its Dock icon, and the reason is logged. That is all a person sees.
+- No setting. The fallback is the old behaviour, so there is nothing to turn off.
+
 ## Do's and Don'ts
 
 ### Do:

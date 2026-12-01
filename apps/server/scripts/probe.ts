@@ -905,6 +905,8 @@ const exerciseReadOnlyWrites = Effect.fn("probe.exerciseReadOnlyWrites")(functio
     refusedUnsubscribe._tag === "MailControllerUnavailableError" &&
       refusedUnsubscribe.reason === "readOnly",
   );
+  const refusedShow = yield* client[MAIL_METHODS.engineShowMail]({}).pipe(Effect.flip);
+  check("engine.showMail is refused read-only", refusedShow.reason === "readOnly");
   const status = yield* client[MAIL_METHODS.engineGetStatus]({});
   const startMail = yield* client[MAIL_METHODS.engineStartMail]({}).pipe(Effect.result);
   if (status.mail.running) {
@@ -926,6 +928,8 @@ const exerciseFakeWrites = Effect.fn("probe.exerciseFakeWrites")(function* (
   reads: Effect.Success<ReturnType<typeof exerciseReads>>,
 ) {
   const { ref, accounts, inbox, changes, changeFiber } = reads;
+  const shown = yield* client[MAIL_METHODS.engineShowMail]({}).pipe(Effect.result);
+  check("engine.showMail answers with the status", shown._tag === "Success");
   const unified = yield* client[MAIL_METHODS.messagesList]({
     scope: { _tag: "unifiedInbox" },
     limit: 50,

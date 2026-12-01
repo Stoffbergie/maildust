@@ -71,6 +71,8 @@ export class MailScriptError extends Schema.TaggedError<MailScriptError>()("Mail
 export interface MailProcessState {
   readonly running: boolean;
   readonly hidden: boolean;
+  /** Started with no Dock icon: Launch Services lists it as a UI element. */
+  readonly quiet: boolean;
 }
 
 /**
@@ -87,8 +89,25 @@ export class MailScripting extends Context.Service<
     ) => Effect.Effect<string, MailScriptError>;
     /** Whether Mail runs and is hidden, from Launch Services. Never an Apple event. */
     readonly processState: Effect.Effect<MailProcessState>;
-    /** Starts Mail with `open -g -j -a Mail`: in the background, hidden, never activated. */
+    /**
+     * Starts Mail in the background when it is not running, with no Dock icon when macOS offers
+     * that and hidden with its Dock icon when it does not, never activated, queued behind every
+     * script. Fails unless Mail then runs, not in front and with no window on screen.
+     */
     readonly launchHidden: Effect.Effect<void, MailScriptError>;
+    /**
+     * Before a send: while Mail is hidden or runs with no Dock icon, minimises its viewer windows,
+     * deciding and minimising in one queued step so a Mail shown meanwhile is left alone. Returns
+     * how many windows it minimised.
+     */
+    readonly keepMailOutOfSight: (options?: {
+      readonly timeoutMillis?: number;
+    }) => Effect.Effect<string, MailScriptError>;
+    /**
+     * Opens Mail as a normal app, in front, with its Dock icon and window, queued behind every
+     * script, and fails unless Mail then runs as a normal app.
+     */
+    readonly showMail: Effect.Effect<void, MailScriptError>;
     /** Whether macOS lets Mailbridge send Mail Apple events, from what scripts saw or a check. */
     readonly automationAccess: Effect.Effect<AutomationAccess>;
     /** True for the read-only backend, which refuses every script and every launch. */

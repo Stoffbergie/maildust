@@ -33,8 +33,13 @@ import {
   type MailScriptIntent,
   type ScriptMailbox,
 } from "./MailScripting.ts";
+import { MAIL_TARGET, quietLauncherCommandText } from "./quietMail.ts";
 import { MESSAGE_APPLIED } from "./scripts/messageActionScripts.ts";
-import { FAILED_BEFORE_SEND_ERROR, SENDER_REJECTED_ERROR } from "./scripts/sendScripts.ts";
+import {
+  FAILED_BEFORE_SEND_ERROR,
+  SENDER_REJECTED_ERROR,
+  keepMailInvisibleScript,
+} from "./scripts/sendScripts.ts";
 
 /**
  * Situations the recording backend can play out, chosen with `MAILBRIDGE_RECORDING_SCENARIO` as a
@@ -44,6 +49,7 @@ const SCENARIOS = [
   "mailStopped",
   "launchFails",
   "mailHidden",
+  "mailQuiet",
   "automationDenied",
   "importNeverAppears",
   "sendTimesOut",
@@ -208,6 +214,7 @@ const make = Effect.gen(function* () {
   const mailApp = yield* Ref.make({
     running: !has("mailStopped"),
     hidden: has("mailHidden"),
+    quiet: has("mailQuiet"),
     viewerMinimised: false,
   });
   yield* Effect.logInfo(
@@ -460,7 +467,8 @@ const make = Effect.gen(function* () {
     });
 
   const keepMailInvisible = Ref.modify(mailApp, (app) => {
-    if (!app.hidden || app.viewerMinimised) return ["0", app] as const;
+    const outOfSight = app.hidden || app.quiet;
+    if (!outOfSight || app.viewerMinimised) return ["0", app] as const;
     return ["1", { ...app, viewerMinimised: true }] as const;
   });
 
@@ -496,15 +504,30 @@ const make = Effect.gen(function* () {
   const processState = Effect.map(Ref.get(mailApp), (app) => ({
     running: app.running,
     hidden: app.hidden,
+    quiet: app.running && app.quiet,
   }));
 
   const launchHidden = Effect.gen(function* () {
-    yield* record("launchHidden", "open -g -j -a Mail");
+    yield* record("launchHidden", quietLauncherCommandText("start", MAIL_TARGET));
     if (has("launchFails")) return;
     yield* Effect.sleep(LAUNCH_DELAY).pipe(
-      Effect.andThen(Ref.update(mailApp, (app) => ({ ...app, running: true, hidden: true }))),
+      Effect.andThen(
+        Ref.update(mailApp, (app) => ({ ...app, running: true, hidden: true, quiet: true })),
+      ),
       Effect.forkIn(layerScope),
     );
+  });
+
+  const keepMailOutOfSight = Effect.fn("MailScriptingRecording.keepMailOutOfSight")(function* () {
+    const app = yield* Ref.get(mailApp);
+    const outOfSight = app.hidden || app.quiet;
+    if (!outOfSight) return "0";
+    return yield* run(keepMailInvisibleScript());
+  });
+
+  const showMail = Effect.gen(function* () {
+    yield* record("showMail", "open -b com.apple.mail");
+    yield* Ref.update(mailApp, (app) => ({ ...app, running: true, hidden: false, quiet: false }));
   });
 
   const automationAccess = Effect.map(Ref.get(mailApp), (app) => {
@@ -516,6 +539,8 @@ const make = Effect.gen(function* () {
     run,
     processState,
     launchHidden,
+    keepMailOutOfSight,
+    showMail,
     automationAccess,
     readOnly: false,
   });

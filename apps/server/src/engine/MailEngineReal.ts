@@ -83,14 +83,22 @@ const make = Effect.gen(function* () {
     if (!started) return yield* new MailControllerUnavailableError({ reason: "mailNotRunning" });
   }).pipe(Effect.withSpan("MailEngineReal.ensureMailRunning"));
 
+  const showMail = scripting.showMail.pipe(
+    Effect.mapError(MailScripting.toControllerUnavailable),
+    Effect.andThen(refresh),
+    Effect.asVoid,
+    Effect.withSpan("MailEngineReal.showMail"),
+  );
+
   return MailEngine.MailEngine.of({
     status: refresh,
     statusChanges: SubscriptionRef.changes(current),
     ensureMailRunning,
+    showMail,
   });
 });
 
-/** Reads Mail's state from Launch Services and the store, and starts Mail hidden when needed. */
+/** Reads Mail's state from Launch Services and the store, and keeps Mail running out of sight. */
 export const layer = Layer.effect(MailEngine.MailEngine, make).pipe(
   Layer.provide(MailScriptingLayer.layer),
 );

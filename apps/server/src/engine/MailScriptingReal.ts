@@ -23,9 +23,11 @@ import {
   type MailProcessState,
   type MailScript,
 } from "./MailScripting.ts";
+import { MAIL_TARGET, showNormally, startInBackground, type QuietTarget } from "./quietMail.ts";
+import { keepMailInvisibleScript } from "./scripts/sendScripts.ts";
 
 const DEFAULT_TIMEOUT_MILLIS = 30_000;
-const MAIL_BUNDLE_ID = "com.apple.mail";
+const MAIL_BUNDLE_ID = MAIL_TARGET.bundleId;
 const AUTOMATION_RECHECK_MILLIS = 15_000;
 const AUTOMATION_CHECK_TIMEOUT = "5 seconds";
 const NO_ERROR = 0;
@@ -139,21 +141,33 @@ function toAsciiJsonLine(value: unknown): Uint8Array {
 export function parseLaunchServicesInfo(output: string): MailProcessState {
   const running = /"pid"\s*=\s*\d+/.test(output);
   const hidden = /"Hidden"\s*=\s*true/.test(output);
-  return { running, hidden: running && hidden };
+  const quiet = /"ApplicationType"\s*=\s*"UIElement"/.test(output);
+  return { running, hidden: running && hidden, quiet: running && quiet };
 }
 
-/** Whether Mail runs and is hidden, asked of Launch Services with `lsappinfo`. Never an Apple event. */
-export const readMailProcessState = (spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
-  spawner.string(ChildProcess.make("lsappinfo", ["info", "-long", MAIL_BUNDLE_ID])).pipe(
+/** Whether an app runs, is hidden and has no Dock icon, asked of Launch Services. Never an Apple event. */
+export const readProcessState = (
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  bundleId: string,
+) =>
+  spawner.string(ChildProcess.make("lsappinfo", ["info", "-long", bundleId])).pipe(
     Effect.map(parseLaunchServicesInfo),
     Effect.catch((error) =>
       Effect.logWarning("Could not read Mail's process state.", error).pipe(
-        Effect.as<MailProcessState>({ running: false, hidden: false }),
+        Effect.as<MailProcessState>({ running: false, hidden: false, quiet: false }),
       ),
     ),
   );
 
-const make = Effect.gen(function* () {
+/** Whether Mail runs, is hidden and has no Dock icon, from `lsappinfo`. Never an Apple event. */
+export const readMailProcessState = (spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
+  readProcessState(spawner, MAIL_BUNDLE_ID);
+
+/**
+ * Builds the scripting backend for an app. `target` is Mail everywhere but in development, where
+ * a stand-in app can take its place for starting and showing; scripts are always sent as written.
+ */
+export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target: QuietTarget) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const layerScope = yield* Effect.scope;
   const lock = yield* Semaphore.make(1);
@@ -220,7 +234,7 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const processState = readMailProcessState(spawner);
+  const processState = readProcessState(spawner, target.bundleId);
   const observedAutomation = yield* Ref.make<AutomationAccess>("unknown");
   const lastAutomationCheck = yield* Ref.make<{
     readonly atMillis: number;
@@ -271,27 +285,28 @@ const make = Effect.gen(function* () {
   const run = (script: MailScript, options?: { readonly timeoutMillis?: number }) =>
     lock.withPermits(1)(runLocked(script, options?.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS));
 
-  const launchHidden = spawner.exitCode(ChildProcess.make("open", ["-g", "-j", "-a", "Mail"])).pipe(
-    Effect.mapError(
-      () =>
-        new MailScriptError({
-          script: "launchHidden",
-          reason: "mailNotRunning",
-          errorNumber: null,
-        }),
-    ),
-    Effect.flatMap((exitCode) =>
-      exitCode === 0
-        ? Effect.void
-        : Effect.fail(
-            new MailScriptError({
-              script: "launchHidden",
-              reason: "mailNotRunning",
-              errorNumber: exitCode,
-            }),
-          ),
-    ),
+  const launchHidden = lock.withPermits(1)(
+    Effect.gen(function* () {
+      const state = yield* processState;
+      if (state.running) return;
+      yield* startInBackground(spawner, target, processState);
+    }),
   );
+
+  const keepMailOutOfSight = (options?: { readonly timeoutMillis?: number }) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const state = yield* processState;
+        const outOfSight = state.hidden || state.quiet;
+        if (!outOfSight) return "0";
+        return yield* runLocked(
+          keepMailInvisibleScript(),
+          options?.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS,
+        );
+      }),
+    );
+
+  const showMail = lock.withPermits(1)(showNormally(spawner, target, processState));
 
   const checkAutomation = spawner
     .string(ChildProcess.make("osascript", ["-l", "JavaScript", "-e", AUTOMATION_CHECK_SOURCE]))
@@ -330,10 +345,14 @@ const make = Effect.gen(function* () {
     run,
     processState,
     launchHidden,
+    keepMailOutOfSight,
+    showMail,
     automationAccess,
     readOnly: false,
   });
 });
 
 /** Runs scripts against the real Apple Mail through one long-lived `osascript` worker. */
-export const layer = Layer.effect(MailScripting, make).pipe(Layer.provide(NodeServices.layer));
+export const layer = Layer.effect(MailScripting, makeFor(MAIL_TARGET)).pipe(
+  Layer.provide(NodeServices.layer),
+);
