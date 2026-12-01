@@ -38,12 +38,14 @@ function subjectLine(row: ConversationSummary): string {
     senderNames.push(row.latest.fromDisplay);
   }
   if (!inSentOrDrafts && row.latest.from.name !== null) senderNames.push(row.latest.from.name);
-  return rowSubject(subject, {
+  const cleaned = rowSubject(subject, {
     senderNames,
     senderAddress: inSentOrDrafts ? null : row.latest.from.address,
     messageCount: row.messageCount,
     receivedAt: new Date(row.latest.receivedAt),
   });
+  if (cleaned === "") return "(No subject)";
+  return cleaned;
 }
 
 /** Whose icon leads the row: the first recipient in Sent and Drafts, else the sender. */
