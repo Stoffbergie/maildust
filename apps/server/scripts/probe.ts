@@ -18,6 +18,8 @@ import {
   SendId,
   MAX_ACTION_MESSAGES,
   SENDER_ICON_PATH,
+  type ConversationPage,
+  type ListScope,
   type MessageRef,
   type ConversationSummary,
   type MailChange,
@@ -1467,6 +1469,147 @@ function refusalOf(result: { readonly _tag: string; readonly failure?: unknown }
   return failure._tag === "SnoozeRefusedError" ? (failure.reason ?? "") : (failure._tag ?? "other");
 }
 
+const DAY_MILLIS = 86_400_000;
+
+/** Every row of a list, page by page, up to a bound. */
+const readAll = Effect.fn("probe.readAll")(function* (
+  client: MailClient,
+  scope: ListScope,
+  maxPages = 30,
+) {
+  const rows: Array<ConversationSummary> = [];
+  let cursor: MessageCursor | null = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const result: ConversationPage = yield* client[MAIL_METHODS.conversationsList]({
+      scope,
+      limit: 200,
+      ...(cursor === null ? {} : { cursor }),
+    });
+    rows.push(...result.conversations);
+    cursor = result.nextCursor;
+    if (cursor === null) break;
+  }
+  return rows;
+});
+
+const isOlderThan = (row: ConversationSummary, since: string) =>
+  Date.parse(row.latest.receivedAt) < Date.parse(since);
+
+/** Starting the inbox at a time: what shows, what stays reachable, counts, and a failed save. */
+const exerciseInboxStart = Effect.fn("probe.exerciseInboxStart")(function* (
+  client: MailClient,
+  home: string,
+) {
+  const initial = yield* client[MAIL_METHODS.inboxStartGet]({});
+  check(
+    "inbox start is unset and the day-one question unanswered at first",
+    initial.startsAt === null && !initial.decided,
+    `${initial.conversations} conversations in the server's inboxes`,
+  );
+  const since = isoIn(-7 * DAY_MILLIS);
+  const everything = yield* readAll(client, UNIFIED_INBOX);
+  const old = everything.filter(
+    (row) => !row.isFlagged && row.snooze === undefined && isOlderThan(row, since),
+  );
+  const [oldFlagged, oldSnoozed] = [old[0], old[1]];
+  const oldOutsideGmail = old
+    .slice(2)
+    .find((row) => row.members.every((member) => !member.mailboxId.includes("All%20Mail")));
+  if (oldFlagged === undefined || oldSnoozed === undefined || oldOutsideGmail === undefined) {
+    check("inbox start: the made-up inbox has old mail", false);
+    return;
+  }
+  const latestRef = (row: ConversationSummary) => ({
+    id: row.latest.id,
+    key: row.latest.key,
+    mailboxId: row.latest.mailboxId,
+  });
+  yield* client[MAIL_METHODS.messagesAct]({
+    action: { _tag: "flag" },
+    messages: [latestRef(oldFlagged)],
+  });
+  yield* client[MAIL_METHODS.snoozeApply]({
+    command: { _tag: "snooze", wakeAt: isoIn(2_500), reason: { _tag: "time" } },
+    targets: [snoozeTarget(oldSnoozed)],
+  });
+  const countsBefore = yield* timed(client[MAIL_METHODS.messagesCounts]({}));
+  const badgeBefore = yield* timed(client[MAIL_METHODS.messagesInboxUnread]({}));
+  const pageBefore = yield* timed(readInbox(client));
+  const set = yield* timed(client[MAIL_METHODS.inboxStartSet]({ startsAt: since }));
+  const countsAfter = yield* timed(client[MAIL_METHODS.messagesCounts]({}));
+  const badgeAfter = yield* timed(client[MAIL_METHODS.messagesInboxUnread]({}));
+  const pageAfter = yield* timed(readInbox(client));
+  check(
+    "starting from zero is saved and answers the day-one question",
+    set.value.startsAt === since && set.value.decided,
+    `${set.ms.toFixed(1)} ms`,
+  );
+  const visible = yield* readAll(client, UNIFIED_INBOX);
+  check(
+    "the inbox then shows only recent, flagged or returned conversations",
+    visible.every(
+      (row) => !isOlderThan(row, since) || row.isFlagged || row.snooze?._tag === "returned",
+    ) && visible.length < everything.length,
+    `${everything.length} → ${visible.length} rows`,
+  );
+  check(
+    "the inbox count follows, and so does the Dock badge",
+    countsAfter.value.inbox === visible.length &&
+      countsAfter.value.inbox < countsBefore.value.inbox &&
+      badgeAfter.value.conversations <= badgeBefore.value.conversations,
+    `inbox ${countsBefore.value.inbox} → ${countsAfter.value.inbox} (${countsBefore.ms.toFixed(1)} → ${countsAfter.ms.toFixed(1)} ms); badge ${badgeBefore.value.conversations} → ${badgeAfter.value.conversations} (${badgeBefore.ms.toFixed(1)} → ${badgeAfter.ms.toFixed(1)} ms); first page ${pageBefore.ms.toFixed(1)} → ${pageAfter.ms.toFixed(1)} ms`,
+  );
+  check(
+    "an old flagged conversation still leads the inbox",
+    pageAfter.value.some(
+      (row) => row.conversationId === oldFlagged.conversationId && row.isFlagged,
+    ),
+  );
+  yield* Effect.sleep("3500 millis");
+  const backNow = (yield* readInbox(client)).find(
+    (row) => row.conversationId === oldSnoozed.conversationId,
+  );
+  check(
+    "an old conversation back from a snooze shows, marked",
+    backNow?.snooze?._tag === "returned",
+  );
+  const settled = yield* readAll(client, { _tag: "place", role: "archive" }, 40);
+  check(
+    "old inbox mail is listed under Settled",
+    settled.some((row) => row.conversationId === oldOutsideGmail.conversationId) &&
+      !visible.some((row) => row.conversationId === oldOutsideGmail.conversationId),
+    `${settled.length} Settled rows`,
+  );
+  const found = yield* client[MAIL_METHODS.conversationsSearch]({
+    query: oldOutsideGmail.latest.subject,
+    fields: ["subject"],
+    filters: { accountId: oldOutsideGmail.latest.accountId },
+    limit: 200,
+  });
+  check(
+    "old inbox mail is found by search",
+    found.conversations.some((row) => row.conversationId === oldOutsideGmail.conversationId),
+  );
+  const directory = snoozeBookDirectory(home);
+  NodeFs.chmodSync(directory, 0o555);
+  const unsaved = yield* client[MAIL_METHODS.inboxStartSet]({ startsAt: null }).pipe(Effect.result);
+  NodeFs.chmodSync(directory, 0o755);
+  const kept = yield* client[MAIL_METHODS.inboxStartGet]({});
+  check(
+    "a start that cannot be saved is refused and changes nothing",
+    unsaved._tag === "Failure" &&
+      (unsaved.failure as { readonly _tag?: string })._tag === "InboxStartNotSavedError" &&
+      kept.startsAt === since,
+  );
+  yield* client[MAIL_METHODS.inboxStartSet]({ startsAt: null });
+  const countsEverything = yield* client[MAIL_METHODS.messagesCounts]({});
+  check(
+    "showing everything brings the old mail back",
+    countsEverything.inbox > countsAfter.value.inbox,
+    `inbox ${countsAfter.value.inbox} → ${countsEverything.inbox}`,
+  );
+});
+
 /** Snoozes that must be refused: mail in no inbox, and a book that cannot be saved. */
 const exerciseSnoozeRefusals = Effect.fn("probe.exerciseSnoozeRefusals")(function* (
   client: MailClient,
@@ -1531,6 +1674,7 @@ const exercise = Effect.fn("probe.exercise")(function* (mode: ProbeMode, home: s
   yield* exerciseSenderSweep(client, mode);
   if (mode === "fake") yield* exerciseSnoozes(client);
   if (mode === "fake" && home !== null) yield* exerciseSnoozeRefusals(client, home);
+  if (mode === "fake" && home !== null) yield* exerciseInboxStart(client, home);
 });
 
 /** After the book was damaged: it is set aside, the server starts empty, and snoozes save again. */
@@ -1553,6 +1697,15 @@ const checkDamagedBook = Effect.fn("probe.checkDamagedBook")(function* (home: st
     setAside.length === 1 &&
     NodeFs.readFileSync(NodePath.join(snoozeBookDirectory(home), setAside[0] ?? ""), "utf8") ===
       DAMAGED_BOOK;
+  const start = yield* client[MAIL_METHODS.inboxStartGet]({});
+  const startSetAside = files.filter((name) =>
+    name.startsWith("inbox-start-sample.json.unreadable-"),
+  );
+  check(
+    "an unreadable inbox start is set aside, and the day-one question comes back",
+    startSetAside.length === 1 && start.startsAt === null && !start.decided,
+    startSetAside.join(", "),
+  );
   check(
     "an unreadable snooze book is set aside, not overwritten, and the server starts empty",
     keptDamage && snoozed.length === 0 && saved?._tag === "Success",
@@ -1570,6 +1723,12 @@ const snoozeBeforeRestart = Effect.fn("probe.snoozeBeforeRestart")(function* () 
   );
   const [farOff, overdue, replied] = [ordinary[6], ordinary[7], ordinary[8]];
   if (farOff === undefined || overdue === undefined || replied === undefined) return null;
+  const startsAt = isoIn(-7 * DAY_MILLIS);
+  const oldOne = (yield* readAll(client, UNIFIED_INBOX)).find(
+    (row) => !row.isFlagged && row.snooze === undefined && isOlderThan(row, startsAt),
+  );
+  if (oldOne === undefined) return null;
+  yield* client[MAIL_METHODS.inboxStartSet]({ startsAt });
   yield* client[MAIL_METHODS.snoozeApply]({
     command: { _tag: "snooze", wakeAt: isoIn(3_600_000), reason: { _tag: "time" } },
     targets: [snoozeTarget(farOff), snoozeTarget(replied)],
@@ -1578,15 +1737,24 @@ const snoozeBeforeRestart = Effect.fn("probe.snoozeBeforeRestart")(function* () 
     command: { _tag: "snooze", wakeAt: isoIn(1_500), reason: { _tag: "time" } },
     targets: [snoozeTarget(overdue)],
   });
-  return { farOff, overdue, replied };
+  return { farOff, overdue, replied, oldOne, startsAt };
 });
 
 const checkAfterRestart = Effect.fn("probe.checkAfterRestart")(function* (
   before: NonNullable<Effect.Success<ReturnType<typeof snoozeBeforeRestart>>>,
 ) {
   const client = yield* RpcClient.make(MailRpcGroup);
+  const start = yield* client[MAIL_METHODS.inboxStartGet]({});
+  check(
+    "where the inbox starts survives a server restart",
+    start.startsAt === before.startsAt && start.decided,
+    start.startsAt ?? "unset",
+  );
   const snoozed = yield* readSnoozed(client);
   const inbox = yield* readInbox(client);
+  const oldShownAtStart = (yield* readAll(client, UNIFIED_INBOX)).some(
+    (row) => row.conversationId === before.oldOne.conversationId,
+  );
   check(
     "a snooze survives a server restart",
     snoozed.some((row) => row.conversationId === before.farOff.conversationId) &&
@@ -1597,8 +1765,14 @@ const checkAfterRestart = Effect.fn("probe.checkAfterRestart")(function* (
     inbox.find((row) => row.conversationId === before.overdue.conversationId)?.snooze?._tag ===
       "returned",
   );
-  yield* Effect.sleep("5 seconds");
+  yield* Effect.sleep("9 seconds");
   const afterReply = yield* readInbox(client);
+  const oldNow = afterReply.find((row) => row.conversationId === before.oldOne.conversationId);
+  check(
+    "a new message in an old conversation brings it into the inbox",
+    !oldShownAtStart && oldNow !== undefined && oldNow.latest.key !== before.oldOne.latest.key,
+    oldNow === undefined ? "not in the inbox" : `${oldNow.messageCount} messages`,
+  );
   const replied = afterReply.find((row) => row.conversationId === before.replied.conversationId);
   const stillSnoozed = yield* readSnoozed(client);
   check(
@@ -1749,7 +1923,7 @@ async function checkSnoozeRestart(options: ProbeOptions, home: string): Promise<
   const second = startServer(options, secondPort, token, {
     HOME: home,
     MAILBRIDGE_FAKE_ARRIVAL_SECONDS: "4",
-    MAILBRIDGE_FAKE_ARRIVAL_CONVERSATION: before.replied.conversationId,
+    MAILBRIDGE_FAKE_ARRIVAL_CONVERSATION: `${before.replied.conversationId},${before.oldOne.conversationId}`,
   });
   try {
     await waitForHealth(secondOrigin);
@@ -1765,6 +1939,10 @@ async function checkSnoozeRestart(options: ProbeOptions, home: string): Promise<
   NodeFs.writeFileSync(
     NodePath.join(snoozeBookDirectory(home), "snoozed-sample.json"),
     DAMAGED_BOOK,
+  );
+  NodeFs.writeFileSync(
+    NodePath.join(snoozeBookDirectory(home), "inbox-start-sample.json"),
+    '{"startsAt": "20',
   );
   const thirdPort = await freePort();
   const thirdOrigin = `http://127.0.0.1:${thirdPort}`;

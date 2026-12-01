@@ -37,8 +37,8 @@ export class ServerConfig extends Context.Service<
     readonly scripting: ScriptingBackend;
     /** How often the fake store receives a new message. Zero turns arrivals off. */
     readonly fakeArrivalInterval: Duration.Duration;
-    /** A conversation the fake store's arrivals reply into, instead of starting new ones. */
-    readonly fakeArrivalConversation: string | null;
+    /** Conversations the fake store's arrivals reply into in turn, instead of starting new ones. */
+    readonly fakeArrivalConversations: ReadonlyArray<string>;
   }
 >()("@mailbridge/server/config/ServerConfig") {}
 
@@ -85,7 +85,10 @@ const readConfig = Effect.fn("ServerConfig.read")(function* (
     },
     scripting,
     fakeArrivalInterval: Duration.seconds(Math.max(0, arrivalSeconds)),
-    fakeArrivalConversation: arrivalConversation === "" ? null : arrivalConversation,
+    fakeArrivalConversations: arrivalConversation
+      .split(",")
+      .map((conversationId) => conversationId.trim())
+      .filter((conversationId) => conversationId !== ""),
   });
 });
 
