@@ -137,7 +137,8 @@ export const ConversationRow = memo(function ConversationRow({
         }}
         className={cn(
           "flex h-row items-center gap-2.5 rounded-row px-3.5 outline-none",
-          filled && "bg-soft",
+          open && !picked && "bg-open",
+          picked && "bg-soft",
           !filled && focused && "bg-faint",
           !filled && !focused && "hover:bg-faint",
         )}

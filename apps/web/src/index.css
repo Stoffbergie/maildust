@@ -5,6 +5,7 @@
 
   --ground: #fcfcfc;
   --soft: #efefef;
+  --open: #f1f1f1;
   --faint: #f5f5f5;
   --hairline: #ebebeb;
   --hairline-strong: #dcdcdc;
@@ -30,6 +31,7 @@
   --paper: #ffffff;
   --preview-ground: #ebebeb;
   --scrim: color-mix(in srgb, var(--ground) 68%, transparent);
+  --grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
   --shadow-composer-value: 0 28px 70px rgb(23 23 23 / 16%);
   --shadow-popover-value: 0 16px 40px rgb(23 23 23 / 14%);
   --scrollbar-thumb: rgb(23 23 23 / 16%);
@@ -40,6 +42,7 @@
   :root {
     --ground: #0a0a0a;
     --soft: #171717;
+    --open: #151515;
     --faint: #121212;
     --hairline: #121212;
     --hairline-strong: #222222;
@@ -63,7 +66,6 @@
     --popover-chosen: #1c1c1c;
     --pill-border: #2a2a2a;
     --paper: #fafafa;
-    --reader-texture-veil: rgb(10 10 10 / 36%);
     --preview-ground: #090909;
     --shadow-composer-value: 0 28px 70px rgb(0 0 0 / 55%);
     --shadow-popover-value: 0 16px 40px rgb(0 0 0 / 50%);
@@ -165,6 +167,7 @@
 @theme inline {
   --color-ground: var(--ground);
   --color-soft: var(--soft);
+  --color-open: var(--open);
   --color-faint: var(--faint);
   --color-hairline: var(--hairline);
   --color-hairline-strong: var(--hairline-strong);
@@ -214,6 +217,8 @@
 
   body {
     @apply bg-ground font-sans text-ui text-fg antialiased;
+    background-image: var(--grain);
+    background-size: 256px 256px;
     -webkit-user-select: none;
     user-select: none;
     cursor: default;
@@ -295,17 +300,16 @@
           rgb(0 0 0 / 55%) 70%,
           rgb(0 0 0 / 0%) 100%
         ),
-        linear-gradient(var(--reader-texture-veil), var(--reader-texture-veil)),
-        url("./assets/reader-texture.webp");
+        url("./assets/reader-texture.webp"), var(--grain);
       background-position:
         center,
-        center,
-        center top;
-      background-repeat: no-repeat, no-repeat, repeat;
+        center top,
+        0 0;
+      background-repeat: no-repeat, repeat, repeat;
       background-size:
         100% 100%,
-        100% 100%,
-        1920px 1200px;
+        1920px 1200px,
+        256px 256px;
       will-change: transform;
     }
   }

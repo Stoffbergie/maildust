@@ -4,6 +4,7 @@ description: A quiet three-pane mail client on one dark ground, keyboard first, 
 colors:
   ground: "#0A0A0A"
   soft-fill: "#171717"
+  open-fill: "#151515"
   faint-fill: "#121212"
   hairline: "#121212"
   hairline-strong: "#222222"
@@ -27,6 +28,7 @@ colors:
   danger: "#E8806F"
   light-ground: "#FCFCFC"
   light-soft-fill: "#EFEFEF"
+  light-open-fill: "#F1F1F1"
   light-faint-fill: "#F5F5F5"
   light-hairline: "#EBEBEB"
   light-text-primary: "#171717"
@@ -169,10 +171,11 @@ True neutral greys with no tint, taken from the owner's own dark theme for T3 Co
 
 ### Neutral
 
-- **Ground** (`#0A0A0A`): the window and all three panes.
-- **Reader texture** (dark only): the message pane, toolbar included, carries the owner's Pixel Mono star-field from their T3 Code theme (`apps/web/src/assets/reader-texture.webp`, tiled at 1920 by 1200) under a ground veil of 36% and T3's darker band down the middle. The veil keeps the brightest star at `#5B5B5B`, so body text keeps 4.5:1 on any pixel and every text step keeps it on the haze. Sidebar and list stay flat. Text-only mail and re-set designed mail are transparent over it; the texture belongs to the pane and never moves with a message. Light has no texture.
+- **Ground** (`#0A0A0A` under T3 Code's own grain): the window and all three panes. The grain is the same fractal-noise tile T3 lays over its body and sidebar (`--grain`, 256px, 3.5%), so the ground is drawn as `#0D0D0D` on average with ±1 noise between `#0A0A0A` and `#111111`, exactly as T3 draws its sidebar; rows, fills, hairlines and text sit flat on top of it. The desktop window paints `#0D0D0D` before the page arrives (light `#FBFBFB`).
+- **Reader texture** (dark only): the message pane, toolbar included, carries the owner's Pixel Mono star-field from their T3 Code theme (`apps/web/src/assets/reader-texture.webp`, tiled at 1920 by 1200, its alpha at 60% of the original) over the grained ground, with T3's darker band down the middle on top. At 60% the brightest star stays below `#595959`, so body text keeps 4.5:1 on any pixel and every text step keeps it on the haze. Sidebar and list carry only the grain. Text-only mail and re-set designed mail are transparent over it; the texture belongs to the pane and never moves with a message. Light has the grain and no stars.
 - **Faint fill** (`#121212`): hover on a row, and the keyboard's row while picking several.
-- **Soft fill** (`#171717`): the open conversation, picked rows, the active place, an attachment chip, a search chip, a hovered icon button.
+- **Open fill** (`#151515`, T3's active row): the open conversation.
+- **Soft fill** (`#171717`, T3's selected row): picked rows, the active place, an attachment chip, a search chip, a hovered icon button.
 - **Hairline** (`#121212`, the hover step) between panes and under the earlier-message line; **strong hairline** (`#222222`) for quotes, inputs and the seen line.
 - **Text ladder**: primary `#EEEEEE`, message body `#D4D4D4`, read sender and subject `#B6B6B6`, icons and secondary labels `#A3A3A3` (the theme's accent grey), snippets, times and addresses `#8F8F8F`, muted section label and quiet counts `#858585`. A read row's sender is `#9E9E9E`, and its subject and time, and every row's thread count, are `#878787`. The primary, read and muted steps were sampled from T3 Code's sidebar; every step clears 4.5:1 on each fill it can sit on, the chosen row of a floating list included.
 - **Surfaces over the app**: the composer, command palette and shortcuts window are `#111111` with a `#222222` border; field dividers `#1A1A1A`; chips and the active format `#1C1C1C`; the Send button `#262626`; the From list, menus, tooltips and toasts `#141414` with a `#262626` border; the chosen row in any of them `#1C1C1C`.
@@ -188,7 +191,7 @@ True neutral greys with no tint, taken from the owner's own dark theme for T3 Co
 
 **The Meaning Rule.** Everything is grey unless the colour says something: amber is a flag, red is a send problem, a tint is a sender. Unread, open, picked and active are shown with weight and grey steps.
 
-**The Light Theme Rule.** Light is derived the same way, true neutral with the same steps reversed: ground `#FCFCFC`, faint fill `#F5F5F5`, soft fill `#EFEFEF`, hairline `#EBEBEB`, primary text `#171717`, secondary `#5F5F5F`. Every text step keeps 4.5:1. The theme follows the system setting and is applied by CSS before first paint.
+**The Light Theme Rule.** Light is derived the same way, true neutral with the same steps reversed and the same grain: ground `#FCFCFC` (drawn `#FBFBFB` on average), faint fill `#F5F5F5`, open fill `#F1F1F1`, soft fill `#EFEFEF`, hairline `#EBEBEB`, primary text `#171717`, secondary `#5F5F5F`. Every text step keeps 4.5:1. The theme follows the system setting and is applied by CSS before first paint.
 
 ## Typography
 
