@@ -2,35 +2,36 @@
 name: Mailbridge
 description: A quiet three-pane mail client on one dark ground, keyboard first, with nothing on screen that has no job.
 colors:
-  ground: "#0E0F10"
-  soft-fill: "#17191B"
-  faint-fill: "#131416"
-  hairline: "#1B1D1F"
-  hairline-strong: "#24272A"
-  text-primary: "#ECEAE4"
-  text-read: "#C9C7C1"
-  text-body: "#D8D6D0"
-  icon: "#A9ABAD"
-  text-secondary: "#8C8F93"
-  text-muted: "#7A7D81"
-  row-sender-read: "#9DA0A3"
-  row-quiet: "#7F8286"
-  amber: "#F2A93B"
-  composer: "#131517"
-  composer-border: "#26292C"
-  composer-divider: "#1F2225"
-  chip: "#1D2023"
-  send: "#26292D"
-  popover: "#191B1E"
-  popover-border: "#2C2F33"
-  popover-chosen: "#23262A"
+  ground: "#0A0A0A"
+  soft-fill: "#171717"
+  faint-fill: "#121212"
+  hairline: "#121212"
+  hairline-strong: "#222222"
+  text-primary: "#EEEEEE"
+  text-read: "#B6B6B6"
+  text-body: "#D4D4D4"
+  icon: "#A3A3A3"
+  text-secondary: "#8F8F8F"
+  text-muted: "#858585"
+  row-sender-read: "#9E9E9E"
+  row-quiet: "#878787"
+  flag: "#F2A93B"
+  composer: "#111111"
+  composer-border: "#222222"
+  composer-divider: "#1A1A1A"
+  chip: "#1C1C1C"
+  send: "#262626"
+  popover: "#141414"
+  popover-border: "#262626"
+  popover-chosen: "#1C1C1C"
   danger: "#E8806F"
-  light-ground: "#FCFCFB"
-  light-soft-fill: "#F0F0EE"
-  light-hairline: "#EBEBE8"
-  light-text-primary: "#17181A"
-  light-text-secondary: "#5F6266"
-  light-amber-text: "#9C5C00"
+  light-ground: "#FCFCFC"
+  light-soft-fill: "#EFEFEF"
+  light-faint-fill: "#F5F5F5"
+  light-hairline: "#EBEBEB"
+  light-text-primary: "#171717"
+  light-text-secondary: "#5F5F5F"
+  light-flag: "#B87406"
 typography:
   list-title:
     fontFamily: Hanken Grotesk
@@ -142,31 +143,34 @@ The source of truth for exact values is `apps/web/src/index.css`: colours and ty
 
 ## Colors
 
-Amber is the only colour. Everything else is one ground, two fills, two hairlines and a ladder of text steps.
-
-### Primary
-
-- **Amber** (`#F2A93B`): a flag, the Inbox count. Nothing else, ever. In the light theme the Inbox count uses a darker amber (`#9C5C00`) so the text keeps 4.5:1.
+True neutral greys with no tint, taken from the owner's own dark theme for T3 Code: a near-black ground, one step up for hover, one more for what is open, and grey text. Colour appears only where it means something: a flag, a sender's icon, and the words of a send problem.
 
 ### Neutral
 
-- **Ground** (`#0E0F10`): the window and all three panes.
-- **Soft fill** (`#17191B`): the open conversation, the active place, an attachment chip, a search chip.
-- **Faint fill** (`#131416`): hover on a row, and the keyboard's row while picking several.
-- **Hairline** (`#1B1D1F`) between panes and under the earlier-message line; **strong hairline** (`#24272A`) for quotes and inputs.
-- **Text ladder**: primary `#ECEAE4`, read sender and subject `#C9C7C1`, message body `#D8D6D0`, icons and secondary labels `#A9ABAD`, snippets, times and addresses `#8C8F93`, muted section label and quiet counts `#7A7D81` (the drawn `#6E7175` lifted to clear 4.5:1 on the ground). A read row's sender is `#9DA0A3`, and its subject and time, and every row's thread count, are `#7F8286` (the drawn `#7C7F83` lifted to clear 4.5:1 on the soft fill); light: `#56595D` and `#686B6F`.
-- **Surfaces over the app**: the composer, command palette and shortcuts window are `#131517` with a `#26292C` border; field dividers `#1F2225`; chips and the active format `#1D2023`; the Send button `#26292D`; the From list, menus, tooltips and toasts `#191B1E` with a `#2C2F33` border and `#23262A` for the chosen row.
-- **Danger** (`#E8806F` dark, `#B2382A` light): only for an address that is not valid and for words saying why a message cannot go. It is not decoration.
+- **Ground** (`#0A0A0A`): the window and all three panes.
+- **Reader texture** (dark only): the message pane, toolbar included, carries the owner's Pixel Mono star-field from their T3 Code theme (`apps/web/src/assets/reader-texture.webp`, tiled at 1920 by 1200) under a ground veil of 36% and T3's darker band down the middle. The veil keeps the brightest star at `#5B5B5B`, so body text keeps 4.5:1 on any pixel and every text step keeps it on the haze. Sidebar and list stay flat. Text-only mail and re-set designed mail are transparent over it; the texture belongs to the pane and never moves with a message. Light has no texture.
+- **Faint fill** (`#121212`): hover on a row, and the keyboard's row while picking several.
+- **Soft fill** (`#171717`): the open conversation, picked rows, the active place, an attachment chip, a search chip, a hovered icon button.
+- **Hairline** (`#121212`, the hover step) between panes and under the earlier-message line; **strong hairline** (`#222222`) for quotes, inputs and the seen line.
+- **Text ladder**: primary `#EEEEEE`, message body `#D4D4D4`, read sender and subject `#B6B6B6`, icons and secondary labels `#A3A3A3` (the theme's accent grey), snippets, times and addresses `#8F8F8F`, muted section label and quiet counts `#858585`. A read row's sender is `#9E9E9E`, and its subject and time, and every row's thread count, are `#878787`. The primary, read and muted steps were sampled from T3 Code's sidebar; every step clears 4.5:1 on each fill it can sit on, the chosen row of a floating list included.
+- **Surfaces over the app**: the composer, command palette and shortcuts window are `#111111` with a `#222222` border; field dividers `#1A1A1A`; chips and the active format `#1C1C1C`; the Send button `#262626`; the From list, menus, tooltips and toasts `#141414` with a `#262626` border; the chosen row in any of them `#1C1C1C`.
+- **Unread** is weight and brightness, never colour: an unread row's sender is primary text at 600, and the Inbox count is primary text where a quiet total is muted.
+
+### Meaning
+
+- **Flag** (`#F2A93B` dark, `#B87406` light): the flag on a row and the flag button of a flagged message. Nothing else. The light value keeps 3:1 on the soft fill.
+- **Danger** (`#E8806F` dark, `#B2382A` light): only for an address that is not valid and for words saying why a message cannot go.
+- **Sender icons**: ten muted monogram tints chosen stably from the address; the owner's own are neutral `#262626`/`#B6B6B6`.
 
 ### Named Rules
 
-**The One Colour Rule.** Amber means unread or flagged. A second hue appears only inside sender icons (their own muted tints, or a real picture) and in the danger words of a send problem.
+**The Meaning Rule.** Everything is grey unless the colour says something: amber is a flag, red is a send problem, a tint is a sender. Unread, open, picked and active are shown with weight and grey steps.
 
-**The Light Theme Rule.** Light was derived, not drawn: the same structure with the ground `#FCFCFB`, soft fill `#F0F0EE`, hairline `#EBEBE8`, primary text `#17181A` and secondary `#5F6266`. Every text step keeps 4.5:1. The theme follows the system setting and is applied by CSS before first paint.
+**The Light Theme Rule.** Light is derived the same way, true neutral with the same steps reversed: ground `#FCFCFC`, faint fill `#F5F5F5`, soft fill `#EFEFEF`, hairline `#EBEBEB`, primary text `#171717`, secondary `#5F5F5F`. Every text step keeps 4.5:1. The theme follows the system setting and is applied by CSS before first paint.
 
 ## Typography
 
-**Family:** Hanken Grotesk, variable, self-hosted from `@fontsource-variable/hanken-grotesk`. Message bodies written by hand are set in it too, inside the message frame. A designed message is re-set in the theme: its page becomes the ground, its panels the soft fills, its grey text the text steps and its stock fonts this family, while brand colours, buttons, pictures and chosen fonts stay the sender's. "Show original colours" shows it as sent, on paper.
+**Family:** Hanken Grotesk, variable, bundled from `@fontsource-variable/hanken-grotesk`. While the owner chooses a family, the command palette offers "Font: Hanken Grotesk", "Font: SF Pro", "Font: Inter", "Font: Geist", "Font: IBM Plex Sans" and "Font: Source Sans 3"; the choice applies at once, is remembered across launches, and only the chosen family is loaded, as data bundled with the app (`apps/web/src/state/interfaceFont.ts`). The type scale is the same in every family. Message bodies written by hand are set in the same family, inside the message frame. A designed message is re-set in the theme: its page becomes the ground, its panels the soft fills, its grey text the text steps and its stock fonts this family, while brand colours, buttons, pictures and chosen fonts stay the sender's. "Show original colours" shows it as sent, on paper.
 
 Times and counts use tabular numerals (`tabular`). Nothing is smaller than 13px except monograms and a row's time and thread count.
 
@@ -211,11 +215,11 @@ Rows and attachment chips 8px; icon buttons, options and Send 7px; floating list
 
 ### Sender icons
 
-Round, 20px in the list and recipient chips, 28px for an earlier message, 36px for the open one. A real picture when the sender-icon service has one, from `GET /sender-icon?address=<email>`, which answers with an image, `204` when there is none, or `503` when a source did not answer, in which case the monogram shows and the app asks again after two minutes, up to three times: a contact photo, a Gravatar, the brand's BIMI logo, or the sharpest icon its website declares (linked icons, then its web app manifest, then the usual fixed addresses and the home page's own square image, from `itemprop="image"` on a `meta`, `link` or `img`). A picture that declares more than 2048 pixels a side, or more than 2048 × 2048 in all, is refused by the service and by the app before it is decoded, as is anything over 512 KB, an animated picture, and an SVG that brings in a picture of its own. The picture is fetched once per sender and drawn for each size into a single circle at the display's real scale, cut round once so nothing behind it shows at the edge: a photo fills the circle; round artwork is drawn just past the edge so its own soft rim never shows; a logo on a solid square or rounded tile sits on a plate of that colour, kept whole; a shape on a clear background sits in the middle of a white plate, or a near-black one when the shape is light. A bitmap is never enlarged more than 1.25 times; one too small to look sharp at 36px keeps the monogram at every size. Otherwise a monogram on one of ten muted tints chosen stably from the address; the owner's own messages use `#2A2D30`/`#C9C7C1`. The space is always reserved and a picture replaces the monogram only once decoded, so nothing shifts or flickers.
+Round, 20px in the list and recipient chips, 28px for an earlier message, 36px for the open one. A real picture when the sender-icon service has one, from `GET /sender-icon?address=<email>`, which answers with an image, `204` when there is none, or `503` when a source did not answer, in which case the monogram shows and the app asks again after two minutes, up to three times: a contact photo, a Gravatar, the brand's BIMI logo, or the sharpest icon its website declares (linked icons, then its web app manifest, then the usual fixed addresses and the home page's own square image, from `itemprop="image"` on a `meta`, `link` or `img`). A picture that declares more than 2048 pixels a side, or more than 2048 × 2048 in all, is refused by the service and by the app before it is decoded, as is anything over 512 KB, an animated picture, and an SVG that brings in a picture of its own. The picture is fetched once per sender and drawn for each size into a single circle at the display's real scale, cut round once so nothing behind it shows at the edge: a photo fills the circle; round artwork is drawn just past the edge so its own soft rim never shows; a logo on a solid square or rounded tile sits on a plate of that colour, kept whole; a shape on a clear background sits in the middle of a white plate, or a near-black one when the shape is light. A bitmap is never enlarged more than 1.25 times; one too small to look sharp at 36px keeps the monogram at every size. Otherwise a monogram on one of ten muted tints chosen stably from the address; the owner's own messages use `#262626`/`#B6B6B6`. The space is always reserved and a picture replaces the monogram only once decoded, so nothing shifts or flickers.
 
 ### List rows
 
-Two lines beside the 28px icon, so the sender and subject share one left edge: the sender (or first names) with a quiet thread count, then draft, attachment or invite, flag and the time at the right; under it the subject. Unread and read differ across the whole row, with no dot: unread is the sender in primary text at 600 with the subject and time in `#A9ABAD`; read is the sender in `#9DA0A3` at 400 with the subject and time in `#7F8286`. The snippet is not shown in the list; it appears on the reader's earlier messages. The row's subject is cleaned for the list only: no reply prefixes (a lone forward keeps its one), no leading emoji, no leading tag or label that repeats the sender or is a generic `[Notice]` or `[EXT]`, no trailing attribution to the sender, and no trailing date that is the day it arrived. The reader, search and replies keep the original. The open conversation is filled; that is the whole selected state. Picked rows (X, Shift with J/K or the arrows, Command-click) trade the icon for a filled check. Hover is a faint fill and nothing more; there are no hover actions.
+Two lines beside the 28px icon, so the sender and subject share one left edge: the sender (or first names) with a quiet thread count, then draft, attachment or invite, flag and the time at the right; under it the subject. Unread and read differ across the whole row, with no dot: unread is the sender in primary text at 600 with the subject and time in `#A3A3A3`; read is the sender in `#9E9E9E` at 400 with the subject and time in `#878787`. The snippet is not shown in the list; it appears on the reader's earlier messages. The row's subject is cleaned for the list only: no reply prefixes (a lone forward keeps its one), no leading emoji, no leading tag or label that repeats the sender or is a generic `[Notice]` or `[EXT]`, no trailing attribution to the sender, and no trailing date that is the day it arrived. The reader, search and replies keep the original. The open conversation is filled; that is the whole selected state. Picked rows (X, Shift with J/K or the arrows, Command-click) are filled too and trade the icon for a filled check. Hover is a faint fill and nothing more; there are no hover actions.
 
 ### Reader
 
@@ -273,7 +277,7 @@ Quiet blocks at the top of the list, set apart by a hairline: Mail not running (
 
 - **Don't** print a key anywhere outside the shortcuts reference.
 - **Don't** add hover actions to rows, a bar down the side of the selected row, or a border around it.
-- **Don't** use amber for anything but unread and flagged.
+- **Don't** use colour for state: amber is only a flag, and unread, open and picked are grey steps and weight.
 - **Don't** add status that has no job: no "Up to date", no counts that restate the obvious, no decorative dots.
 - **Don't** build a chat-style conversation view; it waits on mockups.
-- **Don't** put cards, shadows or raised surfaces in the main window.
+- **Don't** put cards, shadows or raised surfaces in the main window, or texture anywhere but the message pane.

@@ -108,7 +108,7 @@ export interface PlaceEntry {
   readonly place: PlaceKind;
   readonly label: string;
   readonly count: number;
-  /** Whether the count is unread mail, drawn in amber, rather than a quiet total. */
+  /** Whether the count is unread mail, drawn in primary text, rather than a quiet total. */
   readonly countIsUnread: boolean;
 }
 
