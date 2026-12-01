@@ -68,7 +68,7 @@ interface OpenElement {
   readonly quoted: boolean;
 }
 
-const TAG_OR_TEXT = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[^\s=>/]+(?:="[^"]*")?)*)\s*\/?>|([^<]+)/g;
+const TAG_NAME = /^(\/?)([a-zA-Z][a-zA-Z0-9]*)/;
 const ATTRIBUTE = /([^\s=>/]+)(?:="([^"]*)")?/g;
 const VOID_TAGS = new Set(["br", "img", "hr", "col", "wbr", "link", "input", "meta", "area"]);
 
@@ -169,10 +169,15 @@ function parseCssColor(value: string): Rgb | null {
   return NAMED_COLORS[trimmed] ?? null;
 }
 
+/** A colour declaration is short; anything longer is not looked through. */
+const MAX_COLOR_VALUE = 200;
+
 function firstColorIn(value: string): Rgb | null {
   const direct = parseCssColor(value);
   if (direct !== null) return direct;
-  for (const token of value.match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|\b[a-z]+\b/gi) ?? []) {
+  for (const token of value
+    .slice(0, MAX_COLOR_VALUE)
+    .match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|\b[a-z]+\b/gi) ?? []) {
     const color = parseCssColor(token);
     if (color !== null) return color;
   }
@@ -219,11 +224,99 @@ function isHiddenStyle(style: string): boolean {
   );
 }
 
-function styleSheetsOf(html: string): string {
-  let sheets = "";
-  for (const match of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)) sheets += match[1] ?? "";
-  return sheets;
+interface SplitHtml {
+  readonly markup: string;
+  readonly sheets: string;
 }
+
+/**
+ * Separates a message's style sheets from its markup in one pass forward, so neither can make the
+ * other be read twice. A style block that is never closed runs to the end.
+ */
+function splitStyleSheets(html: string): SplitHtml {
+  const lower = html.toLowerCase();
+  let markup = "";
+  let sheets = "";
+  let at = 0;
+  while (at < html.length) {
+    const open = lower.indexOf("<style", at);
+    if (open < 0) {
+      markup += html.slice(at);
+      break;
+    }
+    markup += html.slice(at, open);
+    const openEnd = lower.indexOf(">", open);
+    if (openEnd < 0) break;
+    const close = lower.indexOf("</style>", openEnd);
+    if (close < 0) {
+      sheets += html.slice(openEnd + 1);
+      break;
+    }
+    sheets += `${html.slice(openEnd + 1, close)}\n`;
+    at = close + "</style>".length;
+  }
+  return { markup, sheets };
+}
+
+type Token =
+  | { readonly kind: "text"; readonly text: string }
+  | {
+      readonly kind: "tag";
+      readonly closing: boolean;
+      readonly tag: string;
+      readonly attributes: string;
+    };
+
+/**
+ * The tags and text of markup, in one pass forward. Each `>` is looked for once, so a tag that is
+ * never closed costs no more than the text after it.
+ */
+function* tokensOf(markup: string): Generator<Token> {
+  let at = 0;
+  let nextClose = -1;
+  while (at < markup.length) {
+    const open = markup.indexOf("<", at);
+    if (open < 0) {
+      yield { kind: "text", text: markup.slice(at) };
+      return;
+    }
+    if (open > at) yield { kind: "text", text: markup.slice(at, open) };
+    if (nextClose < open) nextClose = markup.indexOf(">", open);
+    if (nextClose < 0) {
+      yield { kind: "text", text: markup.slice(open) };
+      return;
+    }
+    const inside = markup.slice(open + 1, nextClose);
+    const name = TAG_NAME.exec(inside);
+    if (name === null || inside.includes("<")) {
+      yield { kind: "text", text: "<" };
+      at = open + 1;
+      continue;
+    }
+    yield {
+      kind: "tag",
+      closing: name[1] === "/",
+      tag: (name[2] ?? "").toLowerCase(),
+      attributes: inside.slice(name[0].length).replace(/\/$/, ""),
+    };
+    at = nextClose + 1;
+  }
+}
+
+/**
+ * Counts the pieces of a style sheet that match, cut at `ends`: `}` for a rule with a block,
+ * `;` or `}` for a statement such as `@import`. One pass, each piece looked at once.
+ */
+function countRules(sheets: string, ends: RegExp, isMatch: (rule: string) => boolean): number {
+  let count = 0;
+  for (const rule of sheets.toLowerCase().split(ends)) {
+    if (isMatch(rule)) count += 1;
+  }
+  return count;
+}
+
+const FONT_SERVICES = /fonts\.googleapis|fonts\.bunny|typekit/;
+const DARK_SCHEME = /prefers-color-scheme\s*:\s*dark/i;
 
 /** Reads the features of a message's sanitised HTML. */
 export function messageFeatures(html: string): MessageFeatures {
@@ -241,36 +334,36 @@ export function messageFeatures(html: string): MessageFeatures {
   let hiddenPreheader = false;
   let hasQuote = false;
   let quotedFromHere = false;
-  let inStyle = false;
+  let linkedFonts = 0;
+  let linksDarkVariant = false;
+  const { markup, sheets } = splitStyleSheets(html);
 
   const noteBackground = (value: string) => {
     const color = firstColorIn(value);
     if (color !== null) backgrounds.set(colorKey(color), color);
   };
 
-  for (const match of html.matchAll(TAG_OR_TEXT)) {
+  for (const token of tokensOf(markup)) {
     const parent = stack.at(-1);
     const parentHidden = parent?.hidden ?? false;
     const parentQuoted = (parent?.quoted ?? false) || quotedFromHere;
-    const text = match[4];
-    if (text !== undefined) {
-      if (!inStyle && !parentHidden && !parentQuoted) {
-        textLength += text.replace(/&[a-z#0-9]+;|\s/gi, "").length;
+    if (token.kind === "text") {
+      if (!parentHidden && !parentQuoted) {
+        textLength += token.text.replace(/&[a-z#0-9]+;|\s/gi, "").length;
       }
       continue;
     }
-    const tag = (match[2] ?? "").toLowerCase();
-    if (match[1] === "/") {
-      if (tag === "style") inStyle = false;
+    const tag = token.tag;
+    if (token.closing) {
       const index = stack.findLastIndex((element) => element.tag === tag);
       if (index >= 0) stack.length = index;
       continue;
     }
-    if (tag === "style") {
-      inStyle = true;
-      continue;
+    const attributes = attributesOf(token.attributes);
+    if (tag === "link") {
+      if (FONT_SERVICES.test(attributes.get("href") ?? "")) linkedFonts += 1;
+      if (DARK_SCHEME.test(attributes.get("media") ?? "")) linksDarkVariant = true;
     }
-    const attributes = attributesOf(match[3] ?? "");
     const style = attributes.get("style") ?? "";
     const className = attributes.get("class") ?? "";
     const id = attributes.get("id") ?? "";
@@ -329,15 +422,15 @@ export function messageFeatures(html: string): MessageFeatures {
     }
   }
 
-  const sheets = styleSheetsOf(html);
-  const linkedFonts = (html.match(/<link[^>]+(fonts\.googleapis|fonts\.bunny|typekit)/gi) ?? [])
-    .length;
-  const downloadedFaces = [...sheets.matchAll(/@font-face\s*{[^}]*}/gi)].filter((face) =>
-    /url\(/i.test(face[0]),
-  ).length;
-  const importedFonts = (
-    sheets.match(/@import[^;]*(fonts\.googleapis|fonts\.bunny|typekit)/gi) ?? []
-  ).length;
+  const downloadedFaces = countRules(sheets, /}/, (rule) => {
+    const face = rule.indexOf("@font-face");
+    return face >= 0 && rule.indexOf("url(", face) >= 0;
+  });
+  const importedFonts = countRules(
+    sheets,
+    /[;}]/,
+    (rule) => rule.includes("@import") && FONT_SERVICES.test(rule),
+  );
   const backgroundList = [...backgrounds.values()];
   return {
     textLength,
@@ -359,7 +452,7 @@ export function messageFeatures(html: string): MessageFeatures {
     buttons,
     webFonts: downloadedFaces + linkedFonts + importedFonts,
     mediaQueries: (sheets.match(/@media/gi) ?? []).length,
-    hasDarkVariant: /prefers-color-scheme\s*:\s*dark/i.test(sheets),
+    hasDarkVariant: linksDarkVariant || DARK_SCHEME.test(sheets),
     hiddenPreheader,
     hasMailProgramMarks: MAIL_PROGRAM_MARKS.test(html),
     hasQuote,
