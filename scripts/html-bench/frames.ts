@@ -474,6 +474,57 @@ CASES.push(
   },
 );
 
+CASES.push(
+  {
+    name: "a layer statement after an import keeps its place in the layer order",
+    html: '<style>@import url("https://held.mailbridge.test/library.css"); @layer page; @layer page { #order { letter-spacing: 8px } }</style><p id="order">Layer order</p>',
+    sheets: {
+      "https://held.mailbridge.test/library.css": {
+        css: "@layer library { #order { letter-spacing: 2px } }",
+        delayMillis: 0,
+      },
+    },
+    check: async (page, log) => {
+      log(
+        "letter spacing, which the later layer sets to 8px",
+        await page.evaluate(() => {
+          const frame = document.querySelector("[data-reader-scroll][data-role=shown] iframe");
+          const element = (frame as HTMLIFrameElement | null)?.contentDocument?.getElementById(
+            "order",
+          );
+          return element === null || element === undefined
+            ? null
+            : getComputedStyle(element).letterSpacing;
+        }),
+      );
+    },
+  },
+  {
+    name: "a print-only sheet's font is not given to the frame on screen",
+    html: '<link rel="stylesheet" media="print" href="https://held.mailbridge.test/print-font.css"><p class="look">Print font</p>',
+    sheets: {
+      "https://held.mailbridge.test/print-font.css": {
+        css: '@font-face{font-family:"Print Face";src:url(https://font.mailbridge.test/print.woff2) format("woff2")}.look{font-family:"Print Face",serif}',
+        delayMillis: 0,
+      },
+    },
+    fonts: { "https://font.mailbridge.test/print.woff2": new Uint8Array(SENDER_FONT) },
+    check: async (page, log) => {
+      log(
+        "faces named Print Face in the frame",
+        await page.evaluate(() => {
+          const frame = document.querySelector("[data-reader-scroll][data-role=shown] iframe");
+          const frameDocument = (frame as HTMLIFrameElement | null)?.contentDocument;
+          if (frameDocument === null || frameDocument === undefined) return null;
+          return [...frameDocument.fonts]
+            .filter((face) => face.family.replaceAll('"', "") === "Print Face")
+            .map((face) => face.status);
+        }),
+      );
+    },
+  },
+);
+
 const build = process.argv[2] ?? "current";
 const only = process.argv[3];
 for (const testCase of CASES) {
