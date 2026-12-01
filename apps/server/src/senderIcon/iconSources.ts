@@ -558,8 +558,9 @@ const homePage = Effect.fn("SenderIcons.homePage")(function* (
   let allAnswered = true;
   for (const url of [`https://${organisation}/`, `https://www.${organisation}/`]) {
     const read = yield* readPage(client, url, MAX_PAGE_BYTES);
-    if (Option.isSome(read.page)) return read;
     allAnswered = allAnswered && read.answered;
+    if (Option.isSome(read.page))
+      return { page: read.page, answered: allAnswered } satisfies PageRead;
   }
   return { page: Option.none(), answered: allAnswered } satisfies PageRead;
 });
