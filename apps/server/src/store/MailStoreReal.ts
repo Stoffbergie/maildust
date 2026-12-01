@@ -63,6 +63,7 @@ import {
   keyLookupFor,
   messageKeyFor,
   numberColumn,
+  readableName,
   textColumn,
   toSummary,
   type SqlRow,
@@ -168,8 +169,8 @@ function detailFromIndex(store: OpenMailStore, located: LocatedMessage): Message
   for (const recipient of recipients) {
     const address = textColumn(recipient, "address") ?? "";
     if (address === "") continue;
-    const name = textColumn(recipient, "name");
-    const entry: Address = { name: name === null || name.trim() === "" ? null : name, address };
+    const name = readableName(textColumn(recipient, "name"), readCatalog(store).nameRepairs);
+    const entry: Address = { name, address };
     const type = numberColumn(recipient, "type");
     if (type === RECIPIENT_TO) to.push(entry);
     if (type === RECIPIENT_CC) cc.push(entry);

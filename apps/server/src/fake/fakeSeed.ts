@@ -15,10 +15,12 @@ import {
   type ReplyHeaders,
   type UnsubscribeOffer,
 } from "@mailbridge/contracts";
+import { decodeEncodedWords } from "@mailbridge/shared/encodedWords";
 import { snippetText } from "@mailbridge/shared/snippet";
 import * as DateTime from "effect/DateTime";
 
 import { listSenderName } from "../senderName/senderDisplayName.ts";
+import { readableName } from "../store/messageRows.ts";
 
 export interface FakeAttachment {
   readonly meta: AttachmentMeta;
@@ -433,6 +435,8 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
     paragraphs === null
       ? `<p>Hi ${escapeHtml(greeting)},</p><p>${escapeHtml(draft.body)}</p><p>Thanks,<br>${escapeHtml(signature)}</p>${draft.extraHtml ?? ""}`
       : `${paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("")}${draft.extraHtml ?? ""}`;
+  const from: Address = { ...draft.from, name: readableName(draft.from.name, new Map()) };
+  const subject = decodeEncodedWords(draft.subject);
   return {
     bodyDownloaded: draft.bodyDownloaded ?? true,
     summary: {
@@ -441,13 +445,9 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
       conversationId: ConversationId.make(draft.conversationKey),
       accountId: draft.account.id,
       mailboxId: draft.mailbox.id,
-      subject: draft.subject,
-      from: draft.from,
-      ...listSenderName({
-        name: draft.from.name,
-        address: draft.from.address,
-        subject: draft.subject,
-      }),
+      subject,
+      from,
+      ...listSenderName({ name: from.name, address: from.address, subject }),
       receivedAt: isoAt(draft.receivedAtMillis),
       snippet: snippetText(draft.body).slice(0, 140),
       isRead: draft.isRead,

@@ -13,6 +13,7 @@ import {
   type ConversationMember,
   type MessageSummary,
 } from "@mailbridge/contracts";
+import { decodeEncodedWords } from "@mailbridge/shared/encodedWords";
 import { rowSnippet } from "@mailbridge/shared/snippet";
 import * as DateTime from "effect/DateTime";
 
@@ -145,11 +146,25 @@ export function decodeCursor(cursor: string): { receivedAt: number; rowId: numbe
   return { receivedAt: Number(match[1]), rowId: Number(match[2]) };
 }
 
-function senderOf(row: SqlRow): Address {
+/**
+ * A display name from Mail's index, readable: encoded words Mail left in it are decoded, and a name
+ * Mail half decoded is taken from its repair.
+ */
+export function readableName(
+  stored: string | null,
+  repairs: ReadonlyMap<string, string>,
+): string | null {
+  if (stored === null || stored.trim() === "") return null;
+  const repaired = repairs.get(stored);
+  if (repaired !== undefined) return repaired;
+  const name = decodeEncodedWords(stored).trim();
+  return name === "" ? null : name;
+}
+
+function senderOf(row: SqlRow, catalog: MailboxCatalog): Address {
   const senderAddress = textColumn(row, "senderAddress");
-  const senderName = textColumn(row, "senderName");
   return {
-    name: senderName === null || senderName.trim() === "" ? null : senderName,
+    name: readableName(textColumn(row, "senderName"), catalog.nameRepairs),
     address: senderAddress === null || senderAddress === "" ? UNKNOWN_SENDER : senderAddress,
   };
 }
@@ -165,8 +180,8 @@ export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary 
   const mailboxRowId = numberColumn(row, "mailboxRowId");
   const mailbox = catalog.byRowId.get(mailboxRowId);
   const prefix = textColumn(row, "subjectPrefix") ?? "";
-  const subject = `${prefix}${textColumn(row, "subject") ?? ""}`;
-  const from = senderOf(row);
+  const subject = `${prefix}${decodeEncodedWords(textColumn(row, "subject") ?? "")}`;
+  const from = senderOf(row, catalog);
   return {
     id: MessageId.make(String(rowId)),
     key: messageKeyFor(textColumn(row, "messageIdHeader"), numberColumn(row, "globalId")),
@@ -187,7 +202,10 @@ export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary 
 }
 
 /** A row read with `MEMBER_COLUMNS`, with its sender and whether it has attachments. */
-export function toMember(row: SqlRow): {
+export function toMember(
+  row: SqlRow,
+  catalog: MailboxCatalog,
+): {
   readonly member: ConversationMember;
   readonly from: Address;
   readonly hasAttachments: boolean;
@@ -201,7 +219,7 @@ export function toMember(row: SqlRow): {
       isRead: numberColumn(row, "isRead") !== 0,
       isFlagged: numberColumn(row, "isFlagged") !== 0,
     },
-    from: senderOf(row),
+    from: senderOf(row, catalog),
     hasAttachments: numberColumn(row, "hasAttachments") !== 0,
   };
 }

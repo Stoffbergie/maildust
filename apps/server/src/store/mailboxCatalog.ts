@@ -11,6 +11,7 @@ import type { AppleAccount } from "./appleAccounts.ts";
 import type { SentIdentity } from "./sentIdentities.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import { numberColumn, textColumn } from "./messageRows.ts";
+import { storedNameRepairs } from "./storedNames.ts";
 
 export interface MailboxRow {
   readonly rowId: number;
@@ -40,6 +41,8 @@ export interface MailboxCatalog {
   readonly byRowId: ReadonlyMap<number, CatalogMailbox>;
   /** Accounts in the order their first mailbox appears. */
   readonly accounts: ReadonlyArray<{ readonly id: AccountId; readonly scheme: string }>;
+  /** Display names Mail stored half decoded, by the stored text, as their messages give them. */
+  readonly nameRepairs: ReadonlyMap<string, string>;
 }
 
 const GMAIL_ROOTS = new Set(["[gmail]", "[google mail]"]);
@@ -165,6 +168,7 @@ export function buildCatalog(rows: ReadonlyArray<MailboxRow>): MailboxCatalog {
     mailboxes,
     byRowId: new Map(mailboxes.map((mailbox) => [mailbox.rowId, mailbox])),
     accounts,
+    nameRepairs: new Map(),
   };
 }
 
@@ -267,7 +271,8 @@ export function readCatalog(store: OpenMailStore): MailboxCatalog {
       deletedCount: numberColumn(row, "deletedCount"),
       sourceRowId: row.sourceRowId === null ? null : numberColumn(row, "sourceRowId"),
     }));
-  const catalog = buildCatalog(rows);
+  const mailboxes = buildCatalog(rows);
+  const catalog = { ...mailboxes, nameRepairs: storedNameRepairs(store, mailboxes.byRowId) };
   catalogs.set(store, { version, catalog });
   return catalog;
 }

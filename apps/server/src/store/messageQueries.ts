@@ -24,6 +24,7 @@ import {
   MEMBER_COLUMNS,
   MEMBER_JOINS,
   numberColumn,
+  readableName,
   textColumn,
   SUMMARY_COLUMNS,
   SUMMARY_JOINS,
@@ -564,7 +565,7 @@ function toConversation(
   catalog: MailboxCatalog,
 ): ConversationSummary {
   const latest = toSummary(latestRow, catalog);
-  const members = memberRows.map(toMember);
+  const members = memberRows.map((row) => toMember(row, catalog));
   return {
     conversationId: latest.conversationId,
     latest,
@@ -636,15 +637,18 @@ function showsOwnMail(catalog: MailboxCatalog, scope: ListScope): boolean {
   return mailbox?.role === "sent" || mailbox?.role === "drafts";
 }
 
-function recipientsOf(store: OpenMailStore, messageRowId: number): ReadonlyArray<Address> {
+function recipientsOf(
+  store: OpenMailStore,
+  catalog: MailboxCatalog,
+  messageRowId: number,
+): ReadonlyArray<Address> {
   return store
     .statement(RECIPIENTS_SQL)
     .all(messageRowId)
     .flatMap((row) => {
       const address = textColumn(row, "address");
       if (address === null || address === "") return [];
-      const name = textColumn(row, "name");
-      return [{ address, name: name === null || name.trim() === "" ? null : name }];
+      return [{ address, name: readableName(textColumn(row, "name"), catalog.nameRepairs) }];
     });
 }
 
@@ -667,7 +671,7 @@ export function listConversationPage(
     ...result,
     conversations: result.conversations.map((conversation) => ({
       ...conversation,
-      recipients: recipientsOf(store, Number(conversation.latest.id)),
+      recipients: recipientsOf(store, catalog, Number(conversation.latest.id)),
     })),
   };
 }
