@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Facts about large files are remembered by a hash of their bytes.
+// @effect-diagnostics nodeBuiltinImport:off -- Facts about large files are remembered by a hash of their ends and size.
 import * as NodeCrypto from "node:crypto";
 
 import type { AttachmentMeta, AttachmentPreview } from "@mailbridge/contracts";
@@ -7,27 +7,30 @@ import { attachmentKindOf } from "./attachmentKind.ts";
 import { packagePicture } from "./packagePicture.ts";
 import { isPdfFile, pdfPageCount } from "./pdfPageCount.ts";
 import { MAX_PICTURE_SIDE, isKnownPicture, pictureSizeOf } from "./pictureSize.ts";
-import { firstLinesOf, looksLikeText } from "./textLines.ts";
+import type { RandomAccess } from "./randomAccess.ts";
+import { FIRST_LINES_BYTES, firstLinesOf, firstRowsOf, looksLikeText } from "./textLines.ts";
 
 const REMEMBERED_FACTS = 1_000;
 const FINGERPRINT_BYTES = 64 * 1024;
 const SVG_HEAD_BYTES = 4096;
+const PICTURE_HEAD_BYTES = 256 * 1024;
+const PDF_HEAD_BYTES = 1024;
 
 const remembered = new Map<string, AttachmentPreview | null>();
 
-function fingerprint(bytes: Uint8Array): string {
+function fingerprint(access: RandomAccess): string {
   return NodeCrypto.createHash("sha256")
-    .update(bytes.subarray(0, FINGERPRINT_BYTES))
-    .update(String(bytes.length))
-    .update(bytes.subarray(Math.max(0, bytes.length - FINGERPRINT_BYTES)))
+    .update(access.read(0, FINGERPRINT_BYTES))
+    .update(String(access.size))
+    .update(access.read(Math.max(0, access.size - FINGERPRINT_BYTES), FINGERPRINT_BYTES))
     .digest("hex");
 }
 
 function rememberedOr(
-  bytes: Uint8Array,
+  access: RandomAccess,
   work: () => AttachmentPreview | null,
 ): AttachmentPreview | null {
-  const key = fingerprint(bytes);
+  const key = fingerprint(access);
   const known = remembered.get(key);
   if (known !== undefined) return known;
   const facts = work();
@@ -51,9 +54,9 @@ function withinLimits(
   return rounded;
 }
 
-function svgSize(bytes: Uint8Array): { readonly width: number; readonly height: number } | null {
-  const head = new TextDecoder().decode(bytes.subarray(0, SVG_HEAD_BYTES));
-  const tag = /<svg\b[^>]*>/i.exec(head)?.[0];
+function svgSize(head: Uint8Array): { readonly width: number; readonly height: number } | null {
+  const text = new TextDecoder().decode(head);
+  const tag = /<svg\b[^>]*>/i.exec(text)?.[0];
   if (tag === undefined) return null;
   const width = Number(/\swidth\s*=\s*["']?\s*([\d.]+)\s*(px)?["'\s>]/i.exec(tag)?.[1]);
   const height = Number(/\sheight\s*=\s*["']?\s*([\d.]+)\s*(px)?["'\s>]/i.exec(tag)?.[1]);
@@ -67,9 +70,9 @@ function svgSize(bytes: Uint8Array): { readonly width: number; readonly height: 
   return null;
 }
 
-function picturePreview(bytes: Uint8Array): AttachmentPreview | null {
-  if (!isKnownPicture(bytes)) return null;
-  const size = pictureSizeOf(bytes);
+function picturePreview(head: Uint8Array): AttachmentPreview | null {
+  if (!isKnownPicture(head)) return null;
+  const size = pictureSizeOf(head);
   switch (size._tag) {
     case "known":
       return { _tag: "picture", width: size.size.width, height: size.size.height };
@@ -81,44 +84,50 @@ function picturePreview(bytes: Uint8Array): AttachmentPreview | null {
 }
 
 function documentPicture(
-  bytes: Uint8Array,
+  access: RandomAccess,
 ): { readonly width: number; readonly height: number } | null {
-  const picture = packagePicture(bytes);
+  const picture = packagePicture(access);
   if (picture === null) return null;
   const size = pictureSizeOf(picture);
   return size._tag === "known" ? size.size : null;
 }
 
 /**
- * What the app can show of an attachment, from its bytes: a picture and its size, a PDF and its
- * page count, the first lines of text, or a document and whether it carries a picture of its
- * first page. Nothing for a file the app cannot show, or one Mail has not downloaded.
+ * What the app can show of an attachment, decided first from its name and type and then from
+ * only the part of the file each kind needs: a picture's header, an SVG's opening tag, a PDF's
+ * cross-reference chain and page-tree root, a text file's first 16 KiB, or a package's central
+ * directory. Nothing for a file the app cannot show, or one Mail has not downloaded.
  */
 export function previewFactsOf(
   meta: Pick<AttachmentMeta, "fileName" | "mimeType">,
-  bytes: Uint8Array | null,
+  access: RandomAccess | null,
 ): AttachmentPreview | null {
-  if (bytes === null || bytes.length === 0) return null;
+  if (access === null || access.size === 0) return null;
   const kind = attachmentKindOf(meta.fileName, meta.mimeType);
   switch (kind._tag) {
     case "picture":
-      return picturePreview(bytes);
+      return picturePreview(access.read(0, PICTURE_HEAD_BYTES));
     case "svg": {
-      const size = svgSize(bytes);
+      const size = svgSize(access.read(0, SVG_HEAD_BYTES));
       return { _tag: "picture", width: size?.width ?? null, height: size?.height ?? null };
     }
     case "pdf":
-      if (!isPdfFile(bytes)) return null;
-      return rememberedOr(bytes, () => ({ _tag: "pdf", pageCount: pdfPageCount(bytes) }));
-    case "text":
-      if (!looksLikeText(bytes)) return null;
-      return { _tag: "text", format: kind.format, firstLines: firstLinesOf(bytes) };
+      if (!isPdfFile(access.read(0, PDF_HEAD_BYTES))) return null;
+      return rememberedOr(access, () => ({ _tag: "pdf", pageCount: pdfPageCount(access) }));
+    case "text": {
+      const head = access.read(0, FIRST_LINES_BYTES);
+      if (!looksLikeText(head)) return null;
+      const firstLines = firstLinesOf(head);
+      if (kind.format !== "table") return { _tag: "text", format: kind.format, firstLines };
+      const firstRows = firstRowsOf(head, access.size <= FIRST_LINES_BYTES);
+      return { _tag: "text", format: kind.format, firstLines, firstRows };
+    }
     case "document": {
       const { document } = kind;
-      return rememberedOr(bytes, () => ({
+      return rememberedOr(access, () => ({
         _tag: "document",
         label: document.label,
-        picture: document.isPackage ? documentPicture(bytes) : null,
+        picture: document.isPackage ? documentPicture(access) : null,
         hasText: document.hasText,
       }));
     }
@@ -127,11 +136,16 @@ export function previewFactsOf(
   }
 }
 
+/** Whether describing the attachment needs any of its bytes at all, from its name and type. */
+export function needsBytesToDescribe(meta: Pick<AttachmentMeta, "fileName" | "mimeType">): boolean {
+  return attachmentKindOf(meta.fileName, meta.mimeType)._tag !== "other";
+}
+
 /** The attachment with what the app can show of it. */
 export function withPreviewFacts<Meta extends AttachmentMeta>(
   meta: Meta,
-  bytes: Uint8Array | null,
+  access: RandomAccess | null,
 ): Meta {
-  const preview = previewFactsOf(meta, bytes);
+  const preview = previewFactsOf(meta, access);
   return preview === null ? meta : { ...meta, preview };
 }

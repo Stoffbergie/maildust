@@ -1,12 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off -- A picture inside a zip package is inflated with zlib, capped.
 import * as NodeZlib from "node:zlib";
 
+import type { RandomAccess } from "./randomAccess.ts";
+
 const END_OF_DIRECTORY = 0x06054b50;
 const DIRECTORY_ENTRY = 0x02014b50;
 const LOCAL_HEADER = 0x04034b50;
+const END_RECORD_BYTES = 22;
 const MAX_COMMENT_BYTES = 65_535;
+const MAX_DIRECTORY_BYTES = 2 * 1024 * 1024;
 const MAX_ENTRIES = 5_000;
 const MAX_PICTURE_BYTES = 8 * 1024 * 1024;
+const LOCAL_HEADER_BYTES = 30;
 const STORED = 0;
 const DEFLATED = 8;
 
@@ -29,12 +34,9 @@ function readUint32(bytes: Buffer, offset: number): number {
   return offset + 4 <= bytes.length ? bytes.readUInt32LE(offset) : 0;
 }
 
-function endOfDirectory(bytes: Buffer): number {
-  const lowest = Math.max(0, bytes.length - 22 - MAX_COMMENT_BYTES);
-  for (let offset = bytes.length - 22; offset >= lowest; offset -= 1) {
-    if (readUint32(bytes, offset) === END_OF_DIRECTORY) return offset;
-  }
-  return -1;
+function slice(access: RandomAccess, offset: number, length: number): Buffer {
+  const bytes = access.read(offset, length);
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
 interface Entry {
@@ -45,38 +47,50 @@ interface Entry {
   readonly localHeader: number;
 }
 
-function directoryEntries(bytes: Buffer): ReadonlyArray<Entry> {
-  const end = endOfDirectory(bytes);
+/** The central directory, found from the end record within the last 64 KiB of the file. */
+function directoryEntries(access: RandomAccess): ReadonlyArray<Entry> {
+  const tailLength = Math.min(access.size, END_RECORD_BYTES + MAX_COMMENT_BYTES);
+  const tailStart = access.size - tailLength;
+  const tail = slice(access, tailStart, tailLength);
+  let end = -1;
+  for (let offset = tail.length - END_RECORD_BYTES; offset >= 0; offset -= 1) {
+    if (readUint32(tail, offset) === END_OF_DIRECTORY) {
+      end = offset;
+      break;
+    }
+  }
   if (end < 0) return [];
-  const count = Math.min(readUint16(bytes, end + 10), MAX_ENTRIES);
-  let offset = readUint32(bytes, end + 16);
+  const count = Math.min(readUint16(tail, end + 10), MAX_ENTRIES);
+  const directoryLength = readUint32(tail, end + 12);
+  const directoryStart = readUint32(tail, end + 16);
+  if (directoryLength > MAX_DIRECTORY_BYTES) return [];
+  const directory = slice(access, directoryStart, directoryLength);
   const entries: Array<Entry> = [];
+  let offset = 0;
   for (let index = 0; index < count; index += 1) {
-    if (readUint32(bytes, offset) !== DIRECTORY_ENTRY) break;
-    const nameLength = readUint16(bytes, offset + 28);
-    const extraLength = readUint16(bytes, offset + 30);
-    const commentLength = readUint16(bytes, offset + 32);
+    if (readUint32(directory, offset) !== DIRECTORY_ENTRY) break;
+    const nameLength = readUint16(directory, offset + 28);
+    const extraLength = readUint16(directory, offset + 30);
+    const commentLength = readUint16(directory, offset + 32);
     entries.push({
-      method: readUint16(bytes, offset + 10),
-      compressedSize: readUint32(bytes, offset + 20),
-      size: readUint32(bytes, offset + 24),
-      localHeader: readUint32(bytes, offset + 42),
-      name: bytes.toString("utf8", offset + 46, offset + 46 + nameLength),
+      method: readUint16(directory, offset + 10),
+      compressedSize: readUint32(directory, offset + 20),
+      size: readUint32(directory, offset + 24),
+      localHeader: readUint32(directory, offset + 42),
+      name: directory.toString("utf8", offset + 46, offset + 46 + nameLength),
     });
     offset += 46 + nameLength + extraLength + commentLength;
   }
   return entries;
 }
 
-function entryBytes(bytes: Buffer, entry: Entry): Uint8Array | null {
+function entryBytes(access: RandomAccess, entry: Entry): Uint8Array | null {
   if (entry.size > MAX_PICTURE_BYTES || entry.compressedSize > MAX_PICTURE_BYTES) return null;
-  if (readUint32(bytes, entry.localHeader) !== LOCAL_HEADER) return null;
+  const header = slice(access, entry.localHeader, LOCAL_HEADER_BYTES);
+  if (readUint32(header, 0) !== LOCAL_HEADER) return null;
   const start =
-    entry.localHeader +
-    30 +
-    readUint16(bytes, entry.localHeader + 26) +
-    readUint16(bytes, entry.localHeader + 28);
-  const data = bytes.subarray(start, start + entry.compressedSize);
+    entry.localHeader + LOCAL_HEADER_BYTES + readUint16(header, 26) + readUint16(header, 28);
+  const data = slice(access, start, entry.compressedSize);
   if (entry.method === STORED) return data;
   if (entry.method !== DEFLATED) return null;
   try {
@@ -86,23 +100,23 @@ function entryBytes(bytes: Buffer, entry: Entry): Uint8Array | null {
   }
 }
 
-/** Whether the bytes are a zip archive, which every modern office document is. */
-export function isZip(bytes: Uint8Array): boolean {
-  return bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+/** Whether the file starts like a zip archive, which every modern office document is. */
+export function isZip(head: Uint8Array): boolean {
+  return head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
 }
 
 /**
  * The picture of its first page a document package carries, when the app that saved it kept one:
- * Pages, Numbers and Keynote always do, Office and OpenDocument files sometimes.
+ * Pages, Numbers and Keynote always do, Office and OpenDocument files sometimes. Only the end
+ * record, the central directory and that one entry are read.
  */
-export function packagePicture(source: Uint8Array): Uint8Array | null {
-  if (!isZip(source)) return null;
-  const bytes = Buffer.from(source.buffer, source.byteOffset, source.byteLength);
-  const entries = directoryEntries(bytes);
+export function packagePicture(access: RandomAccess): Uint8Array | null {
+  if (!isZip(access.read(0, 4))) return null;
+  const entries = directoryEntries(access);
   for (const name of PICTURE_ENTRIES) {
     const entry = entries.find((candidate) => candidate.name === name);
     if (entry === undefined) continue;
-    const picture = entryBytes(bytes, entry);
+    const picture = entryBytes(access, entry);
     if (picture !== null && picture.length > 0) return picture;
   }
   return null;

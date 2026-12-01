@@ -29,6 +29,7 @@ import { type FakeMailState, type FakeMessage, findMessage } from "../fake/fakeS
 import * as MailStore from "./MailStore.ts";
 import { sanitizeMessageHtml } from "./messageHtml.ts";
 import { withPreviewFacts } from "../attachmentPreview/previewFacts.ts";
+import { bytesAccess } from "../attachmentPreview/randomAccess.ts";
 
 const ALL_SEARCH_FIELDS: ReadonlyArray<SearchField> = ["subject", "sender", "body"];
 const HIDDEN_FROM_FLAGGED_AND_UNREAD = new Set(["trash", "junk", "sent", "drafts"]);
@@ -391,7 +392,10 @@ const make = Effect.gen(function* () {
           isDownloaded: message.bodyDownloaded,
         },
         attachments: message.attachments.map((attachment) =>
-          withPreviewFacts(attachment.meta, attachment.meta.isDownloaded ? attachment.data : null),
+          withPreviewFacts(
+            attachment.meta,
+            attachment.meta.isDownloaded ? bytesAccess(attachment.data) : null,
+          ),
         ),
         ...(message.unsubscribe === undefined ? {} : { unsubscribe: message.unsubscribe }),
         ...(invite === null ? {} : { invite }),

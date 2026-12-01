@@ -23,6 +23,8 @@ export type TextFormat = typeof TextFormat.Type;
 export const TextPreview = Schema.TaggedStruct("text", {
   format: TextFormat,
   firstLines: Schema.Array(Schema.String),
+  /** For a table, its first records read quote-aware, cell by cell. */
+  firstRows: Schema.optionalKey(Schema.Array(Schema.Array(Schema.String))),
 });
 export type TextPreview = typeof TextPreview.Type;
 
@@ -77,6 +79,9 @@ export const ATTACHMENT_ROUTE_PARAMS = {
   mailboxId: "mailbox",
   attachmentId: "attachment",
 } as const;
+
+/** Set to `1` on a text the file route cut at `ATTACHMENT_TEXT_LIMIT_BYTES`. */
+export const ATTACHMENT_CUT_HEADER = "x-mailbridge-cut";
 
 /** How much of a text file the preview gets. */
 export const ATTACHMENT_TEXT_LIMIT_BYTES = 2 * 1024 * 1024;

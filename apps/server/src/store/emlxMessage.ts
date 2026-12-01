@@ -16,7 +16,8 @@ import {
   type ParsedMail,
 } from "mailparser";
 
-import { withPreviewFacts } from "../attachmentPreview/previewFacts.ts";
+import { needsBytesToDescribe, withPreviewFacts } from "../attachmentPreview/previewFacts.ts";
+import { bytesAccess, withFileAccess } from "../attachmentPreview/randomAccess.ts";
 import {
   type CalendarPart,
   MAX_CALENDAR_PART_BYTES,
@@ -28,7 +29,6 @@ import type { MailStoreLocation } from "./MailStoreDatabase.ts";
 import { htmlToPlainText, sanitizeMessageHtml, type InlineImages } from "./messageHtml.ts";
 
 const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_DESCRIBED_ATTACHMENT_BYTES = 80 * 1024 * 1024;
 const OMITTED_PART_HEADER = "x-apple-content-length";
 
 export class MessageParseError extends Schema.TaggedError<MessageParseError>()(
@@ -255,10 +255,19 @@ const describedAttachments = Effect.fn("emlx.describedAttachments")(function* (
 ) {
   const described: Array<AttachmentMeta> = [];
   for (const attachment of attachments) {
-    const isDescribable =
-      attachment.meta.isDownloaded && attachment.meta.size <= MAX_DESCRIBED_ATTACHMENT_BYTES;
-    const bytes = isDescribable ? yield* attachmentBytes(attachment) : null;
-    described.push(withPreviewFacts(attachment.meta, bytes));
+    const { meta, bytes, downloadedPath } = attachment;
+    if (!meta.isDownloaded || !needsBytesToDescribe(meta)) {
+      described.push(meta);
+    } else if (bytes !== null) {
+      described.push(withPreviewFacts(meta, bytesAccess(bytes)));
+    } else if (downloadedPath !== null) {
+      const fromFile = yield* Effect.sync(() =>
+        withFileAccess(downloadedPath, (access) => withPreviewFacts(meta, access)),
+      );
+      described.push(fromFile ?? meta);
+    } else {
+      described.push(meta);
+    }
   }
   return described;
 });
