@@ -818,17 +818,32 @@ export function conversationsByIds(
   return conversations;
 }
 
-/** How many conversations the unified inbox holds, each counted once. */
+/** The last inbox conversation count per open store, with the inbox totals it was counted at. */
+const inboxCounts = new WeakMap<
+  OpenMailStore,
+  { readonly totals: string; readonly count: number }
+>();
+
+/**
+ * How many conversations the unified inbox holds, each counted once. Counting a large Gmail inbox
+ * through its labels takes tens of milliseconds, so the count is kept until Mail's own totals for
+ * the inbox mailboxes change.
+ */
 export function inboxConversationCount(store: OpenMailStore, catalog: MailboxCatalog): number {
   const inboxes = catalog.mailboxes.filter(
     (mailbox) => mailbox.visible && mailbox.role === "inbox",
   );
+  const totals = inboxes
+    .map((mailbox) => `${mailbox.rowId}:${mailbox.totalCount}:${mailbox.unreadCount}`)
+    .join(",");
+  const known = inboxCounts.get(store);
+  if (known !== undefined && known.totals === totals) return known.count;
   const storage = idList(inboxes.filter((mailbox) => mailbox.sourceRowId === null));
   const labels = idList(inboxes.filter((mailbox) => mailbox.sourceRowId !== null));
   const sources: Array<string> = [];
   if (storage !== "") {
     sources.push(
-      `SELECT conversation_id AS conversation FROM messages INDEXED BY ${MAILBOX_DATE_WALK_INDEX}
+      `SELECT conversation_id AS conversation FROM messages
        WHERE deleted = 0 AND mailbox IN (${storage})`,
     );
   }
@@ -842,5 +857,7 @@ export function inboxConversationCount(store: OpenMailStore, catalog: MailboxCat
   const row = store
     .statement(`SELECT count(DISTINCT conversation) AS n FROM (${sources.join(" UNION ALL ")})`)
     .get();
-  return row === undefined ? 0 : numberColumn(row, "n");
+  const count = row === undefined ? 0 : numberColumn(row, "n");
+  inboxCounts.set(store, { totals, count });
+  return count;
 }
