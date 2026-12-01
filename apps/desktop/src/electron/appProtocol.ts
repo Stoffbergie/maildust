@@ -19,7 +19,7 @@ const CONTENT_SECURITY_POLICY = [
   "img-src 'self' data: https: http:",
   "font-src 'self' data: https: http:",
   "media-src 'self' data: https: http:",
-  "connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:*",
+  "connect-src 'self' ws://127.0.0.1:*",
   "frame-src 'self' about:",
   "object-src 'none'",
   "base-uri 'self'",
