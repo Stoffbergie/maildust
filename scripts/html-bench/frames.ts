@@ -30,6 +30,10 @@ interface Case {
   readonly fonts?: Readonly<Record<string, Uint8Array>>;
   /** A signature put on every account, in place of the made-up ones. */
   readonly signatureHtml?: string;
+  /** Signatures for the accounts: the first account gets the first, every other the last. */
+  readonly signaturesByAccount?: ReadonlyArray<string>;
+  /** How long the made-up message's detail is held back on its way from the server. */
+  readonly detailDelayMillis?: number;
   /** How the case gets to what it checks; by default it opens the message. */
   readonly open?: (page: Page) => Promise<void>;
   readonly check: (page: Page, log: (label: string, value: unknown) => void) => Promise<void>;
@@ -115,28 +119,37 @@ async function run(build: string, testCase: Case) {
             details.has(String(answer.requestId)) &&
             text.includes(CARRIER_SUBJECT) &&
             answer.exit?.value?.body !== undefined;
-          const signatureHtml = testCase.signatureHtml;
+          const signatureHtmls =
+            testCase.signaturesByAccount ??
+            (testCase.signatureHtml === undefined ? undefined : [testCase.signatureHtml]);
           if (
-            signatureHtml !== undefined &&
+            signatureHtmls !== undefined &&
             answer._tag === "Exit" &&
             signatureRequests.has(String(answer.requestId))
           ) {
             const result = (answer.exit as { value?: SignaturesAnswer }).value;
             if (result !== undefined) {
-              result.signatures = [
-                { id: "frame-case", name: "Case", html: signatureHtml, text: "Signature" },
-              ];
-              for (const account of result.accounts) {
-                account.signatureIds = ["frame-case"];
-                account.selectedId = "frame-case";
-              }
+              result.signatures = signatureHtmls.map((html, index) => ({
+                id: `frame-case-${index}`,
+                name: `Case ${index}`,
+                html,
+                text: "Signature",
+              }));
+              result.accounts.forEach((account, index) => {
+                const id = `frame-case-${Math.min(index, signatureHtmls.length - 1)}`;
+                account.signatureIds = [id];
+                account.selectedId = id;
+              });
               socket.send(JSON.stringify(answer));
               return;
             }
           }
           if (isCarrier && answer.exit?.value?.body !== undefined) {
             answer.exit.value.body.html = testCase.html;
-            socket.send(JSON.stringify(answer));
+            const delay = testCase.detailDelayMillis ?? 0;
+            const rewritten = JSON.stringify(answer);
+            if (delay > 0) setTimeout(() => socket.send(rewritten), delay);
+            else socket.send(rewritten);
             return;
           }
           socket.send(message);
@@ -308,6 +321,158 @@ CASES.push({
     log("composer frames", await composerFrames(page));
   },
 });
+
+/** A sheet the local server is slow to fetch, carrying a web font and a rule that uses it. */
+const SLOW_LOOK = {
+  sheets: {
+    "https://held.mailbridge.test/slow.css": {
+      css: '@font-face{font-family:"Sender Face";src:url(https://font.mailbridge.test/slow.woff2) format("woff2")}.look{letter-spacing:6px;font-family:"Sender Face",serif}',
+      delayMillis: 2_500,
+    },
+  },
+  fonts: { "https://font.mailbridge.test/slow.woff2": new Uint8Array(SENDER_FONT) },
+};
+
+async function shownLook(page: Page) {
+  return page.evaluate(() => {
+    const layer = document.querySelector("[data-reader-scroll][data-role=shown]");
+    const frameDocument = layer?.querySelector("iframe")?.contentDocument;
+    const look = frameDocument?.querySelector(".look");
+    if (
+      frameDocument === null ||
+      frameDocument === undefined ||
+      look === null ||
+      look === undefined
+    ) {
+      return null;
+    }
+    return {
+      letterSpacing: getComputedStyle(look).letterSpacing,
+      senderFace: [...frameDocument.fonts]
+        .filter((face) => face.family.replaceAll('"', "") === "Sender Face")
+        .map((face) => face.status),
+    };
+  });
+}
+
+async function clickRowWithText(page: Page, text: string) {
+  await page.locator("[data-list-pane] [data-conversation-row]", { hasText: text }).first().click();
+  await page.waitForTimeout(1_500);
+}
+
+CASES.push(
+  {
+    name: "a slow sheet, then a second open of the same message",
+    html: '<link rel="stylesheet" href="https://held.mailbridge.test/slow.css"><p class="look">Slow sheet</p>',
+    ...SLOW_LOOK,
+    check: async (page, log) => {
+      log("first open", await shownLook(page));
+      await page.waitForTimeout(5_000);
+      await clickRowWithText(page, "Coffee next week?");
+      await clickRowWithText(page, CARRIER_SUBJECT);
+      log("second open", await shownLook(page));
+    },
+  },
+  {
+    name: "switching From between two accounts with different signatures",
+    html: "<p>Message</p>",
+    sheets: {
+      "https://held.mailbridge.test/second.css": {
+        css: ".look{letter-spacing:4px}",
+        delayMillis: 2_000,
+      },
+    },
+    signaturesByAccount: [
+      '<p class="signature">First account signature</p>',
+      '<link rel="stylesheet" href="https://held.mailbridge.test/second.css"><p class="signature">Second account signature</p>',
+    ],
+    open: async (page) => {
+      await openMessage(page);
+      await page.keyboard.press("r");
+      await page.waitForSelector("[data-signature]", { timeout: 5_000 });
+      await page.waitForTimeout(1_000);
+    },
+    check: async (page, log) => {
+      const signatureText = () =>
+        page.evaluate(() => {
+          const frame = document.querySelector(
+            "[data-signature] iframe",
+          ) as HTMLIFrameElement | null;
+          return frame?.contentDocument?.body?.textContent?.trim() ?? null;
+        });
+      log("before switching", await signatureText());
+      const before = await page.locator("[data-from-field]").textContent();
+      await page.locator("[data-from-picker]").click();
+      const options = page.locator("[data-from-option]");
+      await options.first().waitFor({ timeout: 5_000 });
+      const count = await options.count();
+      for (let index = count - 1; index >= 0; index -= 1) {
+        const address = await options.nth(index).getAttribute("data-from-option");
+        if (address !== null && before !== null && !before.includes(address)) {
+          await options.nth(index).click();
+          break;
+        }
+      }
+      log("from before and after", [
+        before?.slice(0, 80),
+        (await page.locator("[data-from-field]").textContent())?.slice(0, 80),
+      ]);
+      for (const wait of [50, 250, 1_000, 2_500]) {
+        await page.waitForTimeout(wait);
+        log(`after switching, +${wait} ms`, await signatureText());
+      }
+    },
+  },
+  {
+    name: "an oversized neighbour whose detail is held back",
+    html: `<div>${"<p>Very long message text that goes on and on.</p>".repeat(6_000)}</div>`,
+    detailDelayMillis: 3_000,
+    sheets: {},
+    open: async (page) => {
+      const rows = await page.$$eval("[data-list-pane] [data-conversation-row]", (all) =>
+        all
+          .map((row) => ({
+            id: row.getAttribute("data-conversation-id"),
+            text: row.textContent ?? "",
+            top: row.getBoundingClientRect().top,
+          }))
+          .sort((left, right) => left.top - right.top),
+      );
+      const index = rows.findIndex((row) => row.text.includes(CARRIER_SUBJECT));
+      const above = rows[index - 1];
+      if (above === undefined || above.id === null)
+        throw new Error("No row above the made-up message.");
+      await page.locator(`[data-conversation-row][data-conversation-id="${above.id}"]`).click();
+      await page.waitForTimeout(6_000);
+    },
+    check: async (page, log) => {
+      log(
+        "layers",
+        await page.evaluate(
+          (subject) =>
+            [...document.querySelectorAll("[data-reader-scroll]")].map((layer) => ({
+              role: layer.getAttribute("data-role"),
+              isTheLargeOne: (layer.textContent ?? "").includes(subject),
+              frames: layer.querySelectorAll("iframe").length,
+              settled: layer.hasAttribute("data-settled"),
+            })),
+          CARRIER_SUBJECT,
+        ),
+      );
+      await page.keyboard.press("j");
+      await page.waitForTimeout(3_000);
+      log(
+        "opened with J, frames in the shown layer",
+        await page.evaluate(
+          () =>
+            document
+              .querySelector("[data-reader-scroll][data-role=shown]")
+              ?.querySelectorAll("iframe").length ?? null,
+        ),
+      );
+    },
+  },
+);
 
 const build = process.argv[2] ?? "current";
 const only = process.argv[3];
