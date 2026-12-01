@@ -148,8 +148,8 @@ type AttributeVerdict = "keep" | "drop" | "refuse";
 function attributeVerdict(name: string, value: string): AttributeVerdict {
   const local = localName(name);
   if (local.startsWith("on")) return "drop";
-  if (local === "href") return value.trim().startsWith("#") ? "keep" : "refuse";
   if (reachesOutside(value, local === "style")) return "refuse";
+  if (local === "href") return value.trim().startsWith("#") ? "keep" : "refuse";
   if (/javascript:/i.test(value)) return "drop";
   return "keep";
 }
