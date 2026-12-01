@@ -223,7 +223,19 @@ export async function deleteAndBlock(question: DeleteQuestion) {
   const settled = await actOnMessages({ _tag: "archive" }, others, { collectUndo: true });
   if (settled.moveBack !== null) movesBack.push(settled.moveBack);
   offerUndoAll(`Deleted. ${sender.name} is blocked`, movesBack, () => {
-    if (madeTheBlock) void removeBlock(sender.address);
+    if (madeTheBlock) void unblockAfterUndo(sender);
+  });
+}
+
+/** Takes back a block on Undo, and says so when it could not, since the mail is back anyway. */
+async function unblockAfterUndo(sender: BlockableSender) {
+  const exit = await removeBlock(sender.address);
+  if (Exit.isSuccess(exit)) return;
+  showToast({
+    title: `The mail is back, but ${sender.name} is still blocked`,
+    description: errorWords(failureOf(exit)),
+    tone: "error",
+    timeout: 0,
   });
 }
 
