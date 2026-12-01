@@ -17,13 +17,6 @@ const FIRST_VIEW_HEIGHT = 1_400;
 const MAX_WAITED_PICTURES = 32;
 const MAX_FONT_ROUNDS = 3;
 
-function loadOf(element: HTMLLinkElement | HTMLStyleElement): Promise<void> {
-  return new Promise((resolve) => {
-    element.addEventListener("load", () => resolve(), { once: true });
-    element.addEventListener("error", () => resolve(), { once: true });
-  });
-}
-
 function isInFirstView(element: Element): boolean {
   const box = element.getBoundingClientRect();
   return box.top < FIRST_VIEW_HEIGHT && box.width > 0 && box.height > 0;
@@ -61,20 +54,14 @@ async function settleFonts(document: Document) {
 }
 
 /**
- * Resolves once everything that changes how a just-written frame looks has arrived: its style
- * sheets, the fonts its text uses, and the pictures and picture backgrounds in its first screen,
- * decoded. Called right after the document is written, before any of them can have loaded.
+ * Resolves once everything that changes how a frame looks has arrived: the fonts its text uses,
+ * pictures that take space only when they arrive, and the pictures and picture backgrounds in its
+ * first screen, decoded. Called once the frame's document is parsed, which is also when its style
+ * sheets have arrived, because a style sheet holds up the parser.
  */
 export async function frameSettled(document: Document): Promise<void> {
   const view = document.defaultView as (Window & typeof globalThis) | null;
   if (view === null) return;
-  const sheets = [
-    ...document.querySelectorAll<HTMLLinkElement>("link[rel=stylesheet]"),
-    ...[...document.querySelectorAll("style")].filter((style) =>
-      /@import/i.test(style.textContent ?? ""),
-    ),
-  ];
-  await Promise.all(sheets.map(loadOf));
   await settleFonts(document);
   const pictures = [...document.images]
     .filter((picture) => isInFirstView(picture) || takesSpaceOnArrival(picture))

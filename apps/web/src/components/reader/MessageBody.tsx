@@ -190,6 +190,20 @@ blockquote{margin:16px 0;padding-left:14px;border-left:2px solid ${SENDER_DEFAUL
 }
 
 /**
+ * A style sheet in a message holds up the frame's parser until it has loaded, so the rest of the
+ * message is not in the frame yet when it is written.
+ */
+function isStillParsing(document: Document): boolean {
+  return document.readyState === "loading";
+}
+
+function whenParsed(document: Document): Promise<void> {
+  return new Promise((resolve) => {
+    document.addEventListener("DOMContentLoaded", () => resolve(), { once: true });
+  });
+}
+
+/**
  * A design shown as sent keeps the colour of its own page: the block its body became sets the
  * paper behind it, so the frame's rounded edges are the sender's page and not plain white.
  */
@@ -277,28 +291,7 @@ export function HtmlFrame({
     frameDocumentNode.write(content);
     frameDocumentNode.close();
     giveAppFont(frameDocumentNode);
-    const loaded = frameSettled(frameDocumentNode);
-    reservePictureSpace(frameDocumentNode);
-    let onNewGround: ReadonlyArray<PictureOnNewGround> = [];
-    if (treatment === "theme") {
-      frameDocumentNode.body?.classList.add(SHOW_QUOTES_CLASS);
-      const keepPanels = shownKind === "designed" && scheme === "dark" && look.hasDarkVariant;
-      const fonts = shownKind === "designed" ? "stock" : "all";
-      onNewGround = adaptMessageToTheme(frameDocumentNode, themePalette(scheme), {
-        keepPanels,
-        fonts,
-      });
-    } else {
-      keepSendersPaper(frameDocumentNode);
-    }
-    linkParcels(frameDocumentNode, parcelsToLink);
-    frameDocumentNode.body?.classList.toggle(SHOW_QUOTES_CLASS, quotesShownNow.current);
-    const isShown = (picture: PictureOnNewGround) => picture.image.getClientRects().length > 0;
-    const picturesFitted = fitPicturesToGround(onNewGround.filter(isShown));
-    void fitPicturesToGround(onNewGround.filter((picture) => !isShown(picture)));
-    const quotes = frameDocumentNode.querySelector(QUOTE_SELECTORS.join(","));
-    const markQuotes = () => setHasQuotes(quotes !== null);
-    markQuotes();
+    let isCurrent = true;
     let frameRequest = 0;
     const measure = () => {
       const next = Math.max(
@@ -315,7 +308,37 @@ export function HtmlFrame({
     };
     const observer = new ResizeObserver(measureNextFrame);
     observer.observe(frameDocumentNode.documentElement);
-    if (frameDocumentNode.body !== null) observer.observe(frameDocumentNode.body);
+    const prepare = () => {
+      if (frameDocumentNode.body !== null) observer.observe(frameDocumentNode.body);
+      reservePictureSpace(frameDocumentNode);
+      let onNewGround: ReadonlyArray<PictureOnNewGround> = [];
+      if (treatment === "theme") {
+        frameDocumentNode.body?.classList.add(SHOW_QUOTES_CLASS);
+        const keepPanels = shownKind === "designed" && scheme === "dark" && look.hasDarkVariant;
+        const fonts = shownKind === "designed" ? "stock" : "all";
+        onNewGround = adaptMessageToTheme(frameDocumentNode, themePalette(scheme), {
+          keepPanels,
+          fonts,
+        });
+      } else {
+        keepSendersPaper(frameDocumentNode);
+      }
+      linkParcels(frameDocumentNode, parcelsToLink);
+      frameDocumentNode.body?.classList.toggle(SHOW_QUOTES_CLASS, quotesShownNow.current);
+      const isShown = (picture: PictureOnNewGround) => picture.image.getClientRects().length > 0;
+      const picturesFitted = fitPicturesToGround(onNewGround.filter(isShown));
+      void fitPicturesToGround(onNewGround.filter((picture) => !isShown(picture)));
+      setHasQuotes(frameDocumentNode.querySelector(QUOTE_SELECTORS.join(",")) !== null);
+      measure();
+      return Promise.all([frameSettled(frameDocumentNode), picturesFitted]);
+    };
+    const prepared = isStillParsing(frameDocumentNode)
+      ? whenParsed(frameDocumentNode).then(() => (isCurrent ? prepare() : undefined))
+      : prepare();
+    void prepared.then(() => {
+      if (isCurrent) measure();
+      settled();
+    });
     const openLink = (event: MouseEvent) => {
       const target = linkAt(event.target);
       if (target === null) return;
@@ -345,12 +368,8 @@ export function HtmlFrame({
       frameDocumentNode.addEventListener("mouseleave", hideLink);
       frameDocumentNode.addEventListener("click", openImage);
     }
-    measure();
-    void Promise.all([loaded, picturesFitted]).then(() => {
-      measure();
-      settled();
-    });
     return () => {
+      isCurrent = false;
       settled();
       stopWatching();
       hideLink();
