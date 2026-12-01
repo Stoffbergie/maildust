@@ -46,6 +46,12 @@ const RESOURCE_WAIT_MILLIS = 900;
 const IMPORT = /@import\s+url\(\s*"([^"]+)"\s*\)\s*;?/gi;
 const FONT_FACE = /@font-face\s*\{[^}]*\}/gi;
 const FORMAT_PREFERENCE = ["woff2", "woff", "opentype", "truetype"];
+/**
+ * The local server's answer for an address that is not a style sheet or could not be fetched.
+ * The frame would get nothing from it either, so it is kept as an empty sheet and the frame does
+ * not wait for it.
+ */
+const NOTHING_THERE = 204;
 
 /**
  * A least-recently-used store held under a total size: reading an entry makes it the newest, and
@@ -162,9 +168,12 @@ function fetchSheet(url: string): Promise<void> {
   const address = resourceAddress(url, "style");
   if (address === null) return Promise.resolve();
   const done = fetch(address, { credentials: "omit", referrerPolicy: "no-referrer" })
-    .then((response) => (answered(response, "text/css") ? response.text() : ""))
+    .then(async (response) => {
+      if (response.status === NOTHING_THERE) return "";
+      return answered(response, "text/css") ? response.text() : null;
+    })
     .then((css) => {
-      if (css === "") return;
+      if (css === null) return;
       const sheet = readCss(css);
       sheets.set(url, sheet, sheet.text.length + 1);
     })
