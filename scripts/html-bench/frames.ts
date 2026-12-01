@@ -621,6 +621,86 @@ CASES.push({
   },
 });
 
+/** Reads the shown message's frame: its size, its content's, and what a check asks of it. */
+async function shownFrame(page: Page, probe: string) {
+  return page.evaluate((selector) => {
+    const element = document.querySelector(
+      "[data-reader-scroll][data-role=shown] iframe",
+    ) as HTMLIFrameElement;
+    const root = element.contentDocument?.documentElement;
+    const target = element.contentDocument?.querySelector(selector);
+    const box = target?.getBoundingClientRect();
+    return {
+      look: element.closest("[data-body]")?.getAttribute("data-look"),
+      frame: `${element.clientWidth}x${element.clientHeight}`,
+      content: `${root?.scrollWidth}x${root?.scrollHeight}`,
+      scale: root?.dataset.scale,
+      contained: root?.classList.contains("contain-wide"),
+      target:
+        box === undefined
+          ? null
+          : {
+              bottom: Math.round(box.bottom),
+              right: Math.round(box.right),
+              height: Math.round(box.height),
+            },
+      fits:
+        (root?.scrollWidth ?? 0) <= (root?.clientWidth ?? 0) + 1 &&
+        (box === undefined ||
+          (box.bottom <= element.clientHeight + 0.5 && box.right <= element.clientWidth + 0.5)),
+    };
+  }, probe);
+}
+
+/** Enough of a design that the message is shown as its sender made it. */
+const DESIGNED = (inner: string) =>
+  `<table width="100%" bgcolor="#1d3557" cellpadding="0" cellspacing="0" style="background:#1d3557"><tr><td align="center"><table width="600" bgcolor="#ffffff" style="background:#ffffff;color:#333333;font-family:Arial"><tr><td style="padding:24px;color:#e63946;font-size:22px">Sale</td></tr><tr><td style="padding:24px">${inner}</td></tr><tr><td bgcolor="#f1faee" style="padding:12px;color:#457b9d">Footer</td></tr></table></td></tr></table>`;
+
+CASES.push(
+  {
+    name: "a footer placed below a fixed-height container is inside the frame",
+    html: '<div style="height:100px;background:#eee">Top<div id="footer" style="position:relative;top:200px">Footer</div></div>',
+    sheets: {},
+    check: async (page, log) => {
+      log("frame", await shownFrame(page, "#footer"));
+    },
+  },
+  {
+    name: "a wide quote that is revealed is fitted, not clipped",
+    html: `<p>My reply.</p><blockquote type="cite"><div id="wide" style="white-space:nowrap">${"A quoted line that is kept from wrapping. ".repeat(12)}</div></blockquote>`,
+    sheets: {},
+    check: async (page, log) => {
+      log("folded", await shownFrame(page, "#wide"));
+      await page
+        .locator("[data-reader-scroll][data-role=shown] [data-quote-toggle]")
+        .first()
+        .click();
+      await page.waitForTimeout(600);
+      log("revealed", await shownFrame(page, "#wide"));
+    },
+  },
+  {
+    name: "a designed message with a panel at 150% width fits",
+    html: DESIGNED(
+      '<div id="panel" style="width:150%;background:#a8dadc">A panel wider than its column</div>',
+    ),
+    sheets: {},
+    check: async (page, log) => {
+      log("frame", await shownFrame(page, "#panel"));
+    },
+  },
+  {
+    name: "containment keeps an address's own line breaks",
+    html: `<p id="address" style="white-space:pre-line">Line one
+Line two
+Line three</p><p style="white-space:nowrap">${"A line kept from wrapping. ".repeat(20)}</p>`,
+    sheets: {},
+    check: async (page, log) => {
+      log("frame", await shownFrame(page, "#address"));
+    },
+  },
+);
+
 const build = process.argv[2] ?? "current";
 const only = process.argv[3];
 for (const testCase of CASES) {
