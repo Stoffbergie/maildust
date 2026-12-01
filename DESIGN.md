@@ -324,6 +324,7 @@ Each of these is drawn only when it has something to say, in the existing vocabu
 - **Concerns before sending**: a strip above the toolbar, divider above it, one 13px sentence each in the read-text colour; Send reads "Send anyway". Holding Option makes it "Send and archive" on a reply.
 - **The signature** for the From account sits under the editor at reduced strength and is added when the message goes.
 - **Attach** opens a small menu on the desktop: choose files, latest screenshot, latest download.
+- **Links**: the link button, Command-K or a click on linked text opens a card just under that line (above it when there is no room), in the From list's style: the address field and, on an existing link, a 16px unlink icon, "Remove link". Enter applies, an empty address removes the link, Escape returns to the text as it was. An address without a scheme gets `https://`, an email address `mailto:`, any other scheme is refused with "Use a web or email address" in danger under the field. Hovering linked text shows its address in the reader's link status, at the editor's bottom left.
 
 ### Navigation
 
