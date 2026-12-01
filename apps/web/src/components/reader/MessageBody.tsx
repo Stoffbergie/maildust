@@ -32,6 +32,7 @@ import {
   watchSheetArrivals,
   withinLimit,
 } from "./frameSettlement";
+import { CONTAIN_WIDE_RULES, fitToWidth } from "./frameWidth";
 import { linkParcels, splitByParcels } from "./parcelLinks";
 import { fitPicturesToGround } from "./pictureTone";
 import { watchPlainTextSelection, watchQuoteSelection } from "./quoteSelection";
@@ -193,7 +194,8 @@ function frameDocument(html: string, treatment: Treatment, colorScheme: ColorSch
       : 'font:14px/1.4 -apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif';
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="referrer" content="no-referrer"><base target="_blank"><style>
 :root{color-scheme:${colorScheme}}
-html{margin:0;padding:0;background:${ground}}
+html{margin:0;padding:0;background:${ground};overflow:hidden}
+${CONTAIN_WIDE_RULES}
 body{margin:0;padding:0;background:transparent;display:flow-root}
 ${hideQuotes}{display:none!important}
 body{${typeface};color:${text};overflow-wrap:break-word;-webkit-font-smoothing:antialiased;font-synthesis:none}
@@ -357,7 +359,16 @@ export function HtmlFrame({
     const teardown = new AbortController();
     let isCurrent = true;
     let frameRequest = 0;
+    let fittedWidth = -1;
+    const fitWidth = () => {
+      fittedWidth = frameDocumentNode.documentElement.clientWidth;
+      const scale = fitToWidth(frameDocumentNode, treatment === "theme");
+      frameDocumentNode.documentElement.dataset.scale = String(scale);
+    };
     const measure = () => {
+      if (fittedWidth !== -1 && frameDocumentNode.documentElement.clientWidth !== fittedWidth) {
+        fitWidth();
+      }
       const body = frameDocumentNode.body;
       const contentHeight =
         body === null
@@ -398,6 +409,7 @@ export function HtmlFrame({
         setQuotesShown(true);
       }
       frameDocumentNode.documentElement.dataset.prepared = "";
+      fitWidth();
       measure();
       return frameSettled(frameDocumentNode, teardown.signal);
     };
