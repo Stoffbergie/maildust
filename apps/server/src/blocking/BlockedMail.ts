@@ -77,20 +77,33 @@ const make = Effect.gen(function* () {
       new Set(mailboxes.filter((mailbox) => mailbox.role === "inbox").map((mailbox) => mailbox.id)),
   );
 
-  /** Whether the message is still from a blocked sender and still in an inbox, read now. */
-  const stillDue = Effect.fn("BlockedMail.stillDue")(
-    function* (message: MessageSummary) {
-      if (!isBlockedArrival(message, yield* blockList.blockedSince)) return false;
-      const [found] = yield* store.resolveMessages([
-        { id: message.id, key: message.key, mailboxId: message.mailboxId },
-      ]);
-      if (found === undefined || Option.isNone(found)) return false;
-      const inboxIds = yield* inboxIdsNow;
-      const now = found.value;
-      return inboxIds.has(now.mailboxId) || now.labels.some((label) => inboxIds.has(label));
-    },
-    Effect.orElseSucceed(() => false),
-  );
+  /** Whether the message is still in an inbox and its sender still blocked, the block list read last. */
+  const readDue = Effect.fn("BlockedMail.readDue")(function* (message: MessageSummary) {
+    const [found] = yield* store.resolveMessages([
+      { id: message.id, key: message.key, mailboxId: message.mailboxId },
+    ]);
+    if (found === undefined || Option.isNone(found)) return false;
+    const inboxIds = yield* inboxIdsNow;
+    const now = found.value;
+    const inInbox = inboxIds.has(now.mailboxId) || now.labels.some((label) => inboxIds.has(label));
+    if (!inInbox) return false;
+    return isBlockedArrival(message, yield* blockList.blockedSince);
+  });
+
+  /**
+   * The check made in Mail's turn. A lookup that fails is not a reason to skip: it answers false
+   * so nothing moves, and marks the attempt as failed so the mail shows again and is retried.
+   */
+  const stillDue = Effect.fn("BlockedMail.stillDue")(function* (
+    message: MessageSummary,
+    lookup: { failed: boolean },
+  ) {
+    const due = yield* Effect.result(readDue(message));
+    if (due._tag === "Success") return due.success;
+    lookup.failed = true;
+    yield* Effect.logWarning("Mail from a blocked sender could not be checked again.", due.failure);
+    return false;
+  });
 
   const moveToTrash = Effect.fn("BlockedMail.moveToTrash")(function* (
     message: MessageSummary,
@@ -101,8 +114,12 @@ const make = Effect.gen(function* () {
       key: message.key,
       mailboxId: message.labels.find((label) => inboxIds.has(label)) ?? message.mailboxId,
     };
+    const lookup = { failed: false };
     const result = yield* controller
-      .apply({ action: { _tag: "trash" }, messages: [ref] }, { stillWanted: stillDue(message) })
+      .apply(
+        { action: { _tag: "trash" }, messages: [ref] },
+        { stillWanted: stillDue(message, lookup) },
+      )
       .pipe(
         Effect.catch((error) =>
           Effect.logWarning("Mail from a blocked sender could not be moved to Trash.", error).pipe(
@@ -115,16 +132,20 @@ const make = Effect.gen(function* () {
       yield* Effect.logDebug("Moved mail from a blocked sender to Trash.");
       return;
     }
-    if (outcome?._tag === "failed" && outcome.reason === "notFound") {
+    const confirmedSkip = outcome?._tag === "failed" && outcome.reason === "notFound";
+    if (confirmedSkip && !lookup.failed) {
       yield* Effect.logDebug("Mail from a blocked sender was no longer due; it was left alone.");
       return;
     }
     failed = remember([message.key], failed);
-    if (outcome !== undefined) {
-      yield* Effect.logWarning("Mail from a blocked sender was left where it is.", {
-        reason: outcome._tag === "failed" ? outcome.reason : "unknown",
-      });
-    }
+    attempted.delete(message.key);
+    yield* Effect.logWarning(
+      "Mail from a blocked sender was left where it is, to try again later.",
+      {
+        reason: outcome?._tag === "failed" ? outcome.reason : "unavailable",
+        lookupFailed: lookup.failed,
+      },
+    );
   });
 
   const pass = Effect.gen(function* () {

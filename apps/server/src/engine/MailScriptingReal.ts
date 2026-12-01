@@ -256,12 +256,14 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
   const runLocked = Effect.fn("MailScriptingReal.run")(function* (
     script: MailScript,
     timeoutMillis: number,
+    when?: Effect.Effect<boolean>,
   ) {
     const state = yield* processState;
     if (!state.running) return yield* failure(script, "mailNotRunning", null);
     const worker = yield* liveWorker.pipe(
       Effect.mapError(() => failure(script, "workerFailed", null)),
     );
+    if (when !== undefined && !(yield* when)) return yield* failure(script, "skipped", null);
     const requestId = yield* Ref.updateAndGet(nextRequestId, (value) => value + 1);
     const startedAt = yield* Clock.currentTimeMillis;
     yield* Queue.offer(worker.requests, toAsciiJsonLine({ id: requestId, source: script.source }));
@@ -293,12 +295,7 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     options?: { readonly timeoutMillis?: number; readonly when?: Effect.Effect<boolean> },
   ) =>
     lock.withPermits(1)(
-      Effect.gen(function* () {
-        if (options?.when !== undefined && !(yield* options.when)) {
-          return yield* failure(script, "skipped", null);
-        }
-        return yield* runLocked(script, options?.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS);
-      }),
+      runLocked(script, options?.timeoutMillis ?? DEFAULT_TIMEOUT_MILLIS, options?.when),
     );
 
   const launchHidden = lock.withPermits(1)(
