@@ -495,7 +495,7 @@ async function main() {
       const { code, other } = await findRows(page);
       await clickRow(page, other.id);
       await page.waitForTimeout(1_500);
-      holder.hold(code.id, 3_000);
+      holder.hold(code.id, 2_200);
       await clickRow(page, code.id);
       await page.waitForTimeout(100);
       const started = Date.now();
@@ -656,6 +656,89 @@ async function main() {
       },
       "readonly",
     );
+
+    const editorText = (page: Page) =>
+      page.evaluate(() => document.querySelector("[contenteditable=true]")?.textContent ?? null);
+    const modifierKey = process.platform === "darwin" ? "Meta" : "Control";
+
+    await runScenario("pending reply: target changes and changes back", async (page, holder) => {
+      const { code, list } = await findRows(page);
+      const codeIndex = list.findIndex((row) => row.id === code.id);
+      const third = list[codeIndex - 1] ?? list[codeIndex + 1];
+      if (third === undefined) throw new Error("No row beside the code.");
+      holder.hold(code.id, 2_000);
+      await clickRow(page, code.id);
+      await page.waitForTimeout(150);
+      await page.keyboard.press("r");
+      const row = page.locator(
+        `[data-list-pane] [data-conversation-row][data-conversation-id="${third.id}"]`,
+      );
+      await row.click({ modifiers: [modifierKey] });
+      await page.waitForTimeout(100);
+      await row.click({ modifiers: [modifierKey] });
+      log(
+        "picked after ticking and unticking",
+        await page.$$eval("[data-conversation-row][data-picked]", (rows) => rows.length),
+      );
+      await page.waitForTimeout(3_000);
+      log("composer once the message arrived", await composer(page));
+    });
+
+    await runScenario("pending typed reply, then a new message", async (page, holder) => {
+      const { code, other } = await findRows(page);
+      await clickRow(page, other.id);
+      await page.waitForTimeout(1_000);
+      holder.hold(code.id, 2_000);
+      await clickRow(page, code.id);
+      await page.waitForTimeout(150);
+      await page.keyboard.type("Hello", { delay: 30 });
+      await page.keyboard.press(`${modifierKey}+n`);
+      await page.waitForTimeout(500);
+      log("new message right away", {
+        composer: await composer(page),
+        editor: await editorText(page),
+      });
+      await page.waitForTimeout(3_000);
+      log("new message after the held message arrived", {
+        composer: await composer(page),
+        editor: await editorText(page),
+      });
+    });
+
+    await runScenario("R, then typing for more than two seconds", async (page, holder) => {
+      const { code, other } = await findRows(page);
+      await clickRow(page, other.id);
+      await page.waitForTimeout(1_000);
+      holder.hold(code.id, 2_300);
+      await clickRow(page, code.id);
+      await page.waitForTimeout(100);
+      await page.keyboard.press("r");
+      const started = Date.now();
+      await page.keyboard.type("Hello there, this took a while to type", { delay: 65 });
+      log("typed for", `${Date.now() - started} ms`);
+      await page.waitForTimeout(800);
+      log("composer", { composer: await composer(page), editor: await editorText(page) });
+    });
+
+    await runScenario("R on a conversation held back past the limit", async (page, holder) => {
+      const { code, other } = await findRows(page);
+      await clickRow(page, other.id);
+      await page.waitForTimeout(1_000);
+      holder.hold(code.id, 5_000);
+      await clickRow(page, code.id);
+      await page.waitForTimeout(100);
+      await page.keyboard.press("r");
+      await page.waitForTimeout(3_000);
+      log("3.1 s after R", { composer: await composer(page) });
+      await page.waitForTimeout(3_000);
+      log("6.1 s after R, after the answers came", {
+        composer: await composer(page),
+        shown: (await pane(page)).shownSubject,
+      });
+      await page.keyboard.press("r");
+      await page.waitForTimeout(1_000);
+      log("R again", await composer(page));
+    });
   } finally {
     await browser.close();
   }
