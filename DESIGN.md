@@ -75,6 +75,11 @@ rounded:
   popover: 10px
   composer: 14px
   chip: 9999px
+  plate: 12px
+  file-row: 10px
+  clip: 6px
+  type-label: 5px
+  page: 4px
 spacing:
   sidebar: 208px
   list: 404px
@@ -87,6 +92,13 @@ spacing:
   composer-top: 104px
   field-row: 48px
   toolbar: 56px
+  page: 420px
+  page-clip: 300px
+  file-row: 48px
+  picture-tile: 176px
+  single-picture: 480px
+  pair-picture: 320px
+  strip: 84px
 components:
   icon-button:
     size: 32px
@@ -121,6 +133,16 @@ components:
     rounded: "{rounded.row}"
     height: 36px
     padding: 0 14px 0 11px
+  attachment-plate:
+    backgroundColor: "{colors.soft-fill}"
+    rounded: "{rounded.plate}"
+    padding: 16px
+  attachment-row:
+    backgroundColor: "{colors.soft-fill}"
+    textColor: "{colors.text-body}"
+    rounded: "{rounded.file-row}"
+    height: 48px
+    padding: 0 8px 0 14px
   from-option-chosen:
     backgroundColor: "{colors.popover-chosen}"
     rounded: "{rounded.button}"
@@ -219,7 +241,7 @@ Two lines beside the 28px icon, so the sender and subject share one left edge: t
 
 ### Reader
 
-Subject, then earlier messages one line each (28px icon, name or "You", first words, day), a hairline under the last, then the open message: 36px icon, name at 500, "to you, at Personal" beneath, date and time at the right; the body; attachments 26px below as quiet chips where saving appears on hover in place of the size. Nothing at the bottom.
+Subject, then earlier messages one line each (28px icon, name or "You", first words, day), a hairline under the last, then the open message: 36px icon, name at 500, "to you, at Personal" beneath, date and time at the right; the body; its attachments 26px below, shown as what they are (see Attachments). Nothing at the bottom.
 
 ### Message bodies
 
@@ -242,6 +264,28 @@ The reader prepares a conversation out of sight and shows it once every open mes
 Ahead of time, the conversations around the keyboard's row and every row the list has drawn on screen are warmed in idle moments, three at a time: the newest message's body, its pictures' sizes, and its style sheets and the fonts its text uses, fetched through the local server with no cookies or referrer and from public addresses only. A row is warmed first the moment the pointer goes down on it; a row that scrolled away is no longer waited on, and leaving a place or a search drops what was waiting for it. Only rows in or near view are warmed, never the whole mailbox, because asking for a picture tells its sender. Warm data is kept, not drawn views: message bodies up to about 3 million characters, style sheets up to 1 million characters, fonts up to 6 MB and picture sizes up to 4,000 (remembered across restarts), each let go oldest first. A message nothing holds is let go after 20 seconds. Only the open conversation's next and previous are prepared in full, together, once it has settled; opening either shows it within a frame or two, and opening any warmed one shows it in well under 50 ms. A message never warmed waits up to 0.9 seconds for its style sheets and fonts.
 
 The conversation on screen stays until the next is ready, for at most 2.5 seconds from the request as a backstop; after that the new one is shown as far as it has got, its header at least, with the usual words for a message not downloaded or no longer there. While the handoff lasts, the outgoing conversation and the toolbar take no clicks, and after 150 ms the outgoing conversation dims to 55%, with no spinner and no motion. The keyboard and the commands already act on the chosen conversation: archive, delete, flag and the read marks on its row's messages, and reply, reply all, forward, the code and link keys, unsubscribe, the sender sweep and copy-link on the message it shows open as its newest, waiting for it to arrive. Nothing in the outgoing conversation acknowledges the chosen one, and preparing or warming a conversation never marks it read.
+
+### Attachments
+
+A message's files sit below its body, shown as what they are, never as chips to click through to another app.
+
+- **Count line**: with two or more files, "4 attachments · 4.5 MB" in 13px secondary, and Save all at the right in the icon colour with a 15px download icon. One file needs no count line.
+- **Pages and text first**, each on a plate: the soft fill, radius 12, 16px padding. A PDF, or a document that carries a picture of its first page (Pages, Numbers, Keynote always; Office and OpenDocument when saved with one), shows the top of that page on paper, 420px wide at most, radius 4, clipped to 300px inside a radius-6 window. A text file (plain text, Markdown, logs, source, JSON, CSV) shows its first twelve lines on the ground inside the plate, 12.5/20; source and logs in the system's fixed-width face, prose in Hanken, CSV as columns with its first row at 500. Under it the name (13/18, 500, body text), the description in 12/16 muted ("PDF · 3 pages · 184 KB", "Word document · 12 KB"), and two 16px icon actions at the right: save, open in another app.
+- **Pictures next, as pictures.** One is shown large: full width, no wider than the picture itself and no taller than 480px. Two share a row at one height, each as wide as its shape asks, together no taller than 320px. More than two wrap into a grid of 4:3 tiles at least 176px wide, cropped to fill, 12px apart across and 16px down. Each has its name and size under it, 8px below, and radius 8.
+- **Anything else is a quiet row**: the soft fill, 48px, radius 10, a type label ("DWG", "ZIP": 11/14, 600, .04em, on the chip fill, radius 5), the name, the size in 12/16 muted and Save.
+- Pictures the message's own HTML already shows inline stay where they are and are not repeated. A file whose name carries a path or hidden direction marks shows only its last part, cleaned.
+- **Final when shown.** The server sends each picture's size (after the camera's rotation), a PDF's page count and a text file's first lines with the message, so every box is known before it appears. Pictures are small copies made on the server, at 400, 800 or 1200 pixels on the longer side for the grid, a pair and one; the first page is drawn 840px wide. They fade into space already kept, over the soft fill, and nothing moves. The original is loaded only in the preview.
+- **States, in words on the file, in the line under its name**: a ready file says nothing. "Not on this Mac · 24 MB" while Mail has not downloaded it (always a row, since there is nothing to show). "Saving…" or "Opening…" only after 300ms. "In Downloads" once saved. "Couldn't save" or "Couldn't open" in danger, with "Try again" beside it. After Save all, one toast: "4 files saved to Downloads" with "Show in Finder" on the desktop.
+- Every file opens the preview on click, or with Space or Enter when focused, and can still be dragged out to Finder.
+
+### Attachment preview
+
+A file opens over the message, inside the reader pane, with the sidebar and list still beside it; the message under it is left exactly as it was.
+
+- **Top bar**: on the top line, the same height and centre line as the message actions, with a hairline under it. Back; the file name at 600 with what applies under it in 12/16 muted ("Page 2 of 3", "1,800 × 1,200", "240 lines", "9 rows", "Pages document"); then previous and next with "1 of 4" between them, a 20px strong hairline, save and open in another app. Previous, next and the divider are drawn only when the message has more than one file.
+- **Content**: a PDF scrolls through every page at the pane's width (980px at most) on the preview ground (`#08090A` dark, `#EBEBE8` light), pages on paper 16px apart, drawn by the app with selectable text; pages far from view let their pixels go. A picture fits the pane on the preview ground and a click shows it at full size when it is larger. Text reads on the ground: prose at body size in a 76-character column, source and logs fixed-width and wrapped, CSV as a table with a sticky header and hairline rows. A file that cannot be shown says "ZIP files can't be shown here" with Open in another app and Save as soft buttons; one Mail has not downloaded says "Not on this Mac yet".
+- **Strip**: this message's files along the bottom, 84px with a hairline above, 48×60 tiles on the soft fill, radius 7: a small picture for pictures and pages, the type label otherwise. The current one has a 2px primary-text border.
+- **Keys**, none printed: Space toggles the preview for the focused file, Escape closes it, left and right step through the files, the vertical keys scroll its content. Closing returns focus to the file in the message. Moving to another conversation closes it, and what it held is let go.
 
 ### Conversation order
 
