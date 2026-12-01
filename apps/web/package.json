@@ -28,6 +28,7 @@
     "class-variance-authority": "^0.7.1",
     "effect": "catalog:",
     "lucide-react": "^0.564.0",
+    "pdfjs-dist": "6.5.438",
     "react": "catalog:",
     "react-dom": "catalog:",
     "tailwind-merge": "^3.4.0"

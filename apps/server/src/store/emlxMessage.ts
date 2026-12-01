@@ -17,6 +17,8 @@ import {
   type ParsedMail,
 } from "mailparser";
 
+import { needsBytesToDescribe, withPreviewFacts } from "../attachmentPreview/previewFacts.ts";
+import { bytesAccess, withFileAccess } from "../attachmentPreview/randomAccess.ts";
 import {
   type CalendarPart,
   MAX_CALENDAR_PART_BYTES,
@@ -170,6 +172,20 @@ const omittedPartSize = Effect.fn("emlx.omittedPartSize")(function* (
   return Math.max(0, Math.floor((encodedLength * BASE64_DECODED_LINE_BYTES) / BASE64_LINE_BYTES));
 });
 
+/**
+ * Whether a part is a file the message carries rather than a body it is read as: a part with no
+ * file name, not marked as an attachment and of a body type, such as the AMP alternative to the
+ * HTML (`text/x-amp-html`), is not a file. A calendar part stays, since an invite is read from it,
+ * and so does a picture without a name.
+ */
+function isFilePart(attachment: Attachment): boolean {
+  const hasName = attachment.filename !== undefined && attachment.filename.trim() !== "";
+  if (hasName || attachment.contentDisposition === "attachment") return true;
+  const type = attachment.contentType.toLowerCase();
+  if (type === "text/calendar") return true;
+  return !type.startsWith("text/") && !type.startsWith("multipart/");
+}
+
 /** Attachments with their bytes, or where Mail stored them, or neither when not downloaded yet. */
 export const resolveAttachments = Effect.fn("emlx.resolveAttachments")(function* (
   mail: ParsedMail,
@@ -178,6 +194,7 @@ export const resolveAttachments = Effect.fn("emlx.resolveAttachments")(function*
 ) {
   const resolved: Array<ResolvedAttachment> = [];
   for (const attachment of mail.attachments) {
+    if (!isFilePart(attachment)) continue;
     const partId =
       typeof attachment.partId === "string" && attachment.partId !== "" ? attachment.partId : "1";
     const omittedLength = headerText(attachment, OMITTED_PART_HEADER);
@@ -249,6 +266,28 @@ const inlineImagesOf = Effect.fn("emlx.inlineImagesOf")(function* (
   return inlineImages;
 });
 
+const describedAttachments = Effect.fn("emlx.describedAttachments")(function* (
+  attachments: ReadonlyArray<ResolvedAttachment>,
+) {
+  const described: Array<AttachmentMeta> = [];
+  for (const attachment of attachments) {
+    const { meta, bytes, downloadedPath } = attachment;
+    if (!meta.isDownloaded || !needsBytesToDescribe(meta)) {
+      described.push(meta);
+    } else if (bytes !== null) {
+      described.push(withPreviewFacts(meta, bytesAccess(bytes)));
+    } else if (downloadedPath !== null) {
+      const fromFile = yield* Effect.sync(() =>
+        withFileAccess(downloadedPath, (access) => withPreviewFacts(meta, access)),
+      );
+      described.push(fromFile ?? meta);
+    } else {
+      described.push(meta);
+    }
+  }
+  return described;
+});
+
 const calendarPartsOf = Effect.fn("emlx.calendarPartsOf")(function* (
   attachments: ReadonlyArray<ResolvedAttachment>,
 ) {
@@ -318,7 +357,7 @@ export const messageContent = Effect.fn("emlx.messageContent")(function* (parsed
     replyTo: toAddresses(mail.replyTo),
     replyHeaders,
     body,
-    attachments: parsed.attachments.map((attachment) => attachment.meta),
+    attachments: yield* describedAttachments(parsed.attachments),
     ...(invite === null ? {} : { invite }),
   };
 });

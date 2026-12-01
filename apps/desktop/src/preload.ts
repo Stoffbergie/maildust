@@ -1,6 +1,7 @@
 import type {
   AttachmentId,
   DesktopAttachmentFile,
+  DesktopAttachmentToSave,
   DesktopAttachmentMode,
   DesktopBridge,
   DesktopComposeLink,
@@ -36,6 +37,8 @@ import {
   RELAUNCH_CHANNEL,
   SET_LAUNCH_AT_LOGIN_CHANNEL,
   START_ATTACHMENT_DRAG_CHANNEL,
+  SAVE_ATTACHMENTS_CHANNEL,
+  SHOW_SAVED_ATTACHMENT_CHANNEL,
   WRITE_UI_STATE_CHANNEL,
 } from "./ipc/channels.ts";
 import { unsubscribePageBridge } from "./unsubscribe/unsubscribeBridge.ts";
@@ -97,6 +100,10 @@ const bridge: DesktopBridge = {
 
   startAttachmentDrag: (message: MessageRef, attachmentId: AttachmentId) =>
     ipcRenderer.invoke(START_ATTACHMENT_DRAG_CHANNEL, message, attachmentId) as Promise<boolean>,
+  saveAttachments: (files: ReadonlyArray<DesktopAttachmentToSave>) =>
+    ipcRenderer.invoke(SAVE_ATTACHMENTS_CHANNEL, files) as Promise<ReadonlyArray<string | null>>,
+  showSavedAttachment: (path: string) =>
+    ipcRenderer.invoke(SHOW_SAVED_ATTACHMENT_CHANNEL, path) as Promise<boolean>,
 
   onOpenFiles: (listener) =>
     listenInbound<ReadonlyArray<DesktopOpenedFile>>(OPEN_FILES_CHANNEL, listener),

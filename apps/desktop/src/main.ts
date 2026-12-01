@@ -24,6 +24,7 @@ import {
   serverOriginOf,
 } from "./electron/appProtocol.ts";
 import { clearDragFolder, handleAttachmentDrag } from "./electron/attachmentDrag.ts";
+import { handleAttachmentSaving } from "./electron/attachmentSaving.ts";
 import { clearAttachmentFolder, openAttachment } from "./electron/attachments.ts";
 import { openExternalUrl } from "./electron/externalLinks.ts";
 import { applyHiddenVerification } from "./electron/hiddenVerification.ts";
@@ -149,6 +150,7 @@ const program = Effect.gen(function* () {
   }
   handleBridge(backend.connection);
   yield* handleAttachmentDrag(isFromAppMainFrame);
+  yield* handleAttachmentSaving(isFromAppMainFrame);
   openMainWindow(
     { appUrl, preloadPath: NodePath.join(__dirname, "preload.cjs"), routeAppLink },
     !wasOpenedAtLogin(),
