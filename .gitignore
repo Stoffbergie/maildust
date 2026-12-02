@@ -11,3 +11,5 @@ dist-electron
 .vite-plus
 out
 release
+.agents
+.claude
