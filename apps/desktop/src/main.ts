@@ -59,6 +59,8 @@ import { handleUnsubscribePages } from "./unsubscribe/unsubscribePages.ts";
 applyHiddenVerification();
 movePreviousAppData();
 
+const isOnlyCopy = Electron.app.requestSingleInstanceLock();
+
 const devServerUrl = process.env.VITE_DEV_SERVER_URL?.trim() || undefined;
 const appUrl = new URL(devServerUrl ?? APP_URL);
 
@@ -192,9 +194,14 @@ const layerBackend = DesktopBackend.layer({
 
 const layerDesktop = DesktopMailClient.layer.pipe(Layer.provideMerge(layerBackend));
 
-program.pipe(
-  Effect.scoped,
-  Effect.provide(layerDesktop),
-  Effect.ensuring(Effect.sync(() => Electron.app.quit())),
-  NodeRuntime.runMain,
-);
+if (isOnlyCopy) {
+  Electron.app.on("second-instance", () => presentMainWindow());
+  program.pipe(
+    Effect.scoped,
+    Effect.provide(layerDesktop),
+    Effect.ensuring(Effect.sync(() => Electron.app.quit())),
+    NodeRuntime.runMain,
+  );
+} else {
+  Electron.app.quit();
+}
