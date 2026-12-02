@@ -1,6 +1,6 @@
-import type { CorrespondentHistory } from "@mailbridge/contracts";
-import type { IdentityVerdict } from "@mailbridge/shared/identityGuard";
-import { preSendConcerns } from "@mailbridge/shared/preSendChecks";
+import type { CorrespondentHistory } from "@maildust/contracts";
+import type { IdentityVerdict } from "@maildust/shared/identityGuard";
+import { preSendConcerns } from "@maildust/shared/preSendChecks";
 
 import type { ComposeDraft } from "./compose";
 import { signatureFor } from "./signatures";

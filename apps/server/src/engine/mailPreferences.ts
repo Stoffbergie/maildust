@@ -1,4 +1,4 @@
-import type { ConversationOrder } from "@mailbridge/contracts";
+import type { ConversationOrder } from "@maildust/contracts";
 import { parseBuffer } from "bplist-parser";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";

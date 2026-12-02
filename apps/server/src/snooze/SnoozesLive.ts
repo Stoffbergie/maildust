@@ -7,7 +7,7 @@ import {
   type MessageKey,
   type SnoozeInput,
   type SnoozeTarget,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
@@ -119,7 +119,7 @@ const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
   const inboxStart = yield* InboxStart;
   const home = yield* Config.String("HOME");
-  const directory = `${home}/Library/Application Support/Mailbridge`;
+  const directory = `${home}/Library/Application Support/Maildust`;
   const fileName = config.adapters.store === "fake" ? SAMPLE_FILE_NAME : REAL_FILE_NAME;
   const path = `${directory}/${fileName}`;
 
@@ -311,5 +311,5 @@ const make = Effect.gen(function* () {
   });
 });
 
-/** Snoozes kept in Mailbridge's application support folder; the made-up mailbox keeps its own file. */
+/** Snoozes kept in Maildust's application support folder; the made-up mailbox keeps its own file. */
 export const layer = Layer.effect(Snoozes, make).pipe(Layer.provide(NodeServices.layer));

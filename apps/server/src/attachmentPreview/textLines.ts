@@ -1,4 +1,4 @@
-import { readTableRecords, type TableDelimiter } from "@mailbridge/shared/tableRecords";
+import { readTableRecords, type TableDelimiter } from "@maildust/shared/tableRecords";
 
 const SNIFF_BYTES = 8192;
 export const FIRST_LINES_BYTES = 16 * 1024;

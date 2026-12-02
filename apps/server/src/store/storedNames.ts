@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- A damaged name is read again from the head of one message file, a few at a time.
 import * as NodeFs from "node:fs";
 
-import { decodeEncodedWords } from "@mailbridge/shared/encodedWords";
+import { decodeEncodedWords } from "@maildust/shared/encodedWords";
 
 import { messageDataDirectory } from "./emlxMessage.ts";
 import type { CatalogMailbox } from "./mailboxCatalog.ts";

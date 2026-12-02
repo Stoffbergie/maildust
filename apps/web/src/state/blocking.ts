@@ -4,7 +4,7 @@ import {
   type BlockedSender,
   type ConversationSummary,
   type MessageSummary,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Exit from "effect/Exit";
 import { Atom } from "effect/reactivity";
 

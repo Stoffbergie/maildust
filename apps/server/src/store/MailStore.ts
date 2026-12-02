@@ -31,13 +31,13 @@ import type {
   SearchIndexStatus,
   SearchMessagesInput,
   StoreAccess,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 
 /**
- * Where Mailbridge's inbox starts, for the lists that depend on it: `receivedSince` keeps an
+ * Where Maildust's inbox starts, for the lists that depend on it: `receivedSince` keeps an
  * inbox to conversations whose newest inbox message arrived at or after it, and `settledBefore`
  * adds the inboxes' older messages to the Settled place.
  */
@@ -141,4 +141,4 @@ export class MailStore extends Context.Service<
     /** The archive path the account's Mailbox Behaviours name, when they name one by path. */
     readonly configuredArchivePath: (accountId: AccountId) => Effect.Effect<string | null>;
   }
->()("@mailbridge/server/store/MailStore") {}
+>()("@maildust/server/store/MailStore") {}

@@ -17,7 +17,7 @@ export interface DesktopServerConnection {
   readonly socketUrl: string;
 }
 
-/** The System Settings panes Mailbridge points people to. */
+/** The System Settings panes Maildust points people to. */
 export type DesktopSettingsPane = "fullDiskAccess" | "automation" | "mailNotifications";
 
 /** How an attachment leaves the app: in its default app, or in Quick Look. */
@@ -52,7 +52,7 @@ export interface DesktopComposeLink {
   readonly body: string;
 }
 
-/** Whether mail links on this Mac open Mailbridge. */
+/** Whether mail links on this Mac open Maildust. */
 export interface DesktopMailLinkHandler {
   readonly isDefault: boolean;
   /** The app that opens mail links now, such as "Mail", when macOS reports one. */
@@ -90,7 +90,7 @@ export type DesktopLocalFileResult =
     }
   | { readonly _tag: "notFound" };
 
-/** Files dropped on the Dock icon or opened with Mailbridge, to start a new message with. */
+/** Files dropped on the Dock icon or opened with Maildust, to start a new message with. */
 export type DesktopOpenedFile = Exclude<DesktopLocalFileResult, { readonly _tag: "notFound" }>;
 
 export interface DesktopLaunchAtLogin {
@@ -101,7 +101,7 @@ export interface DesktopLaunchAtLogin {
   readonly canChange: boolean;
 }
 
-/** Whether Mailbridge may post new-mail notifications, and whether Apple Mail still posts its own. */
+/** Whether Maildust may post new-mail notifications, and whether Apple Mail still posts its own. */
 export interface DesktopNotificationSetup {
   readonly permission: NotificationAllowance;
   /** `unknown` when macOS's notification settings could not be read. */
@@ -111,7 +111,7 @@ export interface DesktopNotificationSetup {
 /** Stops a listener added with one of the bridge's `on...` calls. */
 export type DesktopUnsubscribe = () => void;
 
-/** Exposed to the renderer as `window.mailbridgeDesktop` by the desktop preload. */
+/** Exposed to the renderer as `window.maildustDesktop` by the desktop preload. */
 export interface DesktopBridge {
   /** Null for anything but the app's own page. */
   readonly getServerConnection: () => DesktopServerConnection | null;
@@ -127,12 +127,12 @@ export interface DesktopBridge {
   readonly relaunch: () => void;
 
   /**
-   * Mail links opened anywhere on the Mac while Mailbridge is the default mail app, including the
+   * Mail links opened anywhere on the Mac while Maildust is the default mail app, including the
    * one that launched it. Links that arrive before the first listener are held for it.
    */
   readonly onComposeLink: (listener: (link: DesktopComposeLink) => void) => DesktopUnsubscribe;
   readonly getMailLinkHandler: () => Promise<DesktopMailLinkHandler>;
-  /** Makes Mailbridge open mail links. Only on the user's say-so; never call it unprompted. */
+  /** Makes Maildust open mail links. Only on the user's say-so; never call it unprompted. */
   readonly makeDefaultMailLinkHandler: () => Promise<DesktopMailLinkHandler>;
 
   /** Reads what the app saved under a key on an earlier run, or null. Synchronous for first paint. */
@@ -143,7 +143,7 @@ export interface DesktopBridge {
   readonly getLaunchAtLogin: () => Promise<DesktopLaunchAtLogin>;
   readonly setLaunchAtLogin: (enabled: boolean) => Promise<DesktopLaunchAtLogin>;
 
-  /** Builds a `mailbridge-link://message?...` link that reopens the message in Mailbridge. Null when the target cannot make one. */
+  /** Builds a `maildust-link://message?...` link that reopens the message in Maildust. Null when the target cannot make one. */
   readonly createMessageLink: (target: DesktopMessageLinkTarget) => string | null;
   /**
    * Puts the message link on the clipboard, titled with `title` where the paste target shows one.
@@ -182,7 +182,7 @@ export interface DesktopBridge {
   /** Shows a file saved by `saveAttachments` in this run in Finder. */
   readonly showSavedAttachment: (path: string) => Promise<boolean>;
 
-  /** Files dropped on the Dock icon or opened with Mailbridge from Finder, one event per drop. */
+  /** Files dropped on the Dock icon or opened with Maildust from Finder, one event per drop. */
   readonly onOpenFiles: (
     listener: (files: ReadonlyArray<DesktopOpenedFile>) => void,
   ) => DesktopUnsubscribe;
@@ -200,7 +200,7 @@ export interface DesktopBridge {
 
   readonly getNotificationSetup: () => Promise<DesktopNotificationSetup>;
   /**
-   * Lets Mailbridge post new-mail notifications. The first time, macOS asks the user. Only on the
+   * Lets Maildust post new-mail notifications. The first time, macOS asks the user. Only on the
    * user's say-so; never call it unprompted.
    */
   readonly allowNotifications: () => Promise<DesktopNotificationSetup>;

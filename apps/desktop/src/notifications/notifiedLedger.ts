@@ -1,7 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Keys are kept as short hashes, never as Message-IDs.
 import * as NodeCrypto from "node:crypto";
 
-import type { MessageKey } from "@mailbridge/contracts";
+import type { MessageKey } from "@maildust/contracts";
 
 const MAX_REMEMBERED = 2000;
 

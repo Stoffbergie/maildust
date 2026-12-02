@@ -6,7 +6,7 @@ import type {
   MessageKey,
   MessageRef,
   MessageSummary,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -53,7 +53,7 @@ export class BlockedMail extends Context.Service<
     /** Changes to pass on to clients: an inbox to read again because a message shows in it again. */
     readonly invalidations: Stream.Stream<MailChange>;
   }
->()("@mailbridge/server/blocking/BlockedMail") {}
+>()("@maildust/server/blocking/BlockedMail") {}
 
 function isInboxScope(input: ListConversationsInput): boolean {
   if (input.scope._tag === "unifiedInbox") return true;

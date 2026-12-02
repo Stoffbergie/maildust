@@ -2,7 +2,7 @@
 import * as NodeFs from "node:fs";
 import * as NodeReadline from "node:readline";
 
-import { lookOfFeatures, type MessageKind } from "@mailbridge/shared/messageLook";
+import { lookOfFeatures, type MessageKind } from "@maildust/shared/messageLook";
 
 import { BENCH_ROOT, SCAN_FILE } from "./paths.ts";
 import type { SampledSender } from "./render.ts";

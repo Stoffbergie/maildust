@@ -4,7 +4,7 @@ import {
   SENDER_ICON_MIN_SIZE,
   SENDER_ICON_PATH,
   SENDER_ICON_SIZE_PARAM,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";

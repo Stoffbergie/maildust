@@ -4,7 +4,7 @@ import {
   type AutomationAccess,
   type MailControllerUnavailableReason,
   type MessageAction,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
@@ -91,7 +91,7 @@ export interface MailProcessState {
 }
 
 /**
- * The only way Mailbridge talks to Apple Mail. Every AppleScript is built in `scripts/` and run
+ * The only way Maildust talks to Apple Mail. Every AppleScript is built in `scripts/` and run
  * here; nothing else in the server may build or run AppleScript.
  */
 export class MailScripting extends Context.Service<
@@ -134,12 +134,12 @@ export class MailScripting extends Context.Service<
      * toggle may call it.
      */
     readonly hideMail: Effect.Effect<void, MailScriptError | MailDidNotQuitError>;
-    /** Whether macOS lets Mailbridge send Mail Apple events, from what scripts saw or a check. */
+    /** Whether macOS lets Maildust send Mail Apple events, from what scripts saw or a check. */
     readonly automationAccess: Effect.Effect<AutomationAccess>;
     /** True for the read-only backend, which refuses every script and every launch. */
     readonly readOnly: boolean;
   }
->()("@mailbridge/server/engine/MailScripting") {}
+>()("@maildust/server/engine/MailScripting") {}
 
 export const AppleScriptErrorNumbers = {
   noSuchObject: -1728,
@@ -152,7 +152,7 @@ export const AppleScriptErrorNumbers = {
   userCanceled: -128,
 } as const;
 
-/** Maps an AppleScript error number to the failure it means for Mailbridge. */
+/** Maps an AppleScript error number to the failure it means for Maildust. */
 export function reasonForErrorNumber(errorNumber: number): MailScriptFailureReason {
   switch (errorNumber) {
     case AppleScriptErrorNumbers.eventNotPermitted:

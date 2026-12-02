@@ -5,7 +5,7 @@ const BROWSER_PREFIX = "mailbridge:ui:";
  * keeps it across launches, or from this browser's storage. Null when nothing was saved.
  */
 export function readUiState(key: string): unknown {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop !== undefined) return desktop.readUiState(key);
   try {
     const raw = window.localStorage.getItem(`${BROWSER_PREFIX}${key}`);
@@ -17,7 +17,7 @@ export function readUiState(key: string): unknown {
 
 /** Saves a JSON value under a key for the next run; null removes it. */
 export function writeUiState(key: string, value: unknown): void {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop !== undefined) {
     desktop.writeUiState(key, value);
     return;

@@ -32,7 +32,7 @@ function recordingToFile(): Notifier {
 }
 
 /**
- * Posts new-mail notifications from the moment the user lets Mailbridge notify, over the app's
+ * Posts new-mail notifications from the moment the user lets Maildust notify, over the app's
  * own connection, so they come with the window closed too. Nothing runs before that.
  */
 export const keepNewMailNotifications = Effect.gen(function* () {

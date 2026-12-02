@@ -1,5 +1,5 @@
 {
-  "name": "@mailbridge/contracts",
+  "name": "@maildust/contracts",
   "private": true,
   "type": "module",
   "exports": {

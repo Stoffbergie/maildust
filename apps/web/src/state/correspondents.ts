@@ -4,7 +4,7 @@ import {
   MAX_IDENTITY_HISTORY_ADDRESSES,
   type Address,
   type CorrespondentHistory,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Exit from "effect/Exit";
 import { Atom } from "effect/reactivity";
 import { useEffect } from "react";

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { Address } from "@mailbridge/contracts";
+import type { Address } from "@maildust/contracts";
 import { useEffect } from "react";
 
 import { initials, tintIndex } from "~/lib/addresses";

@@ -4,11 +4,10 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-const PRODUCT_NAME = "Mailbridge";
+const PRODUCT_NAME = "Maildust";
 const APP_ID = "app.mailbridge.desktop";
 const ICON_SIZES = [16, 32, 128, 256, 512] as const;
-const LOCAL_SIGNING_IDENTITY =
-  process.env.MAILBRIDGE_SIGNING_IDENTITY ?? "Mailbridge Local Signing";
+const LOCAL_SIGNING_IDENTITY = process.env.MAILDUST_SIGNING_IDENTITY ?? "Mailbridge Local Signing";
 
 /**
  * Runs after the app is assembled and before it is signed: removes Electron's own demo app, which
@@ -91,7 +90,7 @@ function signWithLocalIdentity(appPath: string): void {
 }
 
 /**
- * Builds a local `Mailbridge.app` under `release/`, signed ad hoc by electron-builder and then
+ * Builds a local `Maildust.app` under `release/`, signed ad hoc by electron-builder and then
  * with the local signing certificate when there is one: builds every app, stages the
  * Electron main and preload with the bundled server and web build as resources, and packages them
  * with electron-builder against the Electron runtime already in `node_modules`.
@@ -117,7 +116,7 @@ function main(): void {
     readJson(NodePath.join(electronDirectory, "package.json")).version,
   );
   writeJson(NodePath.join(stageDirectory, "package.json"), {
-    name: "mailbridge",
+    name: "maildust",
     productName: PRODUCT_NAME,
     version: String(desktopPackage.version ?? "0.1.0"),
     description: "A fast mail client for Apple Mail's own mailbox.",
@@ -125,7 +124,7 @@ function main(): void {
   });
   const icon = NodePath.join(stageResources, "icon.icns");
   buildIcns(NodePath.join(desktopDirectory, "resources/icon.png"), icon);
-  const packDirectory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "mailbridge-pack-"));
+  const packDirectory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "maildust-pack-"));
   const afterPackPath = NodePath.join(stageDirectory, "after-pack.cjs");
   NodeFS.writeFileSync(afterPackPath, AFTER_PACK_SOURCE);
   const configPath = NodePath.join(stageDirectory, "electron-builder.json");
@@ -153,7 +152,7 @@ function main(): void {
       category: "public.app-category.productivity",
       extendInfo: {
         NSAppleEventsUsageDescription:
-          "Mailbridge asks Apple Mail to mark, flag, move and send your mail. It never shows Mail's window.",
+          "Maildust asks Apple Mail to mark, flag, move and send your mail. It never shows Mail's window.",
         CFBundleDocumentTypes: [
           {
             CFBundleTypeName: "Attachment",
@@ -165,7 +164,7 @@ function main(): void {
       },
       protocols: [
         { name: "Email Address URL", schemes: ["mailto"], role: "Viewer" },
-        { name: "Mailbridge Message Link", schemes: ["mailbridge-link"], role: "Viewer" },
+        { name: "Maildust Message Link", schemes: ["maildust-link"], role: "Viewer" },
       ],
     },
   });
@@ -179,7 +178,7 @@ function main(): void {
     .filter((entry) => entry.startsWith("mac"))
     .find((entry) => NodeFS.existsSync(NodePath.join(packDirectory, entry, `${PRODUCT_NAME}.app`)));
   NodeFS.rmSync(stageDirectory, { recursive: true, force: true });
-  if (packedIn === undefined) throw new Error("electron-builder did not produce Mailbridge.app.");
+  if (packedIn === undefined) throw new Error("electron-builder did not produce Maildust.app.");
   signWithLocalIdentity(NodePath.join(packDirectory, packedIn, `${PRODUCT_NAME}.app`));
   const appPath = NodePath.join(releaseDirectory, packedIn, `${PRODUCT_NAME}.app`);
   NodeFS.mkdirSync(NodePath.dirname(appPath), { recursive: true });

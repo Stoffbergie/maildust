@@ -1,4 +1,4 @@
-import type { Account, AccountId, MailboxRole } from "@mailbridge/contracts";
+import type { Account, AccountId, MailboxRole } from "@maildust/contracts";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { accounts, mailboxes } from "./mailData";

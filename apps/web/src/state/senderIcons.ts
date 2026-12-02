@@ -1,4 +1,4 @@
-import { SENDER_ICON_ADDRESS_PARAM, SENDER_ICON_PATH } from "@mailbridge/contracts";
+import { SENDER_ICON_ADDRESS_PARAM, SENDER_ICON_PATH } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

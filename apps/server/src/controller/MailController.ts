@@ -4,7 +4,7 @@ import type {
   MailStoreUnavailableError,
   MessageActionInput,
   MessageActionResult,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
@@ -24,4 +24,4 @@ export class MailController extends Context.Service<
       MailControllerUnavailableError | MailboxNotFoundError | MailStoreUnavailableError
     >;
   }
->()("@mailbridge/server/controller/MailController") {}
+>()("@maildust/server/controller/MailController") {}

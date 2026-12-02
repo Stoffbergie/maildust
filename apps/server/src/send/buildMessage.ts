@@ -1,4 +1,4 @@
-import type { Address, Draft, DraftAttachment } from "@mailbridge/contracts";
+import type { Address, Draft, DraftAttachment } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import MailComposer from "nodemailer/lib/mail-composer";

@@ -1,4 +1,4 @@
-import type { ConversationId } from "@mailbridge/contracts";
+import type { ConversationId } from "@maildust/contracts";
 
 import { readUiState, writeUiState } from "../lib/uiState";
 import { appAtomRegistry } from "../rpc/atomRegistry";

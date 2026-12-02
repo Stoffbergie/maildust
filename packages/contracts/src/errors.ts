@@ -17,11 +17,11 @@ export class MailStoreUnavailableError extends Schema.TaggedError<MailStoreUnava
   override get message(): string {
     switch (this.reason) {
       case "fullDiskAccessRequired":
-        return "Mailbridge needs Full Disk Access to read your mail.";
+        return "Maildust needs Full Disk Access to read your mail.";
       case "notFound":
         return "Apple Mail's data was not found on this Mac.";
       case "unsupportedSchema":
-        return "This version of Apple Mail stores mail in a way Mailbridge does not understand yet.";
+        return "This version of Apple Mail stores mail in a way Maildust does not understand yet.";
       case "unreadable":
         return "Apple Mail's data could not be read.";
     }
@@ -102,13 +102,13 @@ export class MailControllerUnavailableError extends Schema.TaggedError<MailContr
       case "mailNotRunning":
         return "Apple Mail is not running.";
       case "automationDenied":
-        return "Mailbridge is not allowed to control Apple Mail. Allow it in System Settings, Privacy & Security, Automation.";
+        return "Maildust is not allowed to control Apple Mail. Allow it in System Settings, Privacy & Security, Automation.";
       case "timedOut":
         return "Apple Mail did not respond in time.";
       case "failed":
         return "Apple Mail could not carry out the request.";
       case "readOnly":
-        return "Mailbridge is running read-only, so it does not change mail or send messages.";
+        return "Maildust is running read-only, so it does not change mail or send messages.";
       case "mailDidNotQuit":
         return "Apple Mail didn't quit. It may be asking you something.";
     }

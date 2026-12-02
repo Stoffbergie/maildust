@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
-import type { ConversationSummary } from "@mailbridge/contracts";
+import type { ConversationSummary } from "@maildust/contracts";
 import { CheckIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import type * as React from "react";

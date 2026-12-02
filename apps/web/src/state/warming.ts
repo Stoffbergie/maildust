@@ -1,4 +1,4 @@
-import type { ConversationSummary } from "@mailbridge/contracts";
+import type { ConversationSummary } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 

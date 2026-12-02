@@ -4,7 +4,7 @@ import type {
   MessageKey,
   MessageRef,
   ReplyKind,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 
@@ -608,7 +608,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
   },
   {
     id: "default-mail-app",
-    title: "Make Mailbridge the default mail app",
+    title: "Make Maildust the default mail app",
     group: "App",
     keys: [],
     available: hasDesktopSettings,
@@ -617,7 +617,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
   },
   {
     id: "launch-at-login",
-    title: "Start Mailbridge at login",
+    title: "Start Maildust at login",
     group: "App",
     keys: [],
     available: hasDesktopSettings,

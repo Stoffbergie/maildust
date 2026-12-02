@@ -3,7 +3,7 @@ import type {
   MessageNotFoundError,
   SenderSweep as SenderSweepResult,
   SenderSweepInput,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
@@ -15,4 +15,4 @@ export class SenderSweep extends Context.Service<
       input: SenderSweepInput,
     ) => Effect.Effect<SenderSweepResult, MailStoreUnavailableError | MessageNotFoundError>;
   }
->()("@mailbridge/server/sweep/SenderSweep") {}
+>()("@maildust/server/sweep/SenderSweep") {}

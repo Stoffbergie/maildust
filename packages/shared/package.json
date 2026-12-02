@@ -1,5 +1,5 @@
 {
-  "name": "@mailbridge/shared",
+  "name": "@maildust/shared",
   "private": true,
   "type": "module",
   "exports": {
@@ -64,7 +64,7 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
-    "@mailbridge/contracts": "workspace:*",
+    "@maildust/contracts": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { MessageDetail } from "@mailbridge/contracts";
+import type { MessageDetail } from "@maildust/contracts";
 import { ArrowUpRightIcon, CheckIcon, CopyIcon } from "lucide-react";
 
 import { copiedCodeAtom, copyCode, openMainAction } from "~/state/quickActions";

@@ -294,10 +294,10 @@ importers:
       '@effect/platform-node':
         specifier: 4.1.6
         version: 4.1.6(effect@4.1.6)(redis@6.4.0)
-      '@mailbridge/contracts':
+      '@maildust/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@mailbridge/shared':
+      '@maildust/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       effect:
@@ -322,10 +322,10 @@ importers:
       '@effect/platform-node':
         specifier: 4.1.6
         version: 4.1.6(effect@4.1.6)(redis@6.4.0)
-      '@mailbridge/contracts':
+      '@maildust/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@mailbridge/shared':
+      '@maildust/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       bplist-parser:
@@ -392,10 +392,10 @@ importers:
       '@legendapp/list':
         specifier: 'catalog:'
         version: 3.9.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@mailbridge/contracts':
+      '@maildust/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@mailbridge/shared':
+      '@maildust/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@tanstack/react-router':
@@ -481,7 +481,7 @@ importers:
 
   packages/shared:
     dependencies:
-      '@mailbridge/contracts':
+      '@maildust/contracts':
         specifier: workspace:*
         version: link:../contracts
       effect:
@@ -500,10 +500,10 @@ importers:
       '@effect/platform-node':
         specifier: 4.1.6
         version: 4.1.6(effect@4.1.6)(redis@6.4.0)
-      '@mailbridge/contracts':
+      '@maildust/contracts':
         specifier: workspace:*
         version: link:../packages/contracts
-      '@mailbridge/shared':
+      '@maildust/shared':
         specifier: workspace:*
         version: link:../packages/shared
       '@types/node':

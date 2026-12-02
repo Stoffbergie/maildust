@@ -3,7 +3,7 @@ import * as NodeDns from "node:dns";
 import type * as NodeNet from "node:net";
 
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
-import { isPublicAddress, isPublicWebUrl } from "@mailbridge/shared/publicAddress";
+import { isPublicAddress, isPublicWebUrl } from "@maildust/shared/publicAddress";
 import * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

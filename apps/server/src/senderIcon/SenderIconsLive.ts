@@ -83,7 +83,7 @@ const make = Effect.gen(function* () {
     HttpClient.followRedirects(MAX_ICON_REDIRECTS),
   );
   const home = yield* Config.String("HOME");
-  const directory = `${home}/Library/Application Support/Mailbridge/${CACHE_FOLDER}`;
+  const directory = `${home}/Library/Application Support/Maildust/${CACHE_FOLDER}`;
   const addressBookRoot = `${home}/Library/Application Support/AddressBook`;
   const lookups = yield* Semaphore.make(MAX_CONCURRENT_LOOKUPS);
 
@@ -101,7 +101,7 @@ const make = Effect.gen(function* () {
     onDisk.set(parts.key, { name, modifiedMillis: modified.value.getTime() });
   }
 
-  const previousDirectory = `${home}/Library/Application Support/Mailbridge/${PREVIOUS_CACHE_FOLDER}`;
+  const previousDirectory = `${home}/Library/Application Support/Maildust/${PREVIOUS_CACHE_FOLDER}`;
   const previousPictures = new Map<string, string>();
   const previousNames = yield* fileSystem
     .readDirectory(previousDirectory)

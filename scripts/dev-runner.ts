@@ -11,7 +11,7 @@ type ServerMode = "live" | "readonly" | "fake";
 const MODES: ReadonlyArray<Mode> = ["dev", "dev:server", "dev:web", "dev:desktop"];
 const SERVER_MODES: ReadonlyArray<ServerMode> = ["live", "readonly", "fake"];
 const repoRoot = NodePath.join(import.meta.dirname, "..");
-const serverPort = Number(process.env.MAILBRIDGE_PORT ?? 4773);
+const serverPort = Number(process.env.MAILDUST_PORT ?? 4773);
 const webPort = Number(process.env.PORT ?? 5733);
 
 interface Task {
@@ -89,16 +89,16 @@ function serverTask(token: string, serverMode: ServerMode): Task {
     args: ["--watch", "src/bin.ts"],
     cwd: NodePath.join(repoRoot, "apps/server"),
     env: {
-      MAILBRIDGE_PORT: String(serverPort),
-      MAILBRIDGE_TOKEN: token,
-      MAILBRIDGE_MODE: serverMode,
+      MAILDUST_PORT: String(serverPort),
+      MAILDUST_TOKEN: token,
+      MAILDUST_MODE: serverMode,
     },
   };
 }
 
-/** The `--live`, `--readonly` or `--fake` flag, else `MAILBRIDGE_MODE`, else live. */
+/** The `--live`, `--readonly` or `--fake` flag, else `MAILDUST_MODE`, else live. */
 function readServerMode(argument: string | undefined): ServerMode {
-  const requested = argument?.replace(/^--/, "") ?? process.env.MAILBRIDGE_MODE ?? "live";
+  const requested = argument?.replace(/^--/, "") ?? process.env.MAILDUST_MODE ?? "live";
   const mode = requested as ServerMode;
   if (!SERVER_MODES.includes(mode)) {
     throw new Error(`The server mode must be one of ${SERVER_MODES.join(", ")}.`);
@@ -112,7 +112,7 @@ function webTask(): Task {
     command: "pnpm",
     args: ["exec", "vp", "dev"],
     cwd: NodePath.join(repoRoot, "apps/web"),
-    env: { PORT: String(webPort), MAILBRIDGE_PORT: String(serverPort) },
+    env: { PORT: String(webPort), MAILDUST_PORT: String(serverPort) },
   };
 }
 
@@ -127,7 +127,7 @@ function main(): void {
   process.on("SIGINT", () => stopAll(0));
   process.on("SIGTERM", () => stopAll(0));
 
-  const token = process.env.MAILBRIDGE_TOKEN ?? NodeCrypto.randomBytes(24).toString("base64url");
+  const token = process.env.MAILDUST_TOKEN ?? NodeCrypto.randomBytes(24).toString("base64url");
   const webUrl = `http://localhost:${webPort}/#token=${token}`;
 
   switch (mode) {
@@ -173,7 +173,7 @@ function main(): void {
         command: "pnpm",
         args: ["exec", "electron", "."],
         cwd: NodePath.join(repoRoot, "apps/desktop"),
-        env: { VITE_DEV_SERVER_URL: `http://localhost:${webPort}`, MAILBRIDGE_MODE: serverMode },
+        env: { VITE_DEV_SERVER_URL: `http://localhost:${webPort}`, MAILDUST_MODE: serverMode },
       });
       console.log(`[dev] Desktop app in ${serverMode} mode.`);
       return;

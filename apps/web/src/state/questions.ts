@@ -3,7 +3,7 @@ import type {
   MessageDetail,
   MessageRef,
   MessageSummary,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

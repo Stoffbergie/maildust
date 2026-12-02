@@ -49,8 +49,7 @@ export function DayOneStep({
         {start.conversations === null
           ? null
           : `Your inboxes hold ${start.conversations.toLocaleString()} conversations. `}
-        Mailbridge keeps the last {FRESH_START_DAYS} days in the inbox and treats the rest as
-        settled.
+        Maildust keeps the last {FRESH_START_DAYS} days in the inbox and treats the rest as settled.
       </p>
       <p className="text-body text-secondary">
         Nothing moves in your mail accounts, and nothing is deleted. Older mail stays in Settled and

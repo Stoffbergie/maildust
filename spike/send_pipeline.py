@@ -35,7 +35,7 @@ def build_message(sender, to, cc, subject, text, html=None, attachments=(), extr
     return message
 
 def import_message(message):
-    name = "MailBridge" + uuid.uuid4().hex[:8]
+    name = "Maildust" + uuid.uuid4().hex[:8]
     package = os.path.join(ROOT, "outgoing", name + ".mbox")
     os.makedirs(package, exist_ok=True)
     payload = message.as_bytes().replace(b"\r\n", b"\n")

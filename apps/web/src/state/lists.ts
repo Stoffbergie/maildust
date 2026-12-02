@@ -8,7 +8,7 @@ import {
   type MailboxRole,
   type MessageCursor,
   type MessageSummary,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";

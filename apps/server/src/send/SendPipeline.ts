@@ -5,7 +5,7 @@ import type {
   SendMessageInput,
   SendNotFoundError,
   SendStatus,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
@@ -20,4 +20,4 @@ export class SendPipeline extends Context.Service<
     /** The current status, then each change, ending after `delivered` or `failed`. */
     readonly statusChanges: (sendId: SendId) => Stream.Stream<SendStatus, SendNotFoundError>;
   }
->()("@mailbridge/server/send/SendPipeline") {}
+>()("@maildust/server/send/SendPipeline") {}

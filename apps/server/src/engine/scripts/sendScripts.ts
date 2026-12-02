@@ -1,4 +1,4 @@
-import type { AccountId } from "@mailbridge/contracts";
+import type { AccountId } from "@maildust/contracts";
 
 import type { MailScript } from "../MailScripting.ts";
 import { indent, lines, mailboxPathText, quoteText } from "./appleScriptText.ts";

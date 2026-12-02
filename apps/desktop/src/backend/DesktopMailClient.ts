@@ -1,4 +1,4 @@
-import { MailRpcGroup } from "@mailbridge/contracts";
+import { MailRpcGroup } from "@maildust/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -17,7 +17,7 @@ const PING_TIMEOUT = "15 seconds";
 export class DesktopMailClient extends Context.Service<
   DesktopMailClient,
   RpcClient.FromGroup<typeof MailRpcGroup, RpcClientError.RpcClientError>
->()("@mailbridge/desktop/backend/DesktopMailClient") {}
+>()("@maildust/desktop/backend/DesktopMailClient") {}
 
 const layerProtocol = Layer.unwrap(
   Effect.gen(function* () {

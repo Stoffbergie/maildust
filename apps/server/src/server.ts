@@ -2,7 +2,7 @@
 import * as NodeHttp from "node:http";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import type { ServerBootstrap } from "@mailbridge/contracts";
+import type { ServerBootstrap } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { HttpRouter } from "effect/http";

@@ -7,7 +7,7 @@ related_targets: []
 
 # Mail: the whole app window
 
-Scope: the Mailbridge app window (sidebar, list, message, composer, palette). Mode: Operate.
+Scope: the Maildust app window (sidebar, list, message, composer, palette). Mode: Operate.
 
 Audience and task: the owner triages and answers mail from several accounts at speed, from the keyboard. Important states: unread, open, picked, searching, an empty place, sending inside the undo window, and every engine problem (Full Disk Access, Mail not running, Automation denied, read-only, reconnecting).
 

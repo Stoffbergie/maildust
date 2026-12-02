@@ -1,4 +1,4 @@
-import type { ConversationId, ConversationSummary, SnoozeTarget } from "@mailbridge/contracts";
+import type { ConversationId, ConversationSummary, SnoozeTarget } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

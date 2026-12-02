@@ -11,7 +11,7 @@ import {
   type SendMessageInput,
   type SendState,
   type SendStatus,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

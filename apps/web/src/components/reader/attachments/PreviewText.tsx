@@ -1,5 +1,5 @@
-import { ATTACHMENT_CUT_HEADER, type TextFormat } from "@mailbridge/contracts";
-import type { TableDelimiter } from "@mailbridge/shared/tableRecords";
+import { ATTACHMENT_CUT_HEADER, type TextFormat } from "@maildust/contracts";
+import type { TableDelimiter } from "@maildust/shared/tableRecords";
 import { useEffect, useMemo, useState } from "react";
 
 import { cn } from "~/lib/utils";

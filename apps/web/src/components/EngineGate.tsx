@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { MailStoreUnavailableReason } from "@mailbridge/contracts";
+import type { MailStoreUnavailableReason } from "@maildust/contracts";
 import * as Cause from "effect/Cause";
 import type * as React from "react";
 
@@ -16,15 +16,15 @@ function FullDiskAccessSteps() {
   const steps = [
     "Open System Settings, then Privacy & Security, then Full Disk Access.",
     desktop
-      ? "Turn on Mailbridge. If it isn't in the list, add it with the + button below the list and choose Mailbridge."
+      ? "Turn on Maildust. If it isn't in the list, add it with the + button below the list and choose Maildust."
       : "Turn on the app this page runs in, such as your browser or terminal.",
-    "Come back here. Mailbridge checks every few seconds and opens your mail on its own.",
+    "Come back here. Maildust checks every few seconds and opens your mail on its own.",
   ];
   return (
-    <GateScreen title="Mailbridge needs Full Disk Access">
+    <GateScreen title="Maildust needs Full Disk Access">
       <p className="text-body text-secondary">
-        Mailbridge reads the mail Apple Mail already keeps on this Mac. macOS protects that folder,
-        so it needs your permission once. Nothing is uploaded and you never sign in.
+        Maildust reads the mail Apple Mail already keeps on this Mac. macOS protects that folder, so
+        it needs your permission once. Nothing is uploaded and you never sign in.
       </p>
       <ol className="flex flex-col gap-2 py-1">
         {steps.map((step, index) => (
@@ -40,13 +40,13 @@ function FullDiskAccessSteps() {
         </Button>
         {desktop ? (
           <Button tone="plain" onClick={relaunchApp} data-relaunch="">
-            Quit and reopen Mailbridge
+            Quit and reopen Maildust
           </Button>
         ) : null}
       </div>
       {desktop ? (
         <p className="text-label text-secondary">
-          If macOS says Mailbridge must quit before the change applies, or nothing happens a few
+          If macOS says Maildust must quit before the change applies, or nothing happens a few
           seconds after you turn it on, quit and reopen it with the button above.
         </p>
       ) : null}
@@ -60,15 +60,15 @@ const STORE_PROBLEMS: Record<
 > = {
   notFound: {
     title: "Apple Mail isn't set up on this Mac",
-    body: "Mailbridge works from the mail Apple Mail keeps locally. Add an account in Mail, let it finish downloading, then reopen Mailbridge.",
+    body: "Maildust works from the mail Apple Mail keeps locally. Add an account in Mail, let it finish downloading, then reopen Maildust.",
   },
   unsupportedSchema: {
     title: "This version of Mail isn't supported yet",
-    body: "Apple Mail changed how it stores mail in this macOS release. Mailbridge needs an update before it can read it.",
+    body: "Apple Mail changed how it stores mail in this macOS release. Maildust needs an update before it can read it.",
   },
   unreadable: {
     title: "Mail's data couldn't be read",
-    body: "Something stopped Mailbridge from reading Apple Mail's data. Quit and reopen Mailbridge; if it keeps happening, restart your Mac.",
+    body: "Something stopped Maildust from reading Apple Mail's data. Quit and reopen Maildust; if it keeps happening, restart your Mac.",
   },
 };
 
@@ -81,7 +81,7 @@ export function EngineGate({ children }: { readonly children: React.ReactNode })
   if (status._tag === "Failure") {
     const error = Cause.squash(status.cause);
     return (
-      <GateScreen title="Mailbridge can't start">
+      <GateScreen title="Maildust can't start">
         <p className="text-body text-secondary">
           {error instanceof Error ? error.message : "The local mail engine did not answer."}
         </p>

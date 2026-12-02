@@ -1,4 +1,4 @@
-import type { Greeting, PersonMatch, UsualCompanion } from "@mailbridge/contracts";
+import type { Greeting, PersonMatch, UsualCompanion } from "@maildust/contracts";
 
 import { isoFromUnixSeconds } from "./messageRows.ts";
 

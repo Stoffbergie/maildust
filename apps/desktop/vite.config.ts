@@ -7,7 +7,7 @@ export default defineConfig({
     tasks: {
       build: {
         command: "vp pack",
-        dependsOn: ["@mailbridge/server#build", "@mailbridge/web#build"],
+        dependsOn: ["@maildust/server#build", "@maildust/web#build"],
         cache: false,
       },
     },

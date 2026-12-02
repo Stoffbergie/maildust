@@ -1,5 +1,5 @@
 // @effect-diagnostics globalTimers:off -- Finder hands over a drop one file at a time; a short timer gathers them.
-import type { DesktopOpenedFile } from "@mailbridge/contracts";
+import type { DesktopOpenedFile } from "@maildust/contracts";
 import * as Electron from "electron";
 
 import { OPEN_FILES_CHANNEL } from "../ipc/channels.ts";
@@ -25,7 +25,7 @@ async function deliverBatch(): Promise<void> {
   if (files.length > 0) deliverInbound(OPEN_FILES_CHANNEL, files);
 }
 
-/** Opens one file dropped on the Dock icon or opened with Mailbridge, as part of a new message. */
+/** Opens one file dropped on the Dock icon or opened with Maildust, as part of a new message. */
 function routeOpenedFile(path: string): void {
   batch.push(path);
   if (timer !== null) clearTimeout(timer);

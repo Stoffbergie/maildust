@@ -1,4 +1,4 @@
-import type { AttachmentMeta, ConversationId, MessageRef } from "@mailbridge/contracts";
+import type { AttachmentMeta, ConversationId, MessageRef } from "@maildust/contracts";
 import * as Exit from "effect/Exit";
 import { Atom } from "effect/reactivity";
 
@@ -62,7 +62,7 @@ async function saveFiles(
   message: MessageRef,
   attachments: ReadonlyArray<AttachmentMeta>,
 ): Promise<ReadonlyArray<string | null | false>> {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop !== undefined) {
     const paths = await desktop.saveAttachments(
       attachments.map((attachment) => ({ message, attachmentId: attachment.id })),
@@ -100,7 +100,7 @@ export async function saveAttachments(
   const saved = results.filter((result) => result !== false);
   if (saved.length === 0) return;
   const firstPath = saved.find((result) => typeof result === "string");
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   showToast({
     title:
       saved.length === 1 ? "1 file saved to Downloads" : `${saved.length} files saved to Downloads`,
@@ -123,7 +123,7 @@ export async function openInAnotherApp(
   message: MessageRef,
   attachment: AttachmentMeta,
 ): Promise<void> {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) {
     await saveAttachments(message, [attachment]);
     return;

@@ -1,6 +1,6 @@
-import type { ConversationSummary } from "@mailbridge/contracts";
-import { headerDisplayText } from "@mailbridge/shared/encodedWords";
-import { rowSubject } from "@mailbridge/shared/rowSubject";
+import type { ConversationSummary } from "@maildust/contracts";
+import { headerDisplayText } from "@maildust/shared/encodedWords";
+import { rowSubject } from "@maildust/shared/rowSubject";
 import { CalendarIcon, CheckIcon, FlagIcon, PaperclipIcon, SquarePenIcon } from "lucide-react";
 import { memo } from "react";
 import type * as React from "react";

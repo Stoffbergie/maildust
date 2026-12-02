@@ -1,4 +1,4 @@
-import { headerDisplayText } from "@mailbridge/shared/encodedWords";
+import { headerDisplayText } from "@maildust/shared/encodedWords";
 
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import { numberColumn, textColumn } from "./messageRows.ts";

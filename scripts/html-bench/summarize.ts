@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- A development script that writes reports.
 import * as NodeFs from "node:fs";
 
-import type { MessageKind } from "@mailbridge/shared/messageLook";
+import type { MessageKind } from "@maildust/shared/messageLook";
 
 import { BENCH_ROOT } from "./paths.ts";
 import { CHANGED_PIXELS, type Measurement, OBSERVE_MILLIS } from "./render.ts";

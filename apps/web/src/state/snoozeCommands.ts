@@ -1,4 +1,4 @@
-import { MAIL_METHODS, type ConversationSummary, type SnoozeCommand } from "@mailbridge/contracts";
+import { MAIL_METHODS, type ConversationSummary, type SnoozeCommand } from "@maildust/contracts";
 import * as Exit from "effect/Exit";
 
 import * as MailClient from "../rpc/client";
@@ -26,7 +26,7 @@ export async function sendSnoozeCommand(
   refreshAllLists();
   if (Exit.isSuccess(exit)) return null;
   const failure = failureOf(exit);
-  return failure instanceof Error ? failure.message : "Mailbridge's server did not answer.";
+  return failure instanceof Error ? failure.message : "Maildust's server did not answer.";
 }
 
 /**

@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 
-import type { ServerBootstrap } from "@mailbridge/contracts";
+import type { ServerBootstrap } from "@maildust/contracts";
 
 /** Which implementation backs a service: made-up data, or Apple Mail itself. */
 export type AdapterKind = "fake" | "real";
@@ -42,7 +42,7 @@ export class ServerConfig extends Context.Service<
     /** How long before now a fake arrival is dated, as when Mail syncs old mail late. */
     readonly fakeArrivalAge: Duration.Duration;
   }
->()("@mailbridge/server/config/ServerConfig") {}
+>()("@maildust/server/config/ServerConfig") {}
 
 const adapterKind = (name: string, fallback: AdapterKind) =>
   Config.Literals(["fake", "real"], name).pipe(Config.withDefault(fallback));
@@ -50,32 +50,28 @@ const adapterKind = (name: string, fallback: AdapterKind) =>
 const readConfig = Effect.fn("ServerConfig.read")(function* (
   bootstrap: ServerBootstrap | undefined,
 ) {
-  const mode = yield* Config.Literals(["live", "readonly", "fake"], "MAILBRIDGE_MODE").pipe(
+  const mode = yield* Config.Literals(["live", "readonly", "fake"], "MAILDUST_MODE").pipe(
     Config.withDefault<ServerMode>("live"),
   );
-  const defaultAdapter = yield* adapterKind(
-    "MAILBRIDGE_ADAPTER",
-    mode === "fake" ? "fake" : "real",
-  );
+  const defaultAdapter = yield* adapterKind("MAILDUST_ADAPTER", mode === "fake" ? "fake" : "real");
   const configuredScripting = yield* Config.Literals(
     ["real", "recording", "readonly"],
-    "MAILBRIDGE_SCRIPTING",
+    "MAILDUST_SCRIPTING",
   ).pipe(Config.withDefault<ScriptingBackend>("real"));
   const scripting: ScriptingBackend = mode === "readonly" ? "readonly" : configuredScripting;
   const port =
-    bootstrap?.port ??
-    (yield* Config.Port("MAILBRIDGE_PORT").pipe(Config.withDefault(DEFAULT_PORT)));
+    bootstrap?.port ?? (yield* Config.Port("MAILDUST_PORT").pipe(Config.withDefault(DEFAULT_PORT)));
   const token =
     bootstrap === undefined
-      ? yield* Config.Redacted("MAILBRIDGE_TOKEN")
+      ? yield* Config.Redacted("MAILDUST_TOKEN")
       : Redacted.make(bootstrap.token);
-  const arrivalSeconds = yield* Config.Int("MAILBRIDGE_FAKE_ARRIVAL_SECONDS").pipe(
+  const arrivalSeconds = yield* Config.Int("MAILDUST_FAKE_ARRIVAL_SECONDS").pipe(
     Config.withDefault(30),
   );
-  const arrivalConversation = yield* Config.String("MAILBRIDGE_FAKE_ARRIVAL_CONVERSATION").pipe(
+  const arrivalConversation = yield* Config.String("MAILDUST_FAKE_ARRIVAL_CONVERSATION").pipe(
     Config.withDefault(""),
   );
-  const arrivalAgeMinutes = yield* Config.Int("MAILBRIDGE_FAKE_ARRIVAL_AGE_MINUTES").pipe(
+  const arrivalAgeMinutes = yield* Config.Int("MAILDUST_FAKE_ARRIVAL_AGE_MINUTES").pipe(
     Config.withDefault(0),
   );
   return ServerConfig.of({
@@ -83,10 +79,10 @@ const readConfig = Effect.fn("ServerConfig.read")(function* (
     port,
     token,
     adapters: {
-      store: yield* adapterKind("MAILBRIDGE_STORE_ADAPTER", defaultAdapter),
-      controller: yield* adapterKind("MAILBRIDGE_CONTROLLER_ADAPTER", defaultAdapter),
-      send: yield* adapterKind("MAILBRIDGE_SEND_ADAPTER", defaultAdapter),
-      engine: yield* adapterKind("MAILBRIDGE_ENGINE_ADAPTER", defaultAdapter),
+      store: yield* adapterKind("MAILDUST_STORE_ADAPTER", defaultAdapter),
+      controller: yield* adapterKind("MAILDUST_CONTROLLER_ADAPTER", defaultAdapter),
+      send: yield* adapterKind("MAILDUST_SEND_ADAPTER", defaultAdapter),
+      engine: yield* adapterKind("MAILDUST_ENGINE_ADAPTER", defaultAdapter),
     },
     scripting,
     fakeArrivalInterval: Duration.seconds(Math.max(0, arrivalSeconds)),

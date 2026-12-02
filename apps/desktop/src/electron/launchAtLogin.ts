@@ -1,4 +1,4 @@
-import type { DesktopLaunchAtLogin } from "@mailbridge/contracts";
+import type { DesktopLaunchAtLogin } from "@maildust/contracts";
 import * as Electron from "electron";
 
 import { GET_LAUNCH_AT_LOGIN_CHANNEL, SET_LAUNCH_AT_LOGIN_CHANNEL } from "../ipc/channels.ts";
@@ -24,7 +24,7 @@ export function wasOpenedAtLogin(): boolean {
   return Electron.app.getLoginItemSettings().wasOpenedAtLogin;
 }
 
-/** Lets the user choose to start Mailbridge with the Mac. Nothing is registered unless they do. */
+/** Lets the user choose to start Maildust with the Mac. Nothing is registered unless they do. */
 export function handleLaunchAtLogin(isTrustedSender: IsTrustedSender): void {
   Electron.ipcMain.handle(GET_LAUNCH_AT_LOGIN_CHANNEL, (event) => {
     if (!isTrustedSender(event)) return null;

@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import type { Address } from "@mailbridge/contracts";
+import type { Address } from "@maildust/contracts";
 import { XIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import type * as React from "react";

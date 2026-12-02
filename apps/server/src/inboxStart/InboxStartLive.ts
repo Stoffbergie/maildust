@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { InboxStartNotSavedError, InboxStartTime } from "@mailbridge/contracts";
+import { InboxStartNotSavedError, InboxStartTime } from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -39,7 +39,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const watcher = yield* MailStoreWatcher.MailStoreWatcher;
   const home = yield* Config.String("HOME");
-  const directory = `${home}/Library/Application Support/Mailbridge`;
+  const directory = `${home}/Library/Application Support/Maildust`;
   const fileName = config.adapters.store === "fake" ? SAMPLE_FILE_NAME : REAL_FILE_NAME;
   const path = `${directory}/${fileName}`;
 
@@ -103,5 +103,5 @@ const make = Effect.gen(function* () {
   });
 });
 
-/** Where the inbox starts, kept in Mailbridge's application support folder; the made-up mailbox keeps its own file. */
+/** Where the inbox starts, kept in Maildust's application support folder; the made-up mailbox keeps its own file. */
 export const layer = Layer.effect(InboxStart, make).pipe(Layer.provide(NodeServices.layer));

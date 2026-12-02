@@ -7,7 +7,7 @@ import {
   type MessageAction,
   type MessageActionOutcome,
   type MessageSummary,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";

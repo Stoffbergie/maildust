@@ -1,4 +1,4 @@
-import { readTableRecords, type TableDelimiter } from "@mailbridge/shared/tableRecords";
+import { readTableRecords, type TableDelimiter } from "@maildust/shared/tableRecords";
 
 /**
  * How much of a table the preview reads and draws. Cells are counted as drawn, padding included,

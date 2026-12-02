@@ -1,4 +1,4 @@
-import type { ParcelTracking } from "@mailbridge/contracts";
+import type { ParcelTracking } from "@maildust/contracts";
 
 function escapeForPattern(character: string): string {
   return character.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

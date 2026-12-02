@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Facts about large files are remembered by a hash of their ends and size.
 import * as NodeCrypto from "node:crypto";
 
-import type { AttachmentMeta, AttachmentPreview } from "@mailbridge/contracts";
-import { declaredDelimiter } from "@mailbridge/shared/tableRecords";
+import type { AttachmentMeta, AttachmentPreview } from "@maildust/contracts";
+import { declaredDelimiter } from "@maildust/shared/tableRecords";
 
 import { prepareSvg } from "../senderIcon/iconImage.ts";
 import { attachmentKindOf } from "./attachmentKind.ts";

@@ -1,4 +1,4 @@
-import type { ConversationSummary, ListScope } from "@mailbridge/contracts";
+import type { ConversationSummary, ListScope } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 
 import * as MailStore from "../store/MailStore.ts";

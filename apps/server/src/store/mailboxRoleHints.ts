@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { statSync } from "node:fs";
 import * as NodePath from "node:path";
 
-import type { MailboxRole } from "@mailbridge/contracts";
+import type { MailboxRole } from "@maildust/contracts";
 
 import { type BehaviourRole, readMailboxBehaviours } from "./appleAccounts.ts";
 

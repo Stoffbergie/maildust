@@ -34,7 +34,7 @@ export const ListScope = Schema.TaggedUnion({
   mailbox: { mailboxId: MailboxId },
   flagged: { accountId: Schema.optionalKey(AccountId) },
   unread: { accountId: Schema.optionalKey(AccountId) },
-  /** Inbox conversations Mailbridge is holding back until their time, soonest first. */
+  /** Inbox conversations Maildust is holding back until their time, soonest first. */
   snoozed: { accountId: Schema.optionalKey(AccountId) },
 });
 export type ListScope = typeof ListScope.Type;

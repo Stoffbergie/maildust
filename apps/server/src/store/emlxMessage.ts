@@ -4,8 +4,8 @@ import {
   type AttachmentMeta,
   type MessageBody,
   type ReplyHeaders,
-} from "@mailbridge/contracts";
-import { decodeEncodedWords } from "@mailbridge/shared/encodedWords";
+} from "@maildust/contracts";
+import { decodeEncodedWords } from "@maildust/shared/encodedWords";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";

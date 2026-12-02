@@ -1,4 +1,4 @@
-import type { Address, CorrespondentHistory, ReplyKind } from "@mailbridge/contracts";
+import type { Address, CorrespondentHistory, ReplyKind } from "@maildust/contracts";
 
 export type PreSendConcernKind =
   | "missingAttachment"

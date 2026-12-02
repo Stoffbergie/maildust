@@ -1,4 +1,4 @@
-import type { MailChange, MessageKey } from "@mailbridge/contracts";
+import type { MailChange, MessageKey } from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
@@ -10,9 +10,9 @@ export class MailStoreWatcher extends Context.Service<
     /** Each run starts with `synced` at the current sequence, then follows every change. */
     readonly changes: Stream.Stream<MailChange>;
     /**
-     * Tells every subscriber that Mailbridge's own state changed what lists show, such as a
+     * Tells every subscriber that Maildust's own state changed what lists show, such as a
      * snooze, as a change touching these messages' keys and no rows.
      */
     readonly announce: (messageKeys: ReadonlyArray<MessageKey>) => Effect.Effect<void>;
   }
->()("@mailbridge/server/store/MailStoreWatcher") {}
+>()("@maildust/server/store/MailStoreWatcher") {}

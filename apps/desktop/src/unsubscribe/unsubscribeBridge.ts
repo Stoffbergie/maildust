@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUnsubscribePageRequest } from "@mailbridge/contracts";
+import type { DesktopBridge, DesktopUnsubscribePageRequest } from "@maildust/contracts";
 import { ipcRenderer } from "electron";
 
 import {
@@ -7,7 +7,7 @@ import {
   SHOW_UNSUBSCRIBE_PAGE_CHANNEL,
 } from "./channels.ts";
 
-/** The preload's part of the unsubscribe page method, spread into `window.mailbridgeDesktop`. */
+/** The preload's part of the unsubscribe page method, spread into `window.maildustDesktop`. */
 export const unsubscribePageBridge: Pick<
   DesktopBridge,
   "runUnsubscribePage" | "showUnsubscribePage" | "closeUnsubscribePage"

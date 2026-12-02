@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { AttachmentId, MAIL_METHODS, MessageRef } from "@mailbridge/contracts";
+import { AttachmentId, MAIL_METHODS, MessageRef } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";

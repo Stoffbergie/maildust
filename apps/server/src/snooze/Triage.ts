@@ -8,7 +8,7 @@ import {
   type ListScope,
   type MailStoreUnavailableError,
   type ScopeCounts,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -100,7 +100,7 @@ function sortEntries(
 }
 
 /**
- * What the inbox, the Snoozed place and their counts show once Mailbridge's own triage is laid
+ * What the inbox, the Snoozed place and their counts show once Maildust's own triage is laid
  * over the store: flagged conversations first, snoozed ones held back until their time, and
  * returned ones sorted by when they came back.
  */
@@ -113,7 +113,7 @@ export class Triage extends Context.Service<
     /** How many conversations the server's inboxes hold, older mail included. */
     readonly allInboxConversations: MailStore.MailStore["Service"]["countInboxConversations"];
   }
->()("@mailbridge/server/snooze/Triage") {}
+>()("@maildust/server/snooze/Triage") {}
 
 const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;

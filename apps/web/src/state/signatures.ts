@@ -3,7 +3,7 @@ import {
   type AccountId,
   type MailSignature,
   type SignaturesResult,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";

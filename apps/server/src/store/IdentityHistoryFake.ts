@@ -7,7 +7,7 @@ import {
   type IdentityUsage,
   type PeopleSearchInput,
   type UsuallyIncludedInput,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

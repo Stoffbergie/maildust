@@ -1,4 +1,4 @@
-import type { DesktopComposeLink, DesktopMailLinkHandler } from "@mailbridge/contracts";
+import type { DesktopComposeLink, DesktopMailLinkHandler } from "@maildust/contracts";
 import * as Electron from "electron";
 
 import {
@@ -93,7 +93,7 @@ function readMailLinkHandler(): DesktopMailLinkHandler {
 }
 
 /**
- * Lets the UI show whether Mailbridge opens mail links, and make it so when the user chooses.
+ * Lets the UI show whether Maildust opens mail links, and make it so when the user chooses.
  * The packaged app declares `mailto` in its Info.plist; nothing claims it at launch.
  */
 export function handleMailLinkHandler(isTrustedSender: IsTrustedSender): void {

@@ -8,7 +8,7 @@ import {
   type MessageSummary,
   type PlaceRole,
   type SearchFilters,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 const MAILBOX_PREFIX = "mailbox:";

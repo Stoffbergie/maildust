@@ -139,11 +139,10 @@ function NotificationSetupScreen({ step }: { readonly step: NotificationStepStat
   return (
     <GateScreen title="Notifications for new mail">
       <p className="text-body text-secondary">
-        Mailbridge can tell you when new mail arrives. Clicking a notification opens that email
-        here.
+        Maildust can tell you when new mail arrives. Clicking a notification opens that email here.
       </p>
       <ol className="flex flex-col gap-5 py-1">
-        <StepItem number={1} text="Let Mailbridge send notifications.">
+        <StepItem number={1} text="Let Maildust send notifications.">
           <PermissionAction state={permission} />
         </StepItem>
         {showsMailStep ? (

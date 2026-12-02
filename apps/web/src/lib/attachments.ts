@@ -1,4 +1,4 @@
-import type { AttachmentMeta, MessageRef } from "@mailbridge/contracts";
+import type { AttachmentMeta, MessageRef } from "@maildust/contracts";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 
@@ -41,7 +41,7 @@ export async function deliverAttachment(
     return;
   }
   const content = exit.value;
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop !== undefined && mode !== "save") {
     const opened = await desktop.openAttachment(
       { fileName: attachment.fileName, data: content.data },

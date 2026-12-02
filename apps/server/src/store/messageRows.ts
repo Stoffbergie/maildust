@@ -12,9 +12,9 @@ import {
   type Address,
   type ConversationMember,
   type MessageSummary,
-} from "@mailbridge/contracts";
-import { decodeEncodedWords, headerDisplayText } from "@mailbridge/shared/encodedWords";
-import { rowSnippet } from "@mailbridge/shared/snippet";
+} from "@maildust/contracts";
+import { decodeEncodedWords, headerDisplayText } from "@maildust/shared/encodedWords";
+import { rowSnippet } from "@maildust/shared/snippet";
 import * as DateTime from "effect/DateTime";
 
 import { listSenderName } from "../senderName/senderDisplayName.ts";

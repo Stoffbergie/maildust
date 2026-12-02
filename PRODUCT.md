@@ -16,7 +16,7 @@ One person: the owner, who reads and answers mail from several accounts (Gmail, 
 
 ## Product Purpose
 
-Mailbridge is a fast mail client for macOS with no accounts of its own. Apple Mail stays signed in and syncs in the background; Mailbridge reads Mail's local store directly and drives Mail for every write. The user never signs in to anything. Success is mail that feels instant to read, triage and answer, across every account in one place.
+Maildust is a fast mail client for macOS with no accounts of its own. Apple Mail stays signed in and syncs in the background; Maildust reads Mail's local store directly and drives Mail for every write. The user never signs in to anything. Success is mail that feels instant to read, triage and answer, across every account in one place.
 
 ## Positioning
 
@@ -24,7 +24,7 @@ It reads the mail Apple Mail already keeps on the Mac, so lists, search and open
 
 ## Operating Context
 
-- The owner runs the packaged app all day beside their other work. Apple Mail runs hidden in the background and must never appear, move or take focus because of Mailbridge.
+- The owner runs the packaged app all day beside their other work. Apple Mail runs hidden in the background and must never appear, move or take focus because of Maildust.
 - The interaction model is keyboard-first and modelled on a keyboard-driven mail client the owner admires: single-key shortcuts, a command palette, type to reply, undo send, moving on to the next conversation. The model is borrowed; that product's name, look and copy are not. The layout is the owner's own: sidebar, list and message always on screen, with a message always open.
 - Places the owner actually uses: Inbox, Snoozed, Settled, Drafts, Sent, and Junk as a quiet sixth, each unified across accounts. The inbox shows only what needs the owner, flagged mail first. Every other mailbox stays reachable through search and move, out of the way.
 - The unified inbox across all accounts is the view the app opens on and returns to. Accounts in the sidebar narrow the place on screen to one account.
@@ -33,11 +33,10 @@ It reads the mail Apple Mail already keeps on the Mac, so lists, search and open
 ## Capabilities and Constraints
 
 - Reads: conversations by Mail's own conversation ids, search across subject, sender and body narrowed in the store, attachments, remote content loaded by default.
-- Writes through Mail: mark read or unread, flag, settle (Mail's archive), trash, move, and send through Mail's redirect path. A send waits in Mailbridge's own outbox for an undo window before anything reaches Mail.
+- Writes through Mail: mark read or unread, flag, settle (Mail's archive), trash, move, and send through Mail's redirect path. A send waits in Maildust's own outbox for an undo window before anything reaches Mail.
 - Engine states the interface must handle: Full Disk Access needed, Mail not running, Automation denied, read-only mode, reconnecting.
-- Mailbridge is a working name.
-- Snooze is Mailbridge's own state, kept by its server; the mail stays in the inbox on the server and every other device. Reminders are not built.
-- The owner's inboxes hold tens of thousands of conversations, so Mailbridge's inbox can start at a saved time, asked once on day one: older mail is treated as settled in Mailbridge (listed under Settled, found by search) while nothing moves on the mail server, the owner's choice in their words: "maybe it has a persistent timestamp stored … for when I installed the app".
+- Snooze is Maildust's own state, kept by its server; the mail stays in the inbox on the server and every other device. Reminders are not built.
+- The owner's inboxes hold tens of thousands of conversations, so Maildust's inbox can start at a saved time, asked once on day one: older mail is treated as settled in Maildust (listed under Settled, found by search) while nothing moves on the mail server, the owner's choice in their words: "maybe it has a persistent timestamp stored … for when I installed the app".
 
 ## Brand Commitments
 
@@ -51,7 +50,7 @@ No marketing claims, testimonials or metrics exist. Measured facts in `AGENTS.md
 ## Product Principles
 
 1. **Speed.** Lists, search and opening a message feel instant. Nothing waits on a round trip; every action is optimistic.
-2. **Never interrupt.** Apple Mail never appears or takes focus because of Mailbridge.
+2. **Never interrupt.** Apple Mail never appears or takes focus because of Maildust.
 3. **Never damage mail.** The store is read-only; every write goes through Mail.
 4. **It just works, and it helps.** Do the helpful thing by default: the right sender, the next conversation, the cursor where typing goes. No privacy banners, opt-in bars, cautious settings, or confirmations for anything that can be undone.
 5. **Nothing on screen without a job.** A healthy state is silent; status appears only when it changes what the user should do.

@@ -1,4 +1,4 @@
-import { MAIL_METHODS } from "@mailbridge/contracts";
+import { MAIL_METHODS } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 
 import { DesktopMailClient } from "./DesktopMailClient.ts";

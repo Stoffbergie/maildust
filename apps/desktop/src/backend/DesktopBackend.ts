@@ -2,8 +2,8 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeNet from "node:net";
 
-import { ServerBootstrap, type DesktopServerConnection } from "@mailbridge/contracts";
-import { makeSocketUrl } from "@mailbridge/shared/connectionUrl";
+import { ServerBootstrap, type DesktopServerConnection } from "@maildust/contracts";
+import { makeSocketUrl } from "@maildust/shared/connectionUrl";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -26,7 +26,7 @@ export class DesktopBackendStartError extends Schema.TaggedError<DesktopBackendS
   },
 ) {
   override get message(): string {
-    return `The Mailbridge server could not start (${this.stage}).`;
+    return `The Maildust server could not start (${this.stage}).`;
   }
 }
 
@@ -34,7 +34,7 @@ export class DesktopBackendStartError extends Schema.TaggedError<DesktopBackendS
 export class DesktopBackend extends Context.Service<
   DesktopBackend,
   { readonly connection: DesktopServerConnection }
->()("@mailbridge/desktop/backend/DesktopBackend") {}
+>()("@maildust/desktop/backend/DesktopBackend") {}
 
 const findFreePort = Effect.callback<number, DesktopBackendStartError>((resume) => {
   const server = NodeNet.createServer();

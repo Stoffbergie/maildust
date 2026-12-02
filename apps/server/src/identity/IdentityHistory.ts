@@ -8,7 +8,7 @@ import type {
   PeopleSearchResult,
   UsuallyIncluded,
   UsuallyIncludedInput,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
@@ -35,4 +35,4 @@ export class IdentityHistory extends Context.Service<
       input: GreetingInput,
     ) => Effect.Effect<GreetingResult, MailStoreUnavailableError>;
   }
->()("@mailbridge/server/identity/IdentityHistory") {}
+>()("@maildust/server/identity/IdentityHistory") {}

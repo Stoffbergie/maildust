@@ -31,7 +31,7 @@ function pdfAssetFiles(): ReadonlyArray<{ readonly published: string; readonly s
  */
 function pdfAssets(): Plugin {
   return {
-    name: "mailbridge-pdf-assets",
+    name: "maildust-pdf-assets",
     configureServer(server) {
       const files = new Map(pdfAssetFiles().map((file) => [`/${file.published}`, file.source]));
       server.middlewares.use((request, response, next) => {
@@ -55,7 +55,7 @@ function pdfAssets(): Plugin {
 }
 
 const port = Number(process.env.PORT ?? 5733);
-const serverPort = Number(process.env.MAILBRIDGE_PORT ?? 4773);
+const serverPort = Number(process.env.MAILDUST_PORT ?? 4773);
 
 export default defineConfig({
   plugins: [

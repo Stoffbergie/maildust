@@ -1,4 +1,4 @@
-import type { InboxStartNotSavedError, IsoDateTime } from "@mailbridge/contracts";
+import type { InboxStartNotSavedError, IsoDateTime } from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
@@ -10,7 +10,7 @@ export interface InboxStartState {
 }
 
 /**
- * Where Mailbridge's inbox starts: mail older than this is treated as settled in Mailbridge while
+ * Where Maildust's inbox starts: mail older than this is treated as settled in Maildust while
  * it stays in the inbox on the server. Kept on disk next to the snooze book.
  */
 export class InboxStart extends Context.Service<
@@ -20,4 +20,4 @@ export class InboxStart extends Context.Service<
     /** Saves where the inbox starts, then applies it; nothing changes when saving fails. */
     readonly set: (startsAt: IsoDateTime | null) => Effect.Effect<void, InboxStartNotSavedError>;
   }
->()("@mailbridge/server/inboxStart/InboxStart") {}
+>()("@maildust/server/inboxStart/InboxStart") {}

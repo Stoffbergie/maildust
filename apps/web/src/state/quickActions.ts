@@ -1,4 +1,4 @@
-import type { MessageDetail, MessageId } from "@mailbridge/contracts";
+import type { MessageDetail, MessageId } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { openWebLink } from "../lib/links";

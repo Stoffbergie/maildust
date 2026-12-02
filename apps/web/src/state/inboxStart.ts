@@ -1,4 +1,4 @@
-import { MAIL_METHODS } from "@mailbridge/contracts";
+import { MAIL_METHODS } from "@maildust/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Exit from "effect/Exit";
 
@@ -42,7 +42,7 @@ export async function setInboxStart(startsAt: string | null): Promise<string | n
   void scopeCounts.refresh();
   if (Exit.isFailure(exit)) {
     const failure = failureOf(exit);
-    return failure instanceof Error ? failure.message : "Mailbridge's server did not answer.";
+    return failure instanceof Error ? failure.message : "Maildust's server did not answer.";
   }
   replaceLists((source) => isInboxSource(source) || showsSettled(source));
   return null;

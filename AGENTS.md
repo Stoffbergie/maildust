@@ -1,13 +1,13 @@
-# Mailbridge
+# Maildust
 
-Mailbridge is a fast desktop mail client for macOS that has no accounts of its own. Apple Mail stays signed in and keeps syncing in the background; Mailbridge reads Mail's local store directly and drives Mail for every write. The user never signs in to anything.
+Maildust is a fast desktop mail client for macOS that has no accounts of its own. Apple Mail stays signed in and keeps syncing in the background; Maildust reads Mail's local store directly and drives Mail for every write. The user never signs in to anything.
 
-"Mailbridge" is a working name.
+"Maildust" is a working name.
 
 ## What can never be compromised
 
 1. **Speed.** Lists, search and opening a message must feel instant. Reads come from the local store in single-digit milliseconds; keep that budget through the wire and into the UI. Send small payloads, virtualise every list, never block a click on a round trip.
-2. **Never interrupt the user.** Apple Mail must never appear, move, or take focus because of something Mailbridge did. See "Keeping Mail invisible".
+2. **Never interrupt the user.** Apple Mail must never appear, move, or take focus because of something Maildust did. See "Keeping Mail invisible".
 3. **Never damage mail.** The Mail store is opened read-only. Every write goes through Mail itself.
 4. **It just works, and it helps.** The owner's words: optimise for "it just works" over privacy and caution tooling, and the feeling should be "it helps me". Do the helpful thing by default: load remote images, fonts and styles in mail, pick the right sending address, move to the next conversation, finish a task end to end. No privacy banners, no opt-in bars, no settings that exist only to be cautious, and no confirmation for anything that can be undone. Safety is different from privacy and stays: scripts in mail never run, mail content cannot reach the app, and nothing is sent that the user did not ask to send.
 
@@ -99,5 +99,5 @@ The owner's standard for the interface is high, and generic generated-looking UI
 - Inferred types over annotations. No `any`.
 - Do not add unit or integration test files unless asked. Prove behaviour by running the real workflow and reporting what you observed.
 - Conventional commit messages in plain language, describing the change only.
-- Work in a git worktree, never in the main checkout. Create it next to the main checkout as `../mailbridge-<topic>` on a branch named `<topic>`, branched from `main`, and leave it in place when you finish.
+- Work in a git worktree, never in the main checkout. Create it next to the main checkout as `../maildust-<topic>` on a branch named `<topic>`, branched from `main`, and leave it in place when you finish.
 - Do not commit plans, notes or scratch files.

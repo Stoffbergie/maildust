@@ -4,7 +4,7 @@ import {
   type MessageId,
   type MessageSummary,
   type MessageDetail,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Exit from "effect/Exit";
 import { Atom } from "effect/reactivity";
 
@@ -20,7 +20,7 @@ import { openConversation } from "./selection";
 export const linkedMessageAtom = Atom.make<MessageId | null>(null).pipe(Atom.keepAlive);
 
 export function canCopyMessageLink(): boolean {
-  return window.mailbridgeDesktop !== undefined && openDetailMight(() => true);
+  return window.maildustDesktop !== undefined && openDetailMight(() => true);
 }
 
 /** Puts a link to the open message on the clipboard; opening it anywhere on the Mac comes back here. */
@@ -29,7 +29,7 @@ export function copyLinkToOpenMessage(): Promise<void> {
 }
 
 async function copyLinkTo(detail: MessageDetail) {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) return;
   const { summary } = detail;
   const title = summary.subject === "" ? "Email" : summary.subject;
@@ -66,7 +66,7 @@ function rowFor(summary: MessageSummary): ConversationSummary {
 
 /** Opens the message a clicked message link points at, wherever it is now. */
 export function startFollowingMessageLinks(): () => void {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) return () => undefined;
   return desktop.onMessageLink((target) => {
     void runMail(

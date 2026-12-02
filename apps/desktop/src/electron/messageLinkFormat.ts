@@ -4,7 +4,7 @@
  * open or imitate an app page through it; this scheme only ever carries a message reference into
  * the app and is never loaded as a page.
  */
-export const MESSAGE_LINK_SCHEME = "mailbridge-link";
+export const MESSAGE_LINK_SCHEME = "maildust-link";
 const MESSAGE_LINK_HOST = "message";
 const MAX_LINK_LENGTH = 4096;
 const MAX_FIELD_LENGTH = 2048;
@@ -17,7 +17,7 @@ export interface MessageLinkFields {
 }
 
 /**
- * `mailbridge-link://message?account=<account>&key=<Message-ID>&mailbox=<mailbox>&id=<message>`.
+ * `maildust-link://message?account=<account>&key=<Message-ID>&mailbox=<mailbox>&id=<message>`.
  * The account and the RFC Message-ID identify the message; mailbox and id say where it was when
  * the link was made, so it opens fast, and the key still finds it after a move.
  */

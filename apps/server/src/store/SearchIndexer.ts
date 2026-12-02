@@ -1,4 +1,4 @@
-import type { SearchIndexStatus } from "@mailbridge/contracts";
+import type { SearchIndexStatus } from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -51,7 +51,7 @@ interface IndexedDocument {
 }
 
 /**
- * Keeps Mailbridge's full-text index of message bodies, in its application support folder.
+ * Keeps Maildust's full-text index of message bodies, in its application support folder.
  * Builds newest first in the background so search returns correct partial results while it runs.
  */
 export class SearchIndexer extends Context.Service<
@@ -65,7 +65,7 @@ export class SearchIndexer extends Context.Service<
     /** How far the background build is. */
     readonly status: Effect.Effect<SearchIndexStatus>;
   }
->()("@mailbridge/server/store/SearchIndexer") {}
+>()("@maildust/server/store/SearchIndexer") {}
 
 const PENDING_COLUMNS =
   "m.ROWID AS rowId, m.global_message_id AS globalId, m.mailbox AS mailboxRowId, m.date_received AS receivedAt";

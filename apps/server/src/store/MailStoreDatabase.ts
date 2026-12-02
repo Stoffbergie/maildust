@@ -5,7 +5,7 @@ import {
   MailStoreUnavailableError,
   type MailStoreUnavailableReason,
   type StoreAccess,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -36,9 +36,9 @@ export interface MailStoreLocation {
 
 export interface OpenMailStore {
   readonly location: MailStoreLocation;
-  /** Apple Mail's index opened read-only, with Mailbridge's search index attached as `search`. */
+  /** Apple Mail's index opened read-only, with Maildust's search index attached as `search`. */
   readonly mail: DatabaseSync;
-  /** Mailbridge's own search index, the only database Mailbridge writes. */
+  /** Maildust's own search index, the only database Maildust writes. */
   readonly searchWriter: DatabaseSync;
   /** A prepared statement on `mail`, prepared once per distinct SQL text. */
   readonly statement: (sql: string) => StatementSync;
@@ -52,7 +52,7 @@ type StoreState =
       readonly checkedAtMillis: number;
     };
 
-/** Owns the connections to Apple Mail's index and to Mailbridge's search index. */
+/** Owns the connections to Apple Mail's index and to Maildust's search index. */
 export class MailStoreDatabase extends Context.Service<
   MailStoreDatabase,
   {
@@ -62,7 +62,7 @@ export class MailStoreDatabase extends Context.Service<
       work: (store: OpenMailStore) => A,
     ) => Effect.Effect<A, MailStoreUnavailableError>;
   }
->()("@mailbridge/server/store/MailStoreDatabase") {}
+>()("@maildust/server/store/MailStoreDatabase") {}
 
 /** A query that threw. Only the SQLite result code is logged; the cause may quote message data. */
 class StoreQueryError extends Schema.TaggedError<StoreQueryError>()("StoreQueryError", {
@@ -118,7 +118,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const home = yield* Config.String("HOME");
   const mailRoot = `${home}/Library/Mail`;
-  const searchIndexDirectory = `${home}/Library/Application Support/Mailbridge`;
+  const searchIndexDirectory = `${home}/Library/Application Support/Maildust`;
 
   const locate = Effect.fn("MailStoreDatabase.locate")(function* () {
     const entries = yield* fileSystem

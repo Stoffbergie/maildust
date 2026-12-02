@@ -2,7 +2,7 @@ import {
   MESSAGE_RESOURCE_KIND_PARAM,
   MESSAGE_RESOURCE_PATH,
   MESSAGE_RESOURCE_URL_PARAM,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

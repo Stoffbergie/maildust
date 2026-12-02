@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { MessageBody as MessageBodyContent, ParcelTracking } from "@mailbridge/contracts";
-import { type MessageKind, type MessageLook, messageLook } from "@mailbridge/shared/messageLook";
-import { isQuotedLine } from "@mailbridge/shared/quotedMail";
+import type { MessageBody as MessageBodyContent, ParcelTracking } from "@maildust/contracts";
+import { type MessageKind, type MessageLook, messageLook } from "@maildust/shared/messageLook";
+import { isQuotedLine } from "@maildust/shared/quotedMail";
 import type { MessageRefKey } from "~/state/scopes";
 import { CloudDownloadIcon, EllipsisIcon } from "lucide-react";
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -62,7 +62,7 @@ const QUOTE_SELECTORS = [
   "#divRplyFwdMsg ~ *",
   "#appendonsend ~ *",
 ];
-const SHOW_QUOTES_CLASS = "mailbridge-show-quotes";
+const SHOW_QUOTES_CLASS = "maildust-show-quotes";
 const MIN_FRAME_HEIGHT = 24;
 
 /**

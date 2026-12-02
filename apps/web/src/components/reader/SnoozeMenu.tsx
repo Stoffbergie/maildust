@@ -1,8 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Popover } from "@base-ui/react/popover";
-import type { SnoozeReason } from "@mailbridge/contracts";
-import { MAX_SNOOZE_INPUT, parseSnoozeTime, snoozeChoices } from "@mailbridge/shared/snoozeTimes";
-import { daysBetween } from "@mailbridge/shared/timeWords";
+import type { SnoozeReason } from "@maildust/contracts";
+import { MAX_SNOOZE_INPUT, parseSnoozeTime, snoozeChoices } from "@maildust/shared/snoozeTimes";
+import { daysBetween } from "@maildust/shared/timeWords";
 import { ClockIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 

@@ -1,4 +1,4 @@
-import type { MessageDetail, ReplyKind } from "@mailbridge/contracts";
+import type { MessageDetail, ReplyKind } from "@maildust/contracts";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { ownAddressesAtom } from "./places";

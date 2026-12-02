@@ -1,4 +1,4 @@
-import type { DesktopMessageLinkTarget } from "@mailbridge/contracts";
+import type { DesktopMessageLinkTarget } from "@maildust/contracts";
 
 /** What clicking a notification opens: one email, or the inbox for a notification about several. */
 export type NotificationTarget =

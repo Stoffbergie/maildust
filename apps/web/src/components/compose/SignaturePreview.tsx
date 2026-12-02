@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AccountId } from "@mailbridge/contracts";
+import type { AccountId } from "@maildust/contracts";
 
 import { signatureIn, signatures } from "~/state/signatures";
 

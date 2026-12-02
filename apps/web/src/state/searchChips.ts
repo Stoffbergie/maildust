@@ -1,4 +1,4 @@
-import type { AccountId, ConversationSummary } from "@mailbridge/contracts";
+import type { AccountId, ConversationSummary } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { displayName } from "../lib/addresses";

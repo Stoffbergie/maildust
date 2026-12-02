@@ -28,8 +28,8 @@ import {
   type MessageSummary,
   type SendStatus,
   type UnsubscribeOutcome,
-} from "@mailbridge/contracts";
-import { makeSocketUrl } from "@mailbridge/shared/connectionUrl";
+} from "@maildust/contracts";
+import { makeSocketUrl } from "@maildust/shared/connectionUrl";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -1462,7 +1462,7 @@ const exerciseSnoozes = Effect.fn("probe.exerciseSnoozes")(function* (client: Ma
 });
 
 function snoozeBookDirectory(home: string): string {
-  return NodePath.join(home, "Library", "Application Support", "Mailbridge");
+  return NodePath.join(home, "Library", "Application Support", "Maildust");
 }
 
 function refusalOf(result: { readonly _tag: string; readonly failure?: unknown }): string | null {
@@ -1956,21 +1956,21 @@ function startServer(
   extraEnv: Record<string, string> = {},
 ) {
   const inherited = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith("MAILBRIDGE_")),
+    Object.entries(process.env).filter(([name]) => !name.startsWith("MAILDUST_")),
   );
   const modeEnv =
     options.mode === "readonly"
-      ? { MAILBRIDGE_MODE: "readonly" }
+      ? { MAILDUST_MODE: "readonly" }
       : {
-          MAILBRIDGE_MODE: "fake",
-          MAILBRIDGE_ADAPTER: "fake",
-          MAILBRIDGE_SCRIPTING: "recording",
-          MAILBRIDGE_FAKE_ARRIVAL_SECONDS: "1",
+          MAILDUST_MODE: "fake",
+          MAILDUST_ADAPTER: "fake",
+          MAILDUST_SCRIPTING: "recording",
+          MAILDUST_FAKE_ARRIVAL_SECONDS: "1",
         };
   const env = { ...inherited, ...modeEnv, ...extraEnv };
   if (!options.desktopBootstrap) {
     return NodeChildProcess.spawn(process.execPath, [options.serverEntry], {
-      env: { ...env, MAILBRIDGE_PORT: String(port), MAILBRIDGE_TOKEN: token },
+      env: { ...env, MAILDUST_PORT: String(port), MAILDUST_TOKEN: token },
       stdio: ["ignore", "ignore", "inherit"],
     });
   }
@@ -2060,8 +2060,8 @@ async function checkSnoozeRestart(options: ProbeOptions, home: string): Promise<
   const secondOrigin = `http://127.0.0.1:${secondPort}`;
   const second = startServer(options, secondPort, token, {
     HOME: home,
-    MAILBRIDGE_FAKE_ARRIVAL_SECONDS: "4",
-    MAILBRIDGE_FAKE_ARRIVAL_CONVERSATION: `${before.replied.conversationId},${before.oldOne.conversationId}`,
+    MAILDUST_FAKE_ARRIVAL_SECONDS: "4",
+    MAILDUST_FAKE_ARRIVAL_CONVERSATION: `${before.replied.conversationId},${before.oldOne.conversationId}`,
   });
   try {
     await waitForHealth(secondOrigin);
@@ -2086,9 +2086,9 @@ async function checkSnoozeRestart(options: ProbeOptions, home: string): Promise<
   const thirdOrigin = `http://127.0.0.1:${thirdPort}`;
   const third = startServer(options, thirdPort, token, {
     HOME: home,
-    MAILBRIDGE_FAKE_ARRIVAL_SECONDS: "6",
-    MAILBRIDGE_FAKE_ARRIVAL_AGE_MINUTES: String(10 * 24 * 60),
-    MAILBRIDGE_FAKE_ARRIVAL_CONVERSATION: before.oldOne.conversationId,
+    MAILDUST_FAKE_ARRIVAL_SECONDS: "6",
+    MAILDUST_FAKE_ARRIVAL_AGE_MINUTES: String(10 * 24 * 60),
+    MAILDUST_FAKE_ARRIVAL_CONVERSATION: before.oldOne.conversationId,
   });
   try {
     await waitForHealth(thirdOrigin);
@@ -2110,7 +2110,7 @@ async function main(): Promise<void> {
   const origin = `http://127.0.0.1:${port}`;
   const home =
     options.mode === "fake"
-      ? NodeFs.mkdtempSync(NodePath.join(NodeOs.tmpdir(), "mailbridge-probe-home-"))
+      ? NodeFs.mkdtempSync(NodePath.join(NodeOs.tmpdir(), "maildust-probe-home-"))
       : null;
   const child = startServer(options, port, token, home === null ? {} : { HOME: home });
   console.log(

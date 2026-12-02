@@ -1,5 +1,5 @@
 // @effect-diagnostics globalConsole:off -- A command-line tool that prints to its terminal.
-import { AccountId, type MessageAction } from "@mailbridge/contracts";
+import { AccountId, type MessageAction } from "@maildust/contracts";
 
 import type { MailScript, ScriptMailbox } from "./MailScripting.ts";
 import { messageActionScript } from "./scripts/messageActionScripts.ts";
@@ -10,7 +10,7 @@ import {
   redirectAndSendScript,
 } from "./scripts/sendScripts.ts";
 
-const USAGE = `Prints every AppleScript Mailbridge can send to Mail, without running any of them.
+const USAGE = `Prints every AppleScript Maildust can send to Mail, without running any of them.
 
   node apps/server/src/engine/printScripts.ts [account-uuid] [mailbox-path] [message-id] [destination-path]
 
@@ -22,8 +22,8 @@ const SAMPLE_MESSAGE_ID = "123456";
 const SAMPLE_DESTINATION = "Receipts";
 const SAMPLE_ARCHIVE = "Archive";
 const SAMPLE_PACKAGE =
-  "/Users/you/Library/Application Support/Mailbridge/outgoing/MailbridgeSample1a2b3c4d.mbox";
-const SAMPLE_IMPORTED_PATH = ["Import-2", "MailbridgeSample1a2b3c4d"];
+  "/Users/you/Library/Application Support/Maildust/outgoing/MaildustSample1a2b3c4d.mbox";
+const SAMPLE_IMPORTED_PATH = ["Import-2", "MaildustSample1a2b3c4d"];
 
 function print(script: MailScript, note: string): void {
   console.log(`===== ${script.name} — ${note}`);

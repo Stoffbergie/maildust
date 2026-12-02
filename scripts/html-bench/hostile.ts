@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- A development script that reports to its terminal.
-import { messageLook } from "@mailbridge/shared/messageLook";
+import { messageLook } from "@maildust/shared/messageLook";
 
 type Classify = (html: string) => unknown;
 

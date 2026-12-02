@@ -5,7 +5,7 @@ import {
   type DeclaredPicture,
   type PictureType,
   type PixelSize,
-} from "@mailbridge/shared/pictureHeader";
+} from "@maildust/shared/pictureHeader";
 
 import { readMarkup, type StartTag } from "./markup.ts";
 

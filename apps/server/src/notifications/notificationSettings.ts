@@ -2,7 +2,7 @@ import type {
   NotificationAllowance,
   NotificationSettings,
   NotificationSettingsInput,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import { parseBuffer } from "bplist-parser";
 import * as ByteSize from "effect/ByteSize";
 import * as Config from "effect/Config";

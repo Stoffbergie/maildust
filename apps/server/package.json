@@ -1,8 +1,8 @@
 {
-  "name": "@mailbridge/server",
+  "name": "@maildust/server",
   "private": true,
   "bin": {
-    "mailbridge-server": "./dist/bin.mjs"
+    "maildust-server": "./dist/bin.mjs"
   },
   "type": "module",
   "scripts": {
@@ -13,8 +13,8 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@mailbridge/contracts": "workspace:*",
-    "@mailbridge/shared": "workspace:*",
+    "@maildust/contracts": "workspace:*",
+    "@maildust/shared": "workspace:*",
     "bplist-parser": "catalog:",
     "effect": "catalog:",
     "htmlparser2": "catalog:",

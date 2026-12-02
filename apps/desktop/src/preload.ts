@@ -14,7 +14,7 @@ import type {
   DesktopSettingsPane,
   DesktopUnsubscribe,
   MessageRef,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import { contextBridge, ipcRenderer } from "electron";
 
 import { linkForTarget } from "./electron/messageLinkFormat.ts";
@@ -112,4 +112,4 @@ const bridge: DesktopBridge = {
   ...makeNotificationBridge(listenInbound),
 };
 
-contextBridge.exposeInMainWorld("mailbridgeDesktop", bridge);
+contextBridge.exposeInMainWorld("maildustDesktop", bridge);

@@ -3,7 +3,7 @@ import {
   describeUnsubscribeOutcome,
   type MessageDetail,
   type UnsubscribeOutcome,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Exit from "effect/Exit";
 
 import { displayName } from "../lib/addresses";
@@ -34,7 +34,7 @@ export function openMessageOffersUnsubscribe(): boolean {
 
 function errorText(error: unknown): string {
   if (error instanceof Error && error.message !== "") return error.message;
-  return "Mailbridge couldn't reach the list.";
+  return "Maildust couldn't reach the list.";
 }
 
 function runServer(detail: MessageDetail) {
@@ -42,7 +42,7 @@ function runServer(detail: MessageDetail) {
     MailClient.MailClient.use((client) =>
       client[MAIL_METHODS.unsubscribeRun]({
         message: refOf(detail.summary),
-        canRunPage: window.mailbridgeDesktop !== undefined,
+        canRunPage: window.maildustDesktop !== undefined,
       }),
     ),
   );
@@ -58,7 +58,7 @@ interface Finished {
 async function finishPage(
   outcome: Extract<UnsubscribeOutcome, { _tag: "runPage" }>,
 ): Promise<Finished | null> {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) {
     return { outcome: { _tag: "needsYou", reason: "openPage", url: outcome.url }, pageId: null };
   }
@@ -76,7 +76,7 @@ async function finishPage(
 }
 
 function showPage(finished: Finished) {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (finished.pageId !== null && desktop !== undefined) {
     void desktop.showUnsubscribePage(finished.pageId).then((shown) => {
       if (shown) return;

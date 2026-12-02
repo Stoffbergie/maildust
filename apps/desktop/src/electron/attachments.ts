@@ -3,10 +3,10 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import type { DesktopAttachmentMode } from "@mailbridge/contracts";
+import type { DesktopAttachmentMode } from "@maildust/contracts";
 import * as Electron from "electron";
 
-const FOLDER_NAME = "Mailbridge Attachments";
+const FOLDER_NAME = "Maildust Attachments";
 const MAX_FILE_NAME_BYTES = 255;
 /** The fewest bytes of a name kept before its extension: one character, so any extension that fits is kept whole. */
 const MIN_STEM_BYTES = 1;

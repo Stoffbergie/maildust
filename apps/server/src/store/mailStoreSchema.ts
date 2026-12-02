@@ -59,7 +59,7 @@ export function hasSupportedSchema(database: DatabaseSync): boolean {
   return REQUIRED_INDEXES.every((index) => indexNames.has(index));
 }
 
-/** Mailbridge's own full-text index, kept in its application support folder. */
+/** Maildust's own full-text index, kept in its application support folder. */
 export const SEARCH_INDEX_SCHEMA = `
   CREATE TABLE IF NOT EXISTS documents (
     global_id INTEGER PRIMARY KEY,

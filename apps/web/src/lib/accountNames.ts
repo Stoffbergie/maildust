@@ -1,4 +1,4 @@
-import type { Account, AccountId } from "@mailbridge/contracts";
+import type { Account, AccountId } from "@maildust/contracts";
 
 const PROVIDER_DOMAINS = new Set([
   "gmail",

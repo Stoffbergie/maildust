@@ -32,7 +32,7 @@ const createdListeners: Array<(window: Electron.BrowserWindow) => void> = [];
 
 /**
  * Whether a URL belongs to the app. Protocol and host are compared directly: Node gives a
- * `mailbridge:` URL the opaque origin `"null"`, which every other opaque URL shares.
+ * `maildust:` URL the opaque origin `"null"`, which every other opaque URL shares.
  */
 function isAppUrl(url: string): boolean {
   if (options === null) return false;
@@ -129,7 +129,7 @@ function createMainWindow(windowOptions: MainWindowOptions, show: boolean): Elec
     minWidth: MINIMUM_SIZE.width,
     minHeight: MINIMUM_SIZE.height,
     show: false,
-    title: "Mailbridge",
+    title: "Maildust",
     backgroundColor: dark ? "#0d0d0d" : "#fbfbfb",
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: WINDOW_BUTTONS_LEFT, y: TOP_LINE_CENTER - WINDOW_BUTTON_SIZE / 2 },

@@ -1,4 +1,4 @@
-import type { AccountId, SearchFilters } from "@mailbridge/contracts";
+import type { AccountId, SearchFilters } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

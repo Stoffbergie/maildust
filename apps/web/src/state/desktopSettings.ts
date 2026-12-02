@@ -1,4 +1,4 @@
-import type { DesktopLaunchAtLogin, DesktopMailLinkHandler } from "@mailbridge/contracts";
+import type { DesktopLaunchAtLogin, DesktopMailLinkHandler } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { showToast } from "../lib/toasts";
@@ -9,7 +9,7 @@ interface DesktopSettings {
   readonly login: DesktopLaunchAtLogin | null;
 }
 
-/** How the Mac treats Mailbridge, read from the desktop shell when the command list opens. */
+/** How the Mac treats Maildust, read from the desktop shell when the command list opens. */
 export const desktopSettingsAtom = Atom.make<DesktopSettings>({
   mailLinks: null,
   login: null,
@@ -20,14 +20,14 @@ function update(patch: Partial<DesktopSettings>) {
 }
 
 export function refreshDesktopSettings() {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) return;
   void desktop.getMailLinkHandler().then((mailLinks) => update({ mailLinks }));
   void desktop.getLaunchAtLogin().then((login) => update({ login }));
 }
 
 export function hasDesktopSettings(): boolean {
-  return window.mailbridgeDesktop !== undefined;
+  return window.maildustDesktop !== undefined;
 }
 
 const ONLY_INSTALLED = "Only in the installed app";
@@ -48,14 +48,14 @@ export function loginState(): string | null {
   return login.enabled ? "On" : "Off";
 }
 
-/** Makes Mailbridge open mail links clicked anywhere on the Mac. Only on the user's say-so. */
+/** Makes Maildust open mail links clicked anywhere on the Mac. Only on the user's say-so. */
 export async function makeDefaultMailApp() {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) return;
   const current = await desktop.getMailLinkHandler();
   if (current.isDefault) {
     update({ mailLinks: current });
-    showToast({ title: "Mailbridge already opens mail links" });
+    showToast({ title: "Maildust already opens mail links" });
     return;
   }
   if (!current.canChange) {
@@ -66,14 +66,14 @@ export async function makeDefaultMailApp() {
   update({ mailLinks: result });
   showToast(
     result.isDefault
-      ? { title: "Mail links now open in Mailbridge" }
+      ? { title: "Mail links now open in Maildust" }
       : { title: "macOS kept the current mail app", tone: "error" },
   );
 }
 
-/** Turns starting Mailbridge at login on or off. */
+/** Turns starting Maildust at login on or off. */
 export async function toggleLaunchAtLogin() {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) return;
   const current = await desktop.getLaunchAtLogin();
   if (!current.canChange) {
@@ -83,10 +83,10 @@ export async function toggleLaunchAtLogin() {
   const result = await desktop.setLaunchAtLogin(!current.enabled);
   update({ login: result });
   if (result.needsApproval) {
-    showToast({ title: "Approve Mailbridge in System Settings, Login Items" });
+    showToast({ title: "Approve Maildust in System Settings, Login Items" });
     return;
   }
   showToast({
-    title: result.enabled ? "Mailbridge starts at login" : "Mailbridge no longer starts at login",
+    title: result.enabled ? "Maildust starts at login" : "Maildust no longer starts at login",
   });
 }

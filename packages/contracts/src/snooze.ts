@@ -17,7 +17,7 @@ export const SnoozeReason = Schema.TaggedUnion({
 export type SnoozeReason = typeof SnoozeReason.Type;
 
 /**
- * Mailbridge's own snooze state on a list row. `snoozed` rows wait under Snoozed until `wakeAt`;
+ * Maildust's own snooze state on a list row. `snoozed` rows wait under Snoozed until `wakeAt`;
  * `returned` rows are back in the inbox and say so until they are opened or acted on.
  */
 export const SnoozeMark = Schema.TaggedUnion({

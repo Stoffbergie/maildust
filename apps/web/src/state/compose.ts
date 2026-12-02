@@ -18,8 +18,8 @@ import {
   type SendFailureReason,
   type SendState,
   type SendStatus,
-} from "@mailbridge/contracts";
-import { prefixedSubject } from "@mailbridge/shared/subjectPrefix";
+} from "@maildust/contracts";
+import { prefixedSubject } from "@maildust/shared/subjectPrefix";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -70,7 +70,7 @@ export interface QuotedOriginal {
 }
 
 /**
- * Where a draft is. `scheduled` means it waits in Mailbridge's own outbox for its undo window to
+ * Where a draft is. `scheduled` means it waits in Maildust's own outbox for its undo window to
  * pass: nothing has reached Mail, so undo puts it back exactly as it was. `sent` means Mail accepted it and only the confirmation from its Sent mailbox
  * is outstanding. `failed` means it definitely did not go out, so a retry is safe. `uncertain`
  * means it may have gone out, so it is never sent again from here.
@@ -139,12 +139,12 @@ const FOLLOW_RETRY_MILLIS = 1_000;
 const SEND_FAILURE_MESSAGES: Record<SendFailureReason, string> = {
   mailNotRunning: "Apple Mail is not running. Open Mail and try again.",
   automationDenied:
-    "Mailbridge is not allowed to control Apple Mail. Allow it in System Settings, Privacy & Security, Automation.",
+    "Maildust is not allowed to control Apple Mail. Allow it in System Settings, Privacy & Security, Automation.",
   importFailed: "Mail could not take the message.",
   rejectedByMail: "Mail refused to send the message.",
   timedOut: "Mail did not respond in time.",
-  readOnly: "Mailbridge is running read-only, so it does not send.",
-  lostTrack: "Mailbridge lost track of this message while sending.",
+  readOnly: "Maildust is running read-only, so it does not send.",
+  lostTrack: "Maildust lost track of this message while sending.",
 };
 
 const MAY_HAVE_SENT_MESSAGE =
@@ -818,7 +818,7 @@ function closeIfOpen(draftId: string) {
 }
 
 /**
- * Puts a finished draft in Mailbridge's outbox for the undo window. Nothing reaches Mail until
+ * Puts a finished draft in Maildust's outbox for the undo window. Nothing reaches Mail until
  * the window passes, so undo is exact. The outbox entry is saved first and keeps its send id, so
  * a quit or reload neither loses it nor lets it go out twice.
  */

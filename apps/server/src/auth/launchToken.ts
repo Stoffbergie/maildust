@@ -1,7 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous constant-time comparison on the upgrade path.
 import * as NodeCrypto from "node:crypto";
 
-import { TOKEN_QUERY_PARAM } from "@mailbridge/shared/connectionUrl";
+import { TOKEN_QUERY_PARAM } from "@maildust/shared/connectionUrl";
 
 /** Whether a socket upgrade URL carries this launch's token, compared in constant time. */
 export function hasLaunchToken(requestUrl: URL, expectedToken: string): boolean {

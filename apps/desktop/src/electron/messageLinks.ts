@@ -4,7 +4,7 @@ import {
   MessageId,
   MessageKey,
   type DesktopMessageLinkTarget,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Electron from "electron";
 
 import { COPY_MESSAGE_LINK_CHANNEL, MESSAGE_LINK_CHANNEL } from "../ipc/channels.ts";

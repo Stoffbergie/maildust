@@ -24,7 +24,7 @@ export const UnsubscribeOffer = Schema.Struct({
   preferred: UnsubscribeMethodKind,
   /** Identifies the list across messages: its List-Id, or its sender when it has none. */
   listKey: NonEmptyString,
-  /** When Mailbridge unsubscribed from this list, if it did. */
+  /** When Maildust unsubscribed from this list, if it did. */
   unsubscribedAt: Schema.NullOr(IsoDateTime),
 });
 export type UnsubscribeOffer = typeof UnsubscribeOffer.Type;

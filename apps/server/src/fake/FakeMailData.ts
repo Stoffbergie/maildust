@@ -1,4 +1,4 @@
-import type { MailboxId, MailChange, MessageId, MessageKey } from "@mailbridge/contracts";
+import type { MailboxId, MailChange, MessageId, MessageKey } from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -34,7 +34,7 @@ export class FakeMailData extends Context.Service<
     ) => Effect.Effect<A>;
     readonly changes: Stream.Stream<MailChange>;
   }
->()("@mailbridge/server/fake/FakeMailData") {}
+>()("@maildust/server/fake/FakeMailData") {}
 
 function unique<A>(values: ReadonlyArray<A> | undefined): ReadonlyArray<A> {
   return [...new Set(values ?? [])];

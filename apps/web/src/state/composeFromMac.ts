@@ -1,4 +1,4 @@
-import type { DesktopOpenedFile } from "@mailbridge/contracts";
+import type { DesktopOpenedFile } from "@maildust/contracts";
 
 import { parseAddressList } from "../lib/addresses";
 import { showToast } from "../lib/toasts";
@@ -46,10 +46,10 @@ export function startMessageWithFiles(files: ReadonlyArray<File>) {
 
 /**
  * Mail links clicked anywhere on the Mac, and files dropped on the Dock icon or opened with
- * Mailbridge, each open the composer filled in.
+ * Maildust, each open the composer filled in.
  */
 export function startComposingFromMac(): () => void {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) return () => undefined;
   const stopLinks = desktop.onComposeLink((link) => {
     startMessageWith({

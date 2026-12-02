@@ -1,4 +1,4 @@
-import type { AccountId, Mailbox } from "@mailbridge/contracts";
+import type { AccountId, Mailbox } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { shortAccountNames } from "../lib/accountNames";

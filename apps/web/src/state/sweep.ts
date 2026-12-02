@@ -5,7 +5,7 @@ import {
   type MessageRef,
   type MessageSummary,
   type MessageDetail,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Exit from "effect/Exit";
 
 import { displayName } from "../lib/addresses";

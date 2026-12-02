@@ -1,4 +1,4 @@
-import type { SenderDisplayName } from "@mailbridge/contracts";
+import type { SenderDisplayName } from "@maildust/contracts";
 import { getDomainWithoutSuffix } from "tldts";
 
 export interface SenderNameInput {

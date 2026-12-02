@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- macOS keeps its accounts in SQLite and node:sqlite reads it without a native build.
 import { DatabaseSync } from "node:sqlite";
 
-import type { AccountKind, SendingIdentity } from "@mailbridge/contracts";
+import type { AccountKind, SendingIdentity } from "@maildust/contracts";
 import { parseBuffer } from "bplist-parser";
 
 export interface AppleAccount {

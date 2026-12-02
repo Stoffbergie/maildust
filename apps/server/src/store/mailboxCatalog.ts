@@ -5,7 +5,7 @@ import {
   type AccountKind,
   type Mailbox,
   type MailboxRole,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 
 import type { AppleAccount } from "./appleAccounts.ts";
 import type { SentIdentity } from "./sentIdentities.ts";

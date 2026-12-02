@@ -8,7 +8,7 @@ import {
   MAIL_METHODS,
   MessageRef,
   type AttachmentContent,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
@@ -18,7 +18,7 @@ import { START_ATTACHMENT_DRAG_CHANNEL } from "../ipc/channels.ts";
 import { safeFileName } from "./attachments.ts";
 import { isHiddenVerification } from "./hiddenVerification.ts";
 
-const FOLDER_NAME = "Mailbridge Drags";
+const FOLDER_NAME = "Maildust Drags";
 
 type FetchAttachment = (
   message: MessageRef,

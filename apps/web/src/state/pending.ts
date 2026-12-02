@@ -7,7 +7,7 @@ import type {
   MessageAction,
   MessageId,
   MessageSummary,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { type ListSource, locationOf } from "./scopes";

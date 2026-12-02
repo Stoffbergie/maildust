@@ -1,5 +1,5 @@
-import { MAIL_METHODS, MailRpcGroup } from "@mailbridge/contracts";
-import { SOCKET_PATH } from "@mailbridge/shared/connectionUrl";
+import { MAIL_METHODS, MailRpcGroup } from "@maildust/contracts";
+import { SOCKET_PATH } from "@maildust/shared/connectionUrl";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

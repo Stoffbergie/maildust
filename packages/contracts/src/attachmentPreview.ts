@@ -79,7 +79,7 @@ export const ATTACHMENT_ROUTE_PARAMS = {
 } as const;
 
 /** Set to `1` on a text the file route cut at `ATTACHMENT_TEXT_LIMIT_BYTES`. */
-export const ATTACHMENT_CUT_HEADER = "x-mailbridge-cut";
+export const ATTACHMENT_CUT_HEADER = "x-maildust-cut";
 
 /** How much of a text file the preview gets. */
 export const ATTACHMENT_TEXT_LIMIT_BYTES = 2 * 1024 * 1024;

@@ -6,7 +6,7 @@ import type {
   UnsubscribeInput,
   UnsubscribeOutcome,
   UnsubscribeReportPageInput,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
@@ -30,4 +30,4 @@ export class Unsubscriber extends Context.Service<
     /** Fills in when the message's list was unsubscribed, from the ledger. */
     readonly annotate: (detail: MessageDetail) => Effect.Effect<MessageDetail>;
   }
->()("@mailbridge/server/unsubscribe/Unsubscriber") {}
+>()("@maildust/server/unsubscribe/Unsubscriber") {}

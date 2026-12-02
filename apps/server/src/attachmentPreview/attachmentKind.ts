@@ -1,5 +1,5 @@
-import type { TextFormat } from "@mailbridge/contracts";
-import { declaresTable } from "@mailbridge/shared/tableRecords";
+import type { TextFormat } from "@maildust/contracts";
+import { declaresTable } from "@maildust/shared/tableRecords";
 
 export type AttachmentKind =
   | { readonly _tag: "picture" }

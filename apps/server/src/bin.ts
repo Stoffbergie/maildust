@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import { ServerBootstrap } from "@mailbridge/contracts";
+import { ServerBootstrap } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";

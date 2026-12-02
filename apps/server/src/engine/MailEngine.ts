@@ -1,4 +1,4 @@
-import type { EngineStatus, MailControllerUnavailableError } from "@mailbridge/contracts";
+import type { EngineStatus, MailControllerUnavailableError } from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
@@ -23,4 +23,4 @@ export class MailEngine extends Context.Service<
      */
     readonly hideMail: Effect.Effect<void, MailControllerUnavailableError>;
   }
->()("@mailbridge/server/engine/MailEngine") {}
+>()("@maildust/server/engine/MailEngine") {}

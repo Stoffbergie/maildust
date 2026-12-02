@@ -19,8 +19,8 @@ export const MailAppState = Schema.Struct({
 export type MailAppState = typeof MailAppState.Type;
 
 /**
- * Whether macOS lets Mailbridge control Mail. `notDetermined` means macOS will ask the first time
- * Mailbridge acts; `unknown` means it could not be checked, for example while Mail is not running.
+ * Whether macOS lets Maildust control Mail. `notDetermined` means macOS will ask the first time
+ * Maildust acts; `unknown` means it could not be checked, for example while Mail is not running.
  */
 export const AutomationAccess = Schema.Literals(["allowed", "denied", "notDetermined", "unknown"]);
 export type AutomationAccess = typeof AutomationAccess.Type;
@@ -39,7 +39,7 @@ export type EngineMode = typeof EngineMode.Type;
 
 /**
  * How Mail orders the messages of a conversation, from its own setting: the newest at the top, or
- * the oldest. Mailbridge shows a conversation the same way.
+ * the oldest. Maildust shows a conversation the same way.
  */
 export const ConversationOrder = Schema.Literals(["newestFirst", "oldestFirst"]);
 export type ConversationOrder = typeof ConversationOrder.Type;

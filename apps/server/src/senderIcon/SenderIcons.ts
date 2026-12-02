@@ -34,4 +34,4 @@ export class SenderIcons extends Context.Service<
   {
     readonly iconFor: (address: string) => Effect.Effect<IconAnswer>;
   }
->()("@mailbridge/server/senderIcon/SenderIcons") {}
+>()("@maildust/server/senderIcon/SenderIcons") {}

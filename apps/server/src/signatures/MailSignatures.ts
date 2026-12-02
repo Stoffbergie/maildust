@@ -1,4 +1,4 @@
-import type { SignaturesResult } from "@mailbridge/contracts";
+import type { SignaturesResult } from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
@@ -8,4 +8,4 @@ export class MailSignatures extends Context.Service<
   {
     readonly list: Effect.Effect<SignaturesResult>;
   }
->()("@mailbridge/server/signatures/MailSignatures") {}
+>()("@maildust/server/signatures/MailSignatures") {}

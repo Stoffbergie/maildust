@@ -1,4 +1,4 @@
-import type { ConversationSummary } from "@mailbridge/contracts";
+import type { ConversationSummary } from "@maildust/contracts";
 
 import { type ListSource, locationOf } from "./scopes";
 

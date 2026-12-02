@@ -1,4 +1,4 @@
-import type { ConversationSummary, Mailbox, SnoozeReason } from "@mailbridge/contracts";
+import type { ConversationSummary, Mailbox, SnoozeReason } from "@maildust/contracts";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 

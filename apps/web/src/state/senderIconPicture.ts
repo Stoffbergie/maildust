@@ -2,7 +2,7 @@ import {
   MAX_PICTURE_BYTES,
   fitsDecodeLimit,
   readPictureHeader,
-} from "@mailbridge/shared/pictureHeader";
+} from "@maildust/shared/pictureHeader";
 
 interface Colour {
   readonly red: number;

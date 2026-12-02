@@ -9,7 +9,7 @@ import {
   type AttachmentId,
   type AttachmentPictureSize,
   type MessageRef,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -71,7 +71,7 @@ export class AttachmentRenders extends Context.Service<
       attachmentId: AttachmentId,
     ) => Effect.Effect<Option.Option<Rendered>, RenderError>;
   }
->()("@mailbridge/server/attachmentPreview/AttachmentRenders") {}
+>()("@maildust/server/attachmentPreview/AttachmentRenders") {}
 
 const MAX_CACHE_BYTES = 200 * 1024 * 1024;
 const MAX_CONCURRENT_TOOLS = 2;
@@ -184,8 +184,8 @@ const make = Effect.gen(function* () {
     return yield* Deferred.await(deferred);
   });
   const home = yield* Config.String("HOME");
-  const cacheRoot = yield* Config.String("MAILBRIDGE_CACHE_DIRECTORY").pipe(
-    Config.withDefault(`${home}/Library/Caches/Mailbridge`),
+  const cacheRoot = yield* Config.String("MAILDUST_CACHE_DIRECTORY").pipe(
+    Config.withDefault(`${home}/Library/Caches/Maildust`),
   );
   const cache = yield* makeRenderCache(`${cacheRoot}/attachment-pictures`, MAX_CACHE_BYTES);
   const workRoot = `${cacheRoot}/attachment-work`;

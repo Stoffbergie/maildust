@@ -7,7 +7,7 @@ import {
   type MailChange,
   type MessageRef,
   type MessageSummary,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import type * as Exit from "effect/Exit";
 import { Atom } from "effect/reactivity";

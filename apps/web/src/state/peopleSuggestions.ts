@@ -1,4 +1,4 @@
-import { MAIL_METHODS, type Address } from "@mailbridge/contracts";
+import { MAIL_METHODS, type Address } from "@maildust/contracts";
 import * as Exit from "effect/Exit";
 import { useEffect, useState } from "react";
 

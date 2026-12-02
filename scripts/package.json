@@ -1,5 +1,5 @@
 {
-  "name": "@mailbridge/scripts",
+  "name": "@maildust/scripts",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,8 +7,8 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@mailbridge/contracts": "workspace:*",
-    "@mailbridge/shared": "workspace:*",
+    "@maildust/contracts": "workspace:*",
+    "@maildust/shared": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "playwright-core": "1.65.1",

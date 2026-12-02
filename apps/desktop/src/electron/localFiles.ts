@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import { MAX_DRAFT_ATTACHMENT_BYTES, type DesktopLocalFileResult } from "@mailbridge/contracts";
+import { MAX_DRAFT_ATTACHMENT_BYTES, type DesktopLocalFileResult } from "@maildust/contracts";
 
 const MIME_TYPES: Record<string, string> = {
   ".png": "image/png",

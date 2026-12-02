@@ -1,4 +1,4 @@
-import type { MessageAction } from "@mailbridge/contracts";
+import type { MessageAction } from "@maildust/contracts";
 
 import type { MailScript, ScriptMailbox } from "../MailScripting.ts";
 import {

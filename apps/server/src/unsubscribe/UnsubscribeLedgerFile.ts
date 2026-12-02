@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { UnsubscribeMethodKind } from "@mailbridge/contracts";
+import { UnsubscribeMethodKind } from "@maildust/contracts";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -23,13 +23,13 @@ const LedgerJson = Schema.fromJsonString(LedgerFile);
 const decodeLedger = Schema.decodeUnknownEffect(LedgerJson);
 const encodeLedger = Schema.encodeEffect(LedgerJson);
 
-/** Keeps the ledger in Mailbridge's application support folder, next to its search index. */
+/** Keeps the ledger in Maildust's application support folder, next to its search index. */
 export const layer = Layer.effect(
   UnsubscribeLedger,
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const home = yield* Config.String("HOME");
-    const directory = `${home}/Library/Application Support/Mailbridge`;
+    const directory = `${home}/Library/Application Support/Maildust`;
     const path = `${directory}/${LEDGER_FILE_NAME}`;
     const loaded = yield* fileSystem.readFileString(path).pipe(
       Effect.flatMap((text) => decodeLedger(text)),

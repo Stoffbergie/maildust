@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { declaredDelimiter } from "@mailbridge/shared/tableRecords";
-import type { AttachmentMeta, MessageRef } from "@mailbridge/contracts";
+import { declaredDelimiter } from "@maildust/shared/tableRecords";
+import type { AttachmentMeta, MessageRef } from "@maildust/contracts";
 import {
   ArrowLeftIcon,
   ArrowUpRightIcon,

@@ -1,4 +1,4 @@
-import type { DesktopSettingsPane } from "@mailbridge/contracts";
+import type { DesktopSettingsPane } from "@maildust/contracts";
 
 const SETTINGS_URLS: Record<DesktopSettingsPane, string> = {
   fullDiskAccess: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
@@ -8,12 +8,12 @@ const SETTINGS_URLS: Record<DesktopSettingsPane, string> = {
 };
 
 export function isDesktop(): boolean {
-  return typeof window !== "undefined" && window.mailbridgeDesktop !== undefined;
+  return typeof window !== "undefined" && window.maildustDesktop !== undefined;
 }
 
 /** Opens a System Settings pane: through the desktop shell, or as a link in a browser. */
 export function openSystemSettings(pane: DesktopSettingsPane): void {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop !== undefined) {
     void desktop.openSystemSettings(pane);
     return;
@@ -23,5 +23,5 @@ export function openSystemSettings(pane: DesktopSettingsPane): void {
 
 /** Quits and reopens the desktop app. Does nothing in a browser. */
 export function relaunchApp(): void {
-  window.mailbridgeDesktop?.relaunch();
+  window.maildustDesktop?.relaunch();
 }

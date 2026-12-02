@@ -1,4 +1,4 @@
-import { MAIL_METHODS, type Account, type Mailbox, type MailboxRole } from "@mailbridge/contracts";
+import { MAIL_METHODS, type Account, type Mailbox, type MailboxRole } from "@maildust/contracts";
 
 import * as MailClient from "../rpc/client";
 import { makeLoadable } from "./loadable";

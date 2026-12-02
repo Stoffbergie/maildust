@@ -3,7 +3,7 @@ import type {
   DesktopBridge,
   DesktopNotificationSetup,
   DesktopUnsubscribe,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import { ipcRenderer } from "electron";
 
 import {
@@ -18,7 +18,7 @@ type ListenInbound = <Payload>(
   listener: (payload: Payload) => void,
 ) => DesktopUnsubscribe;
 
-/** The preload's part of new-mail notifications, spread into `window.mailbridgeDesktop`. */
+/** The preload's part of new-mail notifications, spread into `window.maildustDesktop`. */
 export function makeNotificationBridge(
   listenInbound: ListenInbound,
 ): Pick<

@@ -1,4 +1,4 @@
-import type { AccountId, Mailbox, MailboxRole } from "@mailbridge/contracts";
+import type { AccountId, Mailbox, MailboxRole } from "@maildust/contracts";
 
 const ROLE_ORDER: Record<MailboxRole, number> = {
   inbox: 0,

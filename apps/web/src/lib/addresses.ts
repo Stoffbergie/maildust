@@ -1,5 +1,5 @@
-import type { Address } from "@mailbridge/contracts";
-import { headerDisplayText } from "@mailbridge/shared/encodedWords";
+import type { Address } from "@maildust/contracts";
+import { headerDisplayText } from "@maildust/shared/encodedWords";
 
 const ADDRESS_PATTERN = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
 const NAME_AND_ADDRESS = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/;

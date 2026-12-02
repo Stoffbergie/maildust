@@ -1,4 +1,4 @@
-import { MAIL_METHODS } from "@mailbridge/contracts";
+import { MAIL_METHODS } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Electron from "electron";

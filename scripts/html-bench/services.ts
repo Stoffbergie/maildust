@@ -138,10 +138,10 @@ export async function startServices(
     ["src/bin.ts"],
     NodePath.join(repoRoot, "apps/server"),
     {
-      MAILBRIDGE_PORT: String(SERVER_PORT),
-      MAILBRIDGE_TOKEN: token,
-      MAILBRIDGE_MODE: mode,
-      MAILBRIDGE_FAKE_ARRIVAL_SECONDS: "0",
+      MAILDUST_PORT: String(SERVER_PORT),
+      MAILDUST_TOKEN: token,
+      MAILDUST_MODE: mode,
+      MAILDUST_FAKE_ARRIVAL_SECONDS: "0",
       ...serverHome(),
     },
     "server",
@@ -159,7 +159,7 @@ export async function startServices(
       "--strictPort",
     ],
     NodePath.join(repoRoot, "apps/web"),
-    { MAILBRIDGE_PORT: String(SERVER_PORT), PORT: String(WEB_PORT) },
+    { MAILDUST_PORT: String(SERVER_PORT), PORT: String(WEB_PORT) },
     "web",
   );
   const stop = async () => {

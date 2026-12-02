@@ -1,4 +1,4 @@
-import type { Address } from "@mailbridge/contracts";
+import type { Address } from "@maildust/contracts";
 
 import { parseAddressList } from "./addresses";
 
@@ -48,11 +48,11 @@ export function isWebLink(href: string): boolean {
 
 /**
  * Opens a web link from a message outside the app: in the default browser on the desktop, in a
- * new tab with no opener elsewhere. Nothing a message links to ever loads inside Mailbridge.
+ * new tab with no opener elsewhere. Nothing a message links to ever loads inside Maildust.
  */
 export function openWebLink(href: string): void {
   if (!isWebLink(href)) return;
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop !== undefined) {
     void desktop.openExternal(href);
     return;

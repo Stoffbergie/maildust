@@ -1,4 +1,4 @@
-import type { CalendarInvite, InviteAttendee, InvitePerson } from "@mailbridge/contracts";
+import type { CalendarInvite, InviteAttendee, InvitePerson } from "@maildust/contracts";
 
 const DAY_FORMAT = new Intl.DateTimeFormat(undefined, {
   weekday: "long",

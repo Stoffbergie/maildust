@@ -12,7 +12,7 @@ export class RealScriptingNeedsRealStoreError extends Schema.TaggedError<RealScr
   {},
 ) {
   override get message(): string {
-    return "Scripting the real Mail needs the real store, so ids from fake data never reach Mail. Set MAILBRIDGE_SCRIPTING=recording to drive the real adapters against fake data.";
+    return "Scripting the real Mail needs the real store, so ids from fake data never reach Mail. Set MAILDUST_SCRIPTING=recording to drive the real adapters against fake data.";
   }
 }
 

@@ -14,7 +14,7 @@ import {
   type SendMessageInput,
   type SendState,
   type SendStatus,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
@@ -117,7 +117,7 @@ function senderNameFor(accounts: ReadonlyArray<Account>, draft: Draft): string |
 
 function packageName(sendId: SendId, uuid: string): string {
   const fromSendId = sendId.replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
-  return `Mailbridge${fromSendId}${uuid.replaceAll("-", "").slice(0, 8)}`;
+  return `Maildust${fromSendId}${uuid.replaceAll("-", "").slice(0, 8)}`;
 }
 
 function messageIdKey(messageId: string): MessageKey {
@@ -138,16 +138,15 @@ const make = Effect.gen(function* () {
   const layerScope = yield* Effect.scope;
   const home = yield* Config.String("HOME");
   const importTimeoutMillis =
-    1000 *
-    (yield* Config.Int("MAILBRIDGE_SEND_IMPORT_TIMEOUT_SECONDS").pipe(Config.withDefault(15)));
+    1000 * (yield* Config.Int("MAILDUST_SEND_IMPORT_TIMEOUT_SECONDS").pipe(Config.withDefault(15)));
   const deliveryTimeoutMillis =
     1000 *
-    (yield* Config.Int("MAILBRIDGE_SEND_DELIVERY_TIMEOUT_SECONDS").pipe(Config.withDefault(120)));
+    (yield* Config.Int("MAILDUST_SEND_DELIVERY_TIMEOUT_SECONDS").pipe(Config.withDefault(120)));
   const outgoingDirectory = path.join(
     home,
     "Library",
     "Application Support",
-    "Mailbridge",
+    "Maildust",
     "outgoing",
   );
 

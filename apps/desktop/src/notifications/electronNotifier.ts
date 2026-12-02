@@ -1,4 +1,4 @@
-import type { MessageKey } from "@mailbridge/contracts";
+import type { MessageKey } from "@maildust/contracts";
 import * as Electron from "electron";
 
 import { messageLinkTarget } from "../electron/messageLinks.ts";
@@ -20,7 +20,7 @@ function keep(id: string, notification: Electron.Notification, onClick: () => vo
 
 /**
  * Posts through macOS's notification center, so Focus and each app's notification settings
- * apply. Only use it once the user has let Mailbridge notify: the first notification object makes
+ * apply. Only use it once the user has let Maildust notify: the first notification object makes
  * macOS ask.
  */
 export const electronNotifier: Notifier = {
@@ -52,7 +52,7 @@ function targetOf(id: string): NotificationTarget | null {
 /**
  * Picks up the notifications an earlier run left in Notification Center, so clicking one still
  * opens its email, and returns the single-email ones so reading their email takes them away. Only
- * once the user has let Mailbridge notify.
+ * once the user has let Maildust notify.
  */
 export async function keepEarlierNotifications(
   open: (target: NotificationTarget) => void,

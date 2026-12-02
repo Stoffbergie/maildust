@@ -1,4 +1,4 @@
-import { MailControllerUnavailableError, type EngineStatus } from "@mailbridge/contracts";
+import { MailControllerUnavailableError, type EngineStatus } from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
@@ -22,7 +22,7 @@ const FAKE_ENGINE_STATES = [
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const store = yield* MailStore.MailStore;
-  const pretend = yield* Config.Literals(FAKE_ENGINE_STATES, "MAILBRIDGE_FAKE_ENGINE").pipe(
+  const pretend = yield* Config.Literals(FAKE_ENGINE_STATES, "MAILDUST_FAKE_ENGINE").pipe(
     Config.withDefault("healthy"),
   );
 

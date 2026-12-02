@@ -9,7 +9,7 @@ import type {
   InviteResponse,
   InviteStatus,
   MessageDetail,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 
 import {
   type CalendarComponent,

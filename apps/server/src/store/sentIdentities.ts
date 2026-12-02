@@ -1,4 +1,4 @@
-import type { AccountId, SendingIdentity } from "@mailbridge/contracts";
+import type { AccountId, SendingIdentity } from "@maildust/contracts";
 
 import type { MailboxCatalog } from "./mailboxCatalog.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";

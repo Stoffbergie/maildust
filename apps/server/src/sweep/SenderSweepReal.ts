@@ -4,7 +4,7 @@ import {
   MessageNotFoundError,
   type MessageRef,
   type SenderSweepInput,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 

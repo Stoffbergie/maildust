@@ -13,7 +13,7 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import type { AutomationAccess } from "@mailbridge/contracts";
+import type { AutomationAccess } from "@maildust/contracts";
 
 import {
   AppleScriptErrorNumbers,

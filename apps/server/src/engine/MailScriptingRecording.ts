@@ -6,7 +6,7 @@ import {
   MessageKey,
   type Account,
   type MailboxRole,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -49,7 +49,7 @@ import {
 } from "./scripts/sendScripts.ts";
 
 /**
- * Situations the recording backend can play out, chosen with `MAILBRIDGE_RECORDING_SCENARIO` as a
+ * Situations the recording backend can play out, chosen with `MAILDUST_RECORDING_SCENARIO` as a
  * comma-separated list.
  */
 const SCENARIOS = [
@@ -205,10 +205,10 @@ const make = Effect.gen(function* () {
   const data = yield* FakeMailData.FakeMailData;
   const fileSystem = yield* FileSystem.FileSystem;
   const layerScope = yield* Effect.scope;
-  const scenarioText = yield* Config.String("MAILBRIDGE_RECORDING_SCENARIO").pipe(
+  const scenarioText = yield* Config.String("MAILDUST_RECORDING_SCENARIO").pipe(
     Config.withDefault(""),
   );
-  const recordFile = yield* Config.option(Config.String("MAILBRIDGE_RECORDING_FILE"));
+  const recordFile = yield* Config.option(Config.String("MAILDUST_RECORDING_FILE"));
   const scenarios = new Set(
     scenarioText
       .split(",")

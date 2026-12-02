@@ -2,8 +2,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Each page session gets an unguessable partition name.
 import * as NodeCrypto from "node:crypto";
 
-import type { DesktopUnsubscribePageRequest, UnsubscribePageResult } from "@mailbridge/contracts";
-import { isPublicWebUrl } from "@mailbridge/shared/publicAddress";
+import type { DesktopUnsubscribePageRequest, UnsubscribePageResult } from "@maildust/contracts";
+import { isPublicWebUrl } from "@maildust/shared/publicAddress";
 import * as Electron from "electron";
 
 import {

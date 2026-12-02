@@ -4,8 +4,8 @@ import type {
   ConversationSummary,
   MessageDetail,
   MessageSummary,
-} from "@mailbridge/contracts";
-import { headerDisplayText } from "@mailbridge/shared/encodedWords";
+} from "@maildust/contracts";
+import { headerDisplayText } from "@maildust/shared/encodedWords";
 import { useContext, useLayoutEffect, useState } from "react";
 
 import { displayName, formatAddress } from "~/lib/addresses";

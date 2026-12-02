@@ -8,7 +8,7 @@ import {
   type DesktopAttachmentMode,
   type DesktopServerConnection,
   type DesktopSettingsPane,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { FetchHttpClient } from "effect/http";
@@ -41,6 +41,7 @@ import {
 import { handleCopyMessageLink, routeMessageLink } from "./electron/messageLinks.ts";
 import { handleOpenFiles } from "./electron/openFiles.ts";
 import { handlePasteAndMatchStyle } from "./electron/pasteAndMatchStyle.ts";
+import { movePreviousAppData } from "./electron/previousAppData.ts";
 import { handleRecentFiles } from "./electron/recentFiles.ts";
 import { handleTextContextMenu } from "./electron/textContextMenu.ts";
 import { handleUiState } from "./electron/uiState.ts";
@@ -56,6 +57,7 @@ import { handleNotificationSetup } from "./notifications/notificationSetup.ts";
 import { handleUnsubscribePages } from "./unsubscribe/unsubscribePages.ts";
 
 applyHiddenVerification();
+movePreviousAppData();
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL?.trim() || undefined;
 const appUrl = new URL(devServerUrl ?? APP_URL);

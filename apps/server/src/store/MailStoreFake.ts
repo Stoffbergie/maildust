@@ -19,7 +19,7 @@ import {
   type SearchField,
   type SearchFilters,
   type ConversationId,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

@@ -9,7 +9,7 @@ export const InboxStartTime = Schema.String.check(
 export type InboxStartTime = typeof InboxStartTime.Type;
 
 /**
- * Where Mailbridge's inbox starts. With a time set, the inbox shows a conversation only when its
+ * Where Maildust's inbox starts. With a time set, the inbox shows a conversation only when its
  * newest inbox message arrived at or after it, or it is flagged, or it is back from a snooze and
  * still marked; older mail is treated as settled. Nothing changes on the mail server.
  */

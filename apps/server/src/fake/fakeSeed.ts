@@ -14,9 +14,9 @@ import {
   type MessageSummary,
   type ReplyHeaders,
   type UnsubscribeOffer,
-} from "@mailbridge/contracts";
-import { decodeEncodedWords, headerDisplayText } from "@mailbridge/shared/encodedWords";
-import { snippetText } from "@mailbridge/shared/snippet";
+} from "@maildust/contracts";
+import { decodeEncodedWords, headerDisplayText } from "@maildust/shared/encodedWords";
+import { snippetText } from "@maildust/shared/snippet";
 import * as DateTime from "effect/DateTime";
 
 import { listSenderName } from "../senderName/senderDisplayName.ts";
@@ -342,7 +342,7 @@ function escapeHtml(value: string): string {
 
 function makeAttachmentBytes(fileName: string, size: number): Uint8Array {
   const bytes = new Uint8Array(size);
-  const label = new TextEncoder().encode(`Mailbridge fake attachment ${fileName}\n`);
+  const label = new TextEncoder().encode(`Maildust fake attachment ${fileName}\n`);
   for (let index = 0; index < size; index += 1) {
     bytes[index] = label[index % label.length] ?? 0;
   }
@@ -771,7 +771,7 @@ const MARTA: Address = { name: "Marta Rossi", address: "marta@ledger.example" };
 const CLAIRE: Address = { name: "Moreau, Claire", address: "claire.moreau@harbour.example" };
 const JONAS: Address = { name: "Bauer, Jonas", address: "jonas.bauer@harbour.example" };
 
-/** A reply Mailbridge sent: its signature and the quoted message, in the markup the app writes. */
+/** A reply Maildust sent: its signature and the quoted message, in the markup the app writes. */
 const SENT_REPLY_QUOTE =
   '<br><div><div>Best,</div><div>Personal</div></div><br><div>On Tue, Dec 1, 2026, 4:35 PM, Marta Rossi &lt;marta@ledger.example&gt; wrote:</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex"><div dir="ltr">Hi Alex<div><br></div><div>Yes, I checked the invoice and the details on it are for my offshore account.</div><div>I have reissued it with the local account.</div><div><br></div><div>Apologies and thank you.</div><div>Marta</div><div><br></div><div><br></div><div><br></div></div><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">On Tue, 1 Dec 2026 at 13:26, Alex Rivera &lt;alex.rivera@example.com&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex"><div>Hi Marta,<div><br></div><div>Do you have a local bank account?</div></div></blockquote></div></blockquote>';
 const TOMAS: Address = { name: "Tomás Ferreira", address: "tomas@example.org" };

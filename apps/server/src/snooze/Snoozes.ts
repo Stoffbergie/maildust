@@ -9,7 +9,7 @@ import {
   type SnoozeInput,
   type SnoozeRefusedError,
   type SnoozeMark,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -79,8 +79,8 @@ export function returnedAfterNewMail(
 }
 
 /**
- * Mailbridge's own snooze state: the mail stays in the inbox on the server and on every other
- * device, and Mailbridge holds it back until its time. Kept on disk next to the search index.
+ * Maildust's own snooze state: the mail stays in the inbox on the server and on every other
+ * device, and Maildust holds it back until its time. Kept on disk next to the search index.
  */
 export class Snoozes extends Context.Service<
   Snoozes,
@@ -95,4 +95,4 @@ export class Snoozes extends Context.Service<
       input: SnoozeInput,
     ) => Effect.Effect<void, MailStoreUnavailableError | SnoozeRefusedError>;
   }
->()("@mailbridge/server/snooze/Snoozes") {}
+>()("@maildust/server/snooze/Snoozes") {}

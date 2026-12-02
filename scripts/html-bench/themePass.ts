@@ -89,7 +89,7 @@ const getComputedStyle = (element) => element.ownerDocument.defaultView.getCompu
 const CASES: ReadonlyArray<Case> = [
   {
     name: "1 a hero picture with a dark caption on a white badge keeps its picture and white headline",
-    html: `<div style="background:#ffffff"><table width="600" cellpadding="0" cellspacing="0"><tr><td id="hero" style="background:#111111 url(https://pictures.mailbridge.test/hero.jpg) no-repeat center / cover;height:300px;padding:24px"><span id="caption" style="background:#ffffff;color:#000000;padding:4px">PHOTO: A caption</span><h1 id="headline" style="color:#ffffff">A headline over the photo</h1></td></tr></table><p>Body text after the hero.</p></div>`,
+    html: `<div style="background:#ffffff"><table width="600" cellpadding="0" cellspacing="0"><tr><td id="hero" style="background:#111111 url(https://pictures.maildust.test/hero.jpg) no-repeat center / cover;height:300px;padding:24px"><span id="caption" style="background:#ffffff;color:#000000;padding:4px">PHOTO: A caption</span><h1 id="headline" style="color:#ffffff">A headline over the photo</h1></td></tr></table><p>Body text after the hero.</p></div>`,
     check: (document) => {
       const hero = document.querySelector("#hero") as HTMLElement;
       const view = document.defaultView as Window;
@@ -180,7 +180,7 @@ const CASES: ReadonlyArray<Case> = [
   },
   {
     name: "1b a picture that covers the page gives way to the ground, its text re-set",
-    html: `<div id="page" style="background:#f4ecff url(https://pictures.mailbridge.test/paper.png) no-repeat top / cover;padding:40px"><p id="words" style="color:#222222">Words on a picture that is the whole page.</p><p style="height:400px">More of the page.</p></div>`,
+    html: `<div id="page" style="background:#f4ecff url(https://pictures.maildust.test/paper.png) no-repeat top / cover;padding:40px"><p id="words" style="color:#222222">Words on a picture that is the whole page.</p><p style="height:400px">More of the page.</p></div>`,
     check: (document) => {
       const view = document.defaultView as Window;
       const picture = view.getComputedStyle(

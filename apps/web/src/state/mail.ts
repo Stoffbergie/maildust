@@ -1,4 +1,4 @@
-import { type ConversationOrder, MAIL_METHODS, type MailChange } from "@mailbridge/contracts";
+import { type ConversationOrder, MAIL_METHODS, type MailChange } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";

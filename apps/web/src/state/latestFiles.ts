@@ -1,4 +1,4 @@
-import type { DesktopLocalFileResult } from "@mailbridge/contracts";
+import type { DesktopLocalFileResult } from "@maildust/contracts";
 
 import { showToast } from "../lib/toasts";
 import { formatFileSize, randomId } from "../lib/utils";
@@ -12,11 +12,11 @@ const NOT_FOUND: Record<LatestFileKind, string> = {
 };
 
 export function canAttachLatest(): boolean {
-  return window.mailbridgeDesktop !== undefined;
+  return window.maildustDesktop !== undefined;
 }
 
 function read(kind: LatestFileKind): Promise<DesktopLocalFileResult> | null {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) return null;
   return kind === "screenshot" ? desktop.getLatestScreenshot() : desktop.getLatestDownload();
 }

@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
-import type { DesktopLocalFileResult } from "@mailbridge/contracts";
+import type { DesktopLocalFileResult } from "@maildust/contracts";
 import * as Electron from "electron";
 
 import { GET_LATEST_DOWNLOAD_CHANNEL, GET_LATEST_SCREENSHOT_CHANNEL } from "../ipc/channels.ts";

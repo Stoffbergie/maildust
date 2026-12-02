@@ -1,4 +1,4 @@
-import type { Address } from "@mailbridge/contracts";
+import type { Address } from "@maildust/contracts";
 
 import { isValidAddress } from "../lib/addresses";
 

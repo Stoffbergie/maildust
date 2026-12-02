@@ -1,4 +1,4 @@
-import type { AttachmentMeta, CalendarInvite, MessageDetail } from "@mailbridge/contracts";
+import type { AttachmentMeta, CalendarInvite, MessageDetail } from "@maildust/contracts";
 import { CalendarCheckIcon, CalendarIcon, CalendarPlusIcon, CalendarXIcon } from "lucide-react";
 
 import { displayName } from "~/lib/addresses";

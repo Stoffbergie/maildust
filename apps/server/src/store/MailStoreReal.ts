@@ -17,7 +17,7 @@ import {
   type MessageRef,
   type MessageSummary,
   type SearchField,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";

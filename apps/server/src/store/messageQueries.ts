@@ -15,9 +15,9 @@ import {
   type ScopeCounts,
   type SearchField,
   type SearchFilters,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 
-import { headerDisplayText } from "@mailbridge/shared/encodedWords";
+import { headerDisplayText } from "@maildust/shared/encodedWords";
 
 import { encodedHeaders } from "./encodedHeaders.ts";
 import type { CatalogMailbox, MailboxCatalog } from "./mailboxCatalog.ts";
@@ -770,7 +770,7 @@ function recipientsOf(
 }
 
 /**
- * Where Mailbridge's inbox starts, in Mail's own unix seconds. `receivedSince` keeps only
+ * Where Maildust's inbox starts, in Mail's own unix seconds. `receivedSince` keeps only
  * conversations whose newest message in the scope arrived at or after it; `settledBefore` adds
  * the inboxes' older messages to an archive place, where they count as settled.
  */

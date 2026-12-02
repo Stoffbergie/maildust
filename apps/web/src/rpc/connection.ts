@@ -1,6 +1,6 @@
-import { makeSocketUrl, TOKEN_QUERY_PARAM } from "@mailbridge/shared/connectionUrl";
+import { makeSocketUrl, TOKEN_QUERY_PARAM } from "@maildust/shared/connectionUrl";
 
-const TOKEN_STORAGE_KEY = "mailbridge:token";
+const TOKEN_STORAGE_KEY = "maildust:token";
 
 function takeTokenFromLocation(): string | null {
   const hash = new URLSearchParams(window.location.hash.slice(1));
@@ -33,7 +33,7 @@ function storeToken(token: string): void {
  * session storage and removed from the address bar.
  */
 export function resolveSocketUrl(): string | null {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop !== undefined) return desktop.getServerConnection()?.socketUrl ?? null;
   const token = takeTokenFromLocation() ?? readStoredToken();
   if (token === null) return null;

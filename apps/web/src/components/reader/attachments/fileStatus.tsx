@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AttachmentMeta, MessageRef } from "@mailbridge/contracts";
+import type { AttachmentMeta, MessageRef } from "@maildust/contracts";
 
 import { cn } from "~/lib/utils";
 import {

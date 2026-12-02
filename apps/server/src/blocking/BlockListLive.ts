@@ -4,7 +4,7 @@ import {
   BlockRefusedError,
   BlockedSender,
   type BlockedSenders,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -111,13 +111,13 @@ const makeBlockList = Effect.fn("makeBlockList")(function* (storage: Storage) {
   });
 });
 
-/** Keeps the block list in Mailbridge's application support folder, next to its other state. */
+/** Keeps the block list in Maildust's application support folder, next to its other state. */
 export const layerFile = Layer.effect(
   BlockList,
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const home = yield* Config.String("HOME");
-    const directory = `${home}/Library/Application Support/Mailbridge`;
+    const directory = `${home}/Library/Application Support/Maildust`;
     const path = `${directory}/${BLOCK_FILE_NAME}`;
     return yield* makeBlockList({
       load: fileSystem.readFileString(path).pipe(

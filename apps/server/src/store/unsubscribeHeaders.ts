@@ -1,4 +1,4 @@
-import type { UnsubscribeOffer } from "@mailbridge/contracts";
+import type { UnsubscribeOffer } from "@maildust/contracts";
 import type { ParsedMail } from "mailparser";
 
 import { readUnsubscribeOffer } from "../unsubscribe/unsubscribeOffer.ts";

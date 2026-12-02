@@ -1,4 +1,4 @@
-import type { UnsubscribeMethod, UnsubscribeOffer } from "@mailbridge/contracts";
+import type { UnsubscribeMethod, UnsubscribeOffer } from "@maildust/contracts";
 
 const ONE_CLICK_POST = /list-unsubscribe\s*=\s*one-click/i;
 const ADDRESS_PATTERN = /^[^\s@<>",;]+@[^\s@<>",;]+$/;

@@ -6,7 +6,7 @@ import {
   ConversationId,
   type DesktopNotificationSetup,
   type NotificationSettings,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Electron from "electron";
 
 import { isHiddenVerification } from "../electron/hiddenVerification.ts";
@@ -21,7 +21,7 @@ import {
 const FILE_NAME = "notifications.json";
 const BUNDLE_ID_PATTERN = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/;
 /** Asked for when the app's own identifier cannot be read, to learn Mail's setting alone. */
-const MAIL_ONLY_BUNDLE_ID = "app.mailbridge.unknown";
+const MAIL_ONLY_BUNDLE_ID = "app.maildust.unknown";
 
 type IsTrustedSender = (event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => boolean;
 type ReadSettings = (appBundleId: string) => Promise<NotificationSettings>;
@@ -43,7 +43,7 @@ function isAsked(): boolean {
   return askedCache;
 }
 
-/** Resolves once the user has let Mailbridge ask to notify, now or on an earlier run. */
+/** Resolves once the user has let Maildust ask to notify, now or on an earlier run. */
 export function whenNotificationsAsked(): Promise<void> {
   if (isAsked()) return Promise.resolve();
   return new Promise((resolve) => askedListeners.push(resolve));

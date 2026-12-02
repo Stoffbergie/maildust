@@ -371,7 +371,7 @@ export const BlockedRemoveRpc = Rpc.make(MAIL_METHODS.blockedRemove, {
 
 /**
  * Snoozes conversations, takes a snooze back, wakes them now or makes returned ones ordinary.
- * Snoozing is Mailbridge's own state: the mail stays in the inbox on the server.
+ * Snoozing is Maildust's own state: the mail stays in the inbox on the server.
  */
 export const SnoozeApplyRpc = Rpc.make(MAIL_METHODS.snoozeApply, {
   payload: SnoozeInput,
@@ -379,7 +379,7 @@ export const SnoozeApplyRpc = Rpc.make(MAIL_METHODS.snoozeApply, {
   error: Schema.Union([MailStoreUnavailableError, SnoozeRefusedError]),
 });
 
-/** Where Mailbridge's inbox starts, whether the day-one question was answered, and the full count. */
+/** Where Maildust's inbox starts, whether the day-one question was answered, and the full count. */
 export const InboxStartGetRpc = Rpc.make(MAIL_METHODS.inboxStartGet, {
   payload: Schema.Struct({}),
   success: InboxStart,

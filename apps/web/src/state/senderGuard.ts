@@ -1,5 +1,5 @@
-import type { Account, Address, CorrespondentHistory } from "@mailbridge/contracts";
-import { type IdentityVerdict, identityVerdict } from "@mailbridge/shared/identityGuard";
+import type { Account, Address, CorrespondentHistory } from "@maildust/contracts";
+import { type IdentityVerdict, identityVerdict } from "@maildust/shared/identityGuard";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect } from "react";
 

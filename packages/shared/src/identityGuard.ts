@@ -1,9 +1,4 @@
-import type {
-  AccountId,
-  Address,
-  CorrespondentHistory,
-  IdentityUsage,
-} from "@mailbridge/contracts";
+import type { AccountId, Address, CorrespondentHistory, IdentityUsage } from "@maildust/contracts";
 
 /** A message the user sent counts for more than one they received at that address. */
 const SENT_WEIGHT = 2;

@@ -1,4 +1,4 @@
-import { MAIL_METHODS, MailControllerUnavailableError } from "@mailbridge/contracts";
+import { MAIL_METHODS, MailControllerUnavailableError } from "@maildust/contracts";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";

@@ -12,7 +12,7 @@ import {
   type MailRpcGroup,
   type MessageKey,
   type MessageSummary,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -139,7 +139,7 @@ const gatherBurst = Effect.fn("desktop.newMail.gatherBurst")(function* (
 });
 
 /**
- * Posts a notification for each new email in the inbox while Mailbridge runs, following the
+ * Posts a notification for each new email in the inbox while Maildust runs, following the
  * store's change stream; the rules are in DESIGN.md under "New-mail notifications". Whatever is in
  * the inbox at the first read is already there and never notifies. Mail that arrives together is
  * gathered: one email notifies as itself, several as one notification saying how many.

@@ -1,5 +1,5 @@
-import type { SnoozeMark } from "@mailbridge/contracts";
-import { dateFromKey, daysBetween } from "@mailbridge/shared/timeWords";
+import type { SnoozeMark } from "@maildust/contracts";
+import { dateFromKey, daysBetween } from "@maildust/shared/timeWords";
 
 const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const SHORT_WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: "short" });

@@ -1,4 +1,4 @@
-import type { AttachmentId, MessageRef } from "@mailbridge/contracts";
+import type { AttachmentId, MessageRef } from "@maildust/contracts";
 import type * as React from "react";
 
 /**
@@ -9,7 +9,7 @@ export function attachmentDragProps(
   message: MessageRef,
   attachmentId: AttachmentId,
 ): Pick<React.ComponentProps<"div">, "draggable" | "onDragStart"> {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) return {};
   return {
     draggable: true,

@@ -2,8 +2,8 @@
 import * as NodeFs from "node:fs";
 import * as NodePath from "node:path";
 
-import type { AccountSignatures, MailSignature } from "@mailbridge/contracts";
-import { AccountId } from "@mailbridge/contracts";
+import type { AccountSignatures, MailSignature } from "@maildust/contracts";
+import { AccountId } from "@maildust/contracts";
 import { parseBuffer } from "bplist-parser";
 import { simpleParser } from "mailparser";
 

@@ -1,4 +1,4 @@
-import type { ConversationId, MessageDetail } from "@mailbridge/contracts";
+import type { ConversationId, MessageDetail } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

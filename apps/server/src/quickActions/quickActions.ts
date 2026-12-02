@@ -3,7 +3,7 @@ import type {
   MessageCode,
   MessageDetail,
   QuickActions,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 
 import { htmlToPlainText } from "../store/messageHtml.ts";
 

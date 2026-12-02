@@ -3,7 +3,7 @@ import {
   MESSAGE_RESOURCE_PATH,
   MESSAGE_RESOURCE_URL_PARAM,
   type MessageResourceKind,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 
 import { resolveServerUrl } from "../rpc/connection";
 

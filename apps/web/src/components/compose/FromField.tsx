@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Popover } from "@base-ui/react/popover";
-import type { Account, AccountId } from "@mailbridge/contracts";
-import type { IdentityWarning } from "@mailbridge/shared/identityGuard";
+import type { Account, AccountId } from "@maildust/contracts";
+import type { IdentityWarning } from "@maildust/shared/identityGuard";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useRef, useState } from "react";
 

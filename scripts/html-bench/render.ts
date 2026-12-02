@@ -266,9 +266,7 @@ async function measureOpen(
   });
   (page as unknown as { benchSignal: () => void }).benchSignal = () => markVisible();
   await page.evaluate((id) => {
-    (window as unknown as { mailbridgeBench: { arm: (id: string) => void } }).mailbridgeBench.arm(
-      id,
-    );
+    (window as unknown as { maildustBench: { arm: (id: string) => void } }).maildustBench.arm(id);
   }, conversationId);
   const askedAt = Date.now();
   await act();
@@ -288,8 +286,8 @@ async function measureOpen(
     await page.screenshot({ path: `${context.shotsFolder}/never-${conversationId}.png` });
     const probe = await page.evaluate(() =>
       (
-        window as unknown as { mailbridgeBench: { result: () => ProbeResult | null } }
-      ).mailbridgeBench.result(),
+        window as unknown as { maildustBench: { result: () => ProbeResult | null } }
+      ).maildustBench.result(),
     );
     return {
       ...base,
@@ -309,9 +307,7 @@ async function measureOpen(
     (sentAt) => sentAt >= askedAt && sentAt <= visibleSeenAt,
   );
   const firstRegions = (await page.evaluate(() =>
-    (
-      window as unknown as { mailbridgeBench: { regions: () => unknown } }
-    ).mailbridgeBench.regions(),
+    (window as unknown as { maildustBench: { regions: () => unknown } }).maildustBench.regions(),
   )) as Regions | null;
   const pane = firstRegions?.pane ?? { x: 0, y: 0, width: VIEWPORT.width, height: VIEWPORT.height };
   const clip: Box = {
@@ -328,14 +324,12 @@ async function measureOpen(
   await page.waitForTimeout(ANIMATION_CHECK_MILLIS);
   const third = await capture(cdp, clip);
   const settledRegions = (await page.evaluate(() =>
-    (
-      window as unknown as { mailbridgeBench: { regions: () => unknown } }
-    ).mailbridgeBench.regions(),
+    (window as unknown as { maildustBench: { regions: () => unknown } }).maildustBench.regions(),
   )) as Regions | null;
   const probe = await page.evaluate(() =>
     (
-      window as unknown as { mailbridgeBench: { result: () => ProbeResult | null } }
-    ).mailbridgeBench.result(),
+      window as unknown as { maildustBench: { result: () => ProbeResult | null } }
+    ).maildustBench.result(),
   );
   const stillMoving = await countChanged(page, second, third, relative(clip, clip), []);
   const holes = [

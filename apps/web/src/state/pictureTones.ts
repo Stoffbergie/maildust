@@ -1,4 +1,4 @@
-import { MESSAGE_PICTURE_PATH, MESSAGE_PICTURE_URL_PARAM } from "@mailbridge/contracts";
+import { MESSAGE_PICTURE_PATH, MESSAGE_PICTURE_URL_PARAM } from "@maildust/contracts";
 
 import { resolveServerUrl } from "~/rpc/connection";
 

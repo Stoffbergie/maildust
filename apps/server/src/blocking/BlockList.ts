@@ -4,7 +4,7 @@ import type {
   BlockRefusedError,
   BlockSenderResult,
   MailStoreUnavailableError,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
@@ -27,4 +27,4 @@ export class BlockList extends Context.Service<
     >;
     readonly remove: (address: string) => Effect.Effect<BlockedSenders, BlockListNotSavedError>;
   }
->()("@mailbridge/server/blocking/BlockList") {}
+>()("@maildust/server/blocking/BlockList") {}

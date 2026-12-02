@@ -7,7 +7,7 @@ import {
   type AttachmentMeta,
   type AttachmentPictureSize,
   type MessageRef,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 
 import { resolveServerUrl } from "../rpc/connection";
 import { formatFileSize } from "./utils";

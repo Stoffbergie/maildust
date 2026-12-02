@@ -1,4 +1,4 @@
-import type { AccountId, CorrespondentHistory, IdentityUsage } from "@mailbridge/contracts";
+import type { AccountId, CorrespondentHistory, IdentityUsage } from "@maildust/contracts";
 
 import {
   foldCompanions,

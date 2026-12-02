@@ -331,5 +331,5 @@ export function installProbe() {
       };
     },
   };
-  (window as unknown as { mailbridgeBench: typeof bench }).mailbridgeBench = bench;
+  (window as unknown as { maildustBench: typeof bench }).maildustBench = bench;
 }

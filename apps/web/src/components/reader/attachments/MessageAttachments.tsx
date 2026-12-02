@@ -4,12 +4,12 @@ import type {
   MessageRef,
   MessageSummary,
   TextFormat,
-} from "@mailbridge/contracts";
+} from "@maildust/contracts";
 import {
   declaredDelimiter,
   readTableRecords,
   type TableDelimiter,
-} from "@mailbridge/shared/tableRecords";
+} from "@maildust/shared/tableRecords";
 import { ArrowUpRightIcon, DownloadIcon } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useState } from "react";
 

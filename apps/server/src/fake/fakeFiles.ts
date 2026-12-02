@@ -159,7 +159,7 @@ export function pdfFile(
       : ` /OpenAction << /S /JavaScript /JS (${pdfText(options.script)}) >> /Names << /JavaScript << /Names [(run) << /S /JavaScript /JS (${pdfText(options.script)}) >>] >> >>`;
   objects[1] = `<< /Type /Catalog /Pages 2 0 R${openAction} >>`;
   objects[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`;
-  objects[3] = "<< /Producer (Mailbridge made-up mailbox) >>";
+  objects[3] = "<< /Producer (Maildust made-up mailbox) >>";
   objects[4] = "<< >>";
   pages.forEach((page, index) => {
     const pageId = pageIds[index] ?? 0;

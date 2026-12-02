@@ -1,9 +1,9 @@
-import type { UnsubscribeMethodKind } from "@mailbridge/contracts";
+import type { UnsubscribeMethodKind } from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 
-/** A list Mailbridge unsubscribed from. */
+/** A list Maildust unsubscribed from. */
 export interface LedgerEntry {
   readonly listKey: string;
   readonly method: UnsubscribeMethodKind;
@@ -17,4 +17,4 @@ export class UnsubscribeLedger extends Context.Service<
     readonly find: (listKey: string) => Effect.Effect<Option.Option<LedgerEntry>>;
     readonly record: (entry: LedgerEntry) => Effect.Effect<void>;
   }
->()("@mailbridge/server/unsubscribe/UnsubscribeLedger") {}
+>()("@maildust/server/unsubscribe/UnsubscribeLedger") {}

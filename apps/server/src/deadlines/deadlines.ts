@@ -1,5 +1,5 @@
 // @effect-diagnostics globalDate:off -- A deadline is a calendar day in the owner's own time zone, which local Date arithmetic expresses directly.
-import type { CalendarInvite, MessageDetail } from "@mailbridge/contracts";
+import type { CalendarInvite, MessageDetail } from "@maildust/contracts";
 import {
   type TimeToken,
   addDays,
@@ -15,13 +15,13 @@ import {
   startOfDay,
   tokenizeTimeWords,
   weekdayOf,
-} from "@mailbridge/shared/timeWords";
+} from "@maildust/shared/timeWords";
 import {
   QUOTE_CLASS_NAMES,
   QUOTE_START_IDS,
   SIGNATURE_CLASS_NAMES,
   writtenText,
-} from "@mailbridge/shared/quotedMail";
+} from "@maildust/shared/quotedMail";
 
 /** Only the top of a message is read: a deadline worth acting on is stated early. */
 const MAX_TEXT_CHARACTERS = 3_000;

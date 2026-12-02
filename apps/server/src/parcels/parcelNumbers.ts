@@ -1,4 +1,4 @@
-import type { MessageDetail, ParcelTracking } from "@mailbridge/contracts";
+import type { MessageDetail, ParcelTracking } from "@maildust/contracts";
 
 import { htmlToPlainText } from "../store/messageHtml.ts";
 

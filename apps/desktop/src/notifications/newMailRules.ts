@@ -7,9 +7,9 @@ import type {
   MailboxId,
   MessageKey,
   MessageSummary,
-} from "@mailbridge/contracts";
-import { headerDisplayText } from "@mailbridge/shared/encodedWords";
-import { rowSubject } from "@mailbridge/shared/rowSubject";
+} from "@maildust/contracts";
+import { headerDisplayText } from "@maildust/shared/encodedWords";
+import { rowSubject } from "@maildust/shared/rowSubject";
 
 import { createMessageLink } from "../electron/messageLinkFormat.ts";
 import type { MailNotification } from "./notifier.ts";

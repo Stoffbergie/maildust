@@ -1,7 +1,7 @@
-import type { DesktopBridge } from "@mailbridge/contracts";
+import type { DesktopBridge } from "@maildust/contracts";
 
 declare global {
   interface Window {
-    readonly mailbridgeDesktop?: DesktopBridge;
+    readonly maildustDesktop?: DesktopBridge;
   }
 }

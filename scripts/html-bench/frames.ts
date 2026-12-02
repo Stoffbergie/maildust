@@ -16,7 +16,7 @@ interface SignaturesAnswer {
 const HEADLESS_SHELL = `${NodeOs.homedir()}/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
 /** A made-up message whose body each case swaps for its own, on its way from the server. */
 const CARRIER_SUBJECT = "Order 48213 has shipped";
-const TEST_HOSTS = /\.mailbridge\.test\//;
+const TEST_HOSTS = /\.maildust\.test\//;
 
 interface Sheet {
   readonly css: string;
@@ -252,9 +252,9 @@ function inFrame<Result>(page: Page, read: (document: Document) => Result): Prom
 const CASES: Array<Case> = [
   {
     name: "a sheet that arrives after its wait is never fetched by the frame or applied once shown",
-    html: '<link rel="stylesheet" href="https://late.mailbridge.test/late.css"><p id="probe">A late sheet</p>',
+    html: '<link rel="stylesheet" href="https://late.maildust.test/late.css"><p id="probe">A late sheet</p>',
     sheets: {
-      "https://late.mailbridge.test/late.css": {
+      "https://late.maildust.test/late.css": {
         css: "#probe{color:rgb(255, 0, 0)!important;font-size:40px!important}",
         delayMillis: 2_500,
       },
@@ -277,17 +277,17 @@ const CASES: Array<Case> = [
   {
     name: "link-shaped text in a style block, a closing style tag in a held sheet, and a print sheet",
     html: [
-      '<style>/* <link rel="stylesheet" href="https://held.mailbridge.test/a.css"> */ #own{letter-spacing:3px}</style>',
-      '<link rel="stylesheet" href="https://held.mailbridge.test/a.css">',
-      '<link rel="stylesheet" media="print" href="https://held.mailbridge.test/print.css">',
+      '<style>/* <link rel="stylesheet" href="https://held.maildust.test/a.css"> */ #own{letter-spacing:3px}</style>',
+      '<link rel="stylesheet" href="https://held.maildust.test/a.css">',
+      '<link rel="stylesheet" media="print" href="https://held.maildust.test/print.css">',
       '<p id="own">Own</p><p id="held">Held</p><p id="print">Print</p>',
     ].join(""),
     sheets: {
-      "https://held.mailbridge.test/a.css": {
+      "https://held.maildust.test/a.css": {
         css: '#held{letter-spacing:5px}#held::after{content:"</style><i id=\\"injected\\">x</i>"}',
         delayMillis: 0,
       },
-      "https://held.mailbridge.test/print.css": {
+      "https://held.maildust.test/print.css": {
         css: "#print{letter-spacing:7px}",
         delayMillis: 0,
       },
@@ -327,12 +327,12 @@ const CASES: Array<Case> = [
 /** A sender's look that comes only from a linked sheet and a web font. */
 const LINKED_LOOK = {
   sheets: {
-    "https://held.mailbridge.test/look.css": {
-      css: '@font-face{font-family:"Sender Face";src:url(https://font.mailbridge.test/face.woff2) format("woff2")}.look{letter-spacing:6px;font-family:"Sender Face",serif}',
+    "https://held.maildust.test/look.css": {
+      css: '@font-face{font-family:"Sender Face";src:url(https://font.maildust.test/face.woff2) format("woff2")}.look{letter-spacing:6px;font-family:"Sender Face",serif}',
       delayMillis: 0,
     },
   },
-  fonts: { "https://font.mailbridge.test/face.woff2": new Uint8Array(SENDER_FONT) },
+  fonts: { "https://font.maildust.test/face.woff2": new Uint8Array(SENDER_FONT) },
 };
 
 /** What the composer's frames show of the linked look: spacing from the sheet, and the font. */
@@ -363,19 +363,19 @@ async function composerFrames(page: Page) {
 
 CASES.push({
   name: "a signature and a quoted message with a linked sheet and a web font",
-  html: '<link rel="stylesheet" href="https://held.mailbridge.test/look.css"><p class="look">Quoted message</p>',
+  html: '<link rel="stylesheet" href="https://held.maildust.test/look.css"><p class="look">Quoted message</p>',
   signatureHtml:
-    '<link rel="stylesheet" href="https://held.mailbridge.test/signature.css"><p class="look">Signature</p>',
+    '<link rel="stylesheet" href="https://held.maildust.test/signature.css"><p class="look">Signature</p>',
   sheets: {
     ...LINKED_LOOK.sheets,
-    "https://held.mailbridge.test/signature.css": {
-      css: '@font-face{font-family:"Sender Face";src:url(https://font.mailbridge.test/signature.woff2) format("woff2")}.look{letter-spacing:9px;font-family:"Sender Face",serif}',
+    "https://held.maildust.test/signature.css": {
+      css: '@font-face{font-family:"Sender Face";src:url(https://font.maildust.test/signature.woff2) format("woff2")}.look{letter-spacing:9px;font-family:"Sender Face",serif}',
       delayMillis: 0,
     },
   },
   fonts: {
     ...LINKED_LOOK.fonts,
-    "https://font.mailbridge.test/signature.woff2": new Uint8Array(SENDER_FONT),
+    "https://font.maildust.test/signature.woff2": new Uint8Array(SENDER_FONT),
   },
   open: async (page) => {
     await openMessage(page);
@@ -392,12 +392,12 @@ CASES.push({
 /** A sheet the local server is slow to fetch, carrying a web font and a rule that uses it. */
 const SLOW_LOOK = {
   sheets: {
-    "https://held.mailbridge.test/slow.css": {
-      css: '@font-face{font-family:"Sender Face";src:url(https://font.mailbridge.test/slow.woff2) format("woff2")}.look{letter-spacing:6px;font-family:"Sender Face",serif}',
+    "https://held.maildust.test/slow.css": {
+      css: '@font-face{font-family:"Sender Face";src:url(https://font.maildust.test/slow.woff2) format("woff2")}.look{letter-spacing:6px;font-family:"Sender Face",serif}',
       delayMillis: 2_500,
     },
   },
-  fonts: { "https://font.mailbridge.test/slow.woff2": new Uint8Array(SENDER_FONT) },
+  fonts: { "https://font.maildust.test/slow.woff2": new Uint8Array(SENDER_FONT) },
 };
 
 async function shownLook(page: Page) {
@@ -430,7 +430,7 @@ async function clickRowWithText(page: Page, text: string) {
 CASES.push(
   {
     name: "a slow sheet, then a second open of the same message",
-    html: '<link rel="stylesheet" href="https://held.mailbridge.test/slow.css"><p class="look">Slow sheet</p>',
+    html: '<link rel="stylesheet" href="https://held.maildust.test/slow.css"><p class="look">Slow sheet</p>',
     ...SLOW_LOOK,
     check: async (page, log) => {
       log("first open", await shownLook(page));
@@ -444,14 +444,14 @@ CASES.push(
     name: "switching From between two accounts with different signatures",
     html: "<p>Message</p>",
     sheets: {
-      "https://held.mailbridge.test/second.css": {
+      "https://held.maildust.test/second.css": {
         css: ".look{letter-spacing:4px}",
         delayMillis: 2_000,
       },
     },
     signaturesByAccount: [
       '<p class="signature">First account signature</p>',
-      '<link rel="stylesheet" href="https://held.mailbridge.test/second.css"><p class="signature">Second account signature</p>',
+      '<link rel="stylesheet" href="https://held.maildust.test/second.css"><p class="signature">Second account signature</p>',
     ],
     open: async (page) => {
       await openMessage(page);
@@ -544,9 +544,9 @@ CASES.push(
 CASES.push(
   {
     name: "a layer statement after an import keeps its place in the layer order",
-    html: '<style>@import url("https://held.mailbridge.test/library.css"); @layer page; @layer page { #order { letter-spacing: 8px } }</style><p id="order">Layer order</p>',
+    html: '<style>@import url("https://held.maildust.test/library.css"); @layer page; @layer page { #order { letter-spacing: 8px } }</style><p id="order">Layer order</p>',
     sheets: {
-      "https://held.mailbridge.test/library.css": {
+      "https://held.maildust.test/library.css": {
         css: "@layer library { #order { letter-spacing: 2px } }",
         delayMillis: 0,
       },
@@ -568,14 +568,14 @@ CASES.push(
   },
   {
     name: "a print-only sheet's font is not given to the frame on screen",
-    html: '<link rel="stylesheet" media="print" href="https://held.mailbridge.test/print-font.css"><p class="look">Print font</p>',
+    html: '<link rel="stylesheet" media="print" href="https://held.maildust.test/print-font.css"><p class="look">Print font</p>',
     sheets: {
-      "https://held.mailbridge.test/print-font.css": {
-        css: '@font-face{font-family:"Print Face";src:url(https://font.mailbridge.test/print.woff2) format("woff2")}.look{font-family:"Print Face",serif}',
+      "https://held.maildust.test/print-font.css": {
+        css: '@font-face{font-family:"Print Face";src:url(https://font.maildust.test/print.woff2) format("woff2")}.look{font-family:"Print Face",serif}',
         delayMillis: 0,
       },
     },
-    fonts: { "https://font.mailbridge.test/print.woff2": new Uint8Array(SENDER_FONT) },
+    fonts: { "https://font.maildust.test/print.woff2": new Uint8Array(SENDER_FONT) },
     check: async (page, log) => {
       log(
         "faces named Print Face in the frame",
@@ -750,7 +750,7 @@ async function logoOverTime(page: Page, log: (label: string, value: unknown) => 
   log("unchanged after shown", JSON.stringify(shown) === JSON.stringify(later));
 }
 
-const LOGO_URL = "https://pictures.mailbridge.test/logo.png";
+const LOGO_URL = "https://pictures.maildust.test/logo.png";
 const LOGO_MESSAGE = `<table width="600" cellpadding="24" cellspacing="0" style="background:#ffffff"><tr><td style="background-image:linear-gradient(#ffffff,#ffffff)"><img id="logo" src="${LOGO_URL}" width="160" height="80" alt="Logo"></td></tr><tr><td style="color:#333333">A designed message whose logo is black on a clear background.</td></tr></table>`;
 
 /** Enough of a design that the message is shown as its sender made it. */

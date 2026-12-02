@@ -1,4 +1,4 @@
-import { MAIL_METHODS } from "@mailbridge/contracts";
+import { MAIL_METHODS } from "@maildust/contracts";
 import type { Editor } from "@tiptap/react";
 import * as Exit from "effect/Exit";
 import { useEffect } from "react";

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ConversationId, ConversationSummary } from "@mailbridge/contracts";
+import type { ConversationId, ConversationSummary } from "@maildust/contracts";
 import {
   CheckIcon,
   EllipsisIcon,

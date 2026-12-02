@@ -1,5 +1,5 @@
 {
-  "name": "@mailbridge/web",
+  "name": "@maildust/web",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,8 +17,8 @@
     "@fontsource-variable/inter": "catalog:",
     "@fontsource-variable/source-sans-3": "catalog:",
     "@legendapp/list": "catalog:",
-    "@mailbridge/contracts": "workspace:*",
-    "@mailbridge/shared": "workspace:*",
+    "@maildust/contracts": "workspace:*",
+    "@maildust/shared": "workspace:*",
     "@tanstack/react-router": "^1.160.2",
     "@tiptap/core": "catalog:",
     "@tiptap/extension-link": "catalog:",

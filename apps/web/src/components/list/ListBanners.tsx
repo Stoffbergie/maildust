@@ -37,7 +37,7 @@ function Banner({
   );
 }
 
-/** What stops Mailbridge from being fully live, shown above the list it affects. */
+/** What stops Maildust from being fully live, shown above the list it affects. */
 export function ListBanners() {
   const socket = useAtomValue(socketStateAtom);
   const status = useAtomValue(engineStatusAtom);
@@ -46,7 +46,7 @@ export function ListBanners() {
   if (socket === "reconnecting") {
     return (
       <Banner title="Reconnecting…" delayed>
-        Lost the connection to Mailbridge's engine. What you see may be out of date.
+        Lost the connection to Maildust's engine. What you see may be out of date.
       </Banner>
     );
   }
@@ -73,7 +73,7 @@ export function ListBanners() {
   if (engine.mode === "readOnly") {
     return (
       <Banner title="Read-only">
-        Mailbridge is reading your mail without changing it. Settling, flagging, moving and sending
+        Maildust is reading your mail without changing it. Settling, flagging, moving and sending
         are off.
       </Banner>
     );
@@ -81,7 +81,7 @@ export function ListBanners() {
   if (engine.automation === "denied" || controllerProblem === "automationDenied") {
     return (
       <Banner
-        title="Mailbridge can't control Mail"
+        title="Maildust can't control Mail"
         action={
           isDesktop() ? (
             <Button onClick={() => openSystemSettings("automation")}>
@@ -90,8 +90,8 @@ export function ListBanners() {
           ) : undefined
         }
       >
-        In System Settings, Privacy & Security, Automation, turn on Mail under Mailbridge. Until
-        then you can read and search, but not change or send mail.
+        In System Settings, Privacy & Security, Automation, turn on Mail under Maildust. Until then
+        you can read and search, but not change or send mail.
       </Banner>
     );
   }

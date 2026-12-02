@@ -1,4 +1,4 @@
-import type { DesktopNotificationSetup } from "@mailbridge/contracts";
+import type { DesktopNotificationSetup } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { openSystemSettings } from "../lib/desktop";
@@ -44,18 +44,18 @@ function update(patch: Partial<NotificationStepState>) {
 }
 
 export function needsNotificationStep(step: NotificationStepState): boolean {
-  return window.mailbridgeDesktop !== undefined && !step.finished;
+  return window.maildustDesktop !== undefined && !step.finished;
 }
 
 export function refreshNotificationSetup(): void {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) return;
   void desktop.getNotificationSetup().then((setup) => update({ setup }));
 }
 
 /** Only from the step's button: the first time, macOS shows its own prompt. */
 export function allowNotifications(): void {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) return;
   update({ askedNow: true });
   void desktop.allowNotifications().then((setup) => update({ setup }));
@@ -85,7 +85,7 @@ export function finishNotificationStep(outcome: NotificationStepOutcome): void {
  * does not notify, and opens the inbox when a notification about several emails is clicked.
  */
 export function startNotificationBridge(): () => void {
-  const desktop = window.mailbridgeDesktop;
+  const desktop = window.maildustDesktop;
   if (desktop === undefined) return () => undefined;
   let reported = appAtomRegistry.get(openConversationAtom)?.row.conversationId ?? null;
   desktop.reportOpenConversation(reported);

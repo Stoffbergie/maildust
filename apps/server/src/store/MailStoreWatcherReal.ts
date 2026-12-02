@@ -1,4 +1,4 @@
-import { MailboxId, MessageId, type MailChange, type MessageKey } from "@mailbridge/contracts";
+import { MailboxId, MessageId, type MailChange, type MessageKey } from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
