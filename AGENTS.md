@@ -2,8 +2,6 @@
 
 Maildust is a fast desktop mail client for macOS that has no accounts of its own. Apple Mail stays signed in and keeps syncing in the background; Maildust reads Mail's local store directly and drives Mail for every write. The user never signs in to anything.
 
-"Maildust" is a working name.
-
 ## What can never be compromised
 
 1. **Speed.** Lists, search and opening a message must feel instant. Reads come from the local store in single-digit milliseconds; keep that budget through the wire and into the UI. Send small payloads, virtualise every list, never block a click on a round trip.
@@ -87,7 +85,7 @@ These protect the real mailbox on the machine you are working on.
 
 The owner's standard for the interface is high, and generic generated-looking UI is rejected on sight. They called a permanent green "Up to date" status dot "slop".
 
-- Follow the Impeccable skill installed in this repository at `.claude/skills/impeccable` (the same skill is at `.agents/skills/impeccable`). Before editing any interface code, read its `SKILL.md`, the playbook in `reference/` for the task at hand, and `reference/craft-floor.md`. This app is an "Operate" surface.
+- Follow the Impeccable skill, installed locally at `.claude/skills/impeccable` or `.agents/skills/impeccable` (both are git-ignored). Before editing any interface code, read its `SKILL.md`, the playbook in `reference/` for the task at hand, and `reference/craft-floor.md`. This app is an "Operate" surface.
 - `PRODUCT.md` and `DESIGN.md` in the repository root record the product context and the visual system. Read them first, follow them, and update them when the design changes.
 - Nothing is on screen without a job. Status appears only when it changes what the user should do: syncing problems, missing permissions, a send in flight. A healthy state is silent.
 - Before handing back interface work, run the detector over the source and over every view in a running app, in light and dark: `npx impeccable detect apps/web/src` and `npx impeccable detect http://localhost:<port>`. Fix every finding, or record why one is ignored with `npx impeccable ignores`. Then look at each rendered view and work through the skill's `critique`, `audit` and `polish` playbooks.
