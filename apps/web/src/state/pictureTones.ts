@@ -2,8 +2,16 @@ import { MESSAGE_PICTURE_PATH, MESSAGE_PICTURE_URL_PARAM } from "@mailbridge/con
 
 import { resolveServerUrl } from "~/rpc/connection";
 
-/** What a picture is made of: dark or light shapes on a clear background, or anything else. */
-export type PictureTone = "darkOnClear" | "lightOnClear" | "other";
+/** What a picture is made of: how much of what it draws is dark and how much light. */
+export interface PictureTone {
+  /** True when enough of it is clear for whatever is behind it to show through. */
+  readonly isClear: boolean;
+  /** The share of its drawn pixels that are dark, and that are light. */
+  readonly darkShare: number;
+  readonly lightShare: number;
+}
+
+const UNREAD: PictureTone = { isClear: false, darkShare: 0, lightShare: 0 };
 
 const SAMPLE_PIXELS = 48;
 /** A picture sent inside the message is looked at directly when it is small enough to be a logo. */
@@ -11,8 +19,6 @@ const MAX_INLINE_LENGTH = 400_000;
 const CLEAR_ALPHA = 40;
 const SOLID_ALPHA = 128;
 const MIN_CLEAR_SHARE = 0.12;
-const MIN_TONE_SHARE = 0.3;
-const MAX_OPPOSITE_SHARE = 0.25;
 const MAX_TONES = 2_000;
 /** A picture the sender drew taller than this is not a logo, and is not looked at ahead. */
 const MAX_LOGO_HEIGHT = 200;
@@ -44,12 +50,12 @@ function toneOfPixels(pixels: Uint8ClampedArray): PictureTone {
     if (luminance > 0.8) light += 1;
   }
   const total = pixels.length / 4;
-  if (solid === 0 || clear / total < MIN_CLEAR_SHARE) return "other";
-  const darkShare = dark / solid;
-  const lightShare = light / solid;
-  if (darkShare >= MIN_TONE_SHARE && lightShare < MAX_OPPOSITE_SHARE) return "darkOnClear";
-  if (lightShare >= MIN_TONE_SHARE && darkShare < MAX_OPPOSITE_SHARE) return "lightOnClear";
-  return "other";
+  if (solid === 0) return UNREAD;
+  return {
+    isClear: clear / total >= MIN_CLEAR_SHARE,
+    darkShare: dark / solid,
+    lightShare: light / solid,
+  };
 }
 
 /** Where the app can read a picture's pixels: itself when it came with the message, else the local server. */
@@ -60,7 +66,7 @@ function readableAddress(source: string): string | null {
 
 async function readTone(source: string): Promise<PictureTone> {
   const address = readableAddress(source);
-  if (address === null) return "other";
+  if (address === null) return UNREAD;
   const picture = new Image();
   picture.crossOrigin = "anonymous";
   picture.decoding = "async";
@@ -68,7 +74,7 @@ async function readTone(source: string): Promise<PictureTone> {
   try {
     await picture.decode();
   } catch {
-    return "other";
+    return UNREAD;
   }
   const longest = Math.max(picture.naturalWidth, picture.naturalHeight, 1);
   const scale = Math.min(1, SAMPLE_PIXELS / longest);
@@ -76,7 +82,7 @@ async function readTone(source: string): Promise<PictureTone> {
   canvas.width = Math.max(1, Math.round(picture.naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(picture.naturalHeight * scale));
   const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (context === null) return "other";
+  if (context === null) return UNREAD;
   context.drawImage(picture, 0, 0, canvas.width, canvas.height);
   return toneOfPixels(context.getImageData(0, 0, canvas.width, canvas.height).data);
 }

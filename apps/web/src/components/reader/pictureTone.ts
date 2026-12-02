@@ -10,12 +10,16 @@ const MAX_PICTURES_PER_MESSAGE = 16;
  * pictures' sizes. A picture still unknown then keeps the colour it sat on as sent.
  */
 const TONE_WAIT_MILLIS = 120;
+/** A picture drawn this much in the tone that vanished, and little in the other, is flipped. */
+const MIN_FLIPPED_SHARE = 0.3;
+const MAX_OPPOSITE_SHARE = 0.25;
+/** A picture with at least this much drawn in the tone that vanished keeps its backing. */
+const MIN_VANISHING_SHARE = 0.15;
 /** Turns dark shapes light and light ones dark, and leaves colours close to what they were. */
 const FLIPPED = "invert(1) hue-rotate(180deg)";
 
 interface Waiting {
   readonly picture: PictureOnNewGround;
-  readonly vanishes: PictureTone;
   readonly read: Promise<void>;
   found: PictureTone | undefined;
 }
@@ -29,14 +33,25 @@ function keepBacking(picture: PictureOnNewGround) {
 }
 
 /**
- * Decides one picture for its new ground: flipped when it is made of the tone that vanished there,
- * left as it is when made of the other, and given the colour it sat on as sent behind it when it
- * mixes tones or its tone is not known, so no part of it can vanish.
+ * Decides one picture for its new ground. A picture with nothing clear in it carries its own
+ * ground and is left alone. One drawn mostly in the tone that vanished there is flipped; one with a
+ * real part in that tone among others, such as dark lettering beside a coloured mark, keeps the
+ * colour it sat on as sent behind it, as does one whose tone is not known. Anything else, such as a
+ * colourful illustration, is left as it is.
  */
-function decide(picture: PictureOnNewGround, vanishes: PictureTone, tone: PictureTone | undefined) {
-  if (tone === vanishes) flip(picture.image);
-  const isMixedOrUnknown = tone === undefined || tone === "other";
-  if (isMixedOrUnknown) keepBacking(picture);
+function decide(picture: PictureOnNewGround, tone: PictureTone | undefined) {
+  if (tone === undefined) {
+    keepBacking(picture);
+    return;
+  }
+  if (!tone.isClear) return;
+  const vanishing = picture.groundIsDark ? tone.darkShare : tone.lightShare;
+  const staying = picture.groundIsDark ? tone.lightShare : tone.darkShare;
+  if (vanishing >= MIN_FLIPPED_SHARE && staying < MAX_OPPOSITE_SHARE) {
+    flip(picture.image);
+    return;
+  }
+  if (vanishing >= MIN_VANISHING_SHARE) keepBacking(picture);
 }
 
 /**
@@ -53,18 +68,16 @@ export function fitPicturesToGround(
 ): Promise<void> {
   const waiting: Array<Waiting> = [];
   for (const picture of pictures.slice(0, MAX_PICTURES_PER_MESSAGE)) {
-    const { image, groundIsDark } = picture;
+    const { image } = picture;
     const source = image.currentSrc === "" ? image.src : image.currentSrc;
     if (!couldBeClear(source) || image.offsetHeight > MAX_PICTURE_HEIGHT) continue;
-    const vanishes: PictureTone = groundIsDark ? "darkOnClear" : "lightOnClear";
     const known = knownTone(source);
     if (known !== undefined) {
-      decide(picture, vanishes, known);
+      decide(picture, known);
       continue;
     }
     const entry: Waiting = {
       picture,
-      vanishes,
       read: toneOf(source).then((tone) => {
         entry.found = tone;
       }),
@@ -80,7 +93,7 @@ export function fitPicturesToGround(
       isDecided = true;
       clearTimeout(deadline);
       if (!stop.aborted) {
-        for (const entry of waiting) decide(entry.picture, entry.vanishes, entry.found);
+        for (const entry of waiting) decide(entry.picture, entry.found);
       }
       resolve();
     };
