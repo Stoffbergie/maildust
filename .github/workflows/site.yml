@@ -35,5 +35,9 @@ jobs:
 
       - name: Smoke test
         run: |
-          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors https://maildust.stoff.dev/ | grep -q "Mail at the speed of a"
+          for attempt in $(seq 1 20); do
+            if curl -fsS https://maildust.stoff.dev/ | grep -q "Mail at the speed of a"; then break; fi
+            if [ "$attempt" = 20 ]; then exit 1; fi
+            sleep 3
+          done
           curl -fsSI https://maildust.stoff.dev/download | grep -qi "^location: https://github.com/Stoffbergie/maildust/releases/latest/download/Maildust-arm64.dmg"
