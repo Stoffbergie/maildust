@@ -36,7 +36,7 @@ import {
 } from "./frameSettlement";
 import { CONTAIN_WIDE_RULES, fitToWidth } from "./frameWidth";
 import { linkParcels, splitByParcels } from "./parcelLinks";
-import { fitPicturesToGround } from "./pictureTone";
+import { lookAtPicturesOnNewGround } from "./pictureTone";
 import { watchPlainTextSelection, watchQuoteSelection } from "./quoteSelection";
 import { type PictureOnNewGround, type ThemePalette, adaptMessageToTheme } from "./themeAdaptation";
 
@@ -409,7 +409,7 @@ export function HtmlFrame({
       }
       linkParcels(frameDocumentNode, parcelsToLink);
       frameDocumentNode.body?.classList.toggle(SHOW_QUOTES_CLASS, quotesShownNow.current);
-      const picturesDecided = fitPicturesToGround(onNewGround, teardown.signal);
+      const decidePictures = lookAtPicturesOnNewGround(onNewGround);
       const quotes = frameDocumentNode.querySelector(QUOTE_SELECTORS.join(","));
       setHasQuotes(quotes !== null);
       if (quotes !== null && !quotesShownNow.current && showsNothing(frameDocumentNode)) {
@@ -419,7 +419,7 @@ export function HtmlFrame({
       frameDocumentNode.documentElement.style.setProperty("overflow", "hidden", "important");
       fitWidth();
       measure();
-      return Promise.all([frameSettled(frameDocumentNode, teardown.signal), picturesDecided]);
+      return frameSettled(frameDocumentNode, teardown.signal).then(decidePictures);
     };
     const isFinished = !isStillParsing(frameDocumentNode) && !sheets.isWaiting();
     const arrived = whenParsed(frameDocumentNode).then(() => sheets.all());

@@ -5,11 +5,6 @@ import type { PictureOnNewGround } from "./themeAdaptation";
 /** Logos and icons are small; a photograph this tall is never looked at. */
 const MAX_PICTURE_HEIGHT = 200;
 const MAX_PICTURES_PER_MESSAGE = 16;
-/**
- * How long a message waits for the tone of a picture not looked at before, alongside its wait for
- * pictures' sizes. A picture still unknown then keeps the colour it sat on as sent.
- */
-const TONE_WAIT_MILLIS = 120;
 /** A picture drawn this much in the tone that vanished, and little in the other, is flipped. */
 const MIN_FLIPPED_SHARE = 0.3;
 const MAX_OPPOSITE_SHARE = 0.25;
@@ -18,9 +13,8 @@ const MIN_VANISHING_SHARE = 0.15;
 /** Turns dark shapes light and light ones dark, and leaves colours close to what they were. */
 const FLIPPED = "invert(1) hue-rotate(180deg)";
 
-interface Waiting {
+interface Pending {
   readonly picture: PictureOnNewGround;
-  readonly read: Promise<void>;
   found: PictureTone | undefined;
 }
 
@@ -56,49 +50,30 @@ function decide(picture: PictureOnNewGround, tone: PictureTone | undefined) {
 
 /**
  * A logo drawn in black on a clear background disappears when its white page turns dark, and a
- * white one disappears on a light page. Each small picture whose ground changed sides is decided
- * before the message is shown. A picture looked at before is decided at once; one that is not
- * known within a short wait keeps the colour it sat on as sent behind it, and its tone, when it
- * arrives, is only remembered. Nothing about a picture changes once the message is shown.
- * Resolves once every picture has been decided.
+ * white one disappears on a light page. Each small picture whose ground changed sides is looked
+ * at now, unless it was looked at before, while the message is warmed or shown earlier, and the
+ * returned function decides them all when the message is about to be shown, which never waits for
+ * them: a picture whose tone is not known by then keeps the colour it sat on as sent behind it for
+ * this showing, and its tone, when it arrives, is only remembered for the next. Nothing about a
+ * picture changes once the message is shown.
  */
-export function fitPicturesToGround(
-  pictures: ReadonlyArray<PictureOnNewGround>,
-  stop: AbortSignal,
-): Promise<void> {
-  const waiting: Array<Waiting> = [];
+export function lookAtPicturesOnNewGround(pictures: ReadonlyArray<PictureOnNewGround>): () => void {
+  const pending: Array<Pending> = [];
   for (const picture of pictures.slice(0, MAX_PICTURES_PER_MESSAGE)) {
     const { image } = picture;
     const source = image.currentSrc === "" ? image.src : image.currentSrc;
     if (!couldBeClear(source) || image.offsetHeight > MAX_PICTURE_HEIGHT) continue;
-    const known = knownTone(source);
-    if (known !== undefined) {
-      decide(picture, known);
-      continue;
-    }
-    const entry: Waiting = {
-      picture,
-      read: toneOf(source).then((tone) => {
-        entry.found = tone;
-      }),
-      found: undefined,
-    };
-    waiting.push(entry);
+    const entry: Pending = { picture, found: knownTone(source) };
+    pending.push(entry);
+    if (entry.found !== undefined) continue;
+    void toneOf(source).then((tone) => {
+      entry.found = tone;
+    });
   }
-  if (waiting.length === 0) return Promise.resolve();
-  return new Promise((resolve) => {
-    let isDecided = false;
-    const decideAll = () => {
-      if (isDecided) return;
-      isDecided = true;
-      clearTimeout(deadline);
-      if (!stop.aborted) {
-        for (const entry of waiting) decide(entry.picture, entry.found);
-      }
-      resolve();
-    };
-    const deadline = setTimeout(decideAll, TONE_WAIT_MILLIS);
-    void Promise.all(waiting.map((entry) => entry.read)).then(decideAll);
-    stop.addEventListener("abort", decideAll, { once: true });
-  });
+  let isDecided = false;
+  return () => {
+    if (isDecided) return;
+    isDecided = true;
+    for (const entry of pending) decide(entry.picture, entry.found);
+  };
 }
