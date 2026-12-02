@@ -1,0 +1,1689 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Maildust: a fast, keyboard-first mail client for macOS</title>
+    <meta
+      name="description"
+      content="Maildust reads the mail Apple Mail already keeps on your Mac, so lists, search and opening a message take milliseconds. Keyboard-first, nothing to sign in to, nothing uploaded. Free and open source."
+    />
+    <link rel="canonical" href="https://maildust.stoff.dev/" />
+    <meta name="theme-color" content="#0a0a0a" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Maildust" />
+    <meta property="og:url" content="https://maildust.stoff.dev/" />
+    <meta property="og:title" content="Maildust: mail at the speed of a keypress" />
+    <meta
+      property="og:description"
+      content="A keyboard-first mail client for macOS, built on the mail Apple Mail already keeps. Nothing to sign in to, nothing uploaded. Free and open source."
+    />
+    <meta property="og:image" content="https://maildust.stoff.dev/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="The Maildust inbox: a sidebar of places and accounts, a list of conversations and an open message."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Maildust: mail at the speed of a keypress" />
+    <meta
+      name="twitter:description"
+      content="A keyboard-first mail client for macOS, built on the mail Apple Mail already keeps."
+    />
+    <meta name="twitter:image" content="https://maildust.stoff.dev/og.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400..700&display=swap"
+    />
+    <link
+      rel="preload"
+      as="image"
+      href="/images/main-1440.webp"
+      imagesrcset="/images/main-1440.webp 1440w, /images/main.webp 2880w"
+      imagesizes="(max-width: 1200px) 100vw, 1160px"
+      fetchpriority="high"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "name": "Maildust",
+            "description": "A fast, keyboard-first mail client for macOS, built on the mail Apple Mail already keeps.",
+            "url": "https://maildust.stoff.dev/",
+            "downloadUrl": "https://maildust.stoff.dev/download",
+            "image": "https://maildust.stoff.dev/og.png",
+            "screenshot": "https://maildust.stoff.dev/images/main.webp",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "macOS",
+            "processorRequirements": "Apple silicon (arm64)",
+            "license": "https://opensource.org/licenses/MIT",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "codeRepository": "https://github.com/Stoffbergie/maildust"
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Is Maildust free?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Maildust is free and open source under the MIT license. The code is on GitHub."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does my mail leave my Mac?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Maildust reads Apple Mail's store on your Mac and talks only to Mail. There are no Maildust servers or accounts. Pictures in messages load from the sender's servers, as in any mail app."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Which accounts does it work with?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Any account Apple Mail supports: iCloud, Gmail, Exchange, Outlook and IMAP. Add them in Mail and they appear in Maildust."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What permissions does Maildust need?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Full Disk Access, to read the mail Apple Mail keeps, and Automation, to ask Mail to mark, move and send. Maildust walks you through both on first launch."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "macOS says it cannot check Maildust for malicious software. What do I do?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Maildust is not notarised by Apple yet. Open it once, then go to System Settings, Privacy & Security, and click Open Anyway. You only do this once."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does it run on Intel Macs?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Not yet. Builds are for Macs with Apple silicon."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <style>
+      :root {
+        --ground: #0a0a0a;
+        --raised: #111111;
+        --fill: #171717;
+        --chip: #1c1c1c;
+        --hairline: #1a1a1a;
+        --hairline-strong: #262626;
+        --text: #eeeeee;
+        --body: #d4d4d4;
+        --read: #b6b6b6;
+        --icon: #a3a3a3;
+        --secondary: #8f8f8f;
+        --muted: #858585;
+        --flag: #f2a93b;
+        --blue: #3d82f6;
+        --page: 1160px;
+        --gutter: 24px;
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        -webkit-text-size-adjust: 100%;
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        background: var(--ground);
+        color: var(--body);
+        font-family: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 16px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        overflow-x: hidden;
+      }
+      img {
+        display: block;
+        max-width: 100%;
+        height: auto;
+      }
+      a {
+        color: inherit;
+      }
+      :focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 3px;
+        border-radius: 6px;
+      }
+      .wrap {
+        width: 100%;
+        max-width: calc(var(--page) + var(--gutter) * 2);
+        margin: 0 auto;
+        padding: 0 var(--gutter);
+      }
+      .skip {
+        position: absolute;
+        left: -9999px;
+      }
+      .skip:focus {
+        left: 16px;
+        top: 16px;
+        background: var(--text);
+        color: var(--ground);
+        padding: 8px 12px;
+        border-radius: 8px;
+        z-index: 10;
+      }
+
+      header.nav {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        background: rgb(10 10 10 / 0.78);
+        backdrop-filter: saturate(140%) blur(14px);
+        -webkit-backdrop-filter: saturate(140%) blur(14px);
+        border-bottom: 1px solid transparent;
+      }
+      header.nav.scrolled {
+        border-bottom-color: var(--hairline);
+      }
+      .nav-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 64px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        text-decoration: none;
+        color: var(--text);
+        font-weight: 600;
+        font-size: 17px;
+        letter-spacing: -0.01em;
+      }
+      .brand img {
+        width: 28px;
+        height: 28px;
+      }
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 28px;
+        font-size: 14px;
+      }
+      .nav-links a {
+        text-decoration: none;
+        color: var(--secondary);
+        transition: color 120ms;
+      }
+      .nav-links a:hover {
+        color: var(--text);
+      }
+      .nav-links .button {
+        color: var(--ground);
+      }
+
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        height: 44px;
+        padding: 0 20px;
+        border-radius: 10px;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+        transition:
+          background-color 120ms,
+          border-color 120ms,
+          color 120ms;
+      }
+      .button svg {
+        flex-shrink: 0;
+      }
+      .button.primary {
+        background: var(--text);
+        color: var(--ground);
+      }
+      .button.primary:hover {
+        background: #ffffff;
+      }
+      .button.secondary {
+        background: transparent;
+        color: var(--text);
+        border: 1px solid var(--hairline-strong);
+      }
+      .button.secondary:hover {
+        background: var(--fill);
+      }
+      .button.small {
+        height: 34px;
+        padding: 0 14px;
+        font-size: 14px;
+        border-radius: 8px;
+      }
+
+      .hero {
+        padding: 96px 0 0;
+        text-align: center;
+        position: relative;
+      }
+      .hero::before {
+        content: "";
+        position: absolute;
+        inset: -64px 0 auto;
+        height: 720px;
+        background: radial-gradient(60% 55% at 50% 0%, rgb(61 130 246 / 0.16), transparent 70%);
+        pointer-events: none;
+      }
+      .release-pill {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        height: 32px;
+        padding: 0 14px 0 6px;
+        border-radius: 999px;
+        border: 1px solid var(--hairline-strong);
+        background: rgb(17 17 17 / 0.8);
+        font-size: 13px;
+        color: var(--read);
+        text-decoration: none;
+        transition: border-color 120ms;
+      }
+      .release-pill:hover {
+        border-color: #3a3a3a;
+      }
+      .release-pill .tag {
+        height: 22px;
+        display: inline-flex;
+        align-items: center;
+        padding: 0 9px;
+        border-radius: 999px;
+        background: var(--chip);
+        color: var(--text);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      h1 {
+        position: relative;
+        margin: 28px auto 0;
+        max-width: 860px;
+        font-size: clamp(42px, 7.4vw, 80px);
+        line-height: 1.02;
+        letter-spacing: -0.035em;
+        font-weight: 650;
+        color: var(--text);
+        text-wrap: balance;
+      }
+      .lede {
+        position: relative;
+        margin: 24px auto 0;
+        max-width: 600px;
+        font-size: clamp(17px, 2vw, 19px);
+        line-height: 1.55;
+        color: var(--secondary);
+        text-wrap: pretty;
+      }
+      .actions {
+        position: relative;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 12px;
+        margin-top: 36px;
+      }
+      .fine {
+        position: relative;
+        margin-top: 16px;
+        font-size: 13px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .shot {
+        position: relative;
+        margin: 72px auto 0;
+        max-width: var(--page);
+      }
+      .shot::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 14px;
+        box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+        pointer-events: none;
+      }
+      .shot img {
+        width: 100%;
+        border-radius: 14px;
+        box-shadow:
+          0 40px 120px -30px rgb(0 0 0 / 0.9),
+          0 0 0 1px rgb(0 0 0 / 0.6);
+      }
+      .shot-glow {
+        position: absolute;
+        inset: 8% 10% auto;
+        height: 60%;
+        background: radial-gradient(closest-side, rgb(61 130 246 / 0.18), transparent);
+        filter: blur(40px);
+        z-index: -1;
+      }
+
+      section {
+        padding: 128px 0 0;
+      }
+      .eyebrow {
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      h2 {
+        margin: 14px 0 0;
+        font-size: clamp(32px, 4.6vw, 48px);
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+        font-weight: 650;
+        color: var(--text);
+        text-wrap: balance;
+      }
+      .section-lede {
+        margin: 18px 0 0;
+        max-width: 580px;
+        font-size: 18px;
+        line-height: 1.6;
+        color: var(--secondary);
+        text-wrap: pretty;
+      }
+      .center {
+        text-align: center;
+      }
+      .center .section-lede {
+        margin-left: auto;
+        margin-right: auto;
+      }
+
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        margin-top: 56px;
+        border-top: 1px solid var(--hairline);
+        border-bottom: 1px solid var(--hairline);
+      }
+      .stat {
+        padding: 32px 28px;
+        border-left: 1px solid var(--hairline);
+      }
+      .stat:first-child {
+        border-left: 0;
+        padding-left: 0;
+      }
+      .stat .figure {
+        font-size: 44px;
+        line-height: 1;
+        font-weight: 600;
+        letter-spacing: -0.03em;
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+      .stat .figure small {
+        font-size: 20px;
+        font-weight: 500;
+        color: var(--secondary);
+        letter-spacing: 0;
+        margin-left: 4px;
+      }
+      .stat p {
+        margin: 14px 0 0;
+        font-size: 14px;
+        line-height: 1.5;
+        color: var(--secondary);
+      }
+      .stats-note {
+        margin-top: 16px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .keys {
+        margin-top: 56px;
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 10px;
+      }
+      .key {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 22px;
+        min-height: 112px;
+        padding: 14px 16px 16px;
+        border-radius: 12px;
+        border: 1px solid var(--hairline-strong);
+        background: linear-gradient(180deg, #151515, #101010);
+        box-shadow:
+          inset 0 -2px 0 rgb(0 0 0 / 0.5),
+          inset 0 1px 0 rgb(255 255 255 / 0.04);
+        color: var(--read);
+        font: inherit;
+        text-align: left;
+        cursor: default;
+        transition:
+          border-color 100ms,
+          background-color 100ms,
+          color 100ms;
+      }
+      .key kbd {
+        font-family: inherit;
+        font-size: 22px;
+        font-weight: 600;
+        color: var(--text);
+        line-height: 1;
+      }
+      .key span {
+        font-size: 14px;
+        line-height: 1.35;
+      }
+      .key:hover,
+      .key.lit {
+        border-color: #3a3a3a;
+        background: linear-gradient(180deg, #1c1c1c, #151515);
+        color: var(--text);
+      }
+      .key.lit {
+        box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.6);
+      }
+      .keys-caption {
+        margin-top: 20px;
+        min-height: 26px;
+        font-size: 15px;
+        color: var(--secondary);
+      }
+      .keys-caption strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .split {
+        display: grid;
+        grid-template-columns: 5fr 7fr;
+        gap: 64px;
+        align-items: center;
+      }
+      .split.flip {
+        grid-template-columns: 7fr 5fr;
+      }
+      .split.flip .split-text {
+        order: 2;
+      }
+      .split-media {
+        position: relative;
+        border-radius: 14px;
+        overflow: hidden;
+        box-shadow:
+          0 30px 80px -30px rgb(0 0 0 / 0.9),
+          0 0 0 1px rgb(255 255 255 / 0.07);
+      }
+      .split-media img {
+        width: 100%;
+      }
+      .points {
+        margin: 28px 0 0;
+        padding: 0;
+        list-style: none;
+        display: grid;
+        gap: 14px;
+      }
+      .points li {
+        display: grid;
+        grid-template-columns: 20px 1fr;
+        gap: 12px;
+        font-size: 15px;
+        line-height: 1.55;
+        color: var(--read);
+      }
+      .points svg {
+        margin-top: 3px;
+        color: var(--icon);
+      }
+
+      .grid {
+        margin-top: 56px;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        border-top: 1px solid var(--hairline);
+        border-left: 1px solid var(--hairline);
+      }
+      .card {
+        padding: 32px 30px 36px;
+        border-right: 1px solid var(--hairline);
+        border-bottom: 1px solid var(--hairline);
+      }
+      .card svg {
+        color: var(--icon);
+      }
+      .card h3 {
+        margin: 22px 0 0;
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: var(--text);
+      }
+      .card p {
+        margin: 8px 0 0;
+        font-size: 15px;
+        line-height: 1.6;
+        color: var(--secondary);
+      }
+
+      .flow {
+        margin-top: 56px;
+        display: grid;
+        grid-template-columns: 1fr 72px 1fr 72px 1fr;
+        align-items: stretch;
+      }
+      .node {
+        padding: 26px 26px 28px;
+        border-radius: 14px;
+        border: 1px solid var(--hairline-strong);
+        background: var(--raised);
+      }
+      .node.focus {
+        border-color: rgb(61 130 246 / 0.45);
+        box-shadow: 0 0 0 4px rgb(61 130 246 / 0.08);
+      }
+      .node .label {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .node h3 {
+        margin: 10px 0 0;
+        font-size: 19px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: var(--text);
+      }
+      .node p {
+        margin: 8px 0 0;
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--secondary);
+      }
+      .node code {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 12.5px;
+        color: var(--read);
+        background: var(--chip);
+        padding: 1px 6px;
+        border-radius: 5px;
+      }
+      .link {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 11.5px;
+        text-align: center;
+        line-height: 1.3;
+      }
+      .link svg {
+        color: #4a4a4a;
+      }
+      .flow-back {
+        margin-top: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        font-size: 14px;
+        color: var(--secondary);
+      }
+      .flow-back svg {
+        color: var(--icon);
+      }
+
+      .faq {
+        margin: 48px auto 0;
+        max-width: 760px;
+        border-top: 1px solid var(--hairline);
+      }
+      .faq details {
+        border-bottom: 1px solid var(--hairline);
+      }
+      .faq summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        padding: 22px 0;
+        font-size: 17px;
+        font-weight: 600;
+        color: var(--text);
+        cursor: pointer;
+      }
+      .faq summary::-webkit-details-marker {
+        display: none;
+      }
+      .faq summary svg {
+        flex-shrink: 0;
+        color: var(--muted);
+        transition: transform 160ms;
+      }
+      .faq details[open] summary svg {
+        transform: rotate(45deg);
+      }
+      .faq details p {
+        margin: -6px 0 0;
+        padding: 0 48px 24px 0;
+        font-size: 15.5px;
+        line-height: 1.65;
+        color: var(--secondary);
+      }
+      .faq a {
+        color: var(--read);
+        text-underline-offset: 3px;
+      }
+
+      .closing {
+        padding: 160px 0 0;
+        text-align: center;
+        position: relative;
+      }
+      .closing img.app-icon {
+        width: 96px;
+        height: 96px;
+        margin: 0 auto;
+        filter: drop-shadow(0 18px 40px rgb(61 130 246 / 0.35));
+      }
+      .closing h2 {
+        margin-top: 28px;
+      }
+
+      footer {
+        margin-top: 144px;
+        border-top: 1px solid var(--hairline);
+        padding: 32px 0 48px;
+      }
+      .foot-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px 32px;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .foot-row nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+      }
+      .foot-row a {
+        text-decoration: none;
+        color: var(--secondary);
+      }
+      .foot-row a:hover {
+        color: var(--text);
+      }
+      .foot-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .foot-brand img {
+        width: 20px;
+        height: 20px;
+      }
+
+      @media (max-width: 960px) {
+        .keys {
+          grid-template-columns: repeat(4, 1fr);
+        }
+        .split,
+        .split.flip {
+          grid-template-columns: 1fr;
+          gap: 40px;
+        }
+        .split.flip .split-text {
+          order: 0;
+        }
+        .grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .flow {
+          grid-template-columns: 1fr;
+        }
+        .link {
+          flex-direction: row;
+          padding: 14px 0;
+        }
+        .link svg {
+          transform: rotate(90deg);
+        }
+        .stats {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .stat:nth-child(3) {
+          border-left: 0;
+          padding-left: 0;
+        }
+        .stat:nth-child(n + 3) {
+          border-top: 1px solid var(--hairline);
+        }
+      }
+      @media (max-width: 640px) {
+        :root {
+          --gutter: 16px;
+        }
+        .nav-links a:not(.button) {
+          display: none;
+        }
+        .hero {
+          padding-top: 64px;
+        }
+        .shot {
+          margin-top: 48px;
+        }
+        .shot img,
+        .shot::after {
+          border-radius: 8px;
+        }
+        section {
+          padding-top: 96px;
+        }
+        .keys {
+          grid-template-columns: repeat(3, 1fr);
+        }
+        .key {
+          min-height: 96px;
+        }
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        .stat {
+          padding: 24px 16px;
+        }
+        .stat:nth-child(odd) {
+          padding-left: 0;
+        }
+        .stat .figure {
+          font-size: 34px;
+        }
+        .faq details p {
+          padding-right: 0;
+        }
+        .closing {
+          padding-top: 112px;
+        }
+        footer {
+          margin-top: 96px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="nav" id="nav">
+      <div class="wrap nav-row">
+        <a class="brand" href="/" aria-label="Maildust home"
+          ><img src="/images/icon-128.png" alt="" width="28" height="28" />Maildust</a
+        >
+        <nav class="nav-links" aria-label="Main">
+          <a href="#features">Features</a>
+          <a href="#how">How it works</a>
+          <a href="#faq">FAQ</a>
+          <a href="https://github.com/Stoffbergie/maildust">GitHub</a>
+          <a class="button primary small" href="/download" data-download>Download</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="hero">
+        <div class="wrap">
+          <a class="release-pill" href="https://github.com/Stoffbergie/maildust/releases/latest"
+            ><span class="tag" data-version>New</span
+            ><span data-release-note>Free and open source for macOS</span></a
+          >
+          <h1>Mail at the speed of a&nbsp;keypress.</h1>
+          <p class="lede">
+            Maildust is a keyboard-first mail client for macOS, built on the mail Apple Mail already
+            keeps. Nothing to sign in to, nothing uploaded, and every list opens in milliseconds.
+          </p>
+          <div class="actions">
+            <a class="button primary" href="/download" data-download>
+              <svg width="16" height="18" viewBox="0 0 814 1000" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M788 341c-6 4-108 62-108 190 0 148 130 200 134 201-1 3-21 71-68 141-43 61-87 122-155 122s-86-40-164-40c-77 0-104 41-166 41s-106-57-155-127C49 787 0 652 0 524 0 318 134 209 266 209c70 0 129 46 173 46 42 0 107-49 187-49 31 0 140 3 162 135zM554 158c33-39 56-93 56-147 0-8-1-15-2-21-53 2-116 35-154 79-30 34-58 88-58 143 0 8 1 16 2 19 3 0 9 1 14 1 48 0 108-32 142-74z"
+                />
+              </svg>
+              Download for macOS
+            </a>
+            <a class="button secondary" href="https://github.com/Stoffbergie/maildust">
+              <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+                />
+              </svg>
+              View source
+            </a>
+          </div>
+          <p class="fine" data-download-meta>For Macs with Apple silicon · Needs Apple Mail</p>
+        </div>
+        <div class="wrap">
+          <figure class="shot" style="margin-bottom: 0">
+            <div class="shot-glow" aria-hidden="true"></div>
+            <img
+              src="/images/main-1440.webp"
+              srcset="/images/main-1440.webp 1440w, /images/main.webp 2880w"
+              sizes="(max-width: 1200px) 100vw, 1160px"
+              width="1440"
+              height="900"
+              alt="The Maildust inbox: places and accounts in the sidebar, a list of conversations, and an open message about a lease renewal."
+              fetchpriority="high"
+            />
+          </figure>
+        </div>
+      </div>
+
+      <section id="speed" aria-labelledby="speed-title">
+        <div class="wrap">
+          <p class="eyebrow">Speed</p>
+          <h2 id="speed-title">Nothing waits on a server.</h2>
+          <p class="section-lede">
+            Your mail is already on your Mac. Maildust reads it straight from Apple Mail's own
+            store, so there is no sync to wait for and no round trip behind a click.
+          </p>
+          <div class="stats">
+            <div class="stat">
+              <div class="figure">0.5<small>ms</small></div>
+              <p>to list the newest fifty conversations</p>
+            </div>
+            <div class="stat">
+              <div class="figure">8<small>ms</small></div>
+              <p>to search every subject in the store</p>
+            </div>
+            <div class="stat">
+              <div class="figure">0.05<small>ms</small></div>
+              <p>to read and parse one message</p>
+            </div>
+            <div class="stat">
+              <div class="figure">0.5<small>s</small></div>
+              <p>for Mail to accept a message you send</p>
+            </div>
+          </div>
+          <p class="stats-note">
+            Measured on a real store of 116,000 messages, on an Apple silicon Mac.
+          </p>
+        </div>
+      </section>
+
+      <section id="features" aria-labelledby="keys-title">
+        <div class="wrap">
+          <p class="eyebrow">Keyboard first</p>
+          <h2 id="keys-title">Every action is one key away.</h2>
+          <p class="section-lede">
+            Move, settle, snooze and reply without touching the mouse. No shortcut is printed on
+            screen, and <strong style="color: var(--read); font-weight: 600">⌘K</strong> finds
+            everything else. Try the keys here.
+          </p>
+          <div class="keys" id="keys">
+            <button class="key" type="button" data-key="j" data-say="Next conversation">
+              <kbd>J</kbd><span>Next</span>
+            </button>
+            <button class="key" type="button" data-key="k" data-say="Previous conversation">
+              <kbd>K</kbd><span>Previous</span>
+            </button>
+            <button
+              class="key"
+              type="button"
+              data-key="e"
+              data-say="Settle it: Mail's own archive, and on to the next"
+            >
+              <kbd>E</kbd><span>Settle</span>
+            </button>
+            <button
+              class="key"
+              type="button"
+              data-key="h"
+              data-say="Snooze it until later; it stays in the inbox everywhere else"
+            >
+              <kbd>H</kbd><span>Snooze</span>
+            </button>
+            <button
+              class="key"
+              type="button"
+              data-key="r"
+              data-say="Reply, from the address the mail came to"
+            >
+              <kbd>R</kbd><span>Reply</span>
+            </button>
+            <button
+              class="key"
+              type="button"
+              data-key="a"
+              data-say="Reply to everyone on the thread"
+            >
+              <kbd>A</kbd><span>Reply all</span>
+            </button>
+            <button class="key" type="button" data-key="f" data-say="Forward the conversation">
+              <kbd>F</kbd><span>Forward</span>
+            </button>
+            <button class="key" type="button" data-key="c" data-say="Write a new message">
+              <kbd>C</kbd><span>Compose</span>
+            </button>
+            <button
+              class="key"
+              type="button"
+              data-key="y"
+              data-say="Copy the one-time code in this message"
+            >
+              <kbd>Y</kbd><span>Copy code</span>
+            </button>
+            <button
+              class="key"
+              type="button"
+              data-key="b"
+              data-say="Unsubscribe from this sender's list"
+            >
+              <kbd>B</kbd><span>Unsubscribe</span>
+            </button>
+            <button
+              class="key"
+              type="button"
+              data-key="z"
+              data-say="Undo the last thing, a send included"
+            >
+              <kbd>Z</kbd><span>Undo</span>
+            </button>
+            <button
+              class="key"
+              type="button"
+              data-key="meta+k"
+              data-say="The command palette: every action and place, by name"
+            >
+              <kbd>⌘K</kbd><span>Everything</span>
+            </button>
+          </div>
+          <p class="keys-caption" id="keys-caption" aria-live="polite">
+            Press a key, or hover one.
+          </p>
+        </div>
+      </section>
+
+      <section aria-labelledby="reply-title">
+        <div class="wrap split">
+          <div class="split-text">
+            <p class="eyebrow">Replies</p>
+            <h2 id="reply-title">Start typing. The reply is already open.</h2>
+            <p class="section-lede">
+              Type a capital letter on any message and Maildust opens the reply with it. Your quoted
+              text stays folded away, and the cursor is where your words go.
+            </p>
+            <ul class="points">
+              <li>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" /></svg
+                >Every send waits five seconds in Maildust's own outbox, so undo is exact.
+              </li>
+              <li>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" /></svg
+                >Bold, links, lists and attachments, sent as real mail through Apple Mail.
+              </li>
+              <li>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" /></svg
+                >Drafts are kept as you type and come back after a restart.
+              </li>
+            </ul>
+          </div>
+          <div class="split-media">
+            <img
+              src="/images/reply-900.webp"
+              srcset="/images/reply-900.webp 900w, /images/reply.webp 1800w"
+              sizes="(max-width: 960px) 100vw, 660px"
+              width="900"
+              height="620"
+              loading="lazy"
+              alt="A reply to Lena open over the inbox, with the message typed and the Send button ready."
+            />
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="accounts-title">
+        <div class="wrap split flip">
+          <div class="split-text">
+            <p class="eyebrow">Accounts</p>
+            <h2 id="accounts-title">Every account in one inbox.</h2>
+            <p class="section-lede">
+              iCloud, Gmail, Exchange and any IMAP account you have in Mail land in one unified
+              inbox. Replies go out from the address the mail came to, without you picking it.
+            </p>
+            <ul class="points">
+              <li>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" /></svg
+                >Add an account in Apple Mail and it appears here. There is no setup of its own.
+              </li>
+              <li>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" /></svg
+                >Narrow the inbox to one account from the sidebar, and back again.
+              </li>
+              <li>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" /></svg
+                >Inbox, Snoozed, Settled, Drafts, Sent and Junk, each across every account.
+              </li>
+            </ul>
+          </div>
+          <div class="split-media">
+            <img
+              src="/images/from-menu-900.webp"
+              srcset="/images/from-menu-900.webp 900w, /images/from-menu.webp 1800w"
+              sizes="(max-width: 960px) 100vw, 660px"
+              width="900"
+              height="620"
+              loading="lazy"
+              alt="The From menu in a new message, listing a Personal, Studio, Work and iCloud address."
+            />
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="principles-title">
+        <div class="wrap">
+          <div class="center">
+            <p class="eyebrow">Principles</p>
+            <h2 id="principles-title">Fast, quiet, and careful with your mail.</h2>
+          </div>
+          <div class="grid">
+            <div class="card">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="4" y="11" width="16" height="10" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+              <h3>Nothing to sign in to</h3>
+              <p>
+                Apple Mail stays signed in and keeps syncing. Maildust never sees a password and has
+                no account of its own.
+              </p>
+            </div>
+            <div class="card">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="4" width="18" height="13" rx="2" />
+                <path d="M8 21h8M12 17v4" />
+              </svg>
+              <h3>Your mail stays on your Mac</h3>
+              <p>
+                There are no Maildust servers. Everything is read on your machine and every change
+                goes to Mail on your machine.
+              </p>
+            </div>
+            <div class="card">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3 4 6v6c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V6l-8-3z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+              <h3>Never damages mail</h3>
+              <p>
+                Mail's store is opened read-only. Every change goes through Mail itself, so your
+                mailbox is always exactly what Mail shows.
+              </p>
+            </div>
+            <div class="card">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 12s3.5-7 9-7 9 7 9 7-3.5 7-9 7-9-7-9-7z" />
+                <path d="m4 4 16 16" />
+              </svg>
+              <h3>Mail stays out of sight</h3>
+              <p>
+                Apple Mail runs quietly in the background. It never shows a window, moves or takes
+                focus because of something Maildust did.
+              </p>
+            </div>
+            <div class="card">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="13" r="8" />
+                <path d="M12 9v4l2 2M9 2h6" />
+              </svg>
+              <h3>Snooze that respects the server</h3>
+              <p>
+                Snoozed mail leaves your inbox until it is due, and stays exactly where it was on
+                the server and your other devices.
+              </p>
+            </div>
+            <div class="card">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M9 14 4 9l5-5" />
+                <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+              </svg>
+              <h3>Undo for everything</h3>
+              <p>
+                Settled the wrong thread, or sent too soon? Press Z. Nothing that can be undone asks
+                you to confirm it first.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="how" aria-labelledby="how-title">
+        <div class="wrap">
+          <div class="center">
+            <p class="eyebrow">How it works</p>
+            <h2 id="how-title">Apple Mail does the syncing. Maildust does the rest.</h2>
+            <p class="section-lede">
+              Mail already keeps a copy of every message on your Mac. Maildust reads that copy
+              directly, and hands every change back to Mail.
+            </p>
+          </div>
+          <div class="flow">
+            <div class="node">
+              <div class="label">In the background</div>
+              <h3>Apple Mail</h3>
+              <p>
+                Stays signed in to your accounts and keeps your mail in sync, hidden and out of the
+                way.
+              </p>
+            </div>
+            <div class="link" aria-hidden="true">
+              <svg
+                width="28"
+                height="12"
+                viewBox="0 0 28 12"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M1 6h25M21 1l5 5-5 5" /></svg
+              >keeps
+            </div>
+            <div class="node">
+              <div class="label">On your Mac</div>
+              <h3>Mail's local store</h3>
+              <p>
+                A database and message files under <code>~/Library/Mail</code>, opened read-only.
+              </p>
+            </div>
+            <div class="link" aria-hidden="true">
+              <svg
+                width="28"
+                height="12"
+                viewBox="0 0 28 12"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M1 6h25M21 1l5 5-5 5" /></svg
+              >read in ms
+            </div>
+            <div class="node focus">
+              <div class="label">What you use</div>
+              <h3>Maildust</h3>
+              <p>
+                Lists, search and messages straight from the store, with every action one key away.
+              </p>
+            </div>
+          </div>
+          <p class="flow-back">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 14 4 9l5-5" />
+              <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg
+            >Reads, flags, moves and sends go back through Mail, so they sync everywhere.
+          </p>
+        </div>
+      </section>
+
+      <section id="faq" aria-labelledby="faq-title">
+        <div class="wrap">
+          <div class="center">
+            <p class="eyebrow">FAQ</p>
+            <h2 id="faq-title">Questions</h2>
+          </div>
+          <div class="faq">
+            <details>
+              <summary>
+                Is Maildust free?<svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>
+                Yes. Maildust is free and open source under the MIT license. The code is
+                <a href="https://github.com/Stoffbergie/maildust">on GitHub</a>.
+              </p>
+            </details>
+            <details>
+              <summary>
+                Does my mail leave my Mac?<svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>
+                No. Maildust reads Apple Mail's store on your Mac and talks only to Mail. There are
+                no Maildust servers or accounts. Pictures in messages load from the sender's
+                servers, as in any mail app.
+              </p>
+            </details>
+            <details>
+              <summary>
+                Which accounts does it work with?<svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>
+                Any account Apple Mail supports: iCloud, Gmail, Exchange, Outlook and IMAP. Add them
+                in Mail and they appear in Maildust.
+              </p>
+            </details>
+            <details>
+              <summary>
+                What permissions does Maildust need?<svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>
+                Full Disk Access, to read the mail Apple Mail keeps, and Automation, to ask Mail to
+                mark, move and send. Maildust walks you through both on first launch.
+              </p>
+            </details>
+            <details>
+              <summary>
+                macOS says it can't check Maildust for malicious software.<svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>
+                Maildust is not notarised by Apple yet. Drag it to Applications and open it once,
+                then go to System Settings → Privacy &amp; Security and click Open Anyway. You only
+                do this once.
+              </p>
+            </details>
+            <details>
+              <summary>
+                Does it run on Intel Macs?<svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>Not yet. Builds are for Macs with Apple silicon.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <div class="closing">
+        <div class="wrap">
+          <img class="app-icon" src="/icon-192.png" alt="" width="96" height="96" loading="lazy" />
+          <h2>Your inbox, minus the waiting.</h2>
+          <p class="section-lede" style="margin-left: auto; margin-right: auto">
+            Free, open source, and one download away.
+          </p>
+          <div class="actions">
+            <a class="button primary" href="/download" data-download>
+              <svg width="16" height="18" viewBox="0 0 814 1000" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M788 341c-6 4-108 62-108 190 0 148 130 200 134 201-1 3-21 71-68 141-43 61-87 122-155 122s-86-40-164-40c-77 0-104 41-166 41s-106-57-155-127C49 787 0 652 0 524 0 318 134 209 266 209c70 0 129 46 173 46 42 0 107-49 187-49 31 0 140 3 162 135zM554 158c33-39 56-93 56-147 0-8-1-15-2-21-53 2-116 35-154 79-30 34-58 88-58 143 0 8 1 16 2 19 3 0 9 1 14 1 48 0 108-32 142-74z"
+                />
+              </svg>
+              Download for macOS
+            </a>
+          </div>
+          <p class="fine" data-download-meta>For Macs with Apple silicon · Needs Apple Mail</p>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap foot-row">
+        <div class="foot-brand">
+          <img src="/images/icon-128.png" alt="" width="20" height="20" />Maildust · MIT licensed ·
+          Not affiliated with Apple
+        </div>
+        <nav aria-label="Footer">
+          <a href="https://github.com/Stoffbergie/maildust">GitHub</a>
+          <a href="https://github.com/Stoffbergie/maildust/releases">Releases</a>
+          <a href="https://github.com/Stoffbergie/maildust/issues">Issues</a>
+          <a href="https://stoff.dev">Made by Stoffberg</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script>
+      (function () {
+        var nav = document.getElementById("nav");
+        function markScrolled() {
+          nav.classList.toggle("scrolled", window.scrollY > 8);
+        }
+        markScrolled();
+        window.addEventListener("scroll", markScrolled, { passive: true });
+
+        var caption = document.getElementById("keys-caption");
+        var keys = Array.prototype.slice.call(document.querySelectorAll("#keys .key"));
+        var resetTimer = null;
+        function show(key) {
+          keys.forEach(function (other) {
+            other.classList.toggle("lit", other === key);
+          });
+          caption.innerHTML =
+            "<strong>" +
+            key.querySelector("kbd").textContent +
+            "</strong> &nbsp;" +
+            key.getAttribute("data-say");
+        }
+        function settle() {
+          keys.forEach(function (other) {
+            other.classList.remove("lit");
+          });
+        }
+        keys.forEach(function (key) {
+          key.addEventListener("mouseenter", function () {
+            show(key);
+          });
+          key.addEventListener("click", function () {
+            show(key);
+          });
+          key.addEventListener("focus", function () {
+            show(key);
+          });
+          key.addEventListener("mouseleave", settle);
+          key.addEventListener("blur", settle);
+        });
+        var keysSection = document.getElementById("keys");
+        var keysVisible = false;
+        if ("IntersectionObserver" in window) {
+          new IntersectionObserver(function (entries) {
+            keysVisible = entries[0].isIntersecting;
+          }).observe(keysSection);
+        }
+        document.addEventListener("keydown", function (event) {
+          if (!keysVisible || event.altKey || event.ctrlKey) return;
+          var target = event.target;
+          if (
+            target &&
+            (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+          )
+            return;
+          var name = (event.metaKey ? "meta+" : "") + event.key.toLowerCase();
+          var key = keys.find(function (candidate) {
+            return candidate.getAttribute("data-key") === name;
+          });
+          if (!key) return;
+          event.preventDefault();
+          show(key);
+          clearTimeout(resetTimer);
+          resetTimer = setTimeout(settle, 900);
+        });
+
+        function formatSize(bytes) {
+          return Math.round(bytes / 1048576) + " MB";
+        }
+        fetch("https://api.github.com/repos/Stoffbergie/maildust/releases/latest", {
+          headers: { Accept: "application/vnd.github+json" },
+        })
+          .then(function (response) {
+            return response.ok ? response.json() : null;
+          })
+          .then(function (release) {
+            if (!release || !release.tag_name) return;
+            document.querySelectorAll("[data-version]").forEach(function (node) {
+              node.textContent = release.tag_name;
+            });
+            document.querySelectorAll("[data-release-note]").forEach(function (node) {
+              node.textContent = "Latest release · see what's new";
+            });
+            var dmg = (release.assets || []).find(function (asset) {
+              return /\.dmg$/.test(asset.name);
+            });
+            if (!dmg) return;
+            document.querySelectorAll("[data-download-meta]").forEach(function (node) {
+              node.textContent =
+                release.tag_name +
+                " · " +
+                formatSize(dmg.size) +
+                " · For Macs with Apple silicon · Needs Apple Mail";
+            });
+          })
+          .catch(function () {});
+      })();
+    </script>
+  </body>
+</html>
