@@ -138,6 +138,12 @@ function main(): void {
     extraResources: [
       { from: NodePath.join(repoRoot, "apps/server/dist"), to: "server", filter: ["bin.mjs"] },
       { from: NodePath.join(repoRoot, "apps/web/dist"), to: "web", filter: ["**/*", "!**/*.map"] },
+      { from: NodePath.join(repoRoot, "LICENSE"), to: "LICENSE" },
+      { from: NodePath.join(electronDirectory, "dist/LICENSE"), to: "LICENSE.electron" },
+      {
+        from: NodePath.join(electronDirectory, "dist/LICENSES.chromium.html"),
+        to: "LICENSES.chromium.html",
+      },
     ],
     asar: true,
     npmRebuild: false,
