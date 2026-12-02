@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build macOS app
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check the tag matches the app version
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          test "${GITHUB_REF_NAME#v}" = "$version"
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.13.1"
+          cache: pnpm
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm run build:desktop
+
+      - name: Pack the disk image
+        run: |
+          mkdir dmg
+          ditto release/mac-arm64/Maildust.app dmg/Maildust.app
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Maildust -srcfolder dmg -fs APFS -format ULFO Maildust-arm64.dmg
+          hdiutil verify Maildust-arm64.dmg
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Maildust-arm64
+          path: Maildust-arm64.dmg
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Maildust-arm64
+
+      - run: sha256sum Maildust-arm64.dmg > SHA256SUMS
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            Maildust-arm64.dmg
+            SHA256SUMS
+          generate_release_notes: true

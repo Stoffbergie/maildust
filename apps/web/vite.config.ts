@@ -9,9 +9,10 @@ import { defineConfig, type Plugin } from "vite-plus";
 const PDF_ASSET_ROOT = NodePath.join(import.meta.dirname, "node_modules/pdfjs-dist");
 const PDF_ASSET_PREFIX = "pdfjs";
 const PDF_ASSET_FOLDERS: Readonly<Record<string, (name: string) => boolean>> = {
-  cmaps: (name) => name.endsWith(".bcmap"),
-  standard_fonts: (name) => name.endsWith(".pfb") || name.endsWith(".ttf"),
-  wasm: (name) => name.endsWith("_nowasm_fallback.js"),
+  cmaps: (name) => name.endsWith(".bcmap") || name.startsWith("LICENSE"),
+  standard_fonts: (name) =>
+    name.endsWith(".pfb") || name.endsWith(".ttf") || name.startsWith("LICENSE"),
+  wasm: (name) => name.endsWith("_nowasm_fallback.js") || name.startsWith("LICENSE"),
 };
 
 function pdfAssetFiles(): ReadonlyArray<{ readonly published: string; readonly source: string }> {
