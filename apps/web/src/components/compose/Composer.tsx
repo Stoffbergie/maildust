@@ -1,7 +1,8 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 
 import { type ComposeDraft, closeCompose, draftsAtom, openDraftIdAtom } from "~/state/compose";
+import { localDraftsAtom } from "~/state/localDrafts";
 
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { ComposeForm } from "./ComposeForm";
@@ -19,6 +20,7 @@ const TITLES: Record<ComposeDraft["kind"], string> = {
  * draft.
  */
 export function Composer() {
+  useAtomMount(localDraftsAtom);
   const openId = useAtomValue(openDraftIdAtom);
   const drafts = useAtomValue(draftsAtom);
   const requested = openId === null ? undefined : drafts.find((draft) => draft.id === openId);

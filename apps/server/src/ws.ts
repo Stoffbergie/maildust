@@ -17,6 +17,7 @@ import * as MailEngine from "./engine/MailEngine.ts";
 import * as IdentityHistory from "./identity/IdentityHistory.ts";
 import { makeDetailWithInsights } from "./insights/detailWithInsights.ts";
 import { LocalConnections } from "./localAccess/LocalConnections.ts";
+import { LocalDrafts } from "./localAccess/LocalDrafts.ts";
 import { makeNotificationSettingsReader } from "./notifications/notificationSettings.ts";
 import * as MailSignatures from "./signatures/MailSignatures.ts";
 import * as SendPipeline from "./send/SendPipeline.ts";
@@ -56,6 +57,7 @@ const layerHandlers = MailRpcGroup.toLayer(
     const blockedMail = yield* BlockedMail.BlockedMail;
     const themes = yield* Themes.Themes;
     const localConnections = yield* LocalConnections;
+    const localDrafts = yield* LocalDrafts;
     return MailRpcGroup.of({
       [MAIL_METHODS.engineGetStatus]: () => engine.status,
       [MAIL_METHODS.engineSubscribeStatus]: () => engine.statusChanges,
@@ -108,6 +110,8 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.localAccessCreate]: (input) => localConnections.create(input.name),
       [MAIL_METHODS.localAccessUpdate]: (input) => localConnections.update(input),
       [MAIL_METHODS.localAccessRevoke]: (input) => localConnections.revoke(input),
+      [MAIL_METHODS.localAccessDrafts]: () => localDrafts.requests,
+      [MAIL_METHODS.localAccessDraftReport]: (input) => localDrafts.report(input),
     });
   }),
 );

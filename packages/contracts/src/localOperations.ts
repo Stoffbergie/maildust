@@ -10,7 +10,14 @@ import {
   NonEmptyString,
   NonNegativeInt,
 } from "./baseSchemas.ts";
-import { ActionGroup, LocalAccessError, LocalCallerAuth, LocalOperation } from "./localAccess.ts";
+import {
+  ActionGroup,
+  LocalAccessError,
+  LocalCallerAuth,
+  LocalDraftKind,
+  LocalDraftOutcome,
+  LocalOperation,
+} from "./localAccess.ts";
 import { InviteMethod, InviteStatus } from "./invites.ts";
 import { AccountKind, MailboxRole } from "./mail.ts";
 import { ParcelTracking } from "./parcels.ts";
@@ -485,6 +492,46 @@ export const LocalUndoInput = Schema.Struct({
 });
 export type LocalUndoInput = typeof LocalUndoInput.Type;
 
+const Recipients = Schema.Array(EmailAddress);
+
+export const LocalDraftInput = Schema.Struct({
+  kind: LocalDraftKind,
+  conversation: Schema.optionalKey(LocalHandle).annotate({
+    description:
+      "For reply, replyAll and forward: a conversation handle; its newest message is answered.",
+  }),
+  message: Schema.optionalKey(LocalHandle).annotate({
+    description:
+      "For reply, replyAll and forward: a message handle, to answer that message instead.",
+  }),
+  from: Schema.optionalKey(EmailAddress).annotate({
+    description:
+      "For new: one of the sending addresses overview lists. A reply goes from the address the message was sent to.",
+  }),
+  to: Schema.optionalKey(Recipients).annotate({
+    description: "Addresses. For a reply they are added to the ones Maildust picks.",
+  }),
+  cc: Schema.optionalKey(Recipients),
+  bcc: Schema.optionalKey(Recipients),
+  subject: Schema.optionalKey(Schema.String).annotate({
+    description: "For new. A reply or forward keeps the conversation's subject.",
+  }),
+  body: Schema.optionalKey(Schema.String).annotate({
+    description: "Plain text, above the quote of a reply or forward.",
+  }),
+  attachments: Schema.optionalKey(Schema.Array(NonEmptyString)).annotate({
+    description: "Absolute paths of files to attach, together at most 20 MB.",
+  }),
+});
+export type LocalDraftInput = typeof LocalDraftInput.Type;
+
+export const LocalDraft = Schema.Struct({
+  outcome: LocalDraftOutcome,
+  /** One sentence on what the owner now sees. */
+  detail: Schema.String,
+});
+export type LocalDraft = typeof LocalDraft.Type;
+
 export const OverviewOperation = operation("overview", {
   group: "read",
   description:
@@ -612,6 +659,17 @@ export const UndoOperation = operation("undo", {
   success: LocalChange,
 });
 
+export const DraftOperation = operation("draft", {
+  group: "draft",
+  description:
+    "Opens a draft in Maildust's composer for the owner to check and send: a new message, or a reply, reply all or forward. Nothing is sent. For a reply Maildust picks the sender, recipients, subject, quote and threading as it does for the owner. Needs the Maildust window open. If the owner is already writing a reply in that conversation, theirs is shown and nothing is added.",
+  readOnly: false,
+  destructive: false,
+  idempotent: false,
+  payload: LocalDraftInput,
+  success: LocalDraft,
+});
+
 /** Every operation, each limited to its connection's accounts and groups. */
 export const LocalRpcGroup = RpcGroup.make(
   OverviewOperation,
@@ -626,4 +684,5 @@ export const LocalRpcGroup = RpcGroup.make(
   UnsubscribeOperation,
   BlockOperation,
   UndoOperation,
+  DraftOperation,
 ).middleware(LocalCallerAuth);

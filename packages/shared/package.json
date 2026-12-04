@@ -15,6 +15,10 @@
       "types": "./src/identityGuard.ts",
       "import": "./src/identityGuard.ts"
     },
+    "./mimeTypes": {
+      "types": "./src/mimeTypes.ts",
+      "import": "./src/mimeTypes.ts"
+    },
     "./messageLook": {
       "types": "./src/messageLook.ts",
       "import": "./src/messageLook.ts"
