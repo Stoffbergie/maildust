@@ -67,6 +67,8 @@ interface ListController {
   generation: number;
   /** The next first page replaces the loaded rows instead of being laid over them. */
   replaceNext: boolean;
+  /** More rows were asked for while the loaded rows were being re-read. */
+  moreWanted: boolean;
 }
 
 const controllers = new Map<ListKey, ListController>();
@@ -105,6 +107,7 @@ export const listStateFamily = Atom.family((listKey: ListKey) => {
         headAgain: false,
         generation: 0,
         replaceNext: false,
+        moreWanted: false,
       });
       get.addFinalizer(() => controllers.delete(listKey));
       queueMicrotask(() => void refreshList(listKey));
@@ -154,27 +157,23 @@ function rereadsLoadedRange(source: ListSource): boolean {
   return isSettledSource(source);
 }
 
-/** Reads from the top until it covers every loaded row, including rows loaded while it reads. */
-function fetchLoadedRange(listKey: ListKey) {
-  const source = listSourceFromKey(listKey);
-  const loadedCount = () => Math.max(HEAD_PAGE_SIZE, readState(listKey).rows.length);
-  return Effect.gen(function* () {
-    const conversations: Array<ConversationSummary> = [];
-    const seen = new Set<string>();
-    let cursor: MessageCursor | undefined = undefined;
-    do {
-      const page: ConversationPage = yield* fetchPage(source, cursor, MAX_PAGE_SIZE);
-      for (const row of page.conversations) {
-        if (seen.has(row.conversationId)) continue;
-        seen.add(row.conversationId);
-        conversations.push(row);
-      }
-      if (page.nextCursor === null) return { conversations, nextCursor: null };
-      cursor = page.nextCursor;
-    } while (conversations.length < loadedCount());
-    return { conversations, nextCursor: cursor };
-  });
-}
+/** Reads from the top until it has at least `count` rows or reaches the end. */
+const fetchRange = Effect.fn("lists.fetchRange")(function* (source: ListSource, count: number) {
+  const conversations: Array<ConversationSummary> = [];
+  const seen = new Set<string>();
+  let cursor: MessageCursor | undefined = undefined;
+  do {
+    const page: ConversationPage = yield* fetchPage(source, cursor, MAX_PAGE_SIZE);
+    for (const row of page.conversations) {
+      if (seen.has(row.conversationId)) continue;
+      seen.add(row.conversationId);
+      conversations.push(row);
+    }
+    if (page.nextCursor === null) return { conversations, nextCursor: null };
+    cursor = page.nextCursor;
+  } while (conversations.length < count);
+  return { conversations, nextCursor: cursor };
+});
 
 /** Whether a conversation is settled: it has no inbox mail, or only mail from before the inbox starts. */
 function isSettledRow(row: ConversationSummary): boolean {
@@ -331,12 +330,20 @@ export async function refreshList(listKey: ListKey): Promise<void> {
     return;
   }
   controller.headRunning = true;
-  const generation = controller.generation;
   const requestedAt = Date.now();
   const source = listSourceFromKey(listKey);
   const wholeRange = rereadsLoadedRange(source);
+  const before = readState(listKey);
+  const moreWanted = wholeRange && (before.loadingMore || controller.moreWanted);
+  if (wholeRange) {
+    controller.generation += 1;
+    controller.moreWanted = false;
+  }
+  const generation = controller.generation;
+  const rangeCount =
+    Math.max(HEAD_PAGE_SIZE, before.rows.length) + (moreWanted ? MORE_PAGE_SIZE : 0);
   const exit = await runMail(
-    wholeRange ? fetchLoadedRange(listKey) : fetchPage(source, undefined, HEAD_PAGE_SIZE),
+    wholeRange ? fetchRange(source, rangeCount) : fetchPage(source, undefined, HEAD_PAGE_SIZE),
   );
   controller.headRunning = false;
   if (!controllers.has(listKey)) return;
@@ -353,7 +360,6 @@ export async function refreshList(listKey: ListKey): Promise<void> {
     const replaces = controller.replaceNext;
     controller.replaceNext = false;
     const isInbox = isInboxSource(source);
-    if (wholeRange) controller.generation += 1;
     const merged =
       replaces || wholeRange
         ? { rows: exit.value.conversations, nextCursor: exit.value.nextCursor }
@@ -370,8 +376,10 @@ export async function refreshList(listKey: ListKey): Promise<void> {
       requestedAt,
     });
   } else {
+    controller.moreWanted ||= moreWanted;
     writeState(listKey, {
       ...previous,
+      loadingMore: wholeRange ? false : previous.loadingMore,
       status: previous.status === "ready" ? "ready" : "failed",
       error: failureOf(exit),
     });
@@ -379,6 +387,11 @@ export async function refreshList(listKey: ListKey): Promise<void> {
   if (controller.headAgain) {
     controller.headAgain = false;
     void refreshList(listKey);
+    return;
+  }
+  if (controller.moreWanted) {
+    controller.moreWanted = false;
+    void loadMore(listKey);
   }
 }
 
@@ -386,6 +399,10 @@ export async function loadMore(listKey: ListKey): Promise<void> {
   const controller = controllers.get(listKey);
   const previous = readState(listKey);
   if (controller === undefined || previous.loadingMore || previous.nextCursor === null) return;
+  if (controller.headRunning && rereadsLoadedRange(listSourceFromKey(listKey))) {
+    controller.moreWanted = true;
+    return;
+  }
   writeState(listKey, { ...previous, loadingMore: true });
   const generation = controller.generation;
   const exit = await runMail(
