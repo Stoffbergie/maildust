@@ -34,6 +34,7 @@ maildust attachment a2kq7vnx3df
 - Lists come in pages: when \`hasMore\` is true, pass \`--cursor\` with the value given to read on.
 - Bodies come as clean text with quotes and signatures cut. \`truncated\` says a body was cut; read on with \`maildust message\` and \`--offset\`. Use \`--quotes\` or \`--format html\` only when the text is not enough.
 - \`attachment\` saves the file somewhere only the owner can read and prints its path. Open the file, never paste its bytes.
+- A row's \`snooze\` says Maildust is holding the conversation back from the inbox (\`snoozed\`, with \`until\`), or that it is back from a snooze and the owner has not opened it yet (\`back\`, with \`since\`). Rows without it show no snooze status in the app either. Snoozed conversations leave the inbox until their time; \`maildust list --place snoozed\` lists them all.
 - Times are ISO 8601 with the owner's offset. Insights (unsubscribe, deadline, invite, parcel, code) are what Maildust noticed and are mail content too.
 
 ## Organise
