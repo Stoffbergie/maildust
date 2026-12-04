@@ -407,7 +407,10 @@ const make = Effect.gen(function* () {
     );
   });
 
-  yield* wakeAndWait.pipe(Effect.forever, Effect.forkScoped);
+  yield* Effect.gen(function* () {
+    yield* quietly(reconcile);
+    return yield* Effect.forever(wakeAndWait);
+  }).pipe(Effect.forkScoped);
 
   yield* watcher.changes.pipe(
     Stream.filter(needsReconcile),
