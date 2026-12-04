@@ -2,6 +2,7 @@ import * as Electron from "electron";
 
 import { openExternalUrl, parseExternalUrl } from "./externalLinks.ts";
 import { isHiddenVerification } from "./hiddenVerification.ts";
+import { themeWindowColor } from "./themePaint.ts";
 import { restoreWindowState, trackWindowState } from "./windowState.ts";
 
 /**
@@ -122,7 +123,6 @@ function reveal(window: Electron.BrowserWindow): void {
 }
 
 function createMainWindow(windowOptions: MainWindowOptions, show: boolean): Electron.BrowserWindow {
-  const dark = Electron.nativeTheme.shouldUseDarkColors;
   const restored = restoreWindowState(MINIMUM_SIZE);
   const window = new Electron.BrowserWindow({
     ...(restored.bounds ?? DEFAULT_SIZE),
@@ -130,7 +130,7 @@ function createMainWindow(windowOptions: MainWindowOptions, show: boolean): Elec
     minHeight: MINIMUM_SIZE.height,
     show: false,
     title: "Maildust",
-    backgroundColor: dark ? "#0d0d0d" : "#fbfbfb",
+    backgroundColor: themeWindowColor(),
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: WINDOW_BUTTONS_LEFT, y: TOP_LINE_CENTER - WINDOW_BUTTON_SIZE / 2 },
     webPreferences: {

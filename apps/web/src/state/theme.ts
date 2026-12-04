@@ -1,13 +1,69 @@
-import type { ThemeAppearance } from "@maildust/contracts";
+import {
+  MAIL_METHODS,
+  type ThemeAppearance,
+  type ThemeEntry,
+  type ThemeMode,
+  type ThemeState,
+} from "@maildust/contracts";
 import { BUILT_IN_THEMES, DEFAULT_THEME_ID } from "@maildust/shared/builtInThemes";
 import { THEME_TOKENS, type ThemePaint, paintTheme } from "@maildust/shared/themePalette";
+import * as Exit from "effect/Exit";
+import * as Schedule from "effect/Schedule";
+import * as Stream from "effect/Stream";
+import { Atom } from "effect/reactivity";
 
+import { showToast } from "../lib/toasts";
+import { readUiState, writeUiState } from "../lib/uiState";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import * as MailClient from "../rpc/client";
+import { mailRuntime, runMail } from "../rpc/runtime";
+import { failureOf } from "./loadable";
 import { colorSchemeAtom } from "./ui";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
+/** The paint saved for the next launch, which `public/theme-boot.js` applies before first paint. */
+const PAINT_KEY = "theme.paint";
+const RESUBSCRIBE = Schedule.spaced("1 second");
+
+/** One appearance's paint as it is saved for the next launch. */
+interface SavedPaint {
+  readonly themeId: string;
+  readonly tone: ThemeAppearance;
+  /** The colour the desktop window is filled with before the page draws. */
+  readonly window: string;
+  readonly rule: string;
+}
+
+interface SavedPaints {
+  readonly mode: ThemeMode;
+  readonly light: SavedPaint;
+  readonly dark: SavedPaint;
+}
+
+declare global {
+  interface Window {
+    /** The palette `theme-boot.js` applied before the app's scripts ran, taken over by the app. */
+    maildustBootPalette?: CSSStyleSheet;
+  }
+}
+
+const BUILT_IN_ENTRIES: ReadonlyArray<ThemeEntry> = BUILT_IN_THEMES.map((theme) => ({
+  id: theme.id,
+  source: "builtIn",
+  file: theme.file,
+}));
+
+/** The themes and the current choice, from the server, which keeps the one choice for every window. */
+export const themeStateAtom = mailRuntime
+  .atom(
+    Stream.unwrap(
+      MailClient.MailClient.useSync((client) => client[MAIL_METHODS.themesSubscribe]({})),
+    ).pipe(Stream.retry(RESUBSCRIBE)),
+  )
+  .pipe(Atom.keepAlive);
 
 let paletteSheet: CSSStyleSheet | null = null;
+let shownState: ThemeState | null = null;
 
 function systemAppearance(): ThemeAppearance {
   return window.matchMedia(DARK_QUERY).matches ? "dark" : "light";
@@ -18,34 +74,144 @@ function paletteRule(paint: ThemePaint): string {
   return `:root{color-scheme:${paint.tone};${declarations.join(";")}}`;
 }
 
-/** Paints the window in a theme's colours: every token, and the tone the page and mail follow. */
-function applyPaint(themeId: string, paint: ThemePaint) {
-  if (paletteSheet === null) {
-    paletteSheet = new CSSStyleSheet();
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, paletteSheet];
+/** The default's own window colour is its ground as drawn under the grain. */
+function windowColor(themeId: string, paint: ThemePaint): string {
+  if (themeId !== DEFAULT_THEME_ID) return paint.tokens.ground;
+  return paint.tone === "dark" ? "#0d0d0d" : "#fbfbfb";
+}
+
+/** A theme's paint for one appearance, falling back to the default when it has none. */
+function resolvePaint(
+  themes: ReadonlyArray<ThemeEntry>,
+  themeId: string,
+  appearance: ThemeAppearance,
+): SavedPaint {
+  const chosen = themes.find((theme) => theme.id === themeId);
+  const painted = chosen === undefined ? null : paintTheme(chosen.file, appearance);
+  if (chosen !== undefined && painted !== null) {
+    return {
+      themeId: chosen.id,
+      tone: painted.tone,
+      window: windowColor(chosen.id, painted),
+      rule: paletteRule(painted),
+    };
   }
-  paletteSheet.replaceSync(paletteRule(paint));
+  const fallback = BUILT_IN_ENTRIES.find((theme) => theme.id === DEFAULT_THEME_ID);
+  const paint = fallback === undefined ? null : paintTheme(fallback.file, appearance);
+  return {
+    themeId: DEFAULT_THEME_ID,
+    tone: paint?.tone ?? appearance,
+    window: paint === null ? "#0d0d0d" : windowColor(DEFAULT_THEME_ID, paint),
+    rule: paint === null ? "" : paletteRule(paint),
+  };
+}
+
+function shownAppearance(mode: ThemeMode): ThemeAppearance {
+  return mode === "system" ? systemAppearance() : mode;
+}
+
+/** Paints the window: every token, and the tone the page and mail follow. */
+function applyPaint(paint: SavedPaint) {
+  if (paletteSheet === null) {
+    paletteSheet = window.maildustBootPalette ?? new CSSStyleSheet();
+    if (!document.adoptedStyleSheets.includes(paletteSheet)) {
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, paletteSheet];
+    }
+  }
+  paletteSheet.replaceSync(paint.rule);
   const root = document.documentElement;
-  root.dataset.theme = themeId;
+  root.dataset.theme = paint.themeId;
   root.dataset.appearance = paint.tone;
   if (appAtomRegistry.get(colorSchemeAtom) !== paint.tone) {
     appAtomRegistry.set(colorSchemeAtom, paint.tone);
   }
 }
 
-function defaultPaint(appearance: ThemeAppearance): ThemePaint | null {
-  const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === DEFAULT_THEME_ID);
-  return theme === undefined ? null : paintTheme(theme.file, appearance);
+function paintsFor(state: ThemeState): SavedPaints {
+  return {
+    mode: state.choice.appearance,
+    light: resolvePaint(state.themes, state.choice.light, "light"),
+    dark: resolvePaint(state.themes, state.choice.dark, "dark"),
+  };
 }
 
-/** Paints the window in the default theme, in the system's light or dark, and follows it. */
+function savedPaints(): SavedPaints | null {
+  const saved = readUiState(PAINT_KEY) as SavedPaints | null;
+  if (saved === null || typeof saved !== "object") return null;
+  if (typeof saved.light?.rule !== "string" || typeof saved.dark?.rule !== "string") return null;
+  return saved;
+}
+
+function show(paints: SavedPaints) {
+  applyPaint(paints[shownAppearance(paints.mode)]);
+}
+
+function showState(state: ThemeState) {
+  shownState = state;
+  const paints = paintsFor(state);
+  show(paints);
+  writeUiState(PAINT_KEY, paints);
+}
+
+const DEFAULT_STATE: ThemeState = {
+  choice: { appearance: "system", light: DEFAULT_THEME_ID, dark: DEFAULT_THEME_ID },
+  themes: BUILT_IN_ENTRIES,
+};
+
+/**
+ * Paints the window in the chosen theme before the app draws: the paint saved last time, or the
+ * default. Then follows the server's choice and the system's light or dark.
+ */
 export function startTheme(): () => void {
+  show(savedPaints() ?? paintsFor(DEFAULT_STATE));
   const query = window.matchMedia(DARK_QUERY);
-  const apply = () => {
-    const paint = defaultPaint(systemAppearance());
-    if (paint !== null) applyPaint(DEFAULT_THEME_ID, paint);
+  const followSystem = () => {
+    const fallback = savedPaints() ?? paintsFor(DEFAULT_STATE);
+    show(shownState === null ? fallback : paintsFor(shownState));
   };
-  apply();
-  query.addEventListener("change", apply);
-  return () => query.removeEventListener("change", apply);
+  query.addEventListener("change", followSystem);
+  const unmount = appAtomRegistry.mount(themeStateAtom);
+  const unsubscribe = appAtomRegistry.subscribe(themeStateAtom, (result) => {
+    if (result._tag === "Success") showState(result.value);
+  });
+  return () => {
+    query.removeEventListener("change", followSystem);
+    unsubscribe();
+    unmount();
+  };
+}
+
+/** The current state, or the built-in themes and the default choice before the server answers. */
+export function currentThemeState(): ThemeState {
+  return shownState ?? DEFAULT_STATE;
+}
+
+/** The appearance shown now: light or dark, after following the system. */
+export function shownThemeAppearance(): ThemeAppearance {
+  return shownAppearance(currentThemeState().choice.appearance);
+}
+
+/** A change shows through `themes.subscribe`, in order, so only a refusal is shown here. */
+function afterChange(exit: Exit.Exit<ThemeState, unknown>) {
+  if (Exit.isSuccess(exit)) return;
+  const failure = failureOf(exit);
+  const description =
+    failure instanceof Error ? failure.message : "Maildust's server did not answer.";
+  showToast({ title: "Couldn't change the theme", description, tone: "error" });
+}
+
+/** Makes a theme current in every window, for each appearance it has. */
+export async function chooseTheme(themeId: string) {
+  const exit = await runMail(
+    MailClient.MailClient.use((client) => client[MAIL_METHODS.themesSelect]({ themeId })),
+  );
+  afterChange(exit);
+}
+
+/** Follows the system's light or dark, or holds every window in one. */
+export async function chooseAppearance(appearance: ThemeMode) {
+  const exit = await runMail(
+    MailClient.MailClient.use((client) => client[MAIL_METHODS.themesSetAppearance]({ appearance })),
+  );
+  afterChange(exit);
 }

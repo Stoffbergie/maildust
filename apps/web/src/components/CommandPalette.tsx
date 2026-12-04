@@ -15,6 +15,7 @@ import { mailboxScopeKey } from "~/state/scopes";
 import { actOnRows, selectScope, targetRows } from "~/state/selection";
 import { type PaletteMode, closePalette, paletteAtom } from "~/state/ui";
 
+import { useAppearanceItems, useThemeItems } from "./themePaletteItems";
 import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
 import { ICON } from "./ui/icons";
 
@@ -81,6 +82,12 @@ const PALETTE_WORDS: Record<
     label: "Blocked senders",
     placeholder: "Unblock a sender…",
     empty: "No one is blocked.",
+  },
+  theme: { label: "Change theme", placeholder: "Change theme…", empty: "No themes." },
+  appearance: {
+    label: "Change appearance",
+    placeholder: "Change appearance…",
+    empty: "Nothing to show.",
   },
 };
 
@@ -155,10 +162,14 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
   const commandItems = useCommandItems();
   const moveItems = useMoveItems();
   const blockedItems = useBlockedItems();
+  const themeItems = useThemeItems();
+  const appearanceItems = useAppearanceItems();
   const words = PALETTE_WORDS[mode];
   let items = commandItems;
   if (mode === "move") items = moveItems;
   if (mode === "blocked") items = blockedItems;
+  if (mode === "theme") items = themeItems;
+  if (mode === "appearance") items = appearanceItems;
   const shown = items.filter((item) => matches(item, query));
   const active = Math.min(highlight, Math.max(0, shown.length - 1));
 
@@ -242,6 +253,8 @@ const PALETTE_TITLES: Record<PaletteMode, string> = {
   commands: "Command palette",
   move: "Move to",
   blocked: "Blocked senders",
+  theme: "Change theme",
+  appearance: "Change appearance",
 };
 
 /** Everything the app can do, and every place and mailbox, found by typing. */

@@ -81,6 +81,7 @@ import {
   toggleSidebar,
 } from "./state/ui";
 import { INTERFACE_FONTS, chooseInterfaceFont, interfaceFontState } from "./state/interfaceFont";
+import { currentAppearanceName, currentThemeName } from "./components/themePaletteItems";
 
 export type CommandGroup = "Move around" | "Conversations" | "Write" | "Go to" | "App";
 
@@ -660,6 +661,22 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     group: "App",
     keys: [],
     run: () => setShortcutsOpen(true),
+  },
+  {
+    id: "change-theme",
+    title: "Change theme",
+    group: "App",
+    keys: [[MOD, "⌥", "A"]],
+    state: currentThemeName,
+    run: () => openPalette("theme"),
+  },
+  {
+    id: "change-appearance",
+    title: "Change appearance",
+    group: "App",
+    keys: [],
+    state: currentAppearanceName,
+    run: () => openPalette("appearance"),
   },
   ...INTERFACE_FONTS.map((font): AppCommand => ({
     id: `font:${font.id}`,

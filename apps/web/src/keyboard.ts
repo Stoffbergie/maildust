@@ -221,6 +221,11 @@ export function handleGlobalKeyDown(event: KeyboardEvent) {
     commandById("palette")?.run();
     return;
   }
+  if (mod && event.altKey && !event.shiftKey && event.code === "KeyA") {
+    event.preventDefault();
+    commandById("change-theme")?.run();
+    return;
+  }
   if (handleTypeAhead(event)) return;
   if (overlayOpen()) return;
   if (isEditableTarget(event.target)) return;
