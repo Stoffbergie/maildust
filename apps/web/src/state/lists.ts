@@ -499,6 +499,10 @@ function belongsToScope(message: MessageSummary, scopeKey: ScopeKey | null): boo
   if (location.place === "unread") return !message.isRead && !isHidden(HIDDEN_FROM_UNREAD);
   const place = location.place === "snoozed" ? "inbox" : location.place;
   const homes = [message.mailboxId, ...message.labels];
+  const isSentMail = message.labels.some((id) => roleOf(id) === "sent");
+  if (place === "archive" && isSentMail && roleOf(message.mailboxId) === "archive") {
+    return isSettledByStart(message, homes.map(roleOf));
+  }
   if (homes.some((id) => roleOf(id) === place)) return true;
   return place === "archive" && isSettledByStart(message, homes.map(roleOf));
 }

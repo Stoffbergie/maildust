@@ -152,8 +152,12 @@ function scopePlan(catalog: MailboxCatalog, scope: ListScope | undefined): Plan 
       return placePlan(catalog, "inbox", undefined);
     case "snoozed":
       return placePlan(catalog, "inbox", scope.accountId);
-    case "place":
-      return placePlan(catalog, scope.role, scope.accountId);
+    case "place": {
+      const plan = placePlan(catalog, scope.role, scope.accountId);
+      const sentOnly = scope.role === "archive" ? sentLabelled(catalog, scope.accountId) : null;
+      if (sentOnly === null) return plan;
+      return { ...plan, filters: [...plan.filters, sentOnly] };
+    }
     case "mailbox": {
       const mailbox = catalog.byRowId.get(Number(scope.mailboxId));
       if (mailbox === undefined)
@@ -843,6 +847,19 @@ function placeMailboxes(
 }
 
 /**
+ * Leaves out Gmail's sent mail, which sits in All Mail with a Sent label: a message the owner sent
+ * is not archived. Null when no account has a Sent label.
+ */
+function sentLabelled(catalog: MailboxCatalog, accountId: AccountId | undefined): Filter | null {
+  const { labels } = placeMailboxes(catalog, "sent", accountId);
+  if (labels === "") return null;
+  return {
+    sql: `NOT EXISTS (SELECT 1 FROM labels s WHERE s.message_id = m.ROWID AND s.mailbox_id IN (${labels}))`,
+    params: [],
+  };
+}
+
+/**
  * An archive place with the inboxes' messages from before a time added to it, leaving out the
  * conversations the inbox or Snoozed shows, so each conversation is in exactly one of them. The
  * archive's messages and the inboxes' older ones are candidates read through their own mailboxes,
@@ -855,9 +872,10 @@ function settledPlan(
 ): Plan {
   const archive = placeMailboxes(catalog, "archive", accountId);
   const inbox = placeMailboxes(catalog, "inbox", accountId);
+  const notSent = sentLabelled(catalog, accountId)?.sql ?? "1";
   const filters: Array<Filter> = [
     {
-      sql: `(m.mailbox IN (${archive.storage})
+      sql: `((m.mailbox IN (${archive.storage}) AND ${notSent})
         OR EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (${archive.labels}))
         OR (m.date_received < ? AND (m.mailbox IN (${inbox.storage})
           OR EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (${inbox.labels})))))`,
