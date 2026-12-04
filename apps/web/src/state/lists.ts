@@ -8,6 +8,7 @@ import {
   type MailChange,
   type MailboxRole,
   type MessageCursor,
+  type MessageId,
   type MessageSummary,
 } from "@maildust/contracts";
 import { inboxPlacementOf, listOf, placementOf } from "@maildust/shared/placement";
@@ -636,14 +637,25 @@ async function replaceDemoted(
 /**
  * Rows below the fresh first page whose messages the change touched, re-read message by message.
  * A message that no longer belongs in the list's scope leaves its row, and a row left with no
- * messages is dropped.
+ * messages is dropped. A row whose newest message changed or went is re-read whole and placed by
+ * its newest message still in the list, and read again if it changed while it was being read but
+ * still shows the same newest message.
  */
 async function refreshTailRows(listKey: ListKey, change: Extract<MailChange, { _tag: "changed" }>) {
   const state = readState(listKey);
   const changedIds = new Set(change.messageIds);
-  const stale = state.rows
-    .slice(HEAD_PAGE_SIZE)
-    .flatMap((row) => row.members.filter((member) => changedIds.has(member.id)));
+  const removedIds = new Set(change.removedMessageIds);
+  const tail = state.rows.slice(HEAD_PAGE_SIZE);
+  const replaced = new Map(
+    tail
+      .filter((row) => changedIds.has(row.latest.id) || removedIds.has(row.latest.id))
+      .map((row) => [row.conversationId, row]),
+  );
+  const stale = tail.flatMap((row) =>
+    replaced.has(row.conversationId)
+      ? row.members
+      : row.members.filter((member) => changedIds.has(member.id)),
+  );
   if (stale.length === 0) return;
   const exit = await runMail(
     Effect.forEach(
@@ -660,11 +672,13 @@ async function refreshTailRows(listKey: ListKey, change: Extract<MailChange, { _
   );
   if (Exit.isFailure(exit)) return;
   const source = listSourceFromKey(listKey);
+  const fresh = new Map<string, MessageSummary>();
   const replacements = new Map<string, MessageSummary>();
   const leftScope = new Set<string>();
   exit.value.forEach((result, index) => {
     const asked = stale[index];
     if (asked === undefined || result._tag === "None") return;
+    fresh.set(asked.id, result.value);
     if (belongsToScope(result.value, source.scopeKey)) {
       replacements.set(asked.id, result.value);
     } else {
@@ -673,7 +687,19 @@ async function refreshTailRows(listKey: ListKey, change: Extract<MailChange, { _
   });
   const current = readState(listKey);
   const rows: Array<ConversationSummary> = [];
+  const readAgain: Array<MessageId> = [];
   for (const row of current.rows) {
+    const read = replaced.get(row.conversationId);
+    if (read !== undefined && read !== row) {
+      if (row.latest.id === read.latest.id) readAgain.push(row.latest.id);
+      rows.push(row);
+      continue;
+    }
+    if (read !== undefined) {
+      const placed = asListShowsIt(row, fresh, source.scopeKey);
+      if (placed !== null) rows.push(placed);
+      continue;
+    }
     const touched = row.members.some(
       (member) => replacements.has(member.id) || leftScope.has(member.id),
     );
@@ -693,6 +719,9 @@ async function refreshTailRows(listKey: ListKey, change: Extract<MailChange, { _
     if (rebuilt !== null) rows.push(rebuilt);
   }
   writeState(listKey, { ...current, rows });
+  if (readAgain.length > 0) {
+    void refreshTailRows(listKey, { ...change, messageIds: [], removedMessageIds: readAgain });
+  }
 }
 
 function dropRemoved(listKey: ListKey, removedIds: ReadonlySet<string>) {
