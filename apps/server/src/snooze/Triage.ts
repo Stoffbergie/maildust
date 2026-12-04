@@ -240,7 +240,9 @@ export class Triage extends Context.Service<
   Triage,
   {
     readonly listConversations: MailStore.MailStore["Service"]["listConversations"];
-    readonly searchConversations: MailStore.MailStore["Service"]["searchConversations"];
+    readonly searchConversations: (
+      input: SearchConversationsInput,
+    ) => Effect.Effect<ConversationPage, MailStore.ListError>;
     readonly countScopes: Effect.Effect<ScopeCounts, MailStoreUnavailableError>;
     readonly countInboxUnread: Effect.Effect<InboxUnreadCount, MailStoreUnavailableError>;
     /** How many conversations the server's inboxes hold, older mail included. */
@@ -630,8 +632,8 @@ const make = Effect.gen(function* () {
    * A search narrowed to the inbox, Snoozed or Settled, keeping only the conversations that list
    * shows, read on until a page is full. The inbox and Snoozed search inbox mail, and Settled its
    * archive, or every mailbox when the inbox starts somewhere, since older inbox mail is settled.
-   * The inbox's first page also searches the flagged mail of flagged conversations with no inbox
-   * mail, which only their flag keeps there.
+   * The inbox's first page searches its Flagged group by the messages that group shows, and the
+   * rest of its pages leave those conversations out, as the inbox's own pages do.
    */
   const searchInList = Effect.fn("Triage.searchInList")(function* (
     input: SearchConversationsInput,
@@ -652,22 +654,19 @@ const make = Effect.gen(function* () {
     };
     const limit = input.limit ?? DEFAULT_PAGE_SIZE;
     const kept: Array<ConversationSummary> = [];
-    const isFirstInboxPage = searched.list === "inbox" && input.cursor === undefined;
-    const flaggedOnly = new Set(
-      isFirstInboxPage ? yield* flaggedOutsideInboxes(searched.inbox) : [],
+    const pinned = new Set(
+      searched.list === "inbox"
+        ? [...held.flagged].filter((conversationId) => !held.hidden.has(conversationId))
+        : [],
     );
-    if (flaggedOnly.size > 0) {
-      const flaggedPage = yield* store.searchConversations({
-        ...unscoped,
-        ...(filters === undefined ? {} : { filters }),
-        scope: flaggedOf(searched.inbox),
-        limit: MAX_PAGE_SIZE,
-      });
-      kept.push(
-        ...flaggedPage.conversations.filter(
-          (row) => flaggedOnly.has(row.conversationId) && !held.hidden.has(row.conversationId),
-        ),
+    if (pinned.size > 0 && input.cursor === undefined) {
+      const shownRows = yield* flaggedRows(searched.inbox, [...pinned]);
+      const shown = shownRows.flatMap((row) => row.members.map((member) => member.id));
+      const flaggedPage = yield* store.searchConversations(
+        { ...unscoped, ...(filters === undefined ? {} : { filters }), limit: MAX_PAGE_SIZE },
+        shown,
       );
+      kept.push(...flaggedPage.conversations);
     }
     let cursor = input.cursor;
     let nextCursor: ConversationPage["nextCursor"] = null;
@@ -685,7 +684,10 @@ const make = Effect.gen(function* () {
         page.conversations.map((row) => row.conversationId),
       );
       kept.push(
-        ...page.conversations.filter((row) => lists.get(row.conversationId) === searched.list),
+        ...page.conversations.filter(
+          (row) =>
+            lists.get(row.conversationId) === searched.list && !pinned.has(row.conversationId),
+        ),
       );
       nextCursor = page.nextCursor;
       if (nextCursor === null || kept.length >= limit) break;

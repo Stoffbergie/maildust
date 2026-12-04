@@ -440,16 +440,18 @@ const make = Effect.gen(function* () {
         })),
       };
     }),
-    searchConversations: Effect.fn("MailStoreFake.searchConversations")(function* (input) {
+    searchConversations: Effect.fn("MailStoreFake.searchConversations")(function* (input, within) {
       const state = yield* data.read;
       const scope = input.scope;
       if (scope !== undefined) yield* checkScope(state, scope);
       const accountFilter = input.filters?.accountId;
       if (accountFilter !== undefined) yield* checkAccount(state, accountFilter);
       const fields = input.fields ?? ALL_SEARCH_FIELDS;
+      const shown = within === undefined ? null : new Set(within);
       const matching = [...state.messages.values()].filter(
         (message) =>
           !isImported(state, message) &&
+          (shown === null || shown.has(message.summary.id)) &&
           (scope === undefined
             ? mailboxRole(state, message) !== "trash"
             : inScope(state, scope, message)) &&

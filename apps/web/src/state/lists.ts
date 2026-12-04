@@ -158,13 +158,20 @@ function isSettledSource(source: ListSource): boolean {
   return location._tag === "place" && location.place === "archive";
 }
 
+function isInboxSearch(source: ListSource): boolean {
+  if (source._tag !== "search" || source.scopeKey === null) return false;
+  const location = locationOf(source.scopeKey);
+  return location._tag === "place" && location.place === "inbox";
+}
+
 /**
  * Whether a change re-reads every row the list has loaded instead of only its first page. Settled
  * orders rows by when they were settled, so a change can move or add a row anywhere in what is
- * loaded, where a first page never reaches.
+ * loaded, where a first page never reaches. A search in the inbox leads with its flagged matches,
+ * which can be older than the rest of its first page and say nothing about where that page ends.
  */
 function rereadsLoadedRange(source: ListSource): boolean {
-  return isSettledSource(source);
+  return isSettledSource(source) || isInboxSearch(source);
 }
 
 /** Reads from the top until it has at least `count` rows or reaches the end. */

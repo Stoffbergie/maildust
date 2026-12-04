@@ -576,6 +576,16 @@ interface SearchRequest {
   readonly fields: ReadonlyArray<SearchField>;
   readonly scope: ListScope | undefined;
   readonly filters?: SearchFilters | undefined;
+  /** Only these messages, when given. */
+  readonly messageIds?: ReadonlyArray<number> | undefined;
+}
+
+function withinMessages(messageIds: ReadonlyArray<number> | undefined): Filter | null {
+  if (messageIds === undefined) return null;
+  return {
+    sql: "m.ROWID IN (SELECT value FROM json_each(?))",
+    params: [JSON.stringify(messageIds)],
+  };
 }
 
 function searchPlan(
@@ -624,10 +634,20 @@ function searchPlan(
     sql: `(${matchers.map((filter) => filter.sql).join(" OR ")})`,
     params: matchers.flatMap((filter) => filter.params),
   };
+  const filters = [...scope.filters, matcher, ...narrowingFilters(catalog, input.filters)];
+  const within = withinMessages(input.messageIds);
+  if (within !== null) {
+    const shownMessages = { sql: "SELECT value AS id FROM json_each(?)", params: within.params };
+    return {
+      filters: [...filters, within],
+      walkIndex: scope.walkIndex,
+      candidates: [shownMessages],
+    };
+  }
   const searchCandidates = unionOf(candidates);
   const searchIsSmall = countUpTo(store, searchCandidates, CANDIDATE_LIMIT + 1) <= CANDIDATE_LIMIT;
   return {
-    filters: [...scope.filters, matcher, ...narrowingFilters(catalog, input.filters)],
+    filters,
     walkIndex: scope.walkIndex,
     candidates: searchIsSmall ? candidates : scope.candidates,
   };
@@ -669,10 +689,12 @@ function searchMembers(
     bodyQuery === null
       ? empty
       : idSet(store, "SELECT rowid AS id FROM search.bodies WHERE bodies MATCH ?", [bodyQuery]);
+  const within = withinMessages(input.messageIds);
   return {
     filters: [
       ...scopePlan(catalog, input.scope).filters,
       ...narrowingFilters(catalog, input.filters),
+      ...(within === null ? [] : [within]),
     ],
     matches: (row) =>
       subjectIds.has(numberColumn(row, "subjectRowId")) ||
