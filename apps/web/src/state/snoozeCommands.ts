@@ -1,4 +1,9 @@
-import { MAIL_METHODS, type ConversationSummary, type SnoozeCommand } from "@maildust/contracts";
+import {
+  MAIL_METHODS,
+  type ConversationId,
+  type ConversationSummary,
+  type SnoozeCommand,
+} from "@maildust/contracts";
 import { saysItIsBack, stateOf } from "@maildust/shared/threadStatus";
 import * as Exit from "effect/Exit";
 
@@ -28,6 +33,23 @@ export async function sendSnoozeCommand(
   if (Exit.isSuccess(exit)) return null;
   const failure = failureOf(exit);
   return failure instanceof Error ? failure.message : "Maildust's server did not answer.";
+}
+
+/**
+ * Which of these conversations the server now holds back under Snoozed. One that got new mail
+ * stays in the inbox. When Snoozed cannot be read, none, and the lists' next read settles them.
+ */
+export async function heldBackAmong(
+  conversationIds: ReadonlySet<ConversationId>,
+): Promise<ReadonlySet<ConversationId>> {
+  const exit = await runMail(
+    MailClient.MailClient.use((client) =>
+      client[MAIL_METHODS.conversationsList]({ scope: { _tag: "snoozed" } }),
+    ),
+  );
+  if (Exit.isFailure(exit)) return new Set();
+  const snoozed = new Set(exit.value.conversations.map((row) => row.conversationId));
+  return new Set([...conversationIds].filter((conversationId) => snoozed.has(conversationId)));
 }
 
 /**
