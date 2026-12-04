@@ -298,6 +298,25 @@ importers:
         specifier: 1.8.0
         version: 1.8.0(@types/node@24.12.4)(@vitest/ui@5.1.1)(jiti@2.7.0)
 
+  apps/cli:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 4.1.6
+        version: 4.1.6(effect@4.1.6)(redis@6.4.0)
+      '@maildust/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      effect:
+        specifier: 4.1.6
+        version: 4.1.6
+    devDependencies:
+      '@types/node':
+        specifier: 24.12.4
+        version: 24.12.4
+      vite-plus:
+        specifier: 1.8.0
+        version: 1.8.0(@types/node@24.12.4)(@vitest/ui@5.1.1)(jiti@2.7.0)
+
   apps/desktop:
     dependencies:
       '@effect/platform-node':

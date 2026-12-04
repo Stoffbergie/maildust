@@ -28,6 +28,14 @@ const repoRoot = NodePath.join(import.meta.dirname, "..");
 const desktopDirectory = NodePath.join(repoRoot, "apps/desktop");
 const releaseDirectory = NodePath.join(repoRoot, "release");
 const stageDirectory = NodePath.join(releaseDirectory, "stage");
+/**
+ * Runs the bundled CLI on the app's own Electron as Node, from wherever it is linked on PATH, so
+ * the CLI needs no Node of its own.
+ */
+const CLI_LAUNCHER_SOURCE = `#!/bin/sh
+cli="$(dirname "$(realpath "$0")")"
+ELECTRON_RUN_AS_NODE=1 exec "$cli/../../MacOS/${PRODUCT_NAME}" "$cli/maildust.mjs" "$@"
+`;
 const stageResources = NodePath.join(stageDirectory, "resources");
 const electronDirectory = NodePath.join(desktopDirectory, "node_modules/electron");
 
@@ -125,6 +133,8 @@ function main(): void {
   const icon = NodePath.join(stageResources, "icon.icns");
   buildIcns(NodePath.join(desktopDirectory, "resources/icon.png"), icon);
   const packDirectory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "maildust-pack-"));
+  const cliLauncherPath = NodePath.join(stageDirectory, "maildust");
+  NodeFS.writeFileSync(cliLauncherPath, CLI_LAUNCHER_SOURCE, { mode: 0o755 });
   const afterPackPath = NodePath.join(stageDirectory, "after-pack.cjs");
   NodeFS.writeFileSync(afterPackPath, AFTER_PACK_SOURCE);
   const configPath = NodePath.join(stageDirectory, "electron-builder.json");
@@ -137,6 +147,8 @@ function main(): void {
     files: ["dist-electron/**/*", "!dist-electron/**/*.map", "package.json"],
     extraResources: [
       { from: NodePath.join(repoRoot, "apps/server/dist"), to: "server", filter: ["bin.mjs"] },
+      { from: NodePath.join(repoRoot, "apps/cli/dist"), to: "cli", filter: ["maildust.mjs"] },
+      { from: cliLauncherPath, to: "cli/maildust" },
       { from: NodePath.join(repoRoot, "apps/web/dist"), to: "web", filter: ["**/*", "!**/*.map"] },
       { from: NodePath.join(repoRoot, "LICENSE"), to: "LICENSE" },
       { from: NodePath.join(electronDirectory, "dist/LICENSE"), to: "LICENSE.electron" },
