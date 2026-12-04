@@ -22,6 +22,7 @@ import * as MailEngine from "../engine/MailEngine.ts";
 import * as Triage from "../snooze/Triage.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { makeLocalCursors } from "./localCursors.ts";
+import { makeLocalReading } from "./localReading.ts";
 import { LocalHandles, mailboxEntry } from "./LocalHandles.ts";
 import { localAccessError } from "./localErrors.ts";
 import {
@@ -87,6 +88,7 @@ export const layer = LocalRpcGroup.toLayer(
     const blockedMail = yield* BlockedMail.BlockedMail;
     const engine = yield* MailEngine.MailEngine;
     const handles = yield* LocalHandles;
+    const reading = yield* makeLocalReading;
     const services = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.provideService(LocalHandles, handles),
@@ -338,6 +340,11 @@ export const layer = LocalRpcGroup.toLayer(
           pinned: () => false,
         });
       }, Effect.mapError(localAccessError)),
+      conversation: (input) => reading.conversation(input).pipe(Effect.mapError(localAccessError)),
+      message: (input) => reading.message(input).pipe(Effect.mapError(localAccessError)),
+      attachment: (input) =>
+        reading.attachment(input.attachment).pipe(Effect.mapError(localAccessError)),
+      people: (input) => reading.people(input).pipe(Effect.mapError(localAccessError)),
     });
   }),
 );

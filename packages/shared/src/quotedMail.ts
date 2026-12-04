@@ -32,6 +32,17 @@ export function isQuotedLine(lines: ReadonlyArray<string>, index: number): boole
   return QUOTE_HEADER.test(line.trim()) && (lines[index + 1] ?? "").startsWith(">");
 }
 
+/** Whether an HTML start tag opens a quoted earlier message or the writer's signature. */
+export function opensQuoteOrSignature(tag: string, name: string): boolean {
+  if (name === "blockquote" && tag.includes('type="cite"')) return true;
+  const marks = [
+    ...QUOTE_CLASS_NAMES,
+    ...SIGNATURE_CLASS_NAMES,
+    ...QUOTE_START_IDS.map((id) => `id="${id}"`),
+  ];
+  return marks.some((mark) => tag.includes(mark));
+}
+
 function isSignatureDelimiter(line: string): boolean {
   return line === "-- " || line === "--";
 }

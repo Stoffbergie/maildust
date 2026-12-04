@@ -1,6 +1,5 @@
 import { MAIL_METHODS, MailRpcGroup } from "@maildust/contracts";
 import { SOCKET_PATH } from "@maildust/shared/connectionUrl";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -16,12 +15,9 @@ import * as ServerConfig from "./config.ts";
 import * as MailController from "./controller/MailController.ts";
 import * as MailEngine from "./engine/MailEngine.ts";
 import * as IdentityHistory from "./identity/IdentityHistory.ts";
+import { makeDetailWithInsights } from "./insights/detailWithInsights.ts";
 import { LocalConnections } from "./localAccess/LocalConnections.ts";
-import { withDeadline } from "./deadlines/deadlines.ts";
-import { withOwnInvitees } from "./invites/calendarInvite.ts";
 import { makeNotificationSettingsReader } from "./notifications/notificationSettings.ts";
-import { withParcels } from "./parcels/parcelNumbers.ts";
-import { withQuickActions } from "./quickActions/quickActions.ts";
 import * as MailSignatures from "./signatures/MailSignatures.ts";
 import * as SendPipeline from "./send/SendPipeline.ts";
 import * as MailStore from "./store/MailStore.ts";
@@ -42,6 +38,7 @@ const layerHandlers = MailRpcGroup.toLayer(
     const engine = yield* MailEngine.MailEngine;
     const identities = yield* IdentityHistory.IdentityHistory;
     const unsubscriber = yield* Unsubscriber.Unsubscriber;
+    const detailWithInsights = yield* makeDetailWithInsights;
     const signatures = yield* MailSignatures.MailSignatures;
     const sweep = yield* SenderSweep.SenderSweep;
     const triage = yield* Triage.Triage;
@@ -73,20 +70,7 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.messagesInboxUnread]: () => triage.countInboxUnread,
       [MAIL_METHODS.messagesSearch]: (input) => store.searchMessages(input),
       [MAIL_METHODS.messagesConversation]: (input) => store.getConversation(input),
-      [MAIL_METHODS.messagesDetail]: (input) =>
-        store.getMessageDetail(input.message).pipe(
-          Effect.flatMap(unsubscriber.annotate),
-          Effect.filterOrElse(
-            (detail) => detail.invite === undefined,
-            (detail) =>
-              Effect.map(store.listAccounts, (accounts) => withOwnInvitees(detail, accounts)),
-          ),
-          Effect.map(withQuickActions),
-          Effect.map(withParcels),
-          Effect.flatMap((detail) =>
-            Effect.map(Clock.currentTimeMillis, (now) => withDeadline(detail, now)),
-          ),
-        ),
+      [MAIL_METHODS.messagesDetail]: (input) => detailWithInsights(input.message),
       [MAIL_METHODS.messagesAttachment]: (input) =>
         store.getAttachment(input.message, input.attachmentId),
       [MAIL_METHODS.messagesAct]: (input) => controller.apply(input),

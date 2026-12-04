@@ -16,12 +16,7 @@ import {
   tokenizeTimeWords,
   weekdayOf,
 } from "@maildust/shared/timeWords";
-import {
-  QUOTE_CLASS_NAMES,
-  QUOTE_START_IDS,
-  SIGNATURE_CLASS_NAMES,
-  writtenText,
-} from "@maildust/shared/quotedMail";
+import { opensQuoteOrSignature, writtenText } from "@maildust/shared/quotedMail";
 
 /** Only the top of a message is read: a deadline worth acting on is stated early. */
 const MAX_TEXT_CHARACTERS = 3_000;
@@ -61,17 +56,6 @@ interface Found {
   readonly next: number;
 }
 
-/** Whether a tag opens a quoted earlier message or the writer's signature. */
-function endsWrittenText(tag: string, name: string): boolean {
-  if (name === "blockquote" && tag.includes('type="cite"')) return true;
-  const marks = [
-    ...QUOTE_CLASS_NAMES,
-    ...SIGNATURE_CLASS_NAMES,
-    ...QUOTE_START_IDS.map((id) => `id="${id}"`),
-  ];
-  return marks.some((mark) => tag.includes(mark));
-}
-
 /**
  * The visible text at the top of an HTML body, in one forward walk: tags are dropped, the contents
  * of style, script, head and title elements are skipped, and it ends where a quoted earlier
@@ -105,7 +89,7 @@ export function leadingTextOfHtml(html: string): string {
     }
     const tagEnd = source.indexOf(">", index);
     if (tagEnd === -1) break;
-    if (endsWrittenText(source.slice(index, tagEnd + 1), name)) break;
+    if (opensQuoteOrSignature(source.slice(index, tagEnd + 1), name)) break;
     text += LINE_ELEMENTS.has(name) ? "\n" : " ";
     index = tagEnd + 1;
   }

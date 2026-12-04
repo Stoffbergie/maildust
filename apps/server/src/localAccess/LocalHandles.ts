@@ -2,7 +2,13 @@
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AccountId, ConversationId, MailboxId, MessageKey } from "@maildust/contracts";
+import {
+  AccountId,
+  AttachmentId,
+  ConversationId,
+  MailboxId,
+  MessageKey,
+} from "@maildust/contracts";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -21,6 +27,7 @@ const KEPT_ENTRIES = 50_000;
 const HANDLE_LENGTH = 10;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 const MAX_CONVERSATION_KEYS = 10;
+const MAX_MERGED_KEYS = 30;
 
 /** What a handle stands for, enough to find it again after a move or a resync. */
 export const HandleEntry = Schema.Union([
@@ -35,6 +42,13 @@ export const HandleEntry = Schema.Union([
     kind: Schema.Literal("conversation"),
     conversationId: ConversationId,
     keys: Schema.Array(MessageKey),
+  }),
+  Schema.Struct({
+    handle: Schema.String,
+    kind: Schema.Literal("attachment"),
+    accountId: AccountId,
+    key: MessageKey,
+    attachmentId: AttachmentId,
   }),
   Schema.Struct({
     handle: Schema.String,
@@ -56,6 +70,19 @@ function digest(prefix: string, parts: ReadonlyArray<string>): string {
     handle += BASE32.charAt((bytes[index] ?? 0) % BASE32.length);
   }
   return handle;
+}
+
+/**
+ * A known conversation entry with the keys another view of it brings, newest first, or the known
+ * entry itself when it already holds them. Two connections that see different accounts of one
+ * conversation then both find it again.
+ */
+function withKeysOf(known: HandleEntry, seen: HandleEntry): HandleEntry {
+  if (known.kind !== "conversation" || seen.kind !== "conversation") return known;
+  const keys = new Set(known.keys);
+  if (seen.keys.every((key) => keys.has(key))) return known;
+  const merged = [...new Set([...seen.keys, ...known.keys])].slice(0, MAX_MERGED_KEYS);
+  return { ...known, keys: merged };
 }
 
 export function messageEntry(message: {
@@ -82,6 +109,18 @@ export function conversationEntry(conversation: {
   };
 }
 
+export function attachmentEntry(attachment: {
+  readonly accountId: AccountId;
+  readonly key: MessageKey;
+  readonly attachmentId: AttachmentId;
+}): HandleEntry {
+  return {
+    handle: digest("a", [attachment.accountId, attachment.key, attachment.attachmentId]),
+    kind: "attachment",
+    ...attachment,
+  };
+}
+
 export function mailboxEntry(mailbox: {
   readonly accountId: AccountId;
   readonly id: MailboxId;
@@ -95,7 +134,7 @@ export function mailboxEntry(mailbox: {
 }
 
 /**
- * Short names for conversations, messages and mailboxes. A handle is a digest of what identifies
+ * Short names for conversations, messages, attachments and mailboxes. A handle is a digest of what identifies
  * the item, so the same item always gets the same handle; the table only maps it back, and is
  * kept on disk so handles outlive a restart.
  */
@@ -160,7 +199,12 @@ const make = Effect.gen(function* () {
     yield* writes.withPermits(1)(
       Effect.gen(function* () {
         const unique = new Map(batch.map((entry) => [entry.handle, entry]));
-        const fresh = [...unique.values()].filter((entry) => !entries.has(entry.handle));
+        const fresh = [...unique.values()].flatMap((entry) => {
+          const known = entries.get(entry.handle);
+          if (known === undefined) return [entry];
+          const merged = withKeysOf(known, entry);
+          return merged === known ? [] : [merged];
+        });
         if (fresh.length === 0) return;
         for (const entry of fresh) entries.set(entry.handle, entry);
         for (const oldest of entries.keys()) {

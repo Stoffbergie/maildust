@@ -120,17 +120,40 @@ export const resolveMessage = Effect.fn("LocalAccess.resolveMessage")(function* 
   return copy satisfies MessageSummary;
 });
 
-/** A conversation's messages in allowed accounts, oldest first, from the trash too when it is all there. */
-const allowedMessages = Effect.fn("LocalAccess.allowedMessages")(function* (
+export const resolveAttachment = Effect.fn("LocalAccess.resolveAttachment")(function* (
+  handle: string,
+) {
+  const handles = yield* LocalHandles;
+  const store = yield* MailStore.MailStore;
+  const allowed = yield* allowedAccounts;
+  const entry = yield* handles.lookup(handle);
+  if (entry === undefined || entry.kind !== "attachment" || !allowed.has(entry.accountId)) {
+    return yield* notFound("attachment");
+  }
+  const copies = yield* store.findMessagesByKey(entry.key);
+  const copy = copies.find((candidate) => candidate.accountId === entry.accountId);
+  if (copy === undefined) return yield* notFound("attachment");
+  return { message: copy satisfies MessageSummary, attachmentId: entry.attachmentId };
+});
+
+/**
+ * A conversation's messages in allowed accounts, oldest first, when they still hold one of the
+ * handle's keys: outside the trash first, then with the trash for a handle listed from there.
+ */
+const matchingMessages = Effect.fn("LocalAccess.matchingMessages")(function* (
   conversationId: ConversationId,
   allowed: ReadonlySet<string>,
+  keys: ReadonlySet<string>,
 ) {
   const store = yield* MailStore.MailStore;
-  const conversation = yield* store.getConversation({ conversationId });
-  const messages = conversation.messages.filter((message) => allowed.has(message.accountId));
-  if (messages.length > 0) return messages;
-  const trashed = yield* store.getConversation({ conversationId, scope: TRASH });
-  return trashed.messages.filter((message) => allowed.has(message.accountId));
+  for (const scope of [undefined, TRASH]) {
+    const conversation = yield* store.getConversation(
+      scope === undefined ? { conversationId } : { conversationId, scope },
+    );
+    const messages = conversation.messages.filter((message) => allowed.has(message.accountId));
+    if (messages.some((message) => keys.has(message.key))) return messages;
+  }
+  return undefined;
 });
 
 /**
@@ -150,10 +173,8 @@ export const resolveConversation = Effect.fn("LocalAccess.resolveConversation")(
   const found = yield* store.conversationIdsForKeys(entry.keys.map((key) => [key]));
   const candidates = new Set([entry.conversationId, ...found.flat()]);
   for (const conversationId of candidates) {
-    const messages = yield* allowedMessages(conversationId, allowed);
-    if (messages.some((message) => keys.has(message.key))) {
-      return { handle, conversationId, messages };
-    }
+    const messages = yield* matchingMessages(conversationId, allowed, keys);
+    if (messages !== undefined) return { handle, conversationId, messages };
   }
   return yield* notFound("conversation");
 });

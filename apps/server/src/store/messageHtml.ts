@@ -296,7 +296,7 @@ function characterFor(codePoint: number): string {
   return String.fromCodePoint(codePoint);
 }
 
-function decodeEntities(text: string): string {
+export function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name: string) => {
     if (name.startsWith("#x") || name.startsWith("#X")) {
       return characterFor(Number.parseInt(name.slice(2), 16) || 0x20);
