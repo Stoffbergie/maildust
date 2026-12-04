@@ -9,12 +9,19 @@ import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { actOnMessages } from "./actions";
-import { visibleListFamily, hasMore, loadMore } from "./lists";
+import { visibleListFamily, hasMore, isOutsideList, loadMore } from "./lists";
 import { engineStatusAtom } from "./mail";
-import { isMoveAction } from "./pending";
+import { isMoveAction, patchSummary } from "./pending";
 import { prefetchConversation } from "./reader";
 import { dismissReturned } from "./snoozeCommands";
-import { type ListKey, type ScopeKey, currentScopeAtom, listKeyFor, memberSummary } from "./scopes";
+import {
+  type ListKey,
+  type ScopeKey,
+  currentScopeAtom,
+  listKeyFor,
+  listSourceFromKey,
+  memberSummary,
+} from "./scopes";
 import { endSearch, isSearching, searchAtom, searchFiltersOf } from "./search";
 
 export { currentScopeAtom };
@@ -478,6 +485,26 @@ function doneLabel(action: MessageAction, count: number): string | undefined {
 }
 
 /**
+ * Lays an action over the open conversation's snapshot, which the reader falls back to once its
+ * row is no longer loaded, so the reader keeps showing the conversation as it now is.
+ */
+function patchOpenRow(action: MessageAction, rows: ReadonlyArray<ConversationSummary>) {
+  const open = appAtomRegistry.get(openConversationAtom);
+  const row = rows.find((candidate) => candidate.conversationId === open?.row.conversationId);
+  if (open === null || row === undefined) return;
+  const targetIds = new Set(messagesFor(action, [row]).map((message) => message.id));
+  const members = row.members.map((member) =>
+    targetIds.has(member.id) ? patchSummary(member, action) : member,
+  );
+  const latest = targetIds.has(row.latest.id) ? patchSummary(row.latest, action) : row.latest;
+  const isFlagged = members.some((member) => member.isFlagged);
+  appAtomRegistry.set(openConversationAtom, {
+    ...open,
+    row: { ...row, latest, members, isFlagged },
+  });
+}
+
+/**
  * Acts on the picked rows or the focused one. Moving conversations away moves the keyboard on
  * to the next one first, and keeps the reader open on it, so the next step is already there.
  */
@@ -502,6 +529,14 @@ export function actOnRows(
   dismissReturned(rows.filter((row) => row.conversationId !== openId));
   if (isMoveAction(action)) {
     stepPastRows(new Set(rows.map((row) => row.conversationId)), options.openNextAs);
+  } else if (action._tag === "flag" || action._tag === "unflag") {
+    patchOpenRow(action, rows);
+    const source = listSourceFromKey(readResolved().listKey);
+    const flagged = action._tag === "flag";
+    const leaving = rows.filter((row) => isOutsideList(row, flagged, source));
+    if (leaving.length > 0) {
+      stepPastRows(new Set(leaving.map((row) => row.conversationId)), options.openNextAs);
+    }
   }
   const label = doneLabel(action, rows.length);
   void actOnMessages(action, targets, {

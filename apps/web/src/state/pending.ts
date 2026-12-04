@@ -10,6 +10,7 @@ import type {
 } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
+import { isInboxSource } from "./inboxOrder";
 import { type ListSource, locationOf } from "./scopes";
 
 /**
@@ -36,6 +37,20 @@ function isActiveFor(pending: PendingAction, readStartedAt: number): boolean {
   return pending.confirmedAt === null || pending.confirmedAt > readStartedAt;
 }
 
+/** Whether a settle still on its way for a read started at `readStartedAt` takes any of the row's messages. */
+export function isBeingSettled(
+  row: ConversationSummary,
+  pending: ReadonlyArray<PendingAction>,
+  readStartedAt: number,
+): boolean {
+  return pending.some(
+    (entry) =>
+      entry.action._tag === "archive" &&
+      isActiveFor(entry, readStartedAt) &&
+      row.members.some((member) => entry.targetIds.has(member.id)),
+  );
+}
+
 export function patchSummary<A extends Pick<MessageSummary, "isRead" | "isFlagged">>(
   summary: A,
   action: MessageAction,
@@ -54,8 +69,13 @@ export function patchSummary<A extends Pick<MessageSummary, "isRead" | "isFlagge
   }
 }
 
-function removesFromList(pending: PendingAction, source: ListSource): boolean {
+function removesFromList(
+  pending: PendingAction,
+  source: ListSource,
+  row: ConversationSummary,
+): boolean {
   if (!isMoveAction(pending.action)) return false;
+  if (pending.action._tag === "archive" && row.isFlagged && isInboxSource(source)) return false;
   const isTrash = pending.action._tag === "trash";
   const leavesForTrash =
     pending.destination?.role === "trash" || pending.destination?.role === "junk";
@@ -80,7 +100,7 @@ function patchMembers(
     let removed = false;
     for (const entry of active) {
       if (!entry.targetIds.has(member.id)) continue;
-      if (removesFromList(entry, source)) {
+      if (removesFromList(entry, source, row)) {
         removed = true;
         break;
       }

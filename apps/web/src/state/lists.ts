@@ -21,7 +21,7 @@ import { rememberAddresses } from "./contacts";
 import { failureOf } from "./loadable";
 import { inboxStart, mailboxes } from "./mailData";
 import { inboxSortTime, isInboxSource, isPinned, orderInbox } from "./inboxOrder";
-import { applyPendingToRows, pendingActionsAtom } from "./pending";
+import { applyPendingToRows, isBeingSettled, pendingActionsAtom } from "./pending";
 import { applySnoozeOverrides, snoozeOverridesAtom } from "./snoozeOverrides";
 import {
   type ListKey,
@@ -129,11 +129,52 @@ export const visibleListFamily = Atom.family((listKey: ListKey) =>
       source,
       state.requestedAt,
     );
-    const rows = isInboxSource(source) ? orderInbox(afterSnoozes) : afterSnoozes;
+    const placed = afterSnoozes.some((row) => isOutsideList(row, row.isFlagged, source))
+      ? afterSnoozes.filter((row) => !isOutsideList(row, row.isFlagged, source))
+      : afterSnoozes;
+    const rows = isInboxSource(source) ? orderInbox(placed) : placed;
     if (rows === state.rows) return state;
     return { ...state, rows };
   }),
 );
+
+function isSettledSource(source: ListSource): boolean {
+  if (source._tag !== "scope") return false;
+  const location = locationOf(source.scopeKey);
+  return location._tag === "place" && location.place === "archive";
+}
+
+/** Whether a conversation is settled: it has no inbox mail, or only mail from before the inbox starts. */
+function isSettledRow(row: ConversationSummary): boolean {
+  const allMailboxes = appAtomRegistry.get(mailboxes.atom).value ?? null;
+  if (allMailboxes === null) return false;
+  const inboxIds = new Set(
+    allMailboxes.filter((mailbox) => mailbox.role === "inbox").map((mailbox) => mailbox.id),
+  );
+  const inInbox = row.members.some(
+    (member) =>
+      inboxIds.has(member.mailboxId) || member.labels.some((label) => inboxIds.has(label)),
+  );
+  if (!inInbox) return true;
+  const startsAt = appAtomRegistry.get(inboxStart.atom).value?.startsAt ?? null;
+  return startsAt !== null && Date.parse(row.latest.receivedAt) < Date.parse(startsAt);
+}
+
+/**
+ * Whether a list leaves a conversation out once its flag is `flagged`. A flag pins a conversation
+ * to the inbox: the inbox shows a settled one only while it is flagged or back from a snooze, and
+ * Settled, once the inbox has a start, shows no flagged one.
+ */
+export function isOutsideList(
+  row: ConversationSummary,
+  flagged: boolean,
+  source: ListSource,
+): boolean {
+  if (isInboxSource(source)) return !flagged && row.snooze === undefined && isSettledRow(row);
+  if (!isSettledSource(source)) return false;
+  const startsAt = appAtomRegistry.get(inboxStart.atom).value?.startsAt ?? null;
+  return flagged && startsAt !== null;
+}
 
 function readState(listKey: ListKey): ListState {
   return appAtomRegistry.get(listStateFamily(listKey));
@@ -219,6 +260,25 @@ function mergeHead(
   return { rows: [...page.conversations, ...tail], nextCursor: previous.nextCursor };
 }
 
+/**
+ * Flagged inbox rows a fresh read left out while a settle is still on its way. A flag keeps a
+ * settled conversation in the inbox, but Gmail settles through Trash, which no list shows.
+ */
+function settlingPins(
+  previous: ReadonlyArray<ConversationSummary>,
+  page: ConversationPage,
+  readStartedAt: number,
+): ReadonlyArray<ConversationSummary> {
+  const pending = appAtomRegistry.get(pendingActionsAtom);
+  const freshIds = new Set(page.conversations.map((row) => row.conversationId));
+  return previous.filter(
+    (row) =>
+      row.isFlagged &&
+      !freshIds.has(row.conversationId) &&
+      isBeingSettled(row, pending, readStartedAt),
+  );
+}
+
 export async function refreshList(listKey: ListKey): Promise<void> {
   const controller = controllers.get(listKey);
   if (controller === undefined) return;
@@ -244,12 +304,16 @@ export async function refreshList(listKey: ListKey): Promise<void> {
     rememberParticipants(exit.value);
     const replaces = controller.replaceNext;
     controller.replaceNext = false;
+    const isInbox = isInboxSource(listSourceFromKey(listKey));
     const merged = replaces
       ? { rows: exit.value.conversations, nextCursor: exit.value.nextCursor }
-      : mergeHead(previous, exit.value, isInboxSource(listSourceFromKey(listKey)));
+      : mergeHead(previous, exit.value, isInbox);
+    const settling = isInbox ? settlingPins(previous.rows, exit.value, requestedAt) : [];
+    const settlingIds = new Set(settling.map((row) => row.conversationId));
     writeState(listKey, {
       ...previous,
       ...merged,
+      rows: [...merged.rows.filter((row) => !settlingIds.has(row.conversationId)), ...settling],
       status: "ready",
       error: null,
       requestedAt,
