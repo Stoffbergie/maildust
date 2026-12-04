@@ -7,17 +7,25 @@ import {
   LocalEndpoint,
   LocalOperation,
   LocalRpcGroup,
+  type LocalActivityOutcome,
+  type LocalConnection,
 } from "@maildust/contracts";
+import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Predicate from "effect/Predicate";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
 import * as ServerConfig from "../config.ts";
+import { LocalActivity } from "./LocalActivity.ts";
 import { LocalConnections } from "./LocalConnections.ts";
 import * as LocalHandlers from "./localHandlers.ts";
 
@@ -25,6 +33,37 @@ const REAL_ENDPOINT_FILE = "local-endpoint.json";
 const SAMPLE_ENDPOINT_FILE = "local-endpoint-sample.json";
 const OWNER_ONLY = 0o600;
 const BEARER_PREFIX = "Bearer ";
+
+/** Fields that name what a call acts on, counted for the activity log. */
+const TARGET_FIELDS = [
+  "conversation",
+  "conversations",
+  "message",
+  "attachment",
+  "attachments",
+  "undo",
+  "send",
+];
+/** MCP clients check overview every half minute to see what they may do, so it is not logged. */
+const NOT_LOGGED = "overview";
+
+function targetsOf(payload: unknown): number {
+  if (!Predicate.isObject(payload)) return 0;
+  let count = 0;
+  for (const field of TARGET_FIELDS) {
+    const value: unknown = Reflect.get(payload, field);
+    if (Array.isArray(value)) count += value.length;
+    if (typeof value === "string") count += 1;
+  }
+  return count;
+}
+
+function outcomeOf(exit: Exit.Exit<unknown, unknown>): LocalActivityOutcome {
+  if (Exit.isSuccess(exit)) return "done";
+  const error = Cause.findErrorOption(exit.cause);
+  if (Option.isSome(error) && Schema.is(LocalAccessError)(error.value)) return error.value.code;
+  return "failed";
+}
 
 const encodeEndpoint = Schema.encodeEffect(Schema.fromJsonString(LocalEndpoint));
 
@@ -39,7 +78,25 @@ const layerCallerAuth = Layer.effect(
   LocalCallerAuth,
   Effect.gen(function* () {
     const connections = yield* LocalConnections;
-    return LocalCallerAuth.of((effect, { headers, rpc }) =>
+    const activity = yield* LocalActivity;
+    const log = Effect.fn("LocalAccess.log")(function* (
+      connection: LocalConnection,
+      tag: string,
+      payload: unknown,
+      outcome: LocalActivityOutcome,
+    ) {
+      if (tag === NOT_LOGGED) return;
+      yield* activity.record({
+        at: DateTime.formatIso(yield* DateTime.now),
+        connectionId: connection.id,
+        connection: connection.name,
+        operation: tag,
+        targets: targetsOf(payload),
+        dryRun: Predicate.isObject(payload) && Reflect.get(payload, "dryRun") === true,
+        outcome,
+      });
+    });
+    return LocalCallerAuth.of((effect, { headers, rpc, payload }) =>
       Effect.gen(function* () {
         const authorization = headers["authorization"] ?? "";
         if (!authorization.startsWith(BEARER_PREFIX)) return yield* unauthorized;
@@ -50,13 +107,16 @@ const layerCallerAuth = Layer.effect(
         const operation = Context.getOption(rpc.annotations, LocalOperation);
         if (operation._tag === "None" || !connection.groups.includes(operation.value.group)) {
           const group = operation._tag === "None" ? "do that" : operation.value.group;
+          yield* log(connection, rpc._tag, payload, "notPermitted");
           return yield* new LocalAccessError({
             code: "notPermitted",
             detail: `This connection may not ${group}; it may ${connection.groups.join(", ") || "do nothing yet"}.`,
             next: "Ask the owner to allow it in Maildust, or do something this connection may do.",
           });
         }
-        return yield* Effect.provideService(effect, LocalCaller, connection);
+        return yield* Effect.provideService(effect, LocalCaller, connection).pipe(
+          Effect.onExit((exit) => log(connection, rpc._tag, payload, outcomeOf(exit))),
+        );
       }),
     );
   }),

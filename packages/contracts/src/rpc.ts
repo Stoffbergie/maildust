@@ -38,6 +38,7 @@ import {
 import {
   CreatedLocalConnection,
   CreateLocalConnectionInput,
+  LocalActivity,
   LocalConnection,
   LocalConnectionNotFoundError,
   LocalConnections,
@@ -130,6 +131,7 @@ export const MAIL_METHODS = {
   localAccessRevoke: "localAccess.revoke",
   localAccessDrafts: "localAccess.drafts",
   localAccessDraftReport: "localAccess.draftReport",
+  localAccessActivity: "localAccess.activity",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -497,6 +499,12 @@ export const LocalAccessDraftReportRpc = Rpc.make(MAIL_METHODS.localAccessDraftR
   success: Schema.Void,
 });
 
+/** Every connection's recent calls, newest first, for the owner. */
+export const LocalAccessActivityRpc = Rpc.make(MAIL_METHODS.localAccessActivity, {
+  payload: Schema.Struct({}),
+  success: LocalActivity,
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -544,4 +552,5 @@ export const MailRpcGroup = RpcGroup.make(
   LocalAccessRevokeRpc,
   LocalAccessDraftsRpc,
   LocalAccessDraftReportRpc,
+  LocalAccessActivityRpc,
 );

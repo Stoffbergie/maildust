@@ -94,4 +94,8 @@ export const EXAMPLES: Readonly<Record<string, ReadonlyArray<Example>>> = {
     },
   ],
   sendStatus: [{ command: "maildust send-status s3ihve6fxv6", description: "How a send went" }],
+  activity: [
+    { command: "maildust activity", description: "What this connection did recently" },
+    { command: "maildust activity --limit 50 --json", description: "The last 50 calls as JSON" },
+  ],
 };

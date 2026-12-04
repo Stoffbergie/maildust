@@ -21,6 +21,7 @@ import * as BlockedMail from "../blocking/BlockedMail.ts";
 import * as MailEngine from "../engine/MailEngine.ts";
 import * as Triage from "../snooze/Triage.ts";
 import * as MailStore from "../store/MailStore.ts";
+import { LocalActivity } from "./LocalActivity.ts";
 import { makeLocalCursors } from "./localCursors.ts";
 import { makeLocalDrafting } from "./localDrafting.ts";
 import { makeLocalOrganise } from "./localOrganise.ts";
@@ -95,6 +96,7 @@ export const layer = LocalRpcGroup.toLayer(
     const organise = yield* makeLocalOrganise;
     const drafting = yield* makeLocalDrafting;
     const sending = yield* makeLocalSending;
+    const activity = yield* LocalActivity;
     const services = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.provideService(LocalHandles, handles),
@@ -359,6 +361,14 @@ export const layer = LocalRpcGroup.toLayer(
       draft: (input) => drafting.draft(input).pipe(Effect.mapError(localAccessError)),
       send: (input) => sending.send(input).pipe(Effect.mapError(localAccessError)),
       sendStatus: (input) => sending.status(input).pipe(Effect.mapError(localAccessError)),
+      activity: Effect.fn("LocalAccess.activity")(function* (input) {
+        const caller = yield* LocalCaller;
+        const page = yield* activity.forConnection(caller.id, input.limit ?? LOCAL_DEFAULT_PAGE);
+        return {
+          ...page,
+          entries: page.entries.map((entry) => ({ ...entry, at: ownerTime(entry.at) })),
+        };
+      }),
     });
   }),
 );
