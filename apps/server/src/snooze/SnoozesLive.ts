@@ -21,6 +21,8 @@ import * as Stream from "effect/Stream";
 import {
   type ThreadEvent,
   holdAfter,
+  holdAfterAbsenceCheck,
+  isBack,
   isHeldBack,
   saysItIsBack,
   transition,
@@ -47,6 +49,8 @@ const MAX_ENTRIES = 5_000;
 const LONGEST_SLEEP_MILLIS = 15_000;
 /** How long a returned conversation says it is back when it is not opened. */
 const RETURNED_LABEL_MILLIS = 30 * 24 * 3_600_000;
+/** How often threads that are back are looked for in the inboxes, to forget those gone too long. */
+const ABSENCE_CHECK_MILLIS = 24 * 3_600_000;
 /** A wake check that could not read the store or save is tried again after this, doubling to a minute. */
 const FIRST_RETRY_MILLIS = 1_000;
 const LONGEST_RETRY_MILLIS = 60_000;
@@ -190,13 +194,20 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Saves the next book, then puts it in place without telling clients; nothing changes when saving fails. */
+  const replaceBook = Effect.fn("Snoozes.replaceBook")(function* (
+    next: ReadonlyArray<SnoozeEntry>,
+  ) {
+    yield* save(next);
+    yield* Ref.set(book, next);
+  });
+
   /** Saves the next book, then puts it in place and tells clients; nothing changes when saving fails. */
   const commit = Effect.fn("Snoozes.commit")(function* (
     next: ReadonlyArray<SnoozeEntry>,
     touchedKeys: ReadonlyArray<MessageKey>,
   ) {
-    yield* save(next);
-    yield* Ref.set(book, next);
+    yield* replaceBook(next);
     yield* watcher.announce([...new Set(touchedKeys)]);
     yield* Queue.offer(rescheduled, undefined);
   });
@@ -308,22 +319,62 @@ const make = Effect.gen(function* () {
     const { startsAt } = yield* inboxStart.state;
     const nowIso = isoAt(yield* Clock.currentTimeMillis);
     const changed = new Map<SnoozeEntry, SnoozeEntry | null>();
+    const shown = new Map<SnoozeEntry, SnoozeEntry | null>();
     for (const { entry, rows } of resolved) {
-      const next = afterMail(entry, rows, startsAt, nowIso);
-      if (next !== entry) changed.set(entry, next);
+      const afterItsMail = afterMail(entry, rows, startsAt, nowIso);
+      if (afterItsMail !== entry) {
+        changed.set(entry, afterItsMail);
+        shown.set(entry, afterItsMail);
+        continue;
+      }
+      if (rows.length === 0) continue;
+      const inInbox = holdAfterAbsenceCheck(entry, true, nowIso);
+      if (inInbox !== entry) changed.set(entry, inInbox);
     }
     if (changed.size === 0) return;
+    const next = entries.flatMap((entry) => {
+      if (!changed.has(entry)) return [entry];
+      const after = changed.get(entry) ?? null;
+      return after === null ? [] : [after];
+    });
+    if (shown.size === 0) {
+      yield* replaceBook(next);
+      return;
+    }
     yield* commit(
-      entries.flatMap((entry) => {
-        if (!changed.has(entry)) return [entry];
-        const next = changed.get(entry) ?? null;
-        return next === null ? [] : [next];
-      }),
+      next,
       [
-        ...[...changed].filter(([, next]) => next === null),
-        ...[...changed].filter(([, next]) => next !== null),
+        ...[...shown].filter(([, after]) => after === null),
+        ...[...shown].filter(([, after]) => after !== null),
       ].flatMap(([entry]) => entry.keys),
     );
+  }).pipe(changes.withPermits(1));
+
+  const lastAbsenceCheck = yield* Ref.make(Number.NEGATIVE_INFINITY);
+  const checkAbsence = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    if (now - (yield* Ref.get(lastAbsenceCheck)) < ABSENCE_CHECK_MILLIS) return;
+    const entries = yield* Ref.get(book);
+    const resolved = yield* resolveEntries(
+      entries.filter((entry) => isBack(entry.state)),
+      UNIFIED_INBOX,
+    );
+    const nowIso = isoAt(now);
+    const changed = new Map<SnoozeEntry, SnoozeEntry | null>();
+    for (const { entry, rows } of resolved) {
+      const next = holdAfterAbsenceCheck(entry, rows.length > 0, nowIso);
+      if (next !== entry) changed.set(entry, next);
+    }
+    if (changed.size > 0) {
+      yield* replaceBook(
+        entries.flatMap((entry) => {
+          if (!changed.has(entry)) return [entry];
+          const next = changed.get(entry) ?? null;
+          return next === null ? [] : [next];
+        }),
+      );
+    }
+    yield* Ref.set(lastAbsenceCheck, now);
   }).pipe(changes.withPermits(1));
 
   const quietly = <E, R>(effect: Effect.Effect<void, E, R>) =>
@@ -347,6 +398,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+    yield* quietly(checkAbsence);
     const failures = woke ? 0 : (yield* Ref.get(failedWakes)) + 1;
     yield* Ref.set(failedWakes, failures);
     const delay = failures === 0 ? yield* untilNextWake : retryDelay(failures);
@@ -355,7 +407,10 @@ const make = Effect.gen(function* () {
     );
   });
 
-  yield* wakeAndWait.pipe(Effect.forever, Effect.forkScoped);
+  yield* Effect.gen(function* () {
+    yield* quietly(reconcile);
+    return yield* Effect.forever(wakeAndWait);
+  }).pipe(Effect.forkScoped);
 
   yield* watcher.changes.pipe(
     Stream.filter(needsReconcile),

@@ -55,6 +55,8 @@ export const SnoozeEntry = Schema.Struct({
   snoozedAt: IsoDateTime,
   /** The statuses the snooze replaced, latest first, so each Undo can put one back. Older files have none. */
   previous: Schema.optionalKey(SavedPrevious),
+  /** When the daily check first found a thread that is back in no inbox. Older files have none. */
+  awaySince: Schema.optionalKey(IsoDateTime),
 });
 export type SnoozeEntry = typeof SnoozeEntry.Type;
 
