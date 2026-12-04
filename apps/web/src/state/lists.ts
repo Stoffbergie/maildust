@@ -69,6 +69,8 @@ interface ListController {
   replaceNext: boolean;
   /** More rows were asked for while the loaded rows were being re-read. */
   moreWanted: boolean;
+  /** The last re-read of the loaded rows failed, so they may miss a change. */
+  missesChange: boolean;
 }
 
 const controllers = new Map<ListKey, ListController>();
@@ -108,6 +110,7 @@ export const listStateFamily = Atom.family((listKey: ListKey) => {
         generation: 0,
         replaceNext: false,
         moreWanted: false,
+        missesChange: false,
       });
       get.addFinalizer(() => controllers.delete(listKey));
       queueMicrotask(() => void refreshList(listKey));
@@ -355,6 +358,7 @@ export async function refreshList(listKey: ListKey): Promise<void> {
     return;
   }
   const previous = readState(listKey);
+  if (wholeRange) controller.missesChange = Exit.isFailure(exit);
   if (Exit.isSuccess(exit)) {
     rememberParticipants(exit.value);
     const replaces = controller.replaceNext;
@@ -399,8 +403,10 @@ export async function loadMore(listKey: ListKey): Promise<void> {
   const controller = controllers.get(listKey);
   const previous = readState(listKey);
   if (controller === undefined || previous.loadingMore || previous.nextCursor === null) return;
-  if (controller.headRunning && rereadsLoadedRange(listSourceFromKey(listKey))) {
+  const rereadFirst = controller.headRunning || controller.missesChange;
+  if (rereadFirst && rereadsLoadedRange(listSourceFromKey(listKey))) {
     controller.moreWanted = true;
+    if (!controller.headRunning) void refreshList(listKey);
     return;
   }
   writeState(listKey, { ...previous, loadingMore: true });
