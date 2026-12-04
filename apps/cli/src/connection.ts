@@ -38,7 +38,11 @@ export const endpointUrl = Effect.gen(function* () {
   if (Option.isSome(override)) return override.value;
   const fileSystem = yield* FileSystem.FileSystem;
   const home = yield* Config.String("HOME");
-  const path = `${home}/Library/Application Support/Maildust/local-endpoint.json`;
+  const mode = yield* Config.option(Config.String("MAILDUST_MODE"));
+  const fileName = Option.contains(mode, "fake")
+    ? "local-endpoint-sample.json"
+    : "local-endpoint.json";
+  const path = `${home}/Library/Application Support/Maildust/${fileName}`;
   const unreadable = new LocalAccessError({
     code: "failed",
     detail: `${path} could not be read.`,

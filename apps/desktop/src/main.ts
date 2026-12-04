@@ -69,6 +69,9 @@ if (!isHiddenVerification) {
 movePreviousAppData();
 
 const isOnlyCopy = Electron.app.requestSingleInstanceLock();
+/** The command line tool starts the app this way when an agent needs it: no window, no focus. */
+const BACKGROUND_ARGUMENT = "--background";
+const startedInBackground = process.argv.includes(BACKGROUND_ARGUMENT);
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL?.trim() || undefined;
 const appUrl = new URL(devServerUrl ?? APP_URL);
@@ -190,10 +193,10 @@ const program = Effect.gen(function* () {
   yield* handleAttachmentSaving(isFromAppMainFrame);
   openMainWindow(
     { appUrl, preloadPath: NodePath.join(__dirname, "preload.cjs"), routeAppLink },
-    !wasOpenedAtLogin(),
+    !wasOpenedAtLogin() && !startedInBackground,
   );
   yield* Effect.forkScoped(keepInboxBadge);
-  yield* Effect.forkScoped(startMailIfStopped);
+  if (!startedInBackground) yield* Effect.forkScoped(startMailIfStopped);
   yield* Effect.forkScoped(keepNewMailNotifications);
   yield* untilQuit;
 });
@@ -206,7 +209,9 @@ const layerBackend = DesktopBackend.layer({
 const layerDesktop = DesktopMailClient.layer.pipe(Layer.provideMerge(layerBackend));
 
 if (isOnlyCopy) {
-  Electron.app.on("second-instance", () => presentMainWindow());
+  Electron.app.on("second-instance", (_event, argv) => {
+    if (!argv.includes(BACKGROUND_ARGUMENT)) presentMainWindow();
+  });
   program.pipe(
     Effect.scoped,
     Effect.provide(layerDesktop),

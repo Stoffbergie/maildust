@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import { RpcClient, type RpcClientError, RpcSerialization } from "effect/rpc";
 
 import { accessToken, endpointUrl } from "./connection.ts";
+import { runningEndpoint } from "./startApp.ts";
 
 type Call = (
   payload: unknown,
@@ -28,12 +29,12 @@ function isUnreachable(error: RpcClientError.RpcClientError): boolean {
   return error.reason._tag === "HttpError" && error.reason.kind === "TransportError";
 }
 
-/** Calls one operation on the running app with this connection's token. */
-export const callOperation = Effect.fn("cli.callOperation")(function* (
+const callAt = Effect.fn("cli.callAt")(function* (
+  endpoint: typeof runningEndpoint,
   tag: string,
   payload: unknown,
 ) {
-  const url = yield* endpointUrl;
+  const url = yield* endpoint;
   const token = yield* accessToken;
   const protocol = RpcClient.layerProtocolHttp({
     url,
@@ -54,3 +55,10 @@ export const callOperation = Effect.fn("cli.callOperation")(function* (
     Effect.catchDefect(() => Effect.fail(unreadable)),
   );
 });
+
+/** Calls one operation with this connection's token, starting Maildust first when it is closed. */
+export const callOperation = (tag: string, payload: unknown) =>
+  callAt(runningEndpoint, tag, payload);
+
+/** Calls one operation only when Maildust is already running, for checks nobody asked for. */
+export const callIfRunning = (tag: string, payload: unknown) => callAt(endpointUrl, tag, payload);

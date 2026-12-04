@@ -12,13 +12,16 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Runtime from "effect/Runtime";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
 
-import { callOperation } from "./client.ts";
+import { callIfRunning, callOperation } from "./client.ts";
 
 const REFRESH_EVERY = Duration.seconds(30);
+/** While Maildust is closed, a tool call may start it; its tools are listed soon after. */
+const REFRESH_WHILE_CLOSED = Duration.seconds(2);
+/** A check that gets no answer in time leaves the tools as they were. */
+const CHECK_WITHIN = Duration.seconds(5);
 const ALWAYS_LISTED = "overview";
 /** Operations that reach past this Mac: sending mail, and unsubscribing through a list's link. */
 const OPEN_WORLD = new Set(["send", "unsubscribe"]);
@@ -37,7 +40,7 @@ Run changes with dryRun first when they touch more than a few conversations, and
 
 With the appearance group you can restyle Maildust: call themeGuide first, then publishTheme, themeBackground and chooseTheme. A refused theme says what to fix. Choosing the maildust theme always brings back the default.
 
-Errors start with a stable code (notRunning, unauthorized, notPermitted, notFound, invalid, unavailable, failed), then what happened and what to do. On notRunning, ask the owner to open Maildust. On notPermitted, tell the owner what the connection would need instead of looking for another way.`;
+Errors start with a stable code (notRunning, unauthorized, notPermitted, notFound, invalid, unavailable, failed), then what happened and what to do. When Maildust is closed, only overview is listed: calling it starts Maildust in the background, with no window, which takes a few seconds, and the other tools are listed right after. notRunning means it could not be started: tell the owner what the error says. On notPermitted, tell the owner what the connection would need instead of looking for another way.`;
 
 /** A refused call, as the tool's error text: the code, what happened and what to do. */
 class ToolFailure extends Schema.TaggedError<ToolFailure>()("ToolFailure", {
@@ -137,8 +140,9 @@ const makeGroups = () => {
     const group = groupByTool.get(tool);
     return known !== null && group !== undefined && known.includes(group);
   };
-  const refresh = Effect.gen(function* () {
-    const groups = yield* callOperation(ALWAYS_LISTED, {}).pipe(
+  const refresh = Effect.fn("mcp.refreshGroups")(function* () {
+    const groups = yield* callIfRunning(ALWAYS_LISTED, {}).pipe(
+      Effect.timeout(CHECK_WITHIN),
       Effect.map(
         (value) => (value as { connection: { groups: ReadonlyArray<string> } }).connection.groups,
       ),
@@ -151,7 +155,8 @@ const makeGroups = () => {
     known = groups;
     return changed;
   });
-  return { visible, refresh };
+  const nextCheck = () => (known === null ? REFRESH_WHILE_CLOSED : REFRESH_EVERY);
+  return { visible, refresh, nextCheck };
 };
 
 const layerGroups = Layer.unwrap(
@@ -164,12 +169,13 @@ const layerGroups = Layer.unwrap(
     const follow = Layer.effectDiscard(
       Effect.gen(function* () {
         const server = yield* McpServer.McpServer;
-        yield* groups.refresh;
-        yield* groups.refresh.pipe(
+        yield* groups.refresh();
+        yield* groups.refresh().pipe(
           Effect.flatMap((changed) =>
             changed ? server.notifications["notifications/tools/list_changed"]({}) : Effect.void,
           ),
-          Effect.repeat(Schedule.spaced(REFRESH_EVERY)),
+          Effect.andThen(Effect.suspend(() => Effect.sleep(groups.nextCheck()))),
+          Effect.forever,
           Effect.forkScoped,
         );
       }),
