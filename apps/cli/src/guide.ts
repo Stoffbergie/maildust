@@ -10,7 +10,7 @@ Work with the owner's mail through the running Maildust app. Every call goes thr
 
 ## Before you start
 
-- Maildust must be open. When it is not, every command exits 3 with notRunning: ask the owner to open it. Nothing is queued.
+- When Maildust is closed, the first command starts it in the background, with no window and without taking focus, and says so once on stderr. That takes a few seconds. If it cannot be started, the command exits 3 with notRunning and says why. Nothing is queued.
 - The token comes from MAILDUST_ACCESS_TOKEN or ~/.config/maildust/token (readable by its owner alone). Never put it on the command line or in output.
 - Run \`maildust overview\` first. It names the connection, its groups, the accounts with their sending addresses, the places and the mailboxes.
 - \`maildust <command> --help\` shows each command's flags and examples. \`maildust schema <command>\` prints its input and output as JSON Schema.
