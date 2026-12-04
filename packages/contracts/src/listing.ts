@@ -155,6 +155,8 @@ export const SearchFilters = Schema.Struct({
   accountId: Schema.optionalKey(AccountId),
   hasAttachment: Schema.optionalKey(Schema.Boolean),
   unread: Schema.optionalKey(Schema.Boolean),
+  receivedAfter: Schema.optionalKey(IsoDateTime),
+  receivedBefore: Schema.optionalKey(IsoDateTime),
 });
 export type SearchFilters = typeof SearchFilters.Type;
 

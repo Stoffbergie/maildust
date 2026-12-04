@@ -15,6 +15,7 @@ import * as ControllerLayer from "./controller/ControllerLayer.ts";
 import * as EngineLayer from "./engine/EngineLayer.ts";
 import { layerHealth } from "./http.ts";
 import * as LocalConnectionsLive from "./localAccess/LocalConnectionsLive.ts";
+import * as LocalHandles from "./localAccess/LocalHandles.ts";
 import * as LocalEndpoint from "./localAccess/localEndpoint.ts";
 import * as MessagePictureRoute from "./messagePicture/messagePictureRoute.ts";
 import * as MessageResourceRoute from "./messageResource/messageResourceRoute.ts";
@@ -50,6 +51,7 @@ const layerFeatureServices = Layer.mergeAll(
   BlockingLayer.layer,
   ThemesLive.layer,
   LocalConnectionsLive.layer,
+  LocalHandles.layer,
   layerTriage,
 ).pipe(Layer.provideMerge(layerMailServices));
 

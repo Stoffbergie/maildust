@@ -1,35 +1,342 @@
-import { LocalCaller, LocalRpcGroup } from "@maildust/contracts";
+import {
+  LOCAL_DEFAULT_PAGE,
+  LocalCaller,
+  LocalPlace,
+  LocalRpcGroup,
+  type AccountId,
+  type ConversationPage,
+  type ConversationSummary,
+  type EngineStatus,
+  type ListConversationsInput,
+  type ListScope,
+  type LocalConversationRow,
+  type MessageCursor,
+} from "@maildust/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
+import * as BlockedMail from "../blocking/BlockedMail.ts";
+import * as MailEngine from "../engine/MailEngine.ts";
+import * as Triage from "../snooze/Triage.ts";
 import * as MailStore from "../store/MailStore.ts";
+import { makeLocalCursors } from "./localCursors.ts";
+import { LocalHandles, mailboxEntry } from "./LocalHandles.ts";
 import { localAccessError } from "./localErrors.ts";
+import {
+  allowedAccounts,
+  conversationHandles,
+  invalid,
+  narrowedAccount,
+  notFound,
+  ownerTime,
+  placeScope,
+  resolveMailbox,
+  timeInput,
+} from "./localScope.ts";
+
+/** How many store pages one list or search may read to fill a page for a narrowed connection. */
+const MAX_PAGE_READS = 10;
+const MAX_COUNTED = 200;
+
+const encodeRequest = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+function problemsOf(status: EngineStatus): Array<string> {
+  const problems: Array<string> = [];
+  if (status.store._tag === "unavailable") {
+    problems.push("Maildust cannot read Apple Mail's mailbox; ask the owner to open Maildust.");
+  }
+  if (status.mode === "readOnly") {
+    problems.push("Maildust is running read-only: nothing can be changed or sent.");
+  }
+  if (!status.mail.running) {
+    problems.push("Apple Mail is not running, so new mail is not arriving.");
+  }
+  if (status.automation === "denied") {
+    problems.push("Maildust may not control Apple Mail, so organising and sending will fail.");
+  }
+  if (status.searchIndex.state === "building") {
+    problems.push("Body search is still being built; search results may be incomplete.");
+  }
+  return problems;
+}
+
+function rowOf(row: ConversationSummary, handle: string): LocalConversationRow {
+  const conversation: LocalConversationRow = {
+    handle,
+    accountId: row.latest.accountId,
+    subject: row.latest.subject,
+    from: row.latest.from,
+    latestAt: ownerTime(row.latest.receivedAt),
+    snippet: row.latest.snippet,
+    messages: row.messageCount,
+    unread: row.unreadCount,
+    flagged: row.isFlagged,
+    attachments: row.hasAttachments,
+  };
+  if (row.snooze?._tag !== "snoozed") return conversation;
+  return { ...conversation, snoozedUntil: ownerTime(row.snooze.wakeAt) };
+}
 
 /** Every handler limits itself to the caller's accounts; the auth middleware already checked its group. */
 export const layer = LocalRpcGroup.toLayer(
   Effect.gen(function* () {
     const store = yield* MailStore.MailStore;
+    const triage = yield* Triage.Triage;
+    const blockedMail = yield* BlockedMail.BlockedMail;
+    const engine = yield* MailEngine.MailEngine;
+    const handles = yield* LocalHandles;
+    const services = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provideService(LocalHandles, handles),
+        Effect.provideService(MailStore.MailStore, store),
+      );
+
+    const cursors = makeLocalCursors();
+
+    /**
+     * The row as the caller may see it: only its messages in allowed accounts count, and its
+     * newest allowed message stands for it. Undefined when none of its messages is allowed.
+     */
+    const scopedRow = Effect.fn("LocalAccess.scopedRow")(function* (
+      row: ConversationSummary,
+      allowed: ReadonlySet<string>,
+      accountOf: ReadonlyMap<string, AccountId>,
+    ) {
+      const members = row.members.filter((member) =>
+        allowed.has(accountOf.get(member.mailboxId) ?? ""),
+      );
+      const whole = members.length === row.members.length;
+      if (whole && allowed.has(row.latest.accountId)) return row;
+      if (members.length === 0) return undefined;
+      const found = yield* store.resolveMessages(
+        members.map((member) => ({ id: member.id, key: member.key, mailboxId: member.mailboxId })),
+      );
+      const summaries = found.flatMap((summary) => Option.toArray(summary));
+      const latest = summaries[0];
+      if (latest === undefined) return undefined;
+      return {
+        ...row,
+        latest,
+        messageCount: members.length,
+        unreadCount: members.filter((member) => !member.isRead).length,
+        isFlagged: members.some((member) => member.isFlagged),
+        hasAttachments: summaries.some((summary) => summary.hasAttachments),
+        members,
+      };
+    });
+
+    /**
+     * Reads store pages until `limit` rows in the caller's accounts and date range are found,
+     * the store runs out, or the read budget is spent. Rows read beyond the limit wait in the
+     * cursor for the next page.
+     */
+    const fillPage = Effect.fn("LocalAccess.fillPage")(function* <E>(options: {
+      readonly request: unknown;
+      readonly read: (
+        cursor: MessageCursor | undefined,
+        limit: number,
+      ) => Effect.Effect<ConversationPage, E>;
+      readonly cursor: string | undefined;
+      readonly limit: number | undefined;
+      readonly after: number | undefined;
+      readonly before: number | undefined;
+      /** Newest first after any pinned rows, so a page ending before `after` ends the list. */
+      readonly newestFirst: boolean;
+      /** Rows placed ahead of the rest, such as flagged ones at the top of the inbox. */
+      readonly pinned: (row: ConversationSummary) => boolean;
+    }) {
+      const caller = yield* LocalCaller;
+      const allowed = yield* allowedAccounts;
+      const limit = options.limit ?? LOCAL_DEFAULT_PAGE;
+      const request = yield* encodeRequest({
+        request: options.request,
+        accounts: [...caller.accountIds].sort(),
+      }).pipe(Effect.orDie);
+      const start =
+        options.cursor === undefined
+          ? { storeCursor: undefined, exhausted: false, carry: [] }
+          : yield* cursors.read(options.cursor, caller.id, request);
+      const mailboxes = yield* store.listMailboxes;
+      const accountOf = new Map<string, AccountId>(
+        mailboxes.map((mailbox) => [mailbox.id, mailbox.accountId]),
+      );
+      const kept: Array<ConversationSummary> = [...start.carry];
+      let storeCursor = start.storeCursor;
+      let exhausted = start.exhausted;
+      for (let reads = 0; reads < MAX_PAGE_READS; reads += 1) {
+        if (exhausted || kept.length >= limit) break;
+        const page = yield* options.read(storeCursor, limit - kept.length);
+        for (const read of page.conversations) {
+          const row = yield* scopedRow(read, allowed, accountOf);
+          if (row === undefined) continue;
+          const receivedAt = Date.parse(row.latest.receivedAt);
+          if (options.after !== undefined && receivedAt < options.after) continue;
+          if (options.before !== undefined && receivedAt >= options.before) continue;
+          kept.push(row);
+        }
+        const lastInOrder = page.conversations.findLast((row) => !options.pinned(row));
+        const pastRange =
+          options.newestFirst &&
+          options.after !== undefined &&
+          lastInOrder !== undefined &&
+          Date.parse(lastInOrder.latest.receivedAt) < options.after;
+        if (page.nextCursor === null || pastRange) exhausted = true;
+        else storeCursor = page.nextCursor;
+      }
+      const shown = kept.slice(0, limit);
+      const carry = kept.slice(limit);
+      const hasMore = carry.length > 0 || !exhausted;
+      const cursor = hasMore
+        ? yield* cursors.save({ connectionId: caller.id, request, storeCursor, exhausted, carry })
+        : null;
+      const rowHandles = yield* services(conversationHandles(shown));
+      return {
+        conversations: shown.map((row, index) => rowOf(row, rowHandles[index] ?? "")),
+        hasMore,
+        cursor,
+      };
+    });
+
+    const listPage = (request: ListConversationsInput) =>
+      triage
+        .listConversations(request)
+        .pipe(Effect.flatMap((page) => blockedMail.hideFromInbox(request, page)));
+
+    const scopeOf = Effect.fn("LocalAccess.scopeOf")(function* (input: {
+      readonly place?: LocalPlace;
+      readonly mailbox?: string;
+      readonly account?: AccountId;
+    }) {
+      const accountId = yield* narrowedAccount(input.account);
+      if (input.mailbox === undefined) return placeScope(input.place ?? "inbox", accountId);
+      const mailbox = yield* services(resolveMailbox(input.mailbox));
+      if (input.account !== undefined && mailbox.accountId !== input.account) {
+        return yield* notFound("mailbox");
+      }
+      const scope: ListScope = { _tag: "mailbox", mailboxId: mailbox.id };
+      return scope;
+    });
+
+    const accountCounts = Effect.fn("LocalAccess.accountCounts")(function* (
+      accountId: AccountId,
+      inboxes: ReadonlyArray<{ readonly totalCount: number; readonly unreadCount: number }>,
+    ) {
+      const flagged = yield* store.flaggedConversationIds({ _tag: "flagged", accountId });
+      const snoozed = yield* triage.listConversations({
+        scope: { _tag: "snoozed", accountId },
+        limit: MAX_COUNTED,
+      });
+      return {
+        accountId,
+        inboxMessages: inboxes.reduce((sum, mailbox) => sum + mailbox.totalCount, 0),
+        inboxUnread: inboxes.reduce((sum, mailbox) => sum + mailbox.unreadCount, 0),
+        flaggedConversations: flagged.length,
+        snoozedConversations: snoozed.conversations.length,
+      };
+    });
 
     return LocalRpcGroup.of({
       overview: Effect.fn("LocalAccess.overview")(function* () {
         const caller = yield* LocalCaller;
         const allowed = new Set<string>(caller.accountIds);
-        const accounts = allowed.size === 0 ? [] : yield* store.listAccounts;
         const timeZone = DateTime.zoneMakeLocal();
         const now = DateTime.setZone(yield* DateTime.now, timeZone);
+        const status = yield* engine.status;
+        const accounts = allowed.size === 0 ? [] : yield* store.listAccounts;
+        const ownAccounts = accounts.filter((account) => allowed.has(account.id));
+        const allMailboxes = allowed.size === 0 ? [] : yield* store.listMailboxes;
+        const mailboxes = allMailboxes.filter((mailbox) => allowed.has(mailbox.accountId));
+        const mailboxHandles = yield* handles.remember(
+          mailboxes.map((mailbox) =>
+            mailboxEntry({ accountId: mailbox.accountId, id: mailbox.id }),
+          ),
+        );
+        const counts = yield* Effect.forEach(ownAccounts, (account) =>
+          accountCounts(
+            account.id,
+            mailboxes.filter(
+              (mailbox) => mailbox.accountId === account.id && mailbox.role === "inbox",
+            ),
+          ),
+        );
         return {
           connection: { name: caller.name, groups: caller.groups },
-          accounts: accounts
-            .filter((account) => allowed.has(account.id))
-            .map((account) => ({
-              id: account.id,
-              name: account.name,
-              kind: account.kind,
-              addresses: account.identities.map((identity) => identity.address),
-            })),
+          accounts: ownAccounts.map((account) => ({
+            id: account.id,
+            name: account.name,
+            kind: account.kind,
+            addresses: account.identities.map((identity) => identity.address),
+          })),
+          places: LocalPlace.literals,
+          mailboxes: mailboxes.map((mailbox, index) => ({
+            handle: mailboxHandles[index] ?? "",
+            accountId: mailbox.accountId,
+            path: mailbox.path.join("/"),
+            role: mailbox.role,
+          })),
+          counts,
+          problems: problemsOf(status),
           now: DateTime.formatIsoOffset(now),
           timeZone: DateTime.zoneToString(timeZone),
         };
+      }, Effect.mapError(localAccessError)),
+      list: Effect.fn("LocalAccess.list")(function* (input) {
+        const scope = yield* scopeOf(input);
+        const after = yield* timeInput("after", input.after);
+        const before = yield* timeInput("before", input.before);
+        const inbox =
+          scope._tag === "unifiedInbox" || (scope._tag === "place" && scope.role === "inbox");
+        return yield* fillPage({
+          request: { ...input, cursor: undefined, limit: undefined },
+          read: (cursor, limit) =>
+            listPage({ scope, limit, ...(cursor === undefined ? {} : { cursor }) }),
+          cursor: input.cursor,
+          limit: input.limit,
+          after,
+          before,
+          newestFirst: scope._tag !== "snoozed",
+          pinned: (row) => inbox && (row.isFlagged || row.snooze !== undefined),
+        });
+      }, Effect.mapError(localAccessError)),
+      search: Effect.fn("LocalAccess.search")(function* (input) {
+        if (input.place === "snoozed") {
+          return yield* invalid(
+            "Search cannot narrow to snoozed conversations.",
+            "List the snoozed place instead.",
+          );
+        }
+        const accountId = yield* narrowedAccount(input.account);
+        const after = yield* timeInput("after", input.after);
+        const before = yield* timeInput("before", input.before);
+        const filters = {
+          ...(input.from === undefined ? {} : { senders: input.from }),
+          ...(accountId === undefined ? {} : { accountId }),
+          ...(input.attachments === undefined ? {} : { hasAttachment: input.attachments }),
+          ...(input.unread === undefined ? {} : { unread: input.unread }),
+          ...(input.after === undefined ? {} : { receivedAfter: input.after }),
+          ...(input.before === undefined ? {} : { receivedBefore: input.before }),
+        };
+        const scope =
+          input.place === undefined ? {} : { scope: placeScope(input.place, accountId) };
+        return yield* fillPage({
+          request: { ...input, cursor: undefined, limit: undefined },
+          read: (cursor, limit) =>
+            store.searchConversations({
+              query: input.query,
+              filters,
+              limit,
+              ...scope,
+              ...(cursor === undefined ? {} : { cursor }),
+            }),
+          cursor: input.cursor,
+          limit: input.limit,
+          after,
+          before,
+          newestFirst: true,
+          pinned: () => false,
+        });
       }, Effect.mapError(localAccessError)),
     });
   }),
