@@ -36,6 +36,8 @@ import {
   SnoozeEntry as SnoozeEntrySchema,
   Snoozes,
   afterMail,
+  entryFor,
+  isSameEntry,
 } from "./Snoozes.ts";
 
 const REAL_FILE_NAME = "snoozed.json";
@@ -322,10 +324,27 @@ const make = Effect.gen(function* () {
       const recorded = input.command._tag === "snooze" ? yield* inboxKeysOf(input.targets) : [];
       const now = yield* Clock.currentTimeMillis;
       const entries = yield* Ref.get(book);
+      const next = applyCommand(entries, input, now, recorded);
       yield* commit(
-        applyCommand(entries, input, now, recorded),
+        next,
         input.targets.flatMap((target) => target.keys),
       );
+      return input.targets.map((target) => ({
+        replaced: entryFor(entries, target),
+        left: entryFor(next, target),
+      }));
+    }, changes.withPermits(1)),
+    restore: Effect.fn("Snoozes.restore")(function* ({ target, left, replaced }) {
+      const entries = yield* Ref.get(book);
+      const current = entryFor(entries, target);
+      if (!isSameEntry(current, left)) return false;
+      const keys = new Set(target.keys);
+      const kept = entries.filter((entry) => !overlaps(entry, keys));
+      yield* commit(replaced === null ? kept : [...kept, replaced], [
+        ...target.keys,
+        ...(current?.keys ?? []),
+      ]);
+      return true;
     }, changes.withPermits(1)),
   });
 });

@@ -1,5 +1,6 @@
 import {
   MAX_SNOOZE_KEYS,
+  type ConversationId,
   type ConversationSummary,
   type IsoDateTime,
   type MessageKey,
@@ -13,15 +14,27 @@ export type HeldState = SnoozeMark["_tag"];
 /** A thread's status. `none` is a thread Maildust keeps no record for. */
 export type ThreadState = "none" | HeldState;
 
-/** What Maildust keeps for a thread it holds, beside where to find the thread again. */
-export interface ThreadHold {
+/**
+ * The status a snooze replaced, with the one before it, kept while the thread is snoozed so each
+ * Undo can put the one before back.
+ */
+export interface PreviousHold {
   readonly state: HeldState;
-  /** When it wakes while snoozed; when it came back once returned or seen. */
   readonly wakeAt: IsoDateTime;
   readonly reason: SnoozeReason;
   readonly snoozedAt: IsoDateTime;
+  readonly previous?: PreviousHold;
+}
+
+/** What Maildust keeps for a thread it holds, beside where to find the thread again. */
+export interface ThreadHold extends PreviousHold {
   /** Its messages' keys as last seen, newest first. */
   readonly keys: ReadonlyArray<MessageKey>;
+}
+
+/** A kept record with the conversation it was last seen in. */
+export interface ThreadRecord extends ThreadHold {
+  readonly conversationId: ConversationId;
 }
 
 /** Everything that can change a thread's status, named for what happened. */
@@ -49,7 +62,7 @@ export type ThreadEvent =
 
 export type ThreadEventTag = ThreadEvent["_tag"];
 
-type Step = HeldState | "forget" | "unchanged";
+type Step = HeldState | "forget" | "unchanged" | "restorePrevious";
 
 const STEPS = {
   none: {
@@ -66,7 +79,7 @@ const STEPS = {
   },
   snoozed: {
     snoozedByOwner: "snoozed",
-    undoneByOwner: "forget",
+    undoneByOwner: "restorePrevious",
     wokenByOwner: "returned",
     openedByOwner: "unchanged",
     cameDue: "returned",
@@ -78,7 +91,7 @@ const STEPS = {
   },
   returned: {
     snoozedByOwner: "snoozed",
-    undoneByOwner: "forget",
+    undoneByOwner: "unchanged",
     wokenByOwner: "unchanged",
     openedByOwner: "seen",
     cameDue: "unchanged",
@@ -90,7 +103,7 @@ const STEPS = {
   },
   seen: {
     snoozedByOwner: "snoozed",
-    undoneByOwner: "forget",
+    undoneByOwner: "unchanged",
     wokenByOwner: "unchanged",
     openedByOwner: "unchanged",
     cameDue: "unchanged",
@@ -114,6 +127,26 @@ function firstKeys(keys: ReadonlyArray<MessageKey>): ReadonlyArray<MessageKey> {
   return [...new Set(keys)].slice(0, MAX_SNOOZE_KEYS);
 }
 
+/** As many statuses back as the app can undo. */
+const MAX_REMEMBERED = 20;
+
+function previousOf(hold: PreviousHold, depth = MAX_REMEMBERED): PreviousHold {
+  const own: PreviousHold = {
+    state: hold.state,
+    wakeAt: hold.wakeAt,
+    reason: hold.reason,
+    snoozedAt: hold.snoozedAt,
+  };
+  if (hold.previous === undefined || depth <= 1) return own;
+  return { ...own, previous: previousOf(hold.previous, depth - 1) };
+}
+
+/** The record without the status a snooze replaced, once it is no longer snoozed. */
+function settledHold(hold: ThreadHold): ThreadHold {
+  const { previous: _previous, ...rest } = hold;
+  return rest;
+}
+
 /** The record a step to `state` leaves, with whatever else the event sets. */
 function heldAfter(
   current: ThreadHold | null,
@@ -121,22 +154,27 @@ function heldAfter(
   event: ThreadEvent,
 ): ThreadHold | null {
   switch (event._tag) {
-    case "snoozedByOwner":
-      return {
+    case "snoozedByOwner": {
+      const hold: ThreadHold = {
         state,
         wakeAt: event.wakeAt,
         reason: event.reason,
         snoozedAt: event.at,
         keys: firstKeys(event.keys),
       };
+      if (current === null) return hold;
+      return { ...hold, previous: previousOf(current) };
+    }
     case "wokenByOwner":
       if (current === null) return null;
-      return { ...current, state, wakeAt: event.at };
+      return { ...settledHold(current), state, wakeAt: event.at };
     case "newMailBelowStart": {
       if (current === null) return null;
       const keys = firstKeys([...event.keys, ...current.keys]);
-      if (isHeldBack(current.state)) return { ...current, state, wakeAt: event.at, keys };
-      return { ...current, state, keys };
+      if (isHeldBack(current.state)) {
+        return { ...settledHold(current), state, wakeAt: event.at, keys };
+      }
+      return { ...settledHold(current), state, keys };
     }
     case "undoneByOwner":
     case "openedByOwner":
@@ -146,7 +184,7 @@ function heldAfter(
     case "newMail":
     case "leftInbox":
       if (current === null) return null;
-      return { ...current, state };
+      return { ...settledHold(current), state };
     default:
       return event satisfies never;
   }
@@ -157,13 +195,17 @@ export function transition(current: ThreadHold | null, event: ThreadEvent): Thre
   const step: Step = STEPS[current?.state ?? "none"][event._tag];
   if (step === "unchanged") return UNCHANGED;
   if (step === "forget") return FORGET;
+  if (step === "restorePrevious") {
+    if (current?.previous === undefined) return FORGET;
+    return { _tag: "hold", hold: { ...current.previous, keys: current.keys } };
+  }
   const hold = heldAfter(current, step, event);
   if (hold === null) return UNCHANGED;
   return { _tag: "hold", hold };
 }
 
-/** A kept record once the event happened, keeping its other fields; null once forgotten. */
-export function holdAfter<Held extends ThreadHold>(current: Held, event: ThreadEvent): Held | null {
+/** A kept record once the event happened, in the same conversation; null once forgotten. */
+export function holdAfter(current: ThreadRecord, event: ThreadEvent): ThreadRecord | null {
   const change = transition(current, event);
   switch (change._tag) {
     case "unchanged":
@@ -171,15 +213,21 @@ export function holdAfter<Held extends ThreadHold>(current: Held, event: ThreadE
     case "forget":
       return null;
     case "hold":
-      return { ...current, ...change.hold };
+      return { conversationId: current.conversationId, ...change.hold };
     default:
       return change satisfies never;
   }
 }
 
-/** The status the table moves a thread to, for a copy that has the status but not the record. */
-export function stateAfter(state: ThreadState, event: ThreadEventTag): ThreadState {
-  const step: Step = STEPS[state][event];
+/**
+ * The status the table moves a thread to, for a copy that has the status but not the record. Undo
+ * is left out: what it restores is only in the record.
+ */
+export function stateAfter(
+  state: ThreadState,
+  event: Exclude<ThreadEventTag, "undoneByOwner">,
+): ThreadState {
+  const step = STEPS[state][event];
   if (step === "unchanged") return state;
   if (step === "forget") return "none";
   return step;

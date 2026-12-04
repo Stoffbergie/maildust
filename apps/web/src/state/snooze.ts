@@ -103,10 +103,16 @@ export async function snoozeConversations(
   }
   dropConversations(conversationIds, isInboxSource);
   const label = snoozedLabel(rows.length, wakeAt);
+  let undone = false;
   const run = () => {
+    if (undone) return;
+    undone = true;
     clearUndo(run);
     removeOverride(overrideId);
-    void sendSnoozeCommand({ _tag: "cancel" }, rows);
+    void sendSnoozeCommand({ _tag: "cancel" }, rows).then((undoProblem) => {
+      if (undoProblem === null) return;
+      showToast({ title: "Couldn't undo the snooze", description: undoProblem, tone: "error" });
+    });
   };
   setUndo({ label, run });
   showToast({ title: label, action: { label: "Undo", run }, id: "undo" });
