@@ -36,6 +36,16 @@ import {
   ThemeState,
 } from "./theme.ts";
 import {
+  CreatedLocalConnection,
+  CreateLocalConnectionInput,
+  LocalConnection,
+  LocalConnectionNotFoundError,
+  LocalConnections,
+  LocalConnectionsNotSavedError,
+  RevokeLocalConnectionInput,
+  UpdateLocalConnectionInput,
+} from "./localAccess.ts";
+import {
   Conversation,
   ConversationInput,
   InboxUnreadCount,
@@ -112,6 +122,10 @@ export const MAIL_METHODS = {
   themesSelect: "themes.select",
   themesSetAppearance: "themes.setAppearance",
   themesPublish: "themes.publish",
+  localAccessList: "localAccess.list",
+  localAccessCreate: "localAccess.create",
+  localAccessUpdate: "localAccess.update",
+  localAccessRevoke: "localAccess.revoke",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -439,6 +453,33 @@ export const ThemesPublishRpc = Rpc.make(MAIL_METHODS.themesPublish, {
   error: ThemeRefusedError,
 });
 
+/** Every connection MCP clients and the CLI can use, without their tokens. */
+export const LocalAccessListRpc = Rpc.make(MAIL_METHODS.localAccessList, {
+  payload: Schema.Struct({}),
+  success: LocalConnections,
+});
+
+/** A new connection, read only with no accounts until the owner picks them. */
+export const LocalAccessCreateRpc = Rpc.make(MAIL_METHODS.localAccessCreate, {
+  payload: CreateLocalConnectionInput,
+  success: CreatedLocalConnection,
+  error: LocalConnectionsNotSavedError,
+});
+
+/** Renames a connection or changes its accounts and action groups, from its next call on. */
+export const LocalAccessUpdateRpc = Rpc.make(MAIL_METHODS.localAccessUpdate, {
+  payload: UpdateLocalConnectionInput,
+  success: LocalConnection,
+  error: Schema.Union([LocalConnectionNotFoundError, LocalConnectionsNotSavedError]),
+});
+
+/** Revokes a connection: its token stops working at once. */
+export const LocalAccessRevokeRpc = Rpc.make(MAIL_METHODS.localAccessRevoke, {
+  payload: RevokeLocalConnectionInput,
+  success: LocalConnections,
+  error: LocalConnectionsNotSavedError,
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -480,4 +521,8 @@ export const MailRpcGroup = RpcGroup.make(
   ThemesSelectRpc,
   ThemesSetAppearanceRpc,
   ThemesPublishRpc,
+  LocalAccessListRpc,
+  LocalAccessCreateRpc,
+  LocalAccessUpdateRpc,
+  LocalAccessRevokeRpc,
 );

@@ -16,6 +16,7 @@ import * as ServerConfig from "./config.ts";
 import * as MailController from "./controller/MailController.ts";
 import * as MailEngine from "./engine/MailEngine.ts";
 import * as IdentityHistory from "./identity/IdentityHistory.ts";
+import { LocalConnections } from "./localAccess/LocalConnections.ts";
 import { withDeadline } from "./deadlines/deadlines.ts";
 import { withOwnInvitees } from "./invites/calendarInvite.ts";
 import { makeNotificationSettingsReader } from "./notifications/notificationSettings.ts";
@@ -57,6 +58,7 @@ const layerHandlers = MailRpcGroup.toLayer(
     const blockList = yield* BlockList.BlockList;
     const blockedMail = yield* BlockedMail.BlockedMail;
     const themes = yield* Themes.Themes;
+    const localConnections = yield* LocalConnections;
     return MailRpcGroup.of({
       [MAIL_METHODS.engineGetStatus]: () => engine.status,
       [MAIL_METHODS.engineSubscribeStatus]: () => engine.statusChanges,
@@ -118,6 +120,10 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.themesSelect]: (input) => themes.select(input),
       [MAIL_METHODS.themesSetAppearance]: (input) => themes.setAppearance(input),
       [MAIL_METHODS.themesPublish]: (input) => themes.publish(input),
+      [MAIL_METHODS.localAccessList]: () => localConnections.list,
+      [MAIL_METHODS.localAccessCreate]: (input) => localConnections.create(input.name),
+      [MAIL_METHODS.localAccessUpdate]: (input) => localConnections.update(input),
+      [MAIL_METHODS.localAccessRevoke]: (input) => localConnections.revoke(input),
     });
   }),
 );
