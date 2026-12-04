@@ -25,6 +25,7 @@ const GROUP_TITLES: ReadonlyArray<{ readonly group: ActionGroup; readonly title:
   { group: "organise", title: "Organise mail" },
   { group: "draft", title: "Draft for you to send" },
   { group: "send", title: "Send mail" },
+  { group: "appearance", title: "Change how Maildust looks" },
 ];
 
 const OUTCOME_WORDS: Record<LocalActivityOutcome, string> = {

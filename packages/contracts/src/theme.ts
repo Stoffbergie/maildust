@@ -68,6 +68,21 @@ export const ThemeEntry = Schema.Struct({
 });
 export type ThemeEntry = typeof ThemeEntry.Type;
 
+/** How many theme files the themes folder holds; more are ignored and publishing is refused. */
+export const MAX_THEME_FILES = 32;
+
+/** A theme's background image: its largest size, and the types it can be, by file extension. */
+export const MAX_THEME_BACKGROUND_BYTES = 16 * 1024 * 1024;
+export const THEME_BACKGROUND_TYPES = [
+  { extension: "webp", contentType: "image/webp" },
+  { extension: "png", contentType: "image/png" },
+  { extension: "jpg", contentType: "image/jpeg" },
+  { extension: "jpeg", contentType: "image/jpeg" },
+] as const;
+
+/** The CSS variable theme CSS reads a theme's background image from, as a url(). */
+export const THEME_BACKGROUND_VARIABLE = "--theme-background-image";
+
 /** The route a theme's background image is served on, behind the launch token. */
 export const THEME_BACKGROUND_PATH = "/theme-background";
 export const THEME_BACKGROUND_THEME_PARAM = "theme";

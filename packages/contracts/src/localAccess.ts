@@ -18,10 +18,11 @@ import { DraftAttachment } from "./send.ts";
 /**
  * What a connection may do. `read` lists and reads mail, `organise` changes it without sending,
  * `draft` opens a draft in the app for the owner to send, and `send` sends. Nothing outside
- * `send` can cause a message to go out. Each operation names its group in `localOperations.ts`;
+ * `send` can cause a message to go out. `appearance` restyles the app and reaches no mail, so a
+ * connection's accounts do not limit it. Each operation names its group in `localOperations.ts`;
  * a new group is added here and there.
  */
-export const ActionGroup = Schema.Literals(["read", "organise", "draft", "send"]);
+export const ActionGroup = Schema.Literals(["read", "organise", "draft", "send", "appearance"]);
 export type ActionGroup = typeof ActionGroup.Type;
 
 /**

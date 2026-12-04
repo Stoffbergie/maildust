@@ -35,6 +35,8 @@ Handles (c… conversations, m… messages, b… mailboxes, a… attachments) ar
 
 Run changes with dryRun first when they touch more than a few conversations, and keep the undo id each change returns. Prefer draft, which opens the message in Maildust for the owner and sends nothing. Send only when the owner asked you to send: dry-run it to check who it goes to, always pass an idempotencyKey and reuse it on retry. failed means it did not go out; uncertain means it may have, so never send it again before the owner checks Sent.
 
+With the appearance group you can restyle Maildust: call themeGuide first, then publishTheme, themeBackground and chooseTheme. A refused theme says what to fix. Choosing the maildust theme always brings back the default.
+
 Errors start with a stable code (notRunning, unauthorized, notPermitted, notFound, invalid, unavailable, failed), then what happened and what to do. On notRunning, ask the owner to open Maildust. On notPermitted, tell the owner what the connection would need instead of looking for another way.`;
 
 /** A refused call, as the tool's error text: the code, what happened and what to do. */

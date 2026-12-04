@@ -112,4 +112,34 @@ export const EXAMPLES: Readonly<Record<string, ReadonlyArray<Example>>> = {
       description: "Print each change as a JSON line until stopped",
     },
   ],
+  themeGuide: [{ command: "maildust theme-guide", description: "How theme files work" }],
+  themes: [{ command: "maildust themes", description: "Every theme and the current choice" }],
+  theme: [{ command: "maildust theme grove --json", description: "A theme's file, to start from" }],
+  publishTheme: [
+    {
+      command: "maildust publish-theme solarized --path /Users/me/solarized.json",
+      description: "Publish a theme file",
+    },
+    {
+      command: "maildust publish-theme solarized --file - < solarized.json",
+      description: "Publish it from stdin",
+    },
+  ],
+  themeBackground: [
+    {
+      command: "maildust theme-background solarized --path /Users/me/waves.jpg",
+      description: "Give a published theme a background image",
+    },
+    { command: "maildust theme-background solarized", description: "Remove its background" },
+  ],
+  chooseTheme: [
+    { command: "maildust choose-theme --theme solarized", description: "Use it in every window" },
+    {
+      command: "maildust choose-theme --theme maildust --mode system",
+      description: "Back to the default, following the system",
+    },
+  ],
+  removeTheme: [
+    { command: "maildust remove-theme solarized", description: "Delete a published theme" },
+  ],
 };
