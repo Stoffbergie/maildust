@@ -18,8 +18,9 @@ export type SnoozeReason = typeof SnoozeReason.Type;
 
 /**
  * Maildust's own snooze state on a list row. `snoozed` rows wait under Snoozed until `wakeAt`;
- * `returned` rows are back in the inbox and say so until they are opened or acted on; `seen` rows
- * were opened since and stay where they came back until they are settled, moved or snoozed.
+ * `returned` rows are back in the inbox and say so until they are opened or acted on, or for 30
+ * days; `seen` rows no longer say so and stay where they came back until they are settled, moved or
+ * snoozed.
  */
 export const SnoozeMark = Schema.TaggedUnion({
   snoozed: { wakeAt: IsoDateTime, reason: SnoozeReason },

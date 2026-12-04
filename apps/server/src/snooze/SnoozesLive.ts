@@ -45,7 +45,8 @@ const SAMPLE_FILE_NAME = "snoozed-sample.json";
 const MAX_ENTRIES = 5_000;
 /** The longest the waker sleeps before looking at the clock again, so a Mac asleep past a time wakes it soon after. */
 const LONGEST_SLEEP_MILLIS = 15_000;
-const RETURNED_KEPT_MILLIS = 30 * 24 * 3_600_000;
+/** How long a returned conversation says it is back when it is not opened. */
+const RETURNED_LABEL_MILLIS = 30 * 24 * 3_600_000;
 /** A wake check that could not read the store or save is tried again after this, doubling to a minute. */
 const FIRST_RETRY_MILLIS = 1_000;
 const LONGEST_RETRY_MILLIS = 60_000;
@@ -274,7 +275,8 @@ const make = Effect.gen(function* () {
       (entry) => isHeldBack(entry.state) && Date.parse(entry.wakeAt) <= now,
     );
     const stale = entries.filter(
-      (entry) => saysItIsBack(entry.state) && now - Date.parse(entry.wakeAt) > RETURNED_KEPT_MILLIS,
+      (entry) =>
+        saysItIsBack(entry.state) && now - Date.parse(entry.wakeAt) > RETURNED_LABEL_MILLIS,
     );
     if (due.length === 0 && stale.length === 0) return;
     const resolved = yield* resolveEntries(due, UNIFIED_INBOX);
