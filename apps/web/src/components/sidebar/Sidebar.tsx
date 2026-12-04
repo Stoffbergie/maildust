@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 
 import { cn, formatCount } from "~/lib/utils";
 import {
@@ -86,10 +87,15 @@ function Accounts() {
             type="button"
             aria-expanded={expanded}
             onClick={toggleAccountsExpanded}
-            className="flex h-account w-full shrink-0 items-center rounded-row px-3 text-left text-ui text-muted outline-none hover:bg-faint hover:text-secondary"
+            className="flex h-account w-fit shrink-0 items-center gap-1 px-3 text-label text-muted outline-none hover:text-fg"
             data-more-accounts=""
           >
             {expanded ? "Fewer" : `${hidden} more`}
+            {expanded ? (
+              <ChevronUpIcon size={14} strokeWidth={2.2} aria-hidden="true" />
+            ) : (
+              <ChevronDownIcon size={14} strokeWidth={2.2} aria-hidden="true" />
+            )}
           </button>
         ) : null}
       </div>
