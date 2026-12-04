@@ -71,6 +71,10 @@ maildust send-status s3ihve6fxv6
 - Always pass an idempotency key, and reuse it when you retry: the same key within 24 hours returns the first send instead of sending twice, as long as Maildust stays open.
 - \`failed\` means it did not go out, so sending again is safe. \`uncertain\` means it may have gone out: never send it again until the owner has checked Sent.
 
+## As an MCP server
+
+\`maildust mcp\` serves the same operations as MCP tools over stdio, under the same names, with the same inputs and outputs. Start it from the client's config with the absolute path of the \`maildust\` the owner linked, the args \`["mcp"]\`, and the token in ~/.config/maildust/token (or MAILDUST_ACCESS_TOKEN in the client's env). It lists only the tools the connection may use and tells the client when the owner changes that. While Maildust is closed, or when the connection lacks the read group, it lists only \`overview\`, which says what is missing.
+
 ## Output and errors
 
 - Text by default; \`--json\` for the full result. Data goes to stdout, errors to stderr as \`code: what happened\` and a line on what to do.
