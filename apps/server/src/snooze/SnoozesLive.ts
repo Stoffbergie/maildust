@@ -200,6 +200,47 @@ const make = Effect.gen(function* () {
     yield* Queue.offer(rescheduled, undefined);
   });
 
+  /** When a message arrived, by its key; null when it is no longer found. */
+  const receivedAtOf = Effect.fn("Snoozes.receivedAtOf")(function* (key: MessageKey) {
+    const copies = yield* store.findMessagesByKey(key);
+    const copy = copies[0];
+    return copy === undefined ? null : Date.parse(copy.receivedAt);
+  });
+
+  /**
+   * The row's message keys the owner had seen when they snoozed: those read, and those no newer
+   * than the newest message they were shown, so an unread reply that arrived after their list was
+   * read still counts as new. Messages below the newest shown one in the inbox are older by
+   * order; only unread ones above it are looked up.
+   */
+  const keysSeenIn = Effect.fn("Snoozes.keysSeenIn")(function* (
+    row: ConversationSummary,
+    target: SnoozeTarget,
+  ) {
+    const shown = new Set(target.keys);
+    const newestShownIndex = row.members.findIndex((member) => shown.has(member.key));
+    const splitAt = newestShownIndex === -1 ? row.members.length : newestShownIndex;
+    const olderKeys = row.members.slice(splitAt).map((member) => member.key);
+    const newerMembers = row.members.slice(0, splitAt);
+    const readNewer = newerMembers.filter((member) => member.isRead).map((member) => member.key);
+    const unreadNewer = newerMembers.filter((member) => !member.isRead);
+    if (unreadNewer.length === 0) return [...readNewer, ...olderKeys];
+    let newestShownAt: number | null = null;
+    for (const key of target.keys) {
+      const receivedAt = yield* receivedAtOf(key);
+      if (receivedAt !== null && (newestShownAt === null || receivedAt > newestShownAt)) {
+        newestShownAt = receivedAt;
+      }
+    }
+    if (newestShownAt === null) return [...readNewer, ...olderKeys];
+    const seenUnread: Array<MessageKey> = [];
+    for (const member of unreadNewer) {
+      const receivedAt = yield* receivedAtOf(member.key);
+      if (receivedAt !== null && receivedAt <= newestShownAt) seenUnread.push(member.key);
+    }
+    return [...readNewer, ...seenUnread, ...olderKeys];
+  });
+
   /** Each target's inbox messages' keys now, newest first, or a refusal when one is in no inbox. */
   const inboxKeysOf = Effect.fn("Snoozes.inboxKeysOf")(function* (
     targets: ReadonlyArray<SnoozeTarget>,
@@ -220,10 +261,8 @@ const make = Effect.gen(function* () {
         return row === undefined ? [] : [row];
       });
       if (found.length === 0) return yield* new SnoozeRefusedError({ reason: "notInInbox" });
-      recorded.push([
-        ...found.flatMap((row) => row.members.map((member) => member.key)),
-        ...target.keys,
-      ]);
+      const seen = yield* Effect.forEach(found, (row) => keysSeenIn(row, target));
+      recorded.push([...seen.flat(), ...target.keys]);
     }
     return recorded;
   });

@@ -8,9 +8,9 @@ import { showToast } from "../lib/toasts";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { clearUndo, setUndo } from "./actions";
 import { isInboxSource } from "./inboxOrder";
-import { dropConversations } from "./lists";
+import { dropConversations, refreshAllLists } from "./lists";
 import { visibleMailboxesAtom } from "./mail";
-import { sendSnoozeCommand } from "./snoozeCommands";
+import { heldBackAmong, sendSnoozeCommand } from "./snoozeCommands";
 import { addOverride, removeOverride, settleOverride } from "./snoozeOverrides";
 import { listSourceFromKey, locationOf } from "./scopes";
 import { currentListKeyAtom, stepPastRows, targetRows } from "./selection";
@@ -101,7 +101,8 @@ export async function snoozeConversations(
     showToast({ title: "Couldn't snooze", description: problem, tone: "error" });
     return;
   }
-  dropConversations(conversationIds, isInboxSource);
+  dropConversations(await heldBackAmong(conversationIds), isInboxSource);
+  refreshAllLists();
   const label = snoozedLabel(rows.length, wakeAt);
   let undone = false;
   const run = () => {
