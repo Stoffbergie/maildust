@@ -3,7 +3,6 @@ import { SearchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { APP_COMMANDS, isCommandAvailable } from "~/commands";
-import { shortAccountNames } from "~/lib/accountNames";
 import { mailboxName, orderedMailboxes } from "~/lib/mailboxOrder";
 import { cn } from "~/lib/utils";
 import { draftTitle, draftsAtom, reopenDraft } from "~/state/compose";
@@ -11,7 +10,7 @@ import { desktopSettingsAtom, refreshDesktopSettings } from "~/state/desktopSett
 import { engineStatusAtom, visibleMailboxesAtom } from "~/state/mail";
 import { accounts } from "~/state/mailData";
 import { blockedSendersAtom, refreshBlockedSenders, unblock } from "~/state/blocking";
-import { splitsAtom } from "~/state/places";
+import { accountNamesAtom, splitsAtom } from "~/state/places";
 import { mailboxScopeKey } from "~/state/scopes";
 import { actOnRows, selectScope, targetRows } from "~/state/selection";
 import { type PaletteMode, closePalette, paletteAtom } from "~/state/ui";
@@ -39,7 +38,7 @@ function matches(item: PaletteItem, query: string): boolean {
 function useMoveItems(): ReadonlyArray<PaletteItem> {
   const allMailboxes = useAtomValue(visibleMailboxesAtom).value ?? [];
   const everyAccount = useAtomValue(accounts.atom).value ?? [];
-  const names = shortAccountNames(everyAccount);
+  const names = useAtomValue(accountNamesAtom);
   const accountIds = new Set(targetRows().map((row) => row.latest.accountId));
   return everyAccount
     .filter((account) => accountIds.has(account.id))
@@ -93,7 +92,7 @@ function useCommandItems(): ReadonlyArray<PaletteItem> {
   useAtomValue(desktopSettingsAtom);
   useAtomValue(engineStatusAtom);
   useEffect(() => refreshDesktopSettings(), []);
-  const names = shortAccountNames(everyAccount);
+  const names = useAtomValue(accountNamesAtom);
   const goCommands = APP_COMMANDS.filter((command) => command.group === "Go to");
   const otherCommands = APP_COMMANDS.filter(
     (command) =>

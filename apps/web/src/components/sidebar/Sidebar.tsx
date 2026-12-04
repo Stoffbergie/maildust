@@ -1,5 +1,7 @@
+import type { AccountId } from "@maildust/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { type MouseEvent, useRef, useState } from "react";
 
 import { cn, formatCount } from "~/lib/utils";
 import {
@@ -9,6 +11,7 @@ import {
   chooseAccount,
   goToPlace,
   placeEntriesAtom,
+  renameAccount,
 } from "~/state/places";
 import { currentScopeAtom, locationOf } from "~/state/scopes";
 import { accountsExpandedAtom, toggleAccountsExpanded } from "~/state/ui";
@@ -39,7 +42,61 @@ function PlaceRow({ entry, active }: { readonly entry: PlaceEntry; readonly acti
   );
 }
 
-function AccountRow({ entry, active }: { readonly entry: AccountEntry; readonly active: boolean }) {
+function AccountNameField({
+  entry,
+  active,
+  onDone,
+}: {
+  readonly entry: AccountEntry;
+  readonly active: boolean;
+  readonly onDone: () => void;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex h-account w-full shrink-0 items-center rounded-row bg-soft px-3 text-ui text-fg",
+        active && "font-medium",
+      )}
+      data-account={entry.accountId}
+    >
+      <input
+        autoFocus
+        defaultValue={entry.label}
+        aria-label="Account name"
+        spellCheck={false}
+        autoComplete="off"
+        onFocus={(event) => event.currentTarget.select()}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") event.currentTarget.value = entry.label;
+          if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
+        }}
+        onBlur={(event) => {
+          const name = event.currentTarget.value;
+          if (name.trim() !== entry.label) renameAccount(entry.accountId, name);
+          onDone();
+        }}
+        className="min-w-0 flex-1 select-text bg-transparent outline-none"
+      />
+      {entry.unread > 0 ? (
+        <span className="tabular font-normal text-muted">{formatCount(entry.unread)}</span>
+      ) : null}
+    </div>
+  );
+}
+
+function AccountRow({
+  entry,
+  active,
+  renaming,
+  onRenameEnd,
+}: {
+  readonly entry: AccountEntry;
+  readonly active: boolean;
+  readonly renaming: boolean;
+  readonly onRenameEnd: () => void;
+}) {
+  if (renaming) return <AccountNameField entry={entry} active={active} onDone={onRenameEnd} />;
   return (
     <button
       type="button"
@@ -64,24 +121,55 @@ function Accounts() {
   const expanded = useAtomValue(accountsExpandedAtom);
   const location = locationOf(useAtomValue(currentScopeAtom));
   const activeAccount = location._tag === "place" ? location.accountId : null;
+  const [renamingAccount, setRenamingAccount] = useState<AccountId | null>(null);
+  const firstClickAccount = useRef<AccountId | null>(null);
   if (entries.length < 2) return null;
   const activeIndex = entries.findIndex((entry) => entry.accountId === activeAccount);
   const keepsActiveInView = activeIndex >= ACCOUNTS_SHOWN;
   const shown = expanded ? entries : entries.slice(0, ACCOUNTS_SHOWN);
   const hidden = entries.length - ACCOUNTS_SHOWN;
   const activeOutside = !expanded && keepsActiveInView ? entries[activeIndex] : undefined;
+
+  function renameOnSecondClick(event: MouseEvent<HTMLDivElement>) {
+    if (!(event.target instanceof Element) || event.target.closest("input") !== null) return;
+    if (event.detail === 1) {
+      const row = event.target.closest<HTMLElement>("[data-account]");
+      const clicked = entries.find((entry) => entry.accountId === row?.dataset.account);
+      firstClickAccount.current = clicked?.accountId ?? null;
+      return;
+    }
+    const accountId = firstClickAccount.current;
+    if (event.detail !== 2 || accountId === null) return;
+    event.stopPropagation();
+    firstClickAccount.current = null;
+    if (accountId !== activeAccount) chooseAccount(accountId);
+    setRenamingAccount(accountId);
+  }
+
   return (
     <nav aria-label="Accounts" className="flex min-h-0 flex-1 flex-col gap-0.5 pt-7">
       <h2 className="shrink-0 pb-1.5 pl-3 text-label text-muted">Accounts</h2>
-      <div className="no-scrollbar flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+      <div
+        className="no-scrollbar flex min-h-0 flex-col gap-0.5 overflow-y-auto"
+        onClickCapture={renameOnSecondClick}
+      >
         {shown.map((entry) => (
           <AccountRow
             key={entry.accountId}
             entry={entry}
             active={entry.accountId === activeAccount}
+            renaming={entry.accountId === renamingAccount}
+            onRenameEnd={() => setRenamingAccount(null)}
           />
         ))}
-        {activeOutside === undefined ? null : <AccountRow entry={activeOutside} active />}
+        {activeOutside === undefined ? null : (
+          <AccountRow
+            entry={activeOutside}
+            active
+            renaming={activeOutside.accountId === renamingAccount}
+            onRenameEnd={() => setRenamingAccount(null)}
+          />
+        )}
         {hidden > 0 ? (
           <button
             type="button"

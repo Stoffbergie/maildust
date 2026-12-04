@@ -2,9 +2,9 @@ import type { AccountId, ConversationSummary } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { displayName } from "../lib/addresses";
-import { shortAccountNames } from "../lib/accountNames";
 import { visibleListFamily } from "./lists";
 import { accounts } from "./mailData";
+import { accountNamesAtom } from "./places";
 import { currentScopeAtom, listKeyFor } from "./scopes";
 import {
   isSearching,
@@ -68,7 +68,7 @@ export const searchChipsAtom = Atom.make((get): ReadonlyArray<SearchChip> => {
   });
   const baseRows = get(visibleListFamily(baseKey)).rows;
   const everyAccount = get(accounts.atom).value ?? [];
-  const names = shortAccountNames(everyAccount);
+  const names = get(accountNamesAtom);
   const senders = rankedSenders(baseRows).slice(0, MAX_SENDER_CHIPS);
   for (const address of search.senders) {
     if (!senders.some((sender) => sender.address === address)) {
