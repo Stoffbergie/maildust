@@ -8,7 +8,7 @@ import {
   type SnoozeReason,
 } from "@maildust/contracts";
 
-/** A status Maildust keeps a record for: waiting under Snoozed, back and saying so, or back and opened since. */
+/** A status Maildust keeps a record for: waiting under Snoozed, back and saying so, or back without saying so. */
 export type HeldState = SnoozeMark["_tag"];
 
 /** A thread's status. `none` is a thread Maildust keeps no record for. */
@@ -96,7 +96,7 @@ const STEPS = {
     openedByOwner: "seen",
     cameDue: "unchanged",
     cameDueOutsideInbox: "unchanged",
-    expiredUnopened: "forget",
+    expiredUnopened: "seen",
     newMail: "forget",
     newMailBelowStart: "returned",
     leftInbox: "forget",
@@ -268,7 +268,7 @@ export function isBack(state: ThreadState): boolean {
   return READS[state].back;
 }
 
-/** Whether the thread says it is back, until it is opened or acted on. */
+/** Whether the thread says it is back, until it is opened or acted on, or for 30 days. */
 export function saysItIsBack(state: ThreadState): boolean {
   return READS[state].saysBack;
 }
