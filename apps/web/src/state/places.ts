@@ -2,6 +2,7 @@ import type { AccountId, Mailbox } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { shortAccountNames } from "../lib/accountNames";
+import { readUiState, writeUiState } from "../lib/uiState";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { visibleMailboxesAtom } from "./mail";
 import { accounts, scopeCounts } from "./mailData";
@@ -63,7 +64,7 @@ export const splitsAtom = Atom.make((get): ReadonlyArray<Split> => {
   if (location._tag === "mailbox") return [];
   const everyAccount = get(accounts.atom).value ?? [];
   const allMailboxes = get(visibleMailboxesAtom).value ?? [];
-  const names = shortAccountNames(everyAccount);
+  const names = get(accountNamesAtom);
   const place = location.place;
   const showCounts = place === "inbox";
   const withPlace = everyAccount.filter((account) => {
@@ -104,10 +105,38 @@ export function moveSplit(delta: number) {
   if (next !== undefined) selectScope(next.scopeKey);
 }
 
-/** Short, distinct names for the accounts. */
-export const accountNamesAtom = Atom.make((get) =>
-  shortAccountNames(get(accounts.atom).value ?? []),
-);
+const CUSTOM_NAMES_KEY = "accounts.names";
+
+function savedCustomNames(): Readonly<Record<string, string>> {
+  const stored = readUiState(CUSTOM_NAMES_KEY);
+  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return {};
+  return Object.fromEntries(
+    Object.entries(stored).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  );
+}
+
+const customAccountNamesAtom = Atom.make(savedCustomNames()).pipe(Atom.keepAlive);
+
+/** Gives an account the owner's own name, or takes it away when the name is empty. */
+export function renameAccount(accountId: AccountId, name: string) {
+  const trimmed = name.trim();
+  const next = { ...appAtomRegistry.get(customAccountNamesAtom) };
+  if (trimmed === "") delete next[accountId];
+  else next[accountId] = trimmed;
+  appAtomRegistry.set(customAccountNamesAtom, next);
+  writeUiState(CUSTOM_NAMES_KEY, next);
+}
+
+/** The owner's name for each account, or else a short, distinct one. */
+export const accountNamesAtom = Atom.make((get) => {
+  const custom = get(customAccountNamesAtom);
+  const shortNames = shortAccountNames(get(accounts.atom).value ?? []);
+  return new Map(
+    [...shortNames].map(([accountId, name]) => [accountId, custom[accountId] ?? name] as const),
+  );
+});
 
 /** Every address the owner sends from, lower-cased, to tell their own messages apart. */
 export const ownAddressesAtom = Atom.make((get): ReadonlySet<string> => {
