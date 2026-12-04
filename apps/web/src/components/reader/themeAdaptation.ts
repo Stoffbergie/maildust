@@ -67,6 +67,7 @@ interface Snapshot {
   readonly color: Rgba;
   /** The text colour as the sender's styles gave it, kept when the text is to look as sent. */
   readonly colorValue: string;
+  readonly hasInlineColor: boolean;
   readonly borders: ReadonlyArray<{ readonly side: BorderSide; readonly color: Rgba }>;
   readonly fontFamily: string;
   readonly fontWeight: number;
@@ -423,6 +424,46 @@ function longBackgroundSelector(document: Document): string | null {
   return selectors.length === 0 ? null : selectors.join(",");
 }
 
+const DARK_SCHEME = /prefers-color-scheme\s*:\s*dark/i;
+const INHERITS = /^(inherit|unset|currentcolor|revert|revert-layer)$/i;
+
+function activeRuleSelector(
+  document: Document,
+  property: string,
+  onlyDark: boolean,
+): string | null {
+  const view = document.defaultView as (Window & typeof globalThis) | null;
+  if (view === null) return null;
+  const selectors: Array<string> = [];
+  const visit = (list: CSSRuleList, isDark: boolean) => {
+    for (const rule of list) {
+      if ("selectorText" in rule) {
+        const styleRule = rule as CSSStyleRule;
+        if (onlyDark && !isDark) continue;
+        const value = styleRule.style.getPropertyValue(property).trim();
+        const inheritsColor = property === "color" && INHERITS.test(value);
+        if (value === "" || inheritsColor) continue;
+        try {
+          document.documentElement.matches(styleRule.selectorText);
+          selectors.push(styleRule.selectorText);
+        } catch {}
+      } else if ("cssRules" in rule) {
+        const isSupports = rule instanceof view.CSSSupportsRule;
+        if (isSupports && !view.CSS.supports(rule.conditionText)) continue;
+        const condition = "media" in rule ? (rule as CSSMediaRule).media.mediaText : "";
+        if (condition !== "" && !view.matchMedia(condition).matches) continue;
+        visit((rule as CSSGroupingRule).cssRules, isDark || DARK_SCHEME.test(condition));
+      }
+    }
+  };
+  for (const sheet of document.styleSheets) {
+    try {
+      visit(sheet.cssRules, false);
+    } catch {}
+  }
+  return selectors.length === 0 ? null : selectors.join(",");
+}
+
 /**
  * Reads every shown element's own styles in one pass, before any of them is changed, so the
  * layout is worked out once and never between a change and a read. Each element's computed style
@@ -452,6 +493,7 @@ function readSnapshots(root: HTMLElement): Map<HTMLElement, Snapshot> {
     if (style.display === "none") return NOTHING;
     const ownText = hasOwnText(element);
     const colorValue = style.color;
+    const inlineColor = element.style.getPropertyValue("color").trim();
     const color = parseColor(colorValue);
     let textColor = ownText && isShownText(style) ? color : null;
     for (const child of element.children) {
@@ -474,6 +516,7 @@ function readSnapshots(root: HTMLElement): Map<HTMLElement, Snapshot> {
       isGradientColor,
       color,
       colorValue,
+      hasInlineColor: inlineColor !== "" && !INHERITS.test(inlineColor),
       borders: bordersOf(style),
       fontFamily: ownText ? style.fontFamily : "",
       fontWeight: ownText ? Number.parseInt(style.fontWeight, 10) || 400 : 400,
@@ -692,13 +735,21 @@ function greyTextColor(snapshot: Snapshot, stoodOut: number, palette: ThemePalet
  * is really behind it. On a colour of the sender's, the sender's is kept and moved only as far as
  * reading it needs; on a picture it is kept as sent.
  */
-function chooseTextColor(snapshot: Snapshot, surface: Surface, palette: ThemePalette): string {
+function chooseTextColor(
+  snapshot: Snapshot,
+  surface: Surface,
+  palette: ThemePalette,
+  isMadeForDark: () => boolean,
+): string {
   if (surface.treatment === "kept" && surface.onPicture) return snapshot.colorValue;
   const color = over(snapshot.color, surface.original);
-  const stoodOut = contrast(color, surface.original);
+  let stoodOut = contrast(color, surface.original);
   if (surface.treatment === "kept") {
     if (stoodOut < HIDDEN_CONTRAST) return snapshot.colorValue;
     return readableOn(color, surface.shown, READABLE_CONTRAST) ?? css(color);
+  }
+  if (stoodOut < HIDDEN_CONTRAST && isMadeForDark()) {
+    stoodOut = contrast(over(snapshot.color, surface.shown), surface.shown);
   }
   if (stoodOut < HIDDEN_CONTRAST) return css(surface.shown);
   if (!isNeutral(color)) {
@@ -780,6 +831,26 @@ export function adaptMessageToTheme(
     if (isPaper && isNew) paperColors.push(snapshot.background);
   }
   const page: Page = { width, height, paperColors };
+  const darkTextColors = palette.isDark ? activeRuleSelector(document, "color", true) : null;
+  const darkPictureSwaps = palette.isDark ? activeRuleSelector(document, "display", true) : null;
+  const textColors = darkTextColors === null ? null : activeRuleSelector(document, "color", false);
+  const setsOwnColor = (element: HTMLElement) =>
+    snapshots.get(element)?.hasInlineColor === true ||
+    (textColors !== null && element.matches(textColors));
+  const isShownByDarkVariant = (element: HTMLElement) =>
+    darkPictureSwaps !== null && element.closest(darkPictureSwaps) !== null;
+  const isColoredByDarkVariant = (element: HTMLElement) => {
+    if (darkTextColors === null) return false;
+    let node = element;
+    while (!node.matches(darkTextColors)) {
+      const parent = node.parentElement;
+      if (parent === null || setsOwnColor(node)) return false;
+      const inheritsColor = snapshots.get(parent)?.colorValue === snapshots.get(node)?.colorValue;
+      if (!inheritsColor) return false;
+      node = parent;
+    }
+    return true;
+  };
   const root: Surface = {
     original: over(parseColor(sendersPage), WHITE),
     shown: parseColor(palette.ground),
@@ -796,7 +867,11 @@ export function adaptMessageToTheme(
     const { surface, paint } = chooseSurface(snapshot, parent, themed, page, palette, options);
     set(element, "background-color", paint);
     if (paint !== null && snapshot.isGradientColor) set(element, "background-image", "none");
-    if (snapshot.hasOwnText) set(element, "color", chooseTextColor(snapshot, surface, palette));
+    if (snapshot.hasOwnText) {
+      const isMadeForDark = () => isColoredByDarkVariant(element);
+      const color = chooseTextColor(snapshot, surface, palette, isMadeForDark);
+      set(element, "color", color);
+    }
     for (const border of snapshot.borders) {
       const color = chooseBorderColor(border.color, parent, palette);
       set(element, `border-${border.side}-color`, color);
@@ -808,7 +883,7 @@ export function adaptMessageToTheme(
       pictures.push({
         image: element as HTMLImageElement,
         groundIsDark: luminance(surface.shown) < 0.5,
-        backing: css(surface.original),
+        backing: css(isShownByDarkVariant(element) ? surface.shown : surface.original),
       });
     }
     const nextThemed = surface.treatment === "kept" ? themed : surface;

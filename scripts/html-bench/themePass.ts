@@ -226,6 +226,28 @@ const CASES: ReadonlyArray<Case> = [
       return { holds: fill === "rgb(29, 53, 87)", seen: { band: fill } };
     },
   },
+  {
+    name: "9 text a dark variant turns white on paper it leaves white reads in the dark theme",
+    html: `<style>@media (prefers-color-scheme: dark){.title h1{color:#ffffff!important}.cells,.cells .value div{color:#ffffff!important}.cells{background-color:rgba(255,255,255,.05)!important}.cells .label div{color:#a1a1a3!important}}</style><div style="background:#ffffff"><div style="max-width:600px"><div class="title"><h1 id="heading" style="color:#191c1f;font-weight:500">A transfer was sent</h1></div><div class="cells" style="background-color:#f4f5f6;color:#191c1f;padding:16px"><div class="label"><div style="color:#717173">Amount:</div></div><div class="value"><div id="value" style="color:#000000">USD100.00</div></div></div><p style="height:400px">More.</p></div></div>`,
+    check: (document) => {
+      const seen = new Function(
+        "document",
+        `${HELPERS} return { heading: textContrast("#heading"), value: textContrast("#value") };`,
+      )(document) as { heading: number; value: number };
+      return { holds: seen.heading >= 4.5 && seen.value >= 4.5, seen };
+    },
+  },
+  {
+    name: "9b a preheader in its own white stays hidden in a wrapper a dark variant turns white",
+    html: `<style>@media (prefers-color-scheme: dark){.wrapper{color:#ffffff!important}}</style><div style="background:#ffffff"><div class="wrapper" style="color:#191c1f"><div id="preheader" style="color:#ffffff">A preview line for the inbox list</div><p id="body">The message itself.</p></div><p style="height:400px">More.</p></div>`,
+    check: (document) => {
+      const seen = new Function(
+        "document",
+        `${HELPERS} return { preheader: textContrast("#preheader"), body: textContrast("#body") };`,
+      )(document) as { preheader: number; body: number };
+      return { holds: seen.preheader < 1.1 && seen.body >= 4.5, seen };
+    },
+  },
 ];
 
 interface TimedCase {
@@ -261,6 +283,14 @@ const TIMED: ReadonlyArray<TimedCase> = [
           `<tr>${Array.from({ length: 5 }, () => `<td class="g">Cell ${index}</td>`).join("")}</tr>`,
       ).join("");
       return `<style>.g{background-image:linear-gradient(${stops});color:#333333}</style><table width="600" cellspacing="0">${cells}</table>`;
+    },
+  },
+  {
+    name: "5,000 cells a dark variant turns white on white paper",
+    html: () => {
+      const row = (index: number) =>
+        `<tr>${Array.from({ length: 5 }, (_, cell) => `<td class="v" style="color:#333333;padding:4px">Cell ${index}.${cell}</td>`).join("")}</tr>`;
+      return `<style>@media (prefers-color-scheme: dark){.v{color:#ffffff!important}}</style><div style="background:#ffffff"><table width="600" cellspacing="0">${Array.from({ length: 1_000 }, (_, index) => row(index)).join("")}</table></div>`;
     },
   },
 ];
