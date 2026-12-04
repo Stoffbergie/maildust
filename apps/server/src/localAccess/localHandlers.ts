@@ -24,6 +24,7 @@ import * as MailStore from "../store/MailStore.ts";
 import { LocalActivity } from "./LocalActivity.ts";
 import { makeLocalCursors } from "./localCursors.ts";
 import { makeLocalDrafting } from "./localDrafting.ts";
+import { makeLocalWaiting } from "./localWaiting.ts";
 import { makeLocalOrganise } from "./localOrganise.ts";
 import { makeLocalReading } from "./localReading.ts";
 import { makeLocalSending } from "./localSending.ts";
@@ -97,6 +98,7 @@ export const layer = LocalRpcGroup.toLayer(
     const drafting = yield* makeLocalDrafting;
     const sending = yield* makeLocalSending;
     const activity = yield* LocalActivity;
+    const waiting = yield* makeLocalWaiting;
     const services = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.provideService(LocalHandles, handles),
@@ -361,6 +363,7 @@ export const layer = LocalRpcGroup.toLayer(
       draft: (input) => drafting.draft(input).pipe(Effect.mapError(localAccessError)),
       send: (input) => sending.send(input).pipe(Effect.mapError(localAccessError)),
       sendStatus: (input) => sending.status(input).pipe(Effect.mapError(localAccessError)),
+      wait: (input) => waiting.wait(input).pipe(Effect.mapError(localAccessError)),
       activity: Effect.fn("LocalAccess.activity")(function* (input) {
         const caller = yield* LocalCaller;
         const page = yield* activity.forConnection(caller.id, input.limit ?? LOCAL_DEFAULT_PAGE);

@@ -98,4 +98,18 @@ export const EXAMPLES: Readonly<Record<string, ReadonlyArray<Example>>> = {
     { command: "maildust activity", description: "What this connection did recently" },
     { command: "maildust activity --limit 50 --json", description: "The last 50 calls as JSON" },
   ],
+  wait: [
+    {
+      command: "maildust wait --seconds 60",
+      description: "Wait up to a minute for mail to change",
+    },
+    {
+      command: "maildust wait --after m3kq7a.42 --json",
+      description: "Hear of everything since the last wait's mark",
+    },
+    {
+      command: "maildust wait --follow",
+      description: "Print each change as a JSON line until stopped",
+    },
+  ],
 };

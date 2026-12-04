@@ -71,6 +71,10 @@ maildust send-status s3ihve6fxv6
 - Always pass an idempotency key, and reuse it when you retry: the same key within 24 hours returns the first send instead of sending twice, as long as Maildust stays open.
 - \`failed\` means it did not go out, so sending again is safe. \`uncertain\` means it may have gone out: never send it again until the owner has checked Sent.
 
+## Waiting for mail
+
+\`maildust wait\` returns as soon as mail in the connection's accounts changes, with each changed conversation's handle and where it is now, or \`timedOut\` after \`--seconds\`. Pass the \`mark\` it returns as \`--after\` to the next wait, so nothing that changed in between is lost. \`missed\` means more changed than Maildust remembers, or it restarted: list again. \`maildust wait --follow\` keeps waiting and prints each change as one JSON line until stopped. Waits are not logged.
+
 ## As an MCP server
 
 \`maildust mcp\` serves the same operations as MCP tools over stdio, under the same names, with the same inputs and outputs. Start it from the client's config with the absolute path of the \`maildust\` the owner linked, the args \`["mcp"]\`, and the token in ~/.config/maildust/token (or MAILDUST_ACCESS_TOKEN in the client's env). It lists only the tools the connection may use and tells the client when the owner changes that. While Maildust is closed, or when the connection lacks the read group, it lists only \`overview\`, which says what is missing.
@@ -80,7 +84,7 @@ maildust send-status s3ihve6fxv6
 - Text by default; \`--json\` for the full result. Data goes to stdout, errors to stderr as \`code: what happened\` and a line on what to do.
 - Exit codes: 0 done, 2 invalid input, 3 Maildust not running, 4 bad or missing token, 5 not permitted for this connection, 6 not found, 7 unavailable (try later or ask the owner), 8 failed.
 - On 5, do not look for another way to do it; tell the owner what the connection would need.
-- Every call but overview is logged for the owner: when, which operation, how many handles, whether it was a dry run, and how it ended. \`maildust activity\` shows this connection's own.
+- Every call but overview and wait is logged for the owner: when, which operation, how many handles, whether it was a dry run, and how it ended. \`maildust activity\` shows this connection's own.
 
 Report what you read or changed as counts and handles, and anything the owner should check. Never repeat mail content the owner did not ask for.
 `;

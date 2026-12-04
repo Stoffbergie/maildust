@@ -16,6 +16,7 @@ import * as EngineLayer from "./engine/EngineLayer.ts";
 import { layerHealth } from "./http.ts";
 import * as LocalConnectionsLive from "./localAccess/LocalConnectionsLive.ts";
 import * as LocalActivity from "./localAccess/LocalActivity.ts";
+import * as LocalChanges from "./localAccess/LocalChanges.ts";
 import * as LocalDrafts from "./localAccess/LocalDrafts.ts";
 import * as LocalHandles from "./localAccess/LocalHandles.ts";
 import * as LocalEndpoint from "./localAccess/localEndpoint.ts";
@@ -45,7 +46,7 @@ const layerTriage = Triage.layer.pipe(
   Layer.provideMerge(InboxStartLive.layer),
 );
 
-const layerFeatureServices = Layer.mergeAll(
+const layerFeatureBase = Layer.mergeAll(
   UnsubscribeLayer.layer,
   SenderIconLayer.layer,
   SignaturesLayer.layer,
@@ -58,6 +59,8 @@ const layerFeatureServices = Layer.mergeAll(
   LocalActivity.layer,
   layerTriage,
 ).pipe(Layer.provideMerge(layerMailServices));
+
+const layerFeatureServices = LocalChanges.layer.pipe(Layer.provideMerge(layerFeatureBase));
 
 const layerHttpServer = Layer.unwrap(
   Effect.gen(function* () {

@@ -27,6 +27,12 @@ export const notFound = (what: string) =>
 export const invalid = (detail: string, next: string) =>
   new LocalAccessError({ code: "invalid", detail, next });
 
+export const unauthorized = new LocalAccessError({
+  code: "unauthorized",
+  detail: "This connection's token is wrong or the connection was revoked.",
+  next: "Ask the owner for a new connection in Maildust.",
+});
+
 /** The accounts the calling connection may use. */
 export const allowedAccounts = Effect.gen(function* () {
   const caller = yield* LocalCaller;
