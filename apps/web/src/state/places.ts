@@ -7,7 +7,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { visibleMailboxesAtom } from "./mail";
 import { accounts, inboxUnread, scopeCounts } from "./mailData";
 import { movedOutOfInbox, pendingActionsAtom } from "./pending";
-import { pendingInboxShift, snoozeOverridesAtom } from "./snoozeOverrides";
+import { pendingCountShift, snoozeOverridesAtom } from "./snoozeOverrides";
 import {
   PLACE_NAMES,
   type PlaceKind,
@@ -168,15 +168,15 @@ export const triageCountsAtom = Atom.make((get) => {
   const counts = get(scopeCounts.atom);
   const value = counts.value;
   if (value === null) return { inbox: 0, snoozed: 0, nextWakeAt: null };
-  const snoozeShift = pendingInboxShift(get(snoozeOverridesAtom), counts.requestedAt);
+  const snoozeShift = pendingCountShift(get(snoozeOverridesAtom), counts.requestedAt);
   const moved = movedOutOfInbox(
     get(pendingActionsAtom),
     get(visibleMailboxesAtom).value ?? [],
     counts.requestedAt,
   );
   return {
-    inbox: Math.max(0, value.inbox + snoozeShift - moved),
-    snoozed: Math.max(0, value.snoozed - snoozeShift),
+    inbox: Math.max(0, value.inbox + snoozeShift.inbox - moved),
+    snoozed: Math.max(0, value.snoozed + snoozeShift.snoozed),
     nextWakeAt: value.nextWakeAt,
   };
 });

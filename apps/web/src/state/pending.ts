@@ -8,6 +8,7 @@ import type {
   MessageId,
   MessageSummary,
 } from "@maildust/contracts";
+import { listOf, placementOf } from "@maildust/shared/placement";
 import { Atom } from "effect/reactivity";
 
 import { isInboxSource } from "./inboxOrder";
@@ -228,6 +229,12 @@ export function applyPendingToMailboxes(
   });
 }
 
+/** Whether a move takes a conversation out of the inbox: settling a flagged one keeps it there. */
+function leavesInbox(action: MessageAction, flagged: boolean): boolean {
+  if (action._tag !== "archive") return true;
+  return listOf(placementOf({ mail: "archiveOnly", state: "none", flagged })) !== "inbox";
+}
+
 /**
  * How many conversations moves still on their way take out of the inbox, counted once each, for
  * reads that started before Mail confirmed them.
@@ -244,10 +251,14 @@ export function movedOutOfInbox(
   for (const entry of pending) {
     if (!isMoveAction(entry.action) || !isActiveFor(entry, readStartedAt)) continue;
     if (entry.destination?.role === "inbox") continue;
+    const flagged = new Set(
+      entry.targets.filter((target) => target.isFlagged).map((target) => target.conversationId),
+    );
     for (const target of entry.targets) {
       const wasInInbox =
         inboxIds.has(target.mailboxId) || target.labels.some((label) => inboxIds.has(label));
-      if (wasInInbox) conversations.add(target.conversationId);
+      const leaves = leavesInbox(entry.action, flagged.has(target.conversationId));
+      if (wasInInbox && leaves) conversations.add(target.conversationId);
     }
   }
   return conversations.size;

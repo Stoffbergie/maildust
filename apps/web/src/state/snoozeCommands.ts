@@ -58,7 +58,7 @@ export async function heldBackAmong(
 export function dismissReturned(rows: ReadonlyArray<ConversationSummary>) {
   const returned = rows.filter((row) => saysItIsBack(stateOf(row.snooze)));
   if (returned.length === 0) return;
-  const id = addOverride("openedByOwner", returned);
+  const id = addOverride("openedByOwner", returned, null);
   void sendSnoozeCommand({ _tag: "dismiss" }, returned).then((problem) =>
     settleOverride(id, problem === null),
   );

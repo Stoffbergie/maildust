@@ -392,6 +392,19 @@ export function targetRows(): ReadonlyArray<ConversationSummary> {
   return targetRowsOf(readResolved(), appAtomRegistry.get(openConversationAtom));
 }
 
+/**
+ * The list the rows an action applies to were taken from: the one on screen, or the open
+ * conversation's own list while the one on screen does not hold it.
+ */
+export function targetListKey(): ListKey {
+  const resolved = readResolved();
+  const open = appAtomRegistry.get(openConversationAtom);
+  const onScreen = appAtomRegistry.get(currentListKeyAtom);
+  if (resolved.picked.size > 0 || open === null) return onScreen;
+  const listed = resolved.rows.some((row) => row.conversationId === open.row.conversationId);
+  return listed ? onScreen : open.listKey;
+}
+
 /** The rows an action applies to, worked out from a selection and an open conversation. */
 export function targetRowsOf(
   resolved: ResolvedSelection,

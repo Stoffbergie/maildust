@@ -13,7 +13,7 @@ import { visibleMailboxesAtom } from "./mail";
 import { heldBackAmong, sendSnoozeCommand } from "./snoozeCommands";
 import { addOverride, removeOverride, settleOverride } from "./snoozeOverrides";
 import { listSourceFromKey, locationOf } from "./scopes";
-import { currentListKeyAtom, stepPastRows, targetRows } from "./selection";
+import { currentListKeyAtom, stepPastRows, targetListKey, targetRows } from "./selection";
 
 /**
  * Whether the snooze menu is open, so H can open it from anywhere, and when it opened: its times
@@ -86,8 +86,9 @@ export async function snoozeConversations(
   if (rows.length === 0) return;
   const conversationIds = new Set(rows.map((row) => row.conversationId));
   const source = listSourceFromKey(appAtomRegistry.get(currentListKeyAtom));
+  const takenFrom = listSourceFromKey(targetListKey());
   if (isInboxSource(source)) stepPastRows(conversationIds);
-  const overrideId = addOverride("snoozedByOwner", rows);
+  const overrideId = addOverride("snoozedByOwner", rows, takenFrom);
   const problem = await sendSnoozeCommand(
     {
       _tag: "snooze",
@@ -130,8 +131,9 @@ export async function returnToInbox(rows: ReadonlyArray<ConversationSummary>) {
   if (snoozed.length === 0) return;
   const conversationIds = new Set(snoozed.map((row) => row.conversationId));
   const source = listSourceFromKey(appAtomRegistry.get(currentListKeyAtom));
+  const takenFrom = listSourceFromKey(targetListKey());
   if (isSnoozedSource(source)) stepPastRows(conversationIds);
-  const overrideId = addOverride("wokenByOwner", snoozed);
+  const overrideId = addOverride("wokenByOwner", snoozed, takenFrom);
   const problem = await sendSnoozeCommand({ _tag: "wake" }, snoozed);
   settleOverride(overrideId, problem === null);
   if (problem !== null) {
