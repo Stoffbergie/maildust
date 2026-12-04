@@ -4,6 +4,7 @@ import {
   type ConversationId,
   type ConversationPage,
   type ConversationSummary,
+  type InboxUnreadCount,
   type ListConversationsInput,
   type ListScope,
   type MailStoreUnavailableError,
@@ -107,6 +108,14 @@ function isRecent(row: ConversationSummary): boolean {
   return placementOf({ mail: "recentInbox", state: "none", flagged: row.isFlagged }) === "recent";
 }
 
+/** The unread conversations the inbox shows, counted once each across every account and in each. */
+function unreadByAccount(unread: ReadonlyArray<MailStore.UnreadInInbox>): InboxUnreadCount {
+  const accounts: Record<AccountId, number> = {};
+  for (const { accountId } of unread) accounts[accountId] = (accounts[accountId] ?? 0) + 1;
+  const conversations = new Set(unread.map((found) => found.conversationId)).size;
+  return { conversations, accounts };
+}
+
 interface Sorted {
   /** Conversations held back under Snoozed. */
   readonly hidden: ReadonlySet<ConversationId>;
@@ -168,7 +177,7 @@ export class Triage extends Context.Service<
     readonly listConversations: MailStore.MailStore["Service"]["listConversations"];
     readonly searchConversations: MailStore.MailStore["Service"]["searchConversations"];
     readonly countScopes: Effect.Effect<ScopeCounts, MailStoreUnavailableError>;
-    readonly countInboxUnread: MailStore.MailStore["Service"]["countInboxUnread"];
+    readonly countInboxUnread: Effect.Effect<InboxUnreadCount, MailStoreUnavailableError>;
     /** How many conversations the server's inboxes hold, older mail included. */
     readonly allInboxConversations: MailStore.MailStore["Service"]["countInboxConversations"];
   }
@@ -448,14 +457,17 @@ const make = Effect.gen(function* () {
       const pins = yield* flaggedIn(UNIFIED_INBOX);
       const flaggedIds = pins.all.filter((conversationId) => !hidden.has(conversationId));
       const rows = yield* flaggedRows(UNIFIED_INBOX, flaggedIds, pins.settled);
-      const unread = rows.filter((row) => row.unreadCount > 0).map((row) => row.conversationId);
-      const unreadInInbox = new Set(yield* store.inboxUnreadAmong(unread));
-      return unread.filter((conversationId) => !unreadInInbox.has(conversationId));
+      const unread = rows.filter((row) => row.unreadCount > 0);
+      const inInbox = yield* store.inboxUnreadAmong(unread.map((row) => row.conversationId));
+      const unreadInInbox = new Set(inInbox.map((found) => found.conversationId));
+      return unread
+        .filter((row) => !unreadInInbox.has(row.conversationId))
+        .map((row) => ({ conversationId: row.conversationId, accountId: row.latest.accountId }));
     },
     Effect.catchTags({
-      AccountNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
-      MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
-      InvalidCursorError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
+      AccountNotFoundError: () => Effect.succeed<ReadonlyArray<MailStore.UnreadInInbox>>([]),
+      MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<MailStore.UnreadInInbox>>([]),
+      InvalidCursorError: () => Effect.succeed<ReadonlyArray<MailStore.UnreadInInbox>>([]),
     }),
   );
 
@@ -509,17 +521,16 @@ const make = Effect.gen(function* () {
       const snoozed = yield* snoozedInUnifiedInbox;
       const since = yield* startsAt;
       const hidden = new Set(snoozed.conversations.map((row) => row.conversationId));
-      const flaggedElsewhere = (yield* unreadFlaggedOutsideInboxes(hidden)).length;
+      const flaggedElsewhere = yield* unreadFlaggedOutsideInboxes(hidden);
+      let inInbox: ReadonlyArray<MailStore.UnreadInInbox>;
       if (since === null) {
-        const count = yield* store.countInboxUnread;
-        const unreadSnoozed = snoozed.conversations.filter((row) => row.unreadCount > 0).length;
-        return {
-          conversations: Math.max(0, count.conversations - unreadSnoozed) + flaggedElsewhere,
-        };
+        inInbox = yield* store.inboxUnread;
+      } else {
+        const visible = yield* visibleSince(since, snoozed);
+        inInbox = yield* store.inboxUnreadAmong([...visible]);
       }
-      const visible = yield* visibleSince(since, snoozed);
-      const unread = yield* store.inboxUnreadAmong([...visible]);
-      return { conversations: unread.length + flaggedElsewhere };
+      const shown = inInbox.filter((unread) => !hidden.has(unread.conversationId));
+      return unreadByAccount([...shown, ...flaggedElsewhere]);
     }).pipe(Effect.withSpan("Triage.countInboxUnread")),
     allInboxConversations: store.countInboxConversations,
   });

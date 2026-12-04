@@ -16,6 +16,11 @@ export const scopeCounts = makeLoadable(
   MailClient.MailClient.use((client) => client[MAIL_METHODS.messagesCounts]({})),
 );
 
+/** How many conversations the Inbox shows as unread, across every account and in each. */
+export const inboxUnread = makeLoadable(
+  MailClient.MailClient.use((client) => client[MAIL_METHODS.messagesInboxUnread]({})),
+);
+
 /** Where the inbox starts, whether the day-one question was answered, and the full count. */
 export const inboxStart = makeLoadable(
   MailClient.MailClient.use((client) => client[MAIL_METHODS.inboxStartGet]({})),

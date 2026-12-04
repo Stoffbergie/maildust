@@ -94,9 +94,10 @@ export const ScopeCounts = Schema.Struct({
 });
 export type ScopeCounts = typeof ScopeCounts.Type;
 
-/** How many conversations in the unified inbox hold an unread message, across every account. */
+/** How many conversations the unified inbox shows as unread, across every account and in each. */
 export const InboxUnreadCount = Schema.Struct({
   conversations: NonNegativeInt,
+  accounts: Schema.Record(AccountId, NonNegativeInt),
 });
 export type InboxUnreadCount = typeof InboxUnreadCount.Type;
 /** The most messages of one conversation a list row carries. */

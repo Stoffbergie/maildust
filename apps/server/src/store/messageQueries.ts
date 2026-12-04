@@ -7,7 +7,6 @@ import {
   type Address,
   type ConversationPage,
   type ConversationSummary,
-  type InboxUnreadCount,
   type ListScope,
   type MailboxRole,
   type MessagePage,
@@ -316,31 +315,54 @@ export function scopeCounts(store: OpenMailStore, catalog: MailboxCatalog): Stor
   };
 }
 
-/** Conversations in the unified inbox with an unread message there, counted once each. */
-export function inboxUnreadCount(store: OpenMailStore, catalog: MailboxCatalog): InboxUnreadCount {
-  const inboxes = catalog.mailboxes.filter(
-    (mailbox) => mailbox.visible && mailbox.role === "inbox",
-  );
-  const storage = idList(inboxes.filter((mailbox) => mailbox.sourceRowId === null));
-  const labels = idList(inboxes.filter((mailbox) => mailbox.sourceRowId !== null));
+export interface UnreadConversation {
+  readonly conversation: number;
+  readonly accountId: AccountId;
+}
+
+function unreadByAccount(
+  store: OpenMailStore,
+  catalog: MailboxCatalog,
+  sources: ReadonlyArray<string>,
+  params: ReadonlyArray<SQLInputValue>,
+): ReadonlyArray<UnreadConversation> {
+  if (sources.length === 0) return [];
+  const found = new Map<string, UnreadConversation>();
+  const rows = store
+    .statement(`SELECT DISTINCT conversation, mailbox FROM (${sources.join(" UNION ALL ")})`)
+    .all(...params);
+  for (const row of rows) {
+    const mailbox = catalog.byRowId.get(numberColumn(row, "mailbox"));
+    if (mailbox === undefined) continue;
+    const conversation = numberColumn(row, "conversation");
+    found.set(`${conversation} ${mailbox.accountId}`, {
+      conversation,
+      accountId: mailbox.accountId,
+    });
+  }
+  return [...found.values()];
+}
+
+/** Conversations with an unread message in an inbox, once per account whose inbox holds one. */
+export function inboxUnread(
+  store: OpenMailStore,
+  catalog: MailboxCatalog,
+): ReadonlyArray<UnreadConversation> {
+  const { storage, labels } = inboxSources(catalog);
   const sources: Array<string> = [];
   if (storage !== "") {
     sources.push(
-      `SELECT conversation_id AS conversation FROM messages INDEXED BY messages_read_deleted_global_message_id_mailbox_read0_deleted0_index
+      `SELECT conversation_id AS conversation, mailbox FROM messages INDEXED BY messages_read_deleted_global_message_id_mailbox_read0_deleted0_index
        WHERE read = 0 AND deleted = 0 AND mailbox IN (${storage})`,
     );
   }
   if (labels !== "") {
     sources.push(
-      `SELECT m.conversation_id AS conversation FROM labels l JOIN messages m ON m.ROWID = l.message_id
+      `SELECT m.conversation_id AS conversation, m.mailbox AS mailbox FROM labels l JOIN messages m ON m.ROWID = l.message_id
        WHERE l.mailbox_id IN (${labels}) AND m.read = 0 AND m.deleted = 0`,
     );
   }
-  if (sources.length === 0) return { conversations: 0 };
-  const row = store
-    .statement(`SELECT count(DISTINCT conversation) AS n FROM (${sources.join(" UNION ALL ")})`)
-    .get();
-  return { conversations: row === undefined ? 0 : numberColumn(row, "n") };
+  return unreadByAccount(store, catalog, sources, []);
 }
 
 function inboxSources(catalog: MailboxCatalog) {
@@ -395,12 +417,15 @@ export function inboxConversationIdsSince(
   return conversationIds(store, sources, params);
 }
 
-/** Which of these conversations have an unread message in an inbox, read through the conversation index. */
+/**
+ * Which of these conversations have an unread message in an inbox, once per account whose inbox
+ * holds one, read through the conversation index.
+ */
 export function inboxUnreadAmong(
   store: OpenMailStore,
   catalog: MailboxCatalog,
   conversationIdsToCheck: ReadonlyArray<number>,
-): ReadonlyArray<number> {
+): ReadonlyArray<UnreadConversation> {
   if (conversationIdsToCheck.length === 0) return [];
   const { storage, labels } = inboxSources(catalog);
   const ids = JSON.stringify(conversationIdsToCheck);
@@ -408,20 +433,20 @@ export function inboxUnreadAmong(
   const params: Array<SQLInputValue> = [];
   if (storage !== "") {
     sources.push(
-      `SELECT conversation_id AS conversation FROM messages
+      `SELECT conversation_id AS conversation, mailbox FROM messages
        WHERE conversation_id IN (SELECT value FROM json_each(?)) AND mailbox IN (${storage}) AND read = 0 AND deleted = 0`,
     );
     params.push(ids);
   }
   if (labels !== "") {
     sources.push(
-      `SELECT m.conversation_id AS conversation FROM messages m INDEXED BY messages_conversation_id_index
+      `SELECT m.conversation_id AS conversation, m.mailbox AS mailbox FROM messages m INDEXED BY messages_conversation_id_index
        WHERE m.conversation_id IN (SELECT value FROM json_each(?)) AND m.read = 0 AND m.deleted = 0
          AND EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (${labels}))`,
     );
     params.push(ids);
   }
-  return conversationIds(store, sources, params);
+  return unreadByAccount(store, catalog, sources, params);
 }
 
 export function listPage(

@@ -1,11 +1,11 @@
-import type { AccountId, Mailbox } from "@maildust/contracts";
+import type { AccountId, InboxUnreadCount, Mailbox } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { shortAccountNames } from "../lib/accountNames";
 import { readUiState, writeUiState } from "../lib/uiState";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { visibleMailboxesAtom } from "./mail";
-import { accounts, scopeCounts } from "./mailData";
+import { accounts, inboxUnread, scopeCounts } from "./mailData";
 import { movedOutOfInbox, pendingActionsAtom } from "./pending";
 import { pendingInboxShift, snoozeOverridesAtom } from "./snoozeOverrides";
 import {
@@ -46,13 +46,10 @@ export interface Split {
   readonly unread: number;
 }
 
-function unreadIn(mailboxes: ReadonlyArray<Mailbox>, accountId: AccountId | null): number {
-  return mailboxes
-    .filter(
-      (mailbox) =>
-        mailbox.role === "inbox" && (accountId === null || mailbox.accountId === accountId),
-    )
-    .reduce((total, mailbox) => total + mailbox.unreadCount, 0);
+function unreadIn(unread: InboxUnreadCount | null, accountId: AccountId | null): number {
+  if (unread === null) return 0;
+  if (accountId === null) return unread.conversations;
+  return unread.accounts[accountId] ?? 0;
 }
 
 /**
@@ -67,6 +64,7 @@ export const splitsAtom = Atom.make((get): ReadonlyArray<Split> => {
   const names = get(accountNamesAtom);
   const place = location.place;
   const showCounts = place === "inbox";
+  const unread = get(inboxUnread.atom).value;
   const withPlace = everyAccount.filter((account) => {
     if (place === "flagged" || place === "unread") return account.kind !== "local";
     if (place === "snoozed") {
@@ -82,7 +80,7 @@ export const splitsAtom = Atom.make((get): ReadonlyArray<Split> => {
     scopeKey: placeScopeKey(place, null),
     accountId: null,
     label: "Everything",
-    unread: showCounts ? unreadIn(allMailboxes, null) : 0,
+    unread: showCounts ? unreadIn(unread, null) : 0,
   };
   return [
     everything,
@@ -90,7 +88,7 @@ export const splitsAtom = Atom.make((get): ReadonlyArray<Split> => {
       scopeKey: placeScopeKey(place, account.id),
       accountId: account.id,
       label: names.get(account.id) ?? account.name,
-      unread: showCounts ? unreadIn(allMailboxes, account.id) : 0,
+      unread: showCounts ? unreadIn(unread, account.id) : 0,
     })),
   ];
 });
@@ -218,14 +216,14 @@ export interface AccountEntry {
 /** Every account that receives mail, with its unread inbox count. */
 export const accountEntriesAtom = Atom.make((get): ReadonlyArray<AccountEntry> => {
   const everyAccount = get(accounts.atom).value ?? [];
-  const allMailboxes = get(visibleMailboxesAtom).value ?? [];
+  const unread = get(inboxUnread.atom).value;
   const names = get(accountNamesAtom);
   return everyAccount
     .filter((account) => account.kind !== "local")
     .map((account) => ({
       accountId: account.id,
       label: names.get(account.id) ?? account.name,
-      unread: unreadIn(allMailboxes, account.id),
+      unread: unreadIn(unread, account.id),
     }));
 });
 

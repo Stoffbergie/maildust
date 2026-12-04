@@ -94,6 +94,16 @@ function isInPlace(
   );
 }
 
+function unreadInInboxes(state: FakeMailState): ReadonlyArray<MailStore.UnreadInInbox> {
+  const found = new Map<string, MailStore.UnreadInInbox>();
+  for (const message of state.messages.values()) {
+    if (message.summary.isRead || !isInPlace(state, message, "inbox", undefined)) continue;
+    const { conversationId, accountId } = message.summary;
+    found.set(`${conversationId} ${accountId}`, { conversationId, accountId });
+  }
+  return [...found.values()];
+}
+
 function showsOwnMail(state: FakeMailState, scope: ListScope): boolean {
   if (scope._tag === "place") return scope.role === "sent" || scope.role === "drafts";
   if (scope._tag !== "mailbox") return false;
@@ -472,15 +482,7 @@ const make = Effect.gen(function* () {
     inboxUnreadAmong: Effect.fn("MailStoreFake.inboxUnreadAmong")(function* (conversationIds) {
       const state = yield* data.read;
       const wanted = new Set(conversationIds);
-      const found = new Set<ConversationId>();
-      for (const message of state.messages.values()) {
-        const counts =
-          wanted.has(message.summary.conversationId) &&
-          !message.summary.isRead &&
-          isInPlace(state, message, "inbox", undefined);
-        if (counts) found.add(message.summary.conversationId);
-      }
-      return [...found];
+      return unreadInInboxes(state).filter((unread) => wanted.has(unread.conversationId));
     }),
     countInboxConversations: Effect.map(data.read, (state) => {
       const conversations = new Set<string>();
@@ -535,15 +537,7 @@ const make = Effect.gen(function* () {
         return [];
       });
     }),
-    countInboxUnread: Effect.map(data.read, (state) => {
-      const conversations = new Set<string>();
-      for (const message of state.messages.values()) {
-        if (!message.summary.isRead && isInPlace(state, message, "inbox", undefined)) {
-          conversations.add(message.summary.conversationId);
-        }
-      }
-      return { conversations: conversations.size };
-    }),
+    inboxUnread: Effect.map(data.read, unreadInInboxes),
     searchIndexStatus: Effect.map(data.read, (state) => ({
       state: "ready" as const,
       indexed: state.messages.size,
