@@ -63,8 +63,15 @@ export const ThemeEntry = Schema.Struct({
   id: ThemeId,
   source: ThemeSource,
   file: ThemeFile,
+  /** Changes whenever the background image beside a theme file does; absent without one. */
+  background: Schema.optional(Schema.String),
 });
 export type ThemeEntry = typeof ThemeEntry.Type;
+
+/** The route a theme's background image is served on, behind the launch token. */
+export const THEME_BACKGROUND_PATH = "/theme-background";
+export const THEME_BACKGROUND_THEME_PARAM = "theme";
+export const THEME_BACKGROUND_REVISION_PARAM = "v";
 
 /** Every theme, built in first, then the themes folder's, and the current choice. */
 export const ThemeState = Schema.Struct({

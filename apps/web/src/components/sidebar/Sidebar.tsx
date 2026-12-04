@@ -205,6 +205,7 @@ export function Sidebar() {
       className="flex h-full w-sidebar shrink-0 flex-col border-r border-hairline px-3.5 pb-4"
       data-sidebar=""
       onPointerEnter={prefetchPlaces}
+      data-slot="sidebar"
     >
       <WindowBar placement="sidebar" />
       <nav aria-label="Places" className="flex shrink-0 flex-col gap-0.5 pt-6">

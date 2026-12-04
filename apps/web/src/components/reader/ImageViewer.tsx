@@ -19,6 +19,7 @@ export function ImageViewer() {
           className="app-no-drag fixed inset-0 z-50 flex items-center justify-center p-10 outline-none transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0"
           onClick={() => enlargeImage(null)}
           data-image-viewer=""
+          data-slot="dialog-popup"
         >
           <DialogPrimitive.Title className="sr-only">Image</DialogPrimitive.Title>
           {source === null ? null : (

@@ -19,6 +19,7 @@ import * as MessageResourceRoute from "./messageResource/messageResourceRoute.ts
 import * as SendLayer from "./send/SendLayer.ts";
 import * as SenderIconLayer from "./senderIcon/SenderIconLayer.ts";
 import * as SenderIconRoute from "./senderIcon/senderIconRoute.ts";
+import * as ThemeBackgroundRoute from "./themes/themeBackgroundRoute.ts";
 import * as SignaturesLayer from "./signatures/SignaturesLayer.ts";
 import * as InboxStartLive from "./inboxStart/InboxStartLive.ts";
 import * as SnoozesLive from "./snooze/SnoozesLive.ts";
@@ -68,6 +69,7 @@ const layerRoutes = HttpRouter.serve(
     MessagePictureRoute.layer,
     MessageResourceRoute.layer,
     AttachmentRoutes.routes,
+    ThemeBackgroundRoute.layer,
   ),
   { disableLogger: true },
 );

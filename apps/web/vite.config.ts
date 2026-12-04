@@ -80,6 +80,7 @@ export default defineConfig({
       "/message-resource": { target: `http://127.0.0.1:${serverPort}`, changeOrigin: false },
       "/attachment-picture": { target: `http://127.0.0.1:${serverPort}`, changeOrigin: false },
       "/attachment-file": { target: `http://127.0.0.1:${serverPort}`, changeOrigin: false },
+      "/theme-background": { target: `http://127.0.0.1:${serverPort}`, changeOrigin: false },
     },
   },
   css: {
