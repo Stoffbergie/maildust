@@ -90,6 +90,10 @@
     "./threadStatus": {
       "types": "./src/threadStatus.ts",
       "import": "./src/threadStatus.ts"
+    },
+    "./placement": {
+      "types": "./src/placement.ts",
+      "import": "./src/placement.ts"
     }
   },
   "scripts": {
