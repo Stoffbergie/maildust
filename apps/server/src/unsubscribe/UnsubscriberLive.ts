@@ -254,7 +254,10 @@ const make = Effect.gen(function* () {
     return outcome;
   });
 
-  const run = Effect.fn("Unsubscriber.run")(function* (input: UnsubscribeInput) {
+  const run = Effect.fn("Unsubscriber.run")(function* (
+    input: UnsubscribeInput,
+    options: { readonly canSend: boolean } = { canSend: true },
+  ) {
     if (config.scripting === "readonly") {
       return yield* new MailControllerUnavailableError({ reason: "readOnly" });
     }
@@ -277,7 +280,10 @@ const make = Effect.gen(function* () {
     }
     const accounts = yield* store.listAccounts;
     const plan = planFor(detail, accounts, listKey);
-    return yield* tryMethods(plan, offer.methods, input.canRunPage, null);
+    const methods = options.canSend
+      ? offer.methods
+      : offer.methods.filter((method) => method._tag !== "email");
+    return yield* tryMethods(plan, methods, input.canRunPage, null);
   });
 
   const reportPage = Effect.fn("Unsubscriber.reportPage")(function* (

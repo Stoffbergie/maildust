@@ -151,13 +151,16 @@ const matchingMessages = Effect.fn("LocalAccess.matchingMessages")(function* (
       scope === undefined ? { conversationId } : { conversationId, scope },
     );
     const messages = conversation.messages.filter((message) => allowed.has(message.accountId));
-    if (messages.some((message) => keys.has(message.key))) return messages;
+    if (messages.some((message) => keys.has(message.key))) {
+      return { messages, elsewhere: conversation.messages.length - messages.length };
+    }
   }
   return undefined;
 });
 
 /**
- * The conversation a handle names now, with only its messages in allowed accounts, oldest first.
+ * The conversation a handle names now, with only its messages in allowed accounts, oldest first,
+ * and how many of its messages are in accounts the caller may not use.
  * It must still hold one of the messages the handle was made from; after a move or resync the
  * conversations holding those messages are tried in turn.
  */
@@ -173,8 +176,8 @@ export const resolveConversation = Effect.fn("LocalAccess.resolveConversation")(
   const found = yield* store.conversationIdsForKeys(entry.keys.map((key) => [key]));
   const candidates = new Set([entry.conversationId, ...found.flat()]);
   for (const conversationId of candidates) {
-    const messages = yield* matchingMessages(conversationId, allowed, keys);
-    if (messages !== undefined) return { handle, conversationId, messages };
+    const found = yield* matchingMessages(conversationId, allowed, keys);
+    if (found !== undefined) return { handle, conversationId, ...found };
   }
   return yield* notFound("conversation");
 });

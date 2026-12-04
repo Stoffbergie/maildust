@@ -23,7 +23,11 @@ type UnsubscribeError =
 export class Unsubscriber extends Context.Service<
   Unsubscriber,
   {
-    readonly run: (input: UnsubscribeInput) => Effect.Effect<UnsubscribeOutcome, UnsubscribeError>;
+    /** Without `canSend`, no method that sends an email is tried. */
+    readonly run: (
+      input: UnsubscribeInput,
+      options?: { readonly canSend: boolean },
+    ) => Effect.Effect<UnsubscribeOutcome, UnsubscribeError>;
     readonly reportPage: (
       input: UnsubscribeReportPageInput,
     ) => Effect.Effect<UnsubscribeOutcome, UnsubscribeError>;
