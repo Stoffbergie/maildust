@@ -1013,8 +1013,6 @@ export function rowsByGlobalId(store: OpenMailStore, globalId: number): Readonly
     .all(globalId);
 }
 
-const MAX_FLAGGED_CONVERSATIONS = 200;
-
 /** Conversations of the scope with a flagged message there, newest flagged message first. */
 export function flaggedConversationIds(
   store: OpenMailStore,
@@ -1029,8 +1027,7 @@ export function flaggedConversationIds(
     FROM messages m INDEXED BY messages_flagged_index
     WHERE ${where.sql}
     GROUP BY m.conversation_id
-    ORDER BY newest DESC
-    LIMIT ${MAX_FLAGGED_CONVERSATIONS}`;
+    ORDER BY newest DESC`;
   return store
     .statement(sql)
     .all(...where.params)

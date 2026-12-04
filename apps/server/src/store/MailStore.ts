@@ -115,7 +115,7 @@ export class MailStore extends Context.Service<
     >;
     /** How many conversations the unified inbox holds, each counted once. */
     readonly countInboxConversations: Effect.Effect<number, MailStoreUnavailableError>;
-    /** Conversations of the scope with a flagged message there, newest first, at most 200. */
+    /** Conversations of the scope with a flagged message there, newest first. */
     readonly flaggedConversationIds: (
       scope: ListScope,
     ) => Effect.Effect<ReadonlyArray<ConversationId>, ListError>;
