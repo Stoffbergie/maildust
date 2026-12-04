@@ -10,13 +10,15 @@ import {
   type ListConversationsInput,
   type ListScope,
   type LocalConversationRow,
+  type LocalSnoozeStatus,
   type MessageCursor,
+  type SnoozeMark,
 } from "@maildust/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { isBack, isHeldBack, stateOf } from "@maildust/shared/threadStatus";
+import { isBack, isHeldBack, saysItIsBack, stateOf } from "@maildust/shared/threadStatus";
 
 import * as BlockedMail from "../blocking/BlockedMail.ts";
 import * as MailEngine from "../engine/MailEngine.ts";
@@ -70,6 +72,14 @@ function problemsOf(status: EngineStatus): Array<string> {
   return problems;
 }
 
+/** The status the app's row shows: snoozed until a time, back and saying so, or none. */
+function snoozeStatusOf(mark: SnoozeMark | undefined): LocalSnoozeStatus | undefined {
+  if (mark === undefined) return undefined;
+  if (isHeldBack(mark._tag)) return { state: "snoozed", until: ownerTime(mark.wakeAt) };
+  if (saysItIsBack(mark._tag)) return { state: "back", since: ownerTime(mark.wakeAt) };
+  return undefined;
+}
+
 function rowOf(row: ConversationSummary, handle: string): LocalConversationRow {
   const conversation: LocalConversationRow = {
     handle,
@@ -83,8 +93,9 @@ function rowOf(row: ConversationSummary, handle: string): LocalConversationRow {
     flagged: row.isFlagged,
     attachments: row.hasAttachments,
   };
-  if (row.snooze === undefined || !isHeldBack(row.snooze._tag)) return conversation;
-  return { ...conversation, snoozedUntil: ownerTime(row.snooze.wakeAt) };
+  const snooze = snoozeStatusOf(row.snooze);
+  if (snooze === undefined) return conversation;
+  return { ...conversation, snooze };
 }
 
 /** Every handler limits itself to the caller's accounts; the auth middleware already checked its group. */

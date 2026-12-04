@@ -21,6 +21,18 @@ function isMailContent(value: Json): value is JsonObject {
   return isObject(value) && typeof value["text"] === "string" && "downloaded" in value;
 }
 
+function isSnoozeStatus(value: Json): value is JsonObject {
+  if (!isObject(value)) return false;
+  if (value["state"] === "snoozed") return typeof value["until"] === "string";
+  if (value["state"] === "back") return typeof value["since"] === "string";
+  return false;
+}
+
+function formatSnoozeStatus(value: JsonObject): string {
+  if (value["state"] === "snoozed") return `snoozed until ${String(value["until"])}`;
+  return `back from snooze since ${String(value["since"])}`;
+}
+
 function formatAddress(value: JsonObject): string {
   const name = typeof value["name"] === "string" ? value["name"].trim() : "";
   const address = String(value["address"]);
@@ -36,6 +48,7 @@ function inline(value: Json): string | null {
   if (typeof value === "string") return value;
   if (typeof value === "number") return String(value);
   if (isAddress(value)) return formatAddress(value);
+  if (isSnoozeStatus(value)) return formatSnoozeStatus(value);
   if (Array.isArray(value) && value.every((item: Json) => isScalar(item) || isAddress(item))) {
     if (value.length === 0) return "none";
     return value.map((item: Json) => inline(item) ?? "").join(", ");
@@ -72,7 +85,8 @@ function itemLines(item: Json, indent: string): Array<string> {
       parts.push(`${key} ${value}`);
       continue;
     }
-    const text = typeof value === "string" || isAddress(value) ? inline(value) : null;
+    const isInline = typeof value === "string" || isAddress(value) || isSnoozeStatus(value);
+    const text = isInline ? inline(value) : null;
     if (text !== null) {
       parts.push(text);
       continue;
