@@ -1,0 +1,21 @@
+{
+  "name": "@maildust/cli",
+  "private": true,
+  "bin": {
+    "maildust": "./dist/maildust.mjs"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "vp pack",
+    "typecheck": "effect-tsgo tsrs --noEmit"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maildust/contracts": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
