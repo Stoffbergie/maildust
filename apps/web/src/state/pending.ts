@@ -69,13 +69,20 @@ export function patchSummary<A extends Pick<MessageSummary, "isRead" | "isFlagge
   }
 }
 
-function removesFromList(
-  pending: PendingAction,
-  source: ListSource,
-  row: ConversationSummary,
-): boolean {
+/** Whether a row is flagged once the flag changes still on their way are laid over it. */
+function isFlaggedAfter(row: ConversationSummary, active: ReadonlyArray<PendingAction>): boolean {
+  let flagged = row.isFlagged;
+  for (const entry of active) {
+    if (!row.members.some((member) => entry.targetIds.has(member.id))) continue;
+    if (entry.action._tag === "flag") flagged = true;
+    if (entry.action._tag === "unflag") flagged = false;
+  }
+  return flagged;
+}
+
+function removesFromList(pending: PendingAction, source: ListSource, flagged: boolean): boolean {
   if (!isMoveAction(pending.action)) return false;
-  if (pending.action._tag === "archive" && row.isFlagged && isInboxSource(source)) return false;
+  if (pending.action._tag === "archive" && flagged && isInboxSource(source)) return false;
   const isTrash = pending.action._tag === "trash";
   const leavesForTrash =
     pending.destination?.role === "trash" || pending.destination?.role === "junk";
@@ -94,13 +101,14 @@ function patchMembers(
 ): ConversationSummary | null {
   let changed = false;
   let latest = row.latest;
+  const flagged = isFlaggedAfter(row, active);
   const members: Array<ConversationMember> = [];
   for (const member of row.members) {
     let current = member;
     let removed = false;
     for (const entry of active) {
       if (!entry.targetIds.has(member.id)) continue;
-      if (removesFromList(entry, source, row)) {
+      if (removesFromList(entry, source, flagged)) {
         removed = true;
         break;
       }
