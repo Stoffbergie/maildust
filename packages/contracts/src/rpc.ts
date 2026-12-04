@@ -28,6 +28,7 @@ import {
   InboxStartNotSavedError,
 } from "./errors.ts";
 import { InboxStart, SetInboxStartInput } from "./inboxStart.ts";
+import { SelectThemeInput, SetThemeModeInput, ThemeRefusedError, ThemeState } from "./theme.ts";
 import {
   Conversation,
   ConversationInput,
@@ -100,6 +101,10 @@ export const MAIL_METHODS = {
   snoozeApply: "snooze.apply",
   inboxStartGet: "inboxStart.get",
   inboxStartSet: "inboxStart.set",
+  themesList: "themes.list",
+  themesSubscribe: "themes.subscribe",
+  themesSelect: "themes.select",
+  themesSetAppearance: "themes.setAppearance",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -393,6 +398,33 @@ export const InboxStartSetRpc = Rpc.make(MAIL_METHODS.inboxStartSet, {
   error: Schema.Union([MailStoreUnavailableError, InboxStartNotSavedError]),
 });
 
+/** Every theme and the current choice. */
+export const ThemesListRpc = Rpc.make(MAIL_METHODS.themesList, {
+  payload: Schema.Struct({}),
+  success: ThemeState,
+});
+
+/** Emits the themes and the current choice, then each change, whoever made it. */
+export const ThemesSubscribeRpc = Rpc.make(MAIL_METHODS.themesSubscribe, {
+  payload: Schema.Struct({}),
+  success: ThemeState,
+  stream: true,
+});
+
+/** Makes a theme current, for light, dark or both, in every window at once, and remembers it. */
+export const ThemesSelectRpc = Rpc.make(MAIL_METHODS.themesSelect, {
+  payload: SelectThemeInput,
+  success: ThemeState,
+  error: ThemeRefusedError,
+});
+
+/** Follows the system's light or dark, or holds the app in one, in every window at once. */
+export const ThemesSetAppearanceRpc = Rpc.make(MAIL_METHODS.themesSetAppearance, {
+  payload: SetThemeModeInput,
+  success: ThemeState,
+  error: ThemeRefusedError,
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -429,4 +461,8 @@ export const MailRpcGroup = RpcGroup.make(
   SnoozeApplyRpc,
   InboxStartGetRpc,
   InboxStartSetRpc,
+  ThemesListRpc,
+  ThemesSubscribeRpc,
+  ThemesSelectRpc,
+  ThemesSetAppearanceRpc,
 );

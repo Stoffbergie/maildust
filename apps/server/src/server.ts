@@ -23,6 +23,7 @@ import * as SignaturesLayer from "./signatures/SignaturesLayer.ts";
 import * as InboxStartLive from "./inboxStart/InboxStartLive.ts";
 import * as SnoozesLive from "./snooze/SnoozesLive.ts";
 import * as Triage from "./snooze/Triage.ts";
+import * as ThemesLive from "./themes/ThemesLive.ts";
 import * as StoreLayer from "./store/StoreLayer.ts";
 import * as UnsubscribeLayer from "./unsubscribe/UnsubscribeLayer.ts";
 import * as Ws from "./ws.ts";
@@ -44,6 +45,7 @@ const layerFeatureServices = Layer.mergeAll(
   SignaturesLayer.layer,
   AttachmentRenders.layer,
   BlockingLayer.layer,
+  ThemesLive.layer,
   layerTriage,
 ).pipe(Layer.provideMerge(layerMailServices));
 
