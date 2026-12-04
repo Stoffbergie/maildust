@@ -338,7 +338,7 @@ export const layer = LocalRpcGroup.toLayer(
         return yield* fillPage({
           request: { ...input, cursor: undefined, limit: undefined },
           read: (cursor, limit) =>
-            store.searchConversations({
+            triage.searchConversations({
               query: input.query,
               filters,
               limit,
