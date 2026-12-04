@@ -94,7 +94,7 @@ const layerHandlers = MailRpcGroup.toLayer(
         triage
           .listConversations(input)
           .pipe(Effect.flatMap((page) => blockedMail.hideFromInbox(input, page))),
-      [MAIL_METHODS.conversationsSearch]: (input) => store.searchConversations(input),
+      [MAIL_METHODS.conversationsSearch]: (input) => triage.searchConversations(input),
       [MAIL_METHODS.notificationsSettings]: (input) => readNotificationSettings(input),
       [MAIL_METHODS.blockedList]: () => blockList.list,
       [MAIL_METHODS.blockedAdd]: (input) => blockList.add(input.address),

@@ -246,9 +246,10 @@ function oldestPaged(page: ConversationPage, isInbox: boolean): ConversationSumm
   const paged = isInbox
     ? page.conversations.filter((row) => !isLeadingRow(row))
     : page.conversations;
+  const sortTime = isInbox ? pageSortTime : rowTime;
   return paged.reduce<ConversationSummary | undefined>((oldest, row) => {
     if (oldest === undefined) return row;
-    return pageSortTime(row) < pageSortTime(oldest) ? row : oldest;
+    return sortTime(row) < sortTime(oldest) ? row : oldest;
   }, undefined);
 }
 
@@ -270,12 +271,19 @@ function asOrdinary(row: ConversationSummary): ConversationSummary {
   };
 }
 
+function withoutSnooze(row: ConversationSummary): ConversationSummary {
+  if (row.snooze === undefined) return row;
+  const { snooze: _mark, ...unmarked } = row;
+  return unmarked;
+}
+
 /**
  * Lays a fresh first page over what is already loaded. Rows older than the fresh page stay, so a
  * list scrolled deep keeps its rows and position when something new arrives at the top. A
  * conversation that moved to the top is dropped from below. A row that led the inbox, flagged or
  * back from a snooze, and is not on the fresh page no longer leads it: it stays as an ordinary row
  * where its time falls among the loaded rows, and goes when that part of the list is not loaded.
+ * Outside an inbox, rows below the fresh page lose their snooze status, which is not read again.
  */
 function mergeHead(
   previous: ListState,
@@ -297,7 +305,11 @@ function mergeHead(
   const tail: Array<ConversationSummary> = [];
   for (const row of previous.rows) {
     if (headIds.has(row.conversationId) || !isNewer(oldest, row)) continue;
-    if (!isInbox || !isLeadingRow(row)) {
+    if (!isInbox) {
+      tail.push(withoutSnooze(row));
+      continue;
+    }
+    if (!isLeadingRow(row)) {
       tail.push(row);
       continue;
     }
@@ -448,7 +460,7 @@ function listIsAffected(source: ListSource, change: Extract<MailChange, { _tag: 
   if (source._tag === "search" || source.scopeKey === null) return true;
   const location = locationOf(source.scopeKey);
   if (location._tag !== "mailbox") return true;
-  return change.mailboxIds.includes(location.mailboxId);
+  return change.mailboxIds.length === 0 || change.mailboxIds.includes(location.mailboxId);
 }
 
 /** Whether a re-read message still belongs in the scope its list shows, as the server decides it. */
