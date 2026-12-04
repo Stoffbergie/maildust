@@ -75,6 +75,22 @@ maildust send-status s3ihve6fxv6
 
 \`maildust wait\` returns as soon as mail in the connection's accounts changes, with each changed conversation's handle and where it is now, or \`timedOut\` after \`--seconds\`. Pass the \`mark\` it returns as \`--after\` to the next wait, so nothing that changed in between is lost. \`missed\` means more changed than Maildust remembers, or it restarted: list again. \`maildust wait --follow\` keeps waiting and prints each change as one JSON line until stopped. Waits are not logged.
 
+## Restyling Maildust
+
+With the appearance group a connection can change how Maildust looks, and nothing else: it reaches no mail, and its accounts do not limit it.
+
+\`\`\`sh
+maildust theme-guide
+maildust themes
+maildust publish-theme solarized --path /Users/me/solarized.json
+maildust theme-background solarized --path /Users/me/waves.jpg
+maildust choose-theme --theme solarized
+\`\`\`
+
+- Read \`maildust theme-guide\` first: it gives the theme file format, colour roles, CSS hooks and limits.
+- A refused theme comes back as \`invalid\` with what to fix; fix it and publish again under the same id.
+- \`choose-theme\` switches every Maildust window at once and is remembered. \`maildust choose-theme --theme maildust\` always brings back the default.
+
 ## As an MCP server
 
 \`maildust mcp\` serves the same operations as MCP tools over stdio, under the same names, with the same inputs and outputs. Start it from the client's config with the absolute path of the \`maildust\` the owner linked, the args \`["mcp"]\`, and the token in ~/.config/maildust/token (or MAILDUST_ACCESS_TOKEN in the client's env). It lists only the tools the connection may use and tells the client when the owner changes that. While Maildust is closed, or when the connection lacks the read group, it lists only \`overview\`, which says what is missing.

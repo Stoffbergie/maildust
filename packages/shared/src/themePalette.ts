@@ -123,7 +123,7 @@ type ColorToken = Exclude<
 >;
 
 /** T3 Code's colour roles that Maildust draws with, and the token each one sets. */
-const ROLE_TOKENS: Readonly<Record<string, ColorToken>> = {
+export const ROLE_TOKENS: Readonly<Record<string, ColorToken>> = {
   canvas: "ground",
   text: "fg",
   textMuted: "secondary",
@@ -180,7 +180,7 @@ const TEXT_STEPS: ReadonlyArray<ColorToken> = [
   "muted",
 ];
 
-const READABLE = 4.5;
+export const READABLE = 4.5;
 const PRIMARY_READABLE = 7;
 const FLAG_VISIBLE = 3;
 const HOVER_BRIGHTNESS = 1.1;

@@ -3,6 +3,7 @@ import {
   THEME_BACKGROUND_PATH,
   THEME_BACKGROUND_REVISION_PARAM,
   THEME_BACKGROUND_THEME_PARAM,
+  THEME_BACKGROUND_VARIABLE,
   type ThemeAppearance,
   type ThemeEntry,
   type ThemeMode,
@@ -34,7 +35,6 @@ const DARK_QUERY = "(prefers-color-scheme: dark)";
 /** The paint saved for the next launch, which `public/theme-boot.js` applies before first paint. */
 const PAINT_KEY = "theme.paint";
 const RESUBSCRIBE = Schedule.spaced("1 second");
-const BACKGROUND_VARIABLE = "--theme-background-image";
 
 /** One appearance's paint as it is saved for the next launch. */
 interface SavedPaint {
@@ -175,8 +175,8 @@ function applyPaint(paint: SavedPaint) {
   root.dataset.appearance = paint.tone;
   root.classList.toggle("dark", paint.tone === "dark");
   const background = backgroundUrl(paint);
-  if (background === null) root.style.removeProperty(BACKGROUND_VARIABLE);
-  else root.style.setProperty(BACKGROUND_VARIABLE, `url("${background}")`);
+  if (background === null) root.style.removeProperty(THEME_BACKGROUND_VARIABLE);
+  else root.style.setProperty(THEME_BACKGROUND_VARIABLE, `url("${background}")`);
   shownCss = paint.css ?? "";
   applyShownCss();
   if (appAtomRegistry.get(colorSchemeAtom) !== paint.tone) {

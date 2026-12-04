@@ -10,6 +10,12 @@ import type * as Option from "effect/Option";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 
+export interface ThemeBackgroundUpload {
+  readonly bytes: Uint8Array;
+  /** The image's file extension, one of the background types. */
+  readonly extension: string;
+}
+
 export interface ThemeBackground {
   readonly bytes: Uint8Array;
   readonly contentType: string;
@@ -31,6 +37,19 @@ export class Themes extends Context.Service<
       input: SetThemeModeInput,
     ) => Effect.Effect<ThemeState, ThemeRefusedError>;
     readonly publish: (input: PublishThemeInput) => Effect.Effect<ThemeState, ThemeRefusedError>;
+    /**
+     * Puts an image beside a published theme's file as `<id>.<extension>`, replacing any other,
+     * checked as the folder's images are. Without `image` it removes them.
+     */
+    readonly setBackground: (input: {
+      readonly themeId: string;
+      readonly image?: ThemeBackgroundUpload;
+    }) => Effect.Effect<ThemeState, ThemeRefusedError>;
+    /**
+     * Removes a published theme's file and images. Where it was chosen, the default theme
+     * takes its place.
+     */
+    readonly remove: (themeId: string) => Effect.Effect<ThemeState, ThemeRefusedError>;
     /** The image beside a theme file, `<id>.webp`, `.png`, `.jpg` or `.jpeg`, when there is one. */
     readonly background: (themeId: string) => Effect.Effect<Option.Option<ThemeBackground>>;
   }

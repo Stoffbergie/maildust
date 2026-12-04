@@ -79,6 +79,10 @@
       "types": "./src/themeFileCheck.ts",
       "import": "./src/themeFileCheck.ts"
     },
+    "./themeHooks": {
+      "types": "./src/themeHooks.ts",
+      "import": "./src/themeHooks.ts"
+    },
     "./quotedMail": {
       "types": "./src/quotedMail.ts",
       "import": "./src/quotedMail.ts"

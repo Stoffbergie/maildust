@@ -7,6 +7,9 @@ import {
   ThemeId,
   ThemeRefusedError,
   type ThemeState,
+  MAX_THEME_BACKGROUND_BYTES,
+  MAX_THEME_FILES,
+  THEME_BACKGROUND_TYPES,
   THEME_CSS_MAX_LENGTH,
 } from "@maildust/contracts";
 import { BUILT_IN_THEMES, DEFAULT_THEME_ID } from "@maildust/shared/builtInThemes";
@@ -29,16 +32,8 @@ const REAL_FILE_NAME = "theme.json";
 const SAMPLE_FILE_NAME = "theme-sample.json";
 const THEMES_FOLDER = "themes";
 const THEME_FILE_SUFFIX = ".json";
-const MAX_THEME_FILES = 32;
 const MAX_THEME_FILE_BYTES = 6 * THEME_CSS_MAX_LENGTH + 16 * 1024;
 const FOLDER_SETTLE = "150 millis";
-const MAX_BACKGROUND_BYTES = 16 * 1024 * 1024;
-const BACKGROUND_TYPES = [
-  { extension: "webp", contentType: "image/webp" },
-  { extension: "png", contentType: "image/png" },
-  { extension: "jpg", contentType: "image/jpeg" },
-  { extension: "jpeg", contentType: "image/jpeg" },
-] as const;
 const REWATCH_DELAY = "5 seconds";
 
 const DEFAULT_CHOICE: ThemeChoice = {
@@ -116,11 +111,11 @@ const make = Effect.gen(function* () {
   const writes = yield* Semaphore.make(1);
 
   const findBackground = Effect.fn("Themes.findBackground")(function* (themeId: string) {
-    for (const type of BACKGROUND_TYPES) {
+    for (const type of THEME_BACKGROUND_TYPES) {
       const path = `${themesDirectory}/${themeId}.${type.extension}`;
       const info = yield* fileSystem.lstat(path).pipe(Effect.option);
       if (Option.isNone(info) || info.value.type !== "File") continue;
-      if (Number(info.value.size) > MAX_BACKGROUND_BYTES) continue;
+      if (Number(info.value.size) > MAX_THEME_BACKGROUND_BYTES) continue;
       const changed = Option.getOrUndefined(info.value.mtime)?.getTime() ?? 0;
       return Option.some({ ...type, path, revision: `${changed}-${info.value.size}` });
     }
@@ -284,6 +279,78 @@ const make = Effect.gen(function* () {
       );
       return yield* writes.withPermits(1)(Effect.uninterruptible(write));
     }),
+    setBackground: Effect.fn("Themes.setBackground")(function* (input) {
+      const refuse = (reason: string) => new ThemeRefusedError({ themeId: input.themeId, reason });
+      const state = yield* SubscriptionRef.get(current);
+      const theme = state.themes.find((candidate) => candidate.id === input.themeId);
+      if (theme === undefined) return yield* refuse(`There is no theme "${input.themeId}".`);
+      if (theme.source === "builtIn") {
+        return yield* refuse(
+          `"${input.themeId}" is a built-in theme, which takes no background image. Publish a theme of your own.`,
+        );
+      }
+      const image = input.image;
+      if (image !== undefined) {
+        const known = THEME_BACKGROUND_TYPES.some((type) => type.extension === image.extension);
+        if (!known) return yield* refuse("A background image must be a webp, png or jpeg file.");
+        if (image.bytes.byteLength > MAX_THEME_BACKGROUND_BYTES) {
+          return yield* refuse(
+            `A background image can be at most ${MAX_THEME_BACKGROUND_BYTES / 1024 / 1024} MB.`,
+          );
+        }
+      }
+      const write = Effect.gen(function* () {
+        if (image !== undefined) {
+          const destination = `${themesDirectory}/${input.themeId}.${image.extension}`;
+          const temporary = `${destination}.tmp`;
+          yield* fileSystem.writeFile(temporary, image.bytes);
+          yield* fileSystem.rename(temporary, destination);
+        }
+        for (const type of THEME_BACKGROUND_TYPES) {
+          if (type.extension === image?.extension) continue;
+          const path = `${themesDirectory}/${input.themeId}.${type.extension}`;
+          yield* fileSystem.remove(path, { force: true });
+        }
+        yield* refreshFolder;
+        return yield* SubscriptionRef.get(current);
+      }).pipe(
+        Effect.mapError(() =>
+          refuse(`The background of theme "${input.themeId}" could not be written.`),
+        ),
+      );
+      return yield* writes.withPermits(1)(Effect.uninterruptible(write));
+    }),
+    remove: Effect.fn("Themes.remove")(function* (themeId) {
+      const refuse = (reason: string) => new ThemeRefusedError({ themeId, reason });
+      if (isBuiltInThemeId(themeId)) {
+        return yield* refuse(`"${themeId}" is a built-in theme, which cannot be removed.`);
+      }
+      const state = yield* SubscriptionRef.get(current);
+      const published = state.themes.some(
+        (theme) => theme.id === themeId && theme.source === "folder",
+      );
+      if (!published) return yield* refuse(`There is no published theme "${themeId}".`);
+      const removeFiles = Effect.gen(function* () {
+        yield* fileSystem.remove(`${themesDirectory}/${themeId}${THEME_FILE_SUFFIX}`, {
+          force: true,
+        });
+        for (const type of THEME_BACKGROUND_TYPES) {
+          yield* fileSystem.remove(`${themesDirectory}/${themeId}.${type.extension}`, {
+            force: true,
+          });
+        }
+        yield* refreshFolder;
+      }).pipe(Effect.mapError(() => refuse(`Theme "${themeId}" could not be removed.`)));
+      yield* writes.withPermits(1)(Effect.uninterruptible(removeFiles));
+      const instead = (chosen: string) => (chosen === themeId ? DEFAULT_THEME_ID : chosen);
+      return yield* choose((latest) =>
+        Effect.succeed({
+          ...latest.choice,
+          light: instead(latest.choice.light),
+          dark: instead(latest.choice.dark),
+        }),
+      );
+    }),
     background: Effect.fn("Themes.background")(function* (themeId) {
       const state = yield* SubscriptionRef.get(current);
       const listed = state.themes.some((theme) => theme.id === themeId && theme.background);
@@ -291,7 +358,7 @@ const make = Effect.gen(function* () {
       const found = yield* findBackground(themeId);
       if (Option.isNone(found)) return Option.none();
       const bytes = yield* fileSystem.readFile(found.value.path).pipe(Effect.option);
-      if (Option.isNone(bytes) || bytes.value.byteLength > MAX_BACKGROUND_BYTES) {
+      if (Option.isNone(bytes) || bytes.value.byteLength > MAX_THEME_BACKGROUND_BYTES) {
         return Option.none();
       }
       return Option.some({ bytes: bytes.value, contentType: found.value.contentType });

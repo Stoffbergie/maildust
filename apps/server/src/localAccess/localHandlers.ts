@@ -23,6 +23,7 @@ import * as Triage from "../snooze/Triage.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { LocalActivity } from "./LocalActivity.ts";
 import { makeLocalCursors } from "./localCursors.ts";
+import { makeLocalAppearance } from "./localAppearance.ts";
 import { makeLocalDrafting } from "./localDrafting.ts";
 import { makeLocalWaiting } from "./localWaiting.ts";
 import { makeLocalOrganise } from "./localOrganise.ts";
@@ -99,6 +100,7 @@ export const layer = LocalRpcGroup.toLayer(
     const sending = yield* makeLocalSending;
     const activity = yield* LocalActivity;
     const waiting = yield* makeLocalWaiting;
+    const appearance = yield* makeLocalAppearance;
     const services = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.provideService(LocalHandles, handles),
@@ -364,6 +366,13 @@ export const layer = LocalRpcGroup.toLayer(
       send: (input) => sending.send(input).pipe(Effect.mapError(localAccessError)),
       sendStatus: (input) => sending.status(input).pipe(Effect.mapError(localAccessError)),
       wait: (input) => waiting.wait(input).pipe(Effect.mapError(localAccessError)),
+      themeGuide: () => Effect.succeed({ guide: appearance.guide }),
+      themes: () => appearance.current,
+      theme: (input) => appearance.theme(input.theme),
+      publishTheme: (input) => appearance.publish(input),
+      themeBackground: (input) => appearance.background(input),
+      chooseTheme: (input) => appearance.choose(input),
+      removeTheme: (input) => appearance.remove(input.theme),
       activity: Effect.fn("LocalAccess.activity")(function* (input) {
         const caller = yield* LocalCaller;
         const page = yield* activity.forConnection(caller.id, input.limit ?? LOCAL_DEFAULT_PAGE);

@@ -7,6 +7,7 @@ import {
   LocalEndpoint,
   LocalOperation,
   LocalRpcGroup,
+  type ActionGroup,
   type LocalActivityOutcome,
   type LocalConnection,
 } from "@maildust/contracts";
@@ -35,6 +36,15 @@ const SAMPLE_ENDPOINT_FILE = "local-endpoint-sample.json";
 const OWNER_ONLY = 0o600;
 const BEARER_PREFIX = "Bearer ";
 
+/** Each group as what it lets a connection do, for refusals. */
+const GROUP_VERBS: Record<ActionGroup, string> = {
+  read: "read",
+  organise: "organise",
+  draft: "draft",
+  send: "send",
+  appearance: "change how Maildust looks",
+};
+
 /** Fields that name what a call acts on, counted for the activity log. */
 const TARGET_FIELDS = [
   "conversation",
@@ -44,6 +54,7 @@ const TARGET_FIELDS = [
   "attachments",
   "undo",
   "send",
+  "theme",
 ];
 /**
  * MCP clients check overview every half minute to see what they may do, and agents wait in a
@@ -104,11 +115,12 @@ const layerCallerAuth = Layer.effect(
         if (connection === undefined) return yield* unauthorized;
         const operation = Context.getOption(rpc.annotations, LocalOperation);
         if (operation._tag === "None" || !connection.groups.includes(operation.value.group)) {
-          const group = operation._tag === "None" ? "do that" : operation.value.group;
+          const wanted = operation._tag === "None" ? "do that" : GROUP_VERBS[operation.value.group];
+          const allowed = connection.groups.map((group) => GROUP_VERBS[group]).join(", ");
           yield* log(connection, rpc._tag, payload, "notPermitted");
           return yield* new LocalAccessError({
             code: "notPermitted",
-            detail: `This connection may not ${group}; it may ${connection.groups.join(", ") || "do nothing yet"}.`,
+            detail: `This connection may not ${wanted}; it may ${allowed || "do nothing yet"}.`,
             next: "Ask the owner to allow it in Maildust, or do something this connection may do.",
           });
         }

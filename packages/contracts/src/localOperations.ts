@@ -23,6 +23,7 @@ import {
 import { InviteMethod, InviteStatus } from "./invites.ts";
 import { AccountKind, MailboxRole } from "./mail.ts";
 import { ParcelTracking } from "./parcels.ts";
+import { ThemeAppearance, ThemeFile, ThemeId, ThemeMode, ThemeSource } from "./theme.ts";
 import { MessageMainAction } from "./quickActions.ts";
 import { LocalDate } from "./snooze.ts";
 
@@ -848,6 +849,151 @@ export const WaitOperation = operation("wait", {
   success: LocalWait,
 });
 
+export const LocalThemeGuide = Schema.Struct({ guide: Schema.String });
+export type LocalThemeGuide = typeof LocalThemeGuide.Type;
+
+export const LocalThemeSummary = Schema.Struct({
+  id: ThemeId,
+  name: Schema.String,
+  source: ThemeSource,
+  appearances: Schema.Array(ThemeAppearance),
+  background: Schema.Boolean,
+});
+export type LocalThemeSummary = typeof LocalThemeSummary.Type;
+
+/** Every theme, and the current choice: the appearance mode and the theme for light and dark. */
+export const LocalThemes = Schema.Struct({
+  mode: ThemeMode,
+  light: ThemeId,
+  dark: ThemeId,
+  themes: Schema.Array(LocalThemeSummary),
+});
+export type LocalThemes = typeof LocalThemes.Type;
+
+const ThemeName = NonEmptyString.annotate({ description: "A theme id from themes." });
+
+export const LocalThemeInput = Schema.Struct({ theme: ThemeName });
+export type LocalThemeInput = typeof LocalThemeInput.Type;
+
+export const LocalTheme = Schema.Struct({
+  id: ThemeId,
+  source: ThemeSource,
+  file: ThemeFile,
+  background: Schema.Boolean,
+});
+export type LocalTheme = typeof LocalTheme.Type;
+
+export const LocalPublishThemeInput = Schema.Struct({
+  theme: NonEmptyString.annotate({
+    description:
+      "The id to publish it under: lower-case letters, digits and dashes. Publishing an id again replaces that theme.",
+  }),
+  file: Schema.optionalKey(Schema.String).annotate({
+    description: "The theme file as JSON text.",
+  }),
+  path: Schema.optionalKey(NonEmptyString).annotate({
+    description: "Instead of file: the absolute path of a theme file.",
+  }),
+});
+export type LocalPublishThemeInput = typeof LocalPublishThemeInput.Type;
+
+export const LocalThemeBackgroundInput = Schema.Struct({
+  theme: ThemeName,
+  path: Schema.optionalKey(NonEmptyString).annotate({
+    description:
+      "The absolute path of a webp, png or jpeg image, at most 16 MB. Without it the background is removed.",
+  }),
+});
+export type LocalThemeBackgroundInput = typeof LocalThemeBackgroundInput.Type;
+
+export const LocalChooseThemeInput = Schema.Struct({
+  theme: Schema.optionalKey(ThemeName),
+  for: Schema.optionalKey(ThemeAppearance).annotate({
+    description:
+      "Only for light or dark. By default the theme is used for every appearance it has.",
+  }),
+  mode: Schema.optionalKey(ThemeMode).annotate({
+    description: "Follow the system's light or dark, or stay light or dark.",
+  }),
+});
+export type LocalChooseThemeInput = typeof LocalChooseThemeInput.Type;
+
+export const ThemeGuideOperation = operation("themeGuide", {
+  group: "appearance",
+  description:
+    "Start here to restyle Maildust. Returns how theme files work: the short form with a canvas and an accent, the colour roles, the CSS hooks for the sidebar, list, reader and composer, what custom CSS may not do, the limits, and the contrast Maildust keeps.",
+  readOnly: true,
+  destructive: false,
+  idempotent: true,
+  payload: Schema.Struct({}),
+  success: LocalThemeGuide,
+});
+
+export const ThemesOperation = operation("themes", {
+  group: "appearance",
+  description:
+    "Lists every theme, built in and published, with the appearances it has and whether it has a background image, and the current choice: the appearance mode and the theme used for light and for dark.",
+  readOnly: true,
+  destructive: false,
+  idempotent: true,
+  payload: Schema.Struct({}),
+  success: LocalThemes,
+});
+
+export const ThemeOperation = operation("theme", {
+  group: "appearance",
+  description: "Returns one theme's file, to read or to start a new theme from.",
+  readOnly: true,
+  destructive: false,
+  idempotent: true,
+  payload: LocalThemeInput,
+  success: LocalTheme,
+});
+
+export const PublishThemeOperation = operation("publishTheme", {
+  group: "appearance",
+  description:
+    "Publishes a theme file under an id, checked as Maildust checks every theme file; a file it refuses comes back as invalid with the reason. It is not chosen: use chooseTheme for that. Built-in ids cannot be replaced.",
+  readOnly: false,
+  destructive: true,
+  idempotent: true,
+  payload: LocalPublishThemeInput,
+  success: LocalThemes,
+});
+
+export const ThemeBackgroundOperation = operation("themeBackground", {
+  group: "appearance",
+  description:
+    "Sets a published theme's background image from a file, or removes it. Theme CSS shows it through the variable the guide names.",
+  readOnly: false,
+  destructive: true,
+  idempotent: true,
+  payload: LocalThemeBackgroundInput,
+  success: LocalThemes,
+});
+
+export const ChooseThemeOperation = operation("chooseTheme", {
+  group: "appearance",
+  description:
+    "Uses a theme in every Maildust window at once and remembers it, for light, dark or both, and sets the appearance mode. The default theme, maildust, can always be chosen.",
+  readOnly: false,
+  destructive: false,
+  idempotent: true,
+  payload: LocalChooseThemeInput,
+  success: LocalThemes,
+});
+
+export const RemoveThemeOperation = operation("removeTheme", {
+  group: "appearance",
+  description:
+    "Removes a published theme and its background image. Built-in themes cannot be removed. Where it was chosen, the default theme takes its place.",
+  readOnly: false,
+  destructive: true,
+  idempotent: false,
+  payload: LocalThemeInput,
+  success: LocalThemes,
+});
+
 /** Every operation, each limited to its connection's accounts and groups. */
 export const LocalRpcGroup = RpcGroup.make(
   OverviewOperation,
@@ -867,4 +1013,11 @@ export const LocalRpcGroup = RpcGroup.make(
   SendStatusOperation,
   ActivityOperation,
   WaitOperation,
+  ThemeGuideOperation,
+  ThemesOperation,
+  ThemeOperation,
+  PublishThemeOperation,
+  ThemeBackgroundOperation,
+  ChooseThemeOperation,
+  RemoveThemeOperation,
 ).middleware(LocalCallerAuth);

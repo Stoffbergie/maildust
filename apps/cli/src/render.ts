@@ -118,9 +118,15 @@ export function renderJsonLine(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** A result as compact text: one field per line, one line per list item, mail content marked. */
+/**
+ * A result as compact text: one field per line, one line per list item, mail content marked. A
+ * result that is only a guide prints as the guide itself.
+ */
 export function renderText(value: unknown): string {
   const json = JSON.parse(JSON.stringify(value ?? null)) as Json;
+  if (isObject(json) && typeof json["guide"] === "string" && Object.keys(json).length === 1) {
+    return json["guide"];
+  }
   if (isObject(json)) return objectLines(json, "").join("\n");
   return inline(json) ?? JSON.stringify(json);
 }
