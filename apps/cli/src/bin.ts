@@ -3,11 +3,13 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Schema from "effect/Schema";
 import { Argument, CliConfig, CliError, CliOutput, Command, GlobalFlag } from "effect/cli";
 
 import { TOKEN_VARIABLE, URL_VARIABLE } from "./connection.ts";
 import { GUIDE } from "./guide.ts";
+import { layerMcp } from "./mcp.ts";
 import { ExitWith, operationCommands, operationInfos } from "./operations.ts";
 import { renderJson, renderJsonLine } from "./render.ts";
 
@@ -48,11 +50,22 @@ const schemaCommand = Command.make("schema", {
   ),
 );
 
+const mcpCommand = Command.make("mcp").pipe(
+  Command.withDescription(
+    "Serve every operation this connection may use as MCP tools over stdio, for an MCP client to start. The tool list follows the connection's groups as the owner changes them.",
+  ),
+  Command.withHandler(() =>
+    Layer.launch(layerMcp).pipe(
+      Effect.provide(Logger.layer([Logger.withConsoleError(Logger.formatSimple)])),
+    ),
+  ),
+);
+
 const maildust = Command.make("maildust").pipe(
   Command.withDescription(
     `Read, organise, draft and send the owner's mail through the running Maildust app. Each command needs a connection token in ${TOKEN_VARIABLE} or ~/.config/maildust/token; ${URL_VARIABLE} points at another server. Results go to stdout, errors to stderr. Exit codes: 0 done, 2 invalid input, 3 Maildust not running, 4 bad token, 5 not permitted, 6 not found, 7 unavailable, 8 failed. Start with maildust guide.`,
   ),
-  Command.withSubcommands([...operationCommands, schemaCommand, guideCommand]),
+  Command.withSubcommands([...operationCommands, schemaCommand, guideCommand, mcpCommand]),
 );
 
 const isFalseLiteral = Schema.is(Schema.Literals(["false", "no", "off", "0", "n"]));
