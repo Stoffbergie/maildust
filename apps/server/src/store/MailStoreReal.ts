@@ -465,6 +465,7 @@ const make = Effect.gen(function* () {
         settledExcluding: (options.settledExcluding ?? [])
           .map(Number)
           .filter((conversationId) => Number.isInteger(conversationId)),
+        settledWithoutInbox: options.settledWithoutInbox === true,
       };
       return yield* database.use((store) =>
         listConversationPage(store, readCatalog(store), input.scope, page, listOptions),
@@ -543,10 +544,12 @@ const make = Effect.gen(function* () {
       const rowIds = conversationIds
         .map(Number)
         .filter((conversationId) => Number.isInteger(conversationId));
-      const listOptions =
-        options.settledBefore === undefined
+      const listOptions = {
+        ...(options.settledBefore === undefined
           ? {}
-          : { settledBefore: unixSecondsOf(options.settledBefore) };
+          : { settledBefore: unixSecondsOf(options.settledBefore) }),
+        settledWithoutInbox: options.settledWithoutInbox === true,
+      };
       return yield* database.use((store) =>
         conversationsByIds(store, readCatalog(store), scope, rowIds, listOptions),
       );

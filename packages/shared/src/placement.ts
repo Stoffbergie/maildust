@@ -84,20 +84,3 @@ const LISTS = {
 export function listOf(placement: Placement): PlacementList | null {
   return LISTS[placement];
 }
-
-/**
- * Whether Settled shows it. A flagged conversation never shows there. With no inbox start Settled
- * also shows every other conversation with archived mail, wherever else it shows.
- */
-export function showsInSettled(
-  placement: Placement,
-  context: {
-    readonly archived: boolean;
-    readonly startsAt: number | null;
-    readonly flagged: boolean;
-  },
-): boolean {
-  if (listOf(placement) === "settled") return true;
-  if (context.flagged) return false;
-  return context.startsAt === null && context.archived;
-}

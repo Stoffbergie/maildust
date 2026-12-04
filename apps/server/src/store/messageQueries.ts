@@ -791,6 +791,8 @@ export interface ListOptions {
   readonly settledBefore?: number;
   /** Conversations an archive place leaves out because the inbox or Snoozed shows them. */
   readonly settledExcluding?: ReadonlyArray<number>;
+  /** Whether an archive place leaves out every conversation with mail in an inbox. */
+  readonly settledWithoutInbox?: boolean;
 }
 
 function placeMailboxes(
@@ -869,12 +871,34 @@ function walkOnlyFilters(scope: ListScope, options: ListOptions): ReadonlyArray<
   return filters;
 }
 
+/** Leaves out the conversations with a message in an inbox; null when there is no inbox. */
+function withoutInboxMail(catalog: MailboxCatalog): Filter | null {
+  const { storage, labels } = inboxSources(catalog);
+  const inInbox: Array<string> = [];
+  if (storage !== "") inInbox.push(`i.mailbox IN (${storage})`);
+  if (labels !== "") {
+    inInbox.push(
+      `EXISTS (SELECT 1 FROM labels l WHERE l.message_id = i.ROWID AND l.mailbox_id IN (${labels}))`,
+    );
+  }
+  if (inInbox.length === 0) return null;
+  return {
+    sql: `NOT EXISTS (SELECT 1 FROM messages i INDEXED BY messages_conversation_id_index
+      WHERE i.conversation_id = m.conversation_id AND i.deleted = 0 AND (${inInbox.join(" OR ")}))`,
+    params: [],
+  };
+}
+
 function planFor(catalog: MailboxCatalog, scope: ListScope, options: ListOptions): Plan {
   const isArchivePlace = scope._tag === "place" && scope.role === "archive";
   if (isArchivePlace && options.settledBefore !== undefined) {
     return settledPlan(catalog, scope.accountId, options.settledBefore);
   }
-  return scopePlan(catalog, scope);
+  const plan = scopePlan(catalog, scope);
+  if (!isArchivePlace || options.settledWithoutInbox !== true) return plan;
+  const withoutInbox = withoutInboxMail(catalog);
+  if (withoutInbox === null) return plan;
+  return { ...plan, filters: [...plan.filters, withoutInbox] };
 }
 
 export function listConversationPage(
@@ -997,7 +1021,7 @@ export function conversationsByIds(
   catalog: MailboxCatalog,
   scope: ListScope,
   conversationIds: ReadonlyArray<number>,
-  options: Pick<ListOptions, "settledBefore"> = {},
+  options: Pick<ListOptions, "settledBefore" | "settledWithoutInbox"> = {},
 ): ReadonlyArray<ConversationSummary> {
   const plan = planFor(catalog, scope, options);
   const selection: MemberSelection = { filters: plan.filters, matches: () => true };

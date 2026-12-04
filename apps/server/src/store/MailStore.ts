@@ -48,6 +48,8 @@ export interface InboxStartOptions {
   readonly settledBefore?: IsoDateTime;
   /** Conversations Settled leaves out because the inbox or Snoozed shows them. */
   readonly settledExcluding?: ReadonlyArray<ConversationId>;
+  /** Whether Settled leaves out every conversation with mail in an inbox, as the inbox shows it. */
+  readonly settledWithoutInbox?: boolean;
 }
 
 type ListError =
@@ -112,12 +114,13 @@ export class MailStore extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<ConversationId>, ListError>;
     /**
      * These conversations as rows of the scope, each over its messages there; empty ones are left
-     * out. `settledBefore` widens an archive place the way `listConversations` does.
+     * out. `settledBefore` and `settledWithoutInbox` shape an archive place the way
+     * `listConversations` does.
      */
     readonly conversationsByIds: (
       scope: ListScope,
       conversationIds: ReadonlyArray<ConversationId>,
-      options?: Pick<InboxStartOptions, "settledBefore">,
+      options?: Pick<InboxStartOptions, "settledBefore" | "settledWithoutInbox">,
     ) => Effect.Effect<ReadonlyArray<ConversationSummary>, ListError>;
     /**
      * For each group of keys, newest first, the conversations holding the first key found in a

@@ -10,7 +10,7 @@ import {
   type MessageCursor,
   type MessageSummary,
 } from "@maildust/contracts";
-import { listOf, placementOf, showsInSettled } from "@maildust/shared/placement";
+import { listOf, placementOf } from "@maildust/shared/placement";
 import { inboxSortTime, isBack, stateOf } from "@maildust/shared/threadStatus";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -205,8 +205,7 @@ export function isOutsideList(
 ): boolean {
   if (isInboxSource(source)) return !isPlacedInInbox(row, flagged);
   if (!isSettledSource(source)) return false;
-  const facts = factsWhereFound(row, flagged, "archiveOnly");
-  return !showsInSettled(placementOf(facts), facts);
+  return listOf(placementOf(factsWhereFound(row, flagged, "archiveOnly"))) !== "settled";
 }
 
 function readState(listKey: ListKey): ListState {
