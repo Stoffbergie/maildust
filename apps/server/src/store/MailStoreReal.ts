@@ -500,7 +500,7 @@ const make = Effect.gen(function* () {
         inboxUnreadAmong(store, readCatalog(store), rowIds).map(unreadInInbox),
       );
     }),
-    searchConversations: Effect.fn("MailStoreReal.searchConversations")(function* (input) {
+    searchConversations: Effect.fn("MailStoreReal.searchConversations")(function* (input, within) {
       const page = yield* decodePage(input.cursor, input.limit);
       const catalog = yield* database.use(readCatalog);
       if (input.scope !== undefined) yield* checkScope(catalog, input.scope);
@@ -511,6 +511,7 @@ const make = Effect.gen(function* () {
         fields: input.fields ?? ALL_SEARCH_FIELDS,
         scope: input.scope,
         filters: input.filters,
+        messageIds: within?.map(Number).filter((messageId) => Number.isInteger(messageId)),
       };
       return yield* database.use((store) =>
         searchConversationPage(store, readCatalog(store), search, page),
