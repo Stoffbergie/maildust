@@ -2,6 +2,8 @@ import {
   LocalAccessError,
   LocalOperation,
   LocalRpcGroup,
+  LocalWait,
+  WaitOperation,
   type LocalErrorCode,
 } from "@maildust/contracts";
 import * as Console from "effect/Console";
@@ -203,29 +205,76 @@ const printError = (error: LocalAccessError, json: boolean) =>
       )
     : Console.error(`${error.code}: ${error.detail}\n${error.next}`);
 
+const decodePayload = (rpc: AnyRpc, payload: unknown) =>
+  Schema.decodeUnknownEffect(rpc.payloadSchema)(payload).pipe(
+    Effect.mapError(
+      (issue) =>
+        new LocalAccessError({
+          code: "invalid",
+          detail: `The input is not valid: ${issue.message.replaceAll(/\s*\n\s*/g, " ")}`,
+          next: `Run maildust ${kebab(rpc._tag)} --help, or maildust schema ${kebab(rpc._tag)}.`,
+        }),
+    ),
+  );
+
+const exitWith = (json: boolean) => (error: LocalAccessError) =>
+  printError(error, json).pipe(
+    Effect.andThen(Effect.fail(new ExitWith({ code: EXIT_CODES[error.code] }))),
+  );
+
 /** Runs one operation and prints its result to stdout, or its error to stderr with its exit code. */
 export const runOperation = (rpc: AnyRpc, fields: Record<string, unknown>, json: boolean) =>
   Effect.gen(function* () {
     const payload: unknown = yield* withStdin(fields);
-    const decoded = yield* Schema.decodeUnknownEffect(rpc.payloadSchema)(payload).pipe(
-      Effect.mapError(
-        (issue) =>
-          new LocalAccessError({
-            code: "invalid",
-            detail: `The input is not valid: ${issue.message.replaceAll(/\s*\n\s*/g, " ")}`,
-            next: `Run maildust ${kebab(rpc._tag)} --help, or maildust schema ${kebab(rpc._tag)}.`,
-          }),
-      ),
-    );
+    const decoded = yield* decodePayload(rpc, payload);
     const result = yield* callOperation(rpc._tag, decoded);
     yield* Console.log(json ? renderJson(result) : renderText(result));
-  }).pipe(
-    Effect.catchTag("LocalAccessError", (error) =>
-      printError(error, json).pipe(
-        Effect.andThen(Effect.fail(new ExitWith({ code: EXIT_CODES[error.code] }))),
-      ),
+  }).pipe(Effect.catchTag("LocalAccessError", exitWith(json)));
+
+const readWait = Schema.decodeUnknownEffect(LocalWait);
+
+const waitAgain = Effect.fn("cli.waitAgain")(function* (fields: Record<string, unknown>) {
+  const payload = yield* withStdin(fields);
+  let after = payload["after"];
+  while (true) {
+    const input = after === undefined ? payload : { ...payload, after };
+    const decoded = yield* decodePayload(WaitOperation, input);
+    const result = yield* callOperation(WaitOperation._tag, decoded).pipe(
+      Effect.flatMap((value) => readWait(value).pipe(Effect.orDie)),
+    );
+    for (const change of result.changes) yield* Console.log(renderJsonLine(change));
+    if (result.more) yield* Console.log(renderJsonLine({ more: true }));
+    if (result.missed) yield* Console.log(renderJsonLine({ missed: true }));
+    after = result.mark;
+  }
+});
+
+/**
+ * Waits again from each mark until stopped, printing every changed conversation as one JSON
+ * line, and `{"more":true}` or `{"missed":true}` when some were not shown.
+ */
+const followWait = (fields: Record<string, unknown>) =>
+  waitAgain(fields).pipe(Effect.catchTag("LocalAccessError", exitWith(true)));
+
+const followFlag = Flag.Boolean("follow").pipe(
+  Flag.withDescription(
+    "Keep waiting from each mark until stopped, printing each changed conversation as one JSON line.",
+  ),
+  Flag.withDefault(false),
+);
+
+function waitCommand(rpc: AnyRpc, fields: Record<string, CommandField>) {
+  const info = infoOf(rpc);
+  return Command.make(info.command, { fields, json: jsonFlag, follow: followFlag }).pipe(
+    Command.withDescription(`${info.description} Needs the ${info.group} group.`),
+    Command.withExamples(EXAMPLES[info.tag] ?? []),
+    Command.withHandler((input) =>
+      input.follow ? followWait(input.fields) : runOperation(rpc, input.fields, input.json),
     ),
   );
+}
+
+type CommandField = ReturnType<typeof flagFor> | ReturnType<typeof argumentFor>;
 
 function commandFor(rpc: AnyRpc) {
   const info = infoOf(rpc);
@@ -233,12 +282,13 @@ function commandFor(rpc: AnyRpc) {
   const properties = Object.entries(schema?.properties ?? {});
   const required = schema?.required ?? [];
   const primary = properties.find(([name]) => name === required[0]);
-  const fields: Record<string, ReturnType<typeof flagFor> | ReturnType<typeof argumentFor>> = {};
+  const fields: Record<string, CommandField> = {};
   if (primary !== undefined) fields[primary[0]] = argumentFor(kebab(primary[0]), primary[1]);
   for (const [name, property] of properties) {
     if (name === primary?.[0]) continue;
     fields[name] = flagFor(name, property, required.includes(name));
   }
+  if (rpc._tag === WaitOperation._tag) return waitCommand(rpc, fields);
   return Command.make(info.command, { fields, json: jsonFlag }).pipe(
     Command.withDescription(`${info.description} Needs the ${info.group} group.`),
     Command.withExamples(EXAMPLES[info.tag] ?? []),

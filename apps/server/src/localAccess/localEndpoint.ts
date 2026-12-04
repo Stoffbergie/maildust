@@ -28,6 +28,7 @@ import * as ServerConfig from "../config.ts";
 import { LocalActivity } from "./LocalActivity.ts";
 import { LocalConnections } from "./LocalConnections.ts";
 import * as LocalHandlers from "./localHandlers.ts";
+import { unauthorized } from "./localScope.ts";
 
 const REAL_ENDPOINT_FILE = "local-endpoint.json";
 const SAMPLE_ENDPOINT_FILE = "local-endpoint-sample.json";
@@ -44,8 +45,11 @@ const TARGET_FIELDS = [
   "undo",
   "send",
 ];
-/** MCP clients check overview every half minute to see what they may do, so it is not logged. */
-const NOT_LOGGED = "overview";
+/**
+ * MCP clients check overview every half minute to see what they may do, and agents wait in a
+ * loop, so neither is logged.
+ */
+const NOT_LOGGED = new Set(["overview", "wait"]);
 
 function targetsOf(payload: unknown): number {
   if (!Predicate.isObject(payload)) return 0;
@@ -67,12 +71,6 @@ function outcomeOf(exit: Exit.Exit<unknown, unknown>): LocalActivityOutcome {
 
 const encodeEndpoint = Schema.encodeEffect(Schema.fromJsonString(LocalEndpoint));
 
-const unauthorized = new LocalAccessError({
-  code: "unauthorized",
-  detail: "This connection's token is wrong or the connection was revoked.",
-  next: "Ask the owner for a new connection in Maildust.",
-});
-
 /** Finds each call's connection by its token, again on every call, and checks its action group. */
 const layerCallerAuth = Layer.effect(
   LocalCallerAuth,
@@ -85,7 +83,7 @@ const layerCallerAuth = Layer.effect(
       payload: unknown,
       outcome: LocalActivityOutcome,
     ) {
-      if (tag === NOT_LOGGED) return;
+      if (NOT_LOGGED.has(tag)) return;
       yield* activity.record({
         at: DateTime.formatIso(yield* DateTime.now),
         connectionId: connection.id,
