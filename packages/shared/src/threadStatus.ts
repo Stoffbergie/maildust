@@ -49,7 +49,7 @@ export type ThreadEvent =
   | { readonly _tag: "undoneByOwner" }
   | { readonly _tag: "wokenByOwner"; readonly at: IsoDateTime }
   | { readonly _tag: "openedByOwner" }
-  | { readonly _tag: "cameDue" }
+  | { readonly _tag: "cameDue"; readonly at: IsoDateTime }
   | { readonly _tag: "cameDueOutsideInbox" }
   | { readonly _tag: "expiredUnopened" }
   | { readonly _tag: "newMail" }
@@ -166,6 +166,7 @@ function heldAfter(
       return { ...hold, previous: previousOf(current) };
     }
     case "wokenByOwner":
+    case "cameDue":
       if (current === null) return null;
       return { ...settledHold(current), state, wakeAt: event.at };
     case "newMailBelowStart": {
@@ -178,7 +179,6 @@ function heldAfter(
     }
     case "undoneByOwner":
     case "openedByOwner":
-    case "cameDue":
     case "cameDueOutsideInbox":
     case "expiredUnopened":
     case "newMail":
