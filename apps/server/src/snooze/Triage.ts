@@ -15,7 +15,8 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { inboxSortTime, isBack, isHeldBack, markOf } from "@maildust/shared/threadStatus";
+import { listOf, mailPlaceOf, placementOf } from "@maildust/shared/placement";
+import { inboxSortTime, isBack, markOf } from "@maildust/shared/threadStatus";
 
 import { settledPage } from "../settle/settledPage.ts";
 import { Settles } from "../settle/Settles.ts";
@@ -85,6 +86,27 @@ function asRead(
   return afterMail(entry, [row], startsAt, at);
 }
 
+/** Whether an inbox row of a snooze record shows under Snoozed, with the record as a read shows it. */
+function isShownInSnoozed(
+  row: ConversationSummary,
+  held: SnoozeEntry,
+  startsAt: string | null,
+): boolean {
+  const mail = mailPlaceOf(
+    { inboxNewestAt: Date.parse(row.latest.receivedAt), archived: false },
+    startsAt === null ? null : Date.parse(startsAt),
+  );
+  return listOf(placementOf({ mail, state: held.state, flagged: row.isFlagged })) === "snoozed";
+}
+
+/**
+ * Whether an inbox row with no snooze record shows among the inbox's recent conversations rather
+ * than its flagged ones. The store only reads inbox mail since the inbox starts.
+ */
+function isRecent(row: ConversationSummary): boolean {
+  return placementOf({ mail: "recentInbox", state: "none", flagged: row.isFlagged }) === "recent";
+}
+
 interface Sorted {
   /** Conversations held back under Snoozed. */
   readonly hidden: ReadonlySet<ConversationId>;
@@ -108,7 +130,7 @@ function sortEntries(
     for (const row of rows) {
       const held = asRead(entry, row, startsAt, nowIso);
       if (held === null) continue;
-      if (isHeldBack(held.state)) hidden.add(row.conversationId);
+      if (isShownInSnoozed(row, held, startsAt)) hidden.add(row.conversationId);
       else returned.push({ ...row, snooze: markOf(held) });
     }
   }
@@ -221,7 +243,7 @@ const make = Effect.gen(function* () {
         options,
       );
       for (const row of page.conversations) {
-        if (row.isFlagged || skipped.has(row.conversationId)) continue;
+        if (!isRecent(row) || skipped.has(row.conversationId)) continue;
         kept.push(row);
       }
       nextCursor = page.nextCursor;
@@ -308,11 +330,12 @@ const make = Effect.gen(function* () {
     if (input.cursor !== undefined) return { conversations: [], nextCursor: null };
     const scope = inboxOfSnoozed(accountId);
     const resolved = yield* resolveIn(scope);
+    const since = yield* startsAt;
     const seen = new Set<ConversationId>();
     const rows: Array<ConversationSummary> = [];
     for (const { entry, rows: found } of resolved) {
-      if (!isHeldBack(entry.state)) continue;
       for (const row of found) {
+        if (!isShownInSnoozed(row, entry, since)) continue;
         if (hasNewMail(entry, row) || seen.has(row.conversationId)) continue;
         seen.add(row.conversationId);
         rows.push({ ...row, snooze: markOf(entry) });
@@ -340,7 +363,7 @@ const make = Effect.gen(function* () {
         for (const row of rows) {
           const held = asRead(entry, row, since, nowIso);
           if (held === null) continue;
-          if (!isHeldBack(held.state)) {
+          if (!isShownInSnoozed(row, held, since)) {
             returned.add(row.conversationId);
             continue;
           }
