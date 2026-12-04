@@ -194,13 +194,20 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Saves the next book, then puts it in place without telling clients; nothing changes when saving fails. */
+  const replaceBook = Effect.fn("Snoozes.replaceBook")(function* (
+    next: ReadonlyArray<SnoozeEntry>,
+  ) {
+    yield* save(next);
+    yield* Ref.set(book, next);
+  });
+
   /** Saves the next book, then puts it in place and tells clients; nothing changes when saving fails. */
   const commit = Effect.fn("Snoozes.commit")(function* (
     next: ReadonlyArray<SnoozeEntry>,
     touchedKeys: ReadonlyArray<MessageKey>,
   ) {
-    yield* save(next);
-    yield* Ref.set(book, next);
+    yield* replaceBook(next);
     yield* watcher.announce([...new Set(touchedKeys)]);
     yield* Queue.offer(rescheduled, undefined);
   });
@@ -312,21 +319,33 @@ const make = Effect.gen(function* () {
     const { startsAt } = yield* inboxStart.state;
     const nowIso = isoAt(yield* Clock.currentTimeMillis);
     const changed = new Map<SnoozeEntry, SnoozeEntry | null>();
+    const shown = new Map<SnoozeEntry, SnoozeEntry | null>();
     for (const { entry, rows } of resolved) {
-      let next = afterMail(entry, rows, startsAt, nowIso);
-      if (next !== null && rows.length > 0) next = holdAfterAbsenceCheck(next, true, nowIso);
-      if (next !== entry) changed.set(entry, next);
+      const afterItsMail = afterMail(entry, rows, startsAt, nowIso);
+      if (afterItsMail !== entry) {
+        changed.set(entry, afterItsMail);
+        shown.set(entry, afterItsMail);
+        continue;
+      }
+      if (rows.length === 0) continue;
+      const inInbox = holdAfterAbsenceCheck(entry, true, nowIso);
+      if (inInbox !== entry) changed.set(entry, inInbox);
     }
     if (changed.size === 0) return;
+    const next = entries.flatMap((entry) => {
+      if (!changed.has(entry)) return [entry];
+      const after = changed.get(entry) ?? null;
+      return after === null ? [] : [after];
+    });
+    if (shown.size === 0) {
+      yield* replaceBook(next);
+      return;
+    }
     yield* commit(
-      entries.flatMap((entry) => {
-        if (!changed.has(entry)) return [entry];
-        const next = changed.get(entry) ?? null;
-        return next === null ? [] : [next];
-      }),
+      next,
       [
-        ...[...changed].filter(([, next]) => next === null),
-        ...[...changed].filter(([, next]) => next !== null),
+        ...[...shown].filter(([, after]) => after === null),
+        ...[...shown].filter(([, after]) => after !== null),
       ].flatMap(([entry]) => entry.keys),
     );
   }).pipe(changes.withPermits(1));
@@ -347,13 +366,12 @@ const make = Effect.gen(function* () {
       if (next !== entry) changed.set(entry, next);
     }
     if (changed.size > 0) {
-      yield* commit(
+      yield* replaceBook(
         entries.flatMap((entry) => {
           if (!changed.has(entry)) return [entry];
           const next = changed.get(entry) ?? null;
           return next === null ? [] : [next];
         }),
-        [...changed.keys()].flatMap((entry) => entry.keys),
       );
     }
     yield* Ref.set(lastAbsenceCheck, now);
