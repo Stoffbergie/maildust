@@ -6,7 +6,7 @@ import {
   chooseAppearance,
   chooseTheme,
   currentThemeState,
-  shownThemeAppearance,
+  shownThemeId,
   themeStateAtom,
 } from "~/state/theme";
 
@@ -20,7 +20,7 @@ const APPEARANCES: ReadonlyArray<{ readonly mode: ThemeMode; readonly title: str
 export function useThemeItems() {
   useAtomValue(themeStateAtom);
   const state = currentThemeState();
-  const shown = state.choice[shownThemeAppearance()];
+  const shown = shownThemeId();
   return state.themes.map((theme) => {
     const appearances = themeAppearances(theme.file);
     let detail: string | undefined;
@@ -52,7 +52,7 @@ export function useAppearanceItems() {
 /** The theme shown now, for the command palette. */
 export function currentThemeName(): string {
   const state = currentThemeState();
-  const shown = state.choice[shownThemeAppearance()];
+  const shown = shownThemeId();
   return state.themes.find((theme) => theme.id === shown)?.file.name ?? "Maildust";
 }
 

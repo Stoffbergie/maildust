@@ -3,10 +3,14 @@ import {
   type ThemeAppearance,
   ThemeChoice,
   type ThemeEntry,
+  ThemeFile,
+  ThemeId,
   ThemeRefusedError,
   type ThemeState,
+  THEME_CSS_MAX_LENGTH,
 } from "@maildust/contracts";
 import { BUILT_IN_THEMES, DEFAULT_THEME_ID } from "@maildust/shared/builtInThemes";
+import { isBuiltInThemeId, themeFileProblem } from "@maildust/shared/themeFileCheck";
 import { themeAppearances } from "@maildust/shared/themePalette";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -14,6 +18,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
@@ -21,6 +26,12 @@ import { Themes } from "./Themes.ts";
 
 const REAL_FILE_NAME = "theme.json";
 const SAMPLE_FILE_NAME = "theme-sample.json";
+const THEMES_FOLDER = "themes";
+const THEME_FILE_SUFFIX = ".json";
+const MAX_THEME_FILES = 32;
+const MAX_THEME_FILE_BYTES = 6 * THEME_CSS_MAX_LENGTH + 16 * 1024;
+const FOLDER_SETTLE = "150 millis";
+const REWATCH_DELAY = "5 seconds";
 
 const DEFAULT_CHOICE: ThemeChoice = {
   appearance: "system",
@@ -32,6 +43,11 @@ const ChoiceJson = Schema.fromJsonString(ThemeChoice);
 const decodeChoice = Schema.decodeUnknownEffect(ChoiceJson);
 const encodeChoice = Schema.encodeEffect(ChoiceJson);
 const sameChoice = Schema.toEquivalence(ThemeChoice);
+const ThemeFileJson = Schema.fromJsonString(ThemeFile);
+const decodeThemeFile = Schema.decodeUnknownEffect(ThemeFileJson);
+const decodePublishedFile = Schema.decodeUnknownEffect(ThemeFile);
+const encodeThemeFile = Schema.encodeEffect(ThemeFileJson);
+const isThemeId = Schema.is(ThemeId);
 
 const BUILT_IN_ENTRIES: ReadonlyArray<ThemeEntry> = BUILT_IN_THEMES.map((theme) => ({
   id: theme.id,
@@ -40,6 +56,16 @@ const BUILT_IN_ENTRIES: ReadonlyArray<ThemeEntry> = BUILT_IN_THEMES.map((theme) 
 }));
 
 const NOT_SAVED = "The theme could not be saved.";
+const NOT_PUBLISHED = "could not be written. The themes folder may be full or not writable.";
+
+/** Why a theme file can't have this id, or null when it can. */
+function themeIdProblem(themeId: string): string | null {
+  if (!isThemeId(themeId)) {
+    return `"${themeId}" is not a theme id. Use lower-case letters, digits and dashes, up to 48.`;
+  }
+  if (isBuiltInThemeId(themeId)) return `"${themeId}" is a built-in theme. Use another id.`;
+  return null;
+}
 
 function otherAppearance(appearance: ThemeAppearance): ThemeAppearance {
   return appearance === "dark" ? "light" : "dark";
@@ -64,6 +90,7 @@ const make = Effect.gen(function* () {
   const fileName = config.adapters.store === "fake" ? SAMPLE_FILE_NAME : REAL_FILE_NAME;
   const path = `${directory}/${fileName}`;
 
+  const themesDirectory = `${directory}/${THEMES_FOLDER}`;
   const exists = yield* fileSystem.exists(path).pipe(Effect.orElseSucceed(() => false));
   let loaded = DEFAULT_CHOICE;
   if (exists) {
@@ -79,6 +106,64 @@ const make = Effect.gen(function* () {
     themes: BUILT_IN_ENTRIES,
   });
   const writes = yield* Semaphore.make(1);
+
+  const readFolderTheme = Effect.fn("Themes.readFolderTheme")(function* (name: string) {
+    const themeId = name.slice(0, -THEME_FILE_SUFFIX.length);
+    const skip = (reason: string) =>
+      Effect.as(Effect.logWarning(`Theme file ${name} is skipped. ${reason}`), null);
+    const idProblem = themeIdProblem(themeId);
+    if (idProblem !== null) return yield* skip(idProblem);
+    const filePath = `${themesDirectory}/${name}`;
+    const info = yield* fileSystem.stat(filePath);
+    if (info.type !== "File") return yield* skip("It is not a file.");
+    if (Number(info.size) > MAX_THEME_FILE_BYTES) {
+      return yield* skip(`It is larger than ${MAX_THEME_FILE_BYTES} bytes.`);
+    }
+    const decoded = yield* fileSystem.readFileString(filePath).pipe(
+      Effect.flatMap((text) => decodeThemeFile(text)),
+      Effect.result,
+    );
+    if (decoded._tag === "Failure")
+      return yield* skip("It is not a theme file in T3 Code's format.");
+    const problem = themeFileProblem(decoded.success);
+    if (problem !== null) return yield* skip(`It ${problem}`);
+    const entry: ThemeEntry = { id: themeId, source: "folder", file: decoded.success };
+    return entry;
+  });
+
+  const readFolder = Effect.gen(function* () {
+    const names = yield* fileSystem
+      .readDirectory(themesDirectory)
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    const themeNames = names
+      .filter((name) => name.endsWith(THEME_FILE_SUFFIX))
+      .toSorted()
+      .slice(0, MAX_THEME_FILES);
+    const entries = yield* Effect.forEach(themeNames, (name) =>
+      readFolderTheme(name).pipe(Effect.orElseSucceed(() => null)),
+    );
+    return entries.filter((entry) => entry !== null);
+  });
+
+  const refreshFolder = readFolder.pipe(
+    Effect.flatMap((folder) =>
+      SubscriptionRef.update(current, (state) => ({
+        ...state,
+        themes: [...BUILT_IN_ENTRIES, ...folder],
+      })),
+    ),
+  );
+
+  yield* fileSystem.makeDirectory(themesDirectory, { recursive: true }).pipe(Effect.ignore);
+  yield* refreshFolder;
+  yield* fileSystem.watch(themesDirectory).pipe(
+    Stream.debounce(FOLDER_SETTLE),
+    Stream.runForEach(() => writes.withPermits(1)(refreshFolder)),
+    Effect.ignore,
+    Effect.andThen(Effect.sleep(REWATCH_DELAY)),
+    Effect.forever,
+    Effect.forkScoped,
+  );
 
   const save = Effect.fn("Themes.save")(
     function* (choice: ThemeChoice) {
@@ -132,6 +217,47 @@ const make = Effect.gen(function* () {
         return Effect.succeed(chosenWith(state.choice, theme, only));
       });
     }),
+    publish: Effect.fn("Themes.publish")(function* (input) {
+      const refuse = (reason: string) => new ThemeRefusedError({ themeId: input.themeId, reason });
+      const idProblem = themeIdProblem(input.themeId);
+      if (idProblem !== null) return yield* refuse(idProblem);
+      const file = yield* decodePublishedFile(input.file).pipe(
+        Effect.mapError((error) =>
+          refuse(`Theme "${input.themeId}" is not in T3 Code's format. ${error.message}`),
+        ),
+      );
+      const problem = themeFileProblem(file);
+      if (problem !== null) return yield* refuse(`Theme "${input.themeId}" ${problem}`);
+      const notPublished = refuse(`Theme "${input.themeId}" ${NOT_PUBLISHED}`);
+      const text = yield* encodeThemeFile(file).pipe(Effect.mapError(() => notPublished));
+      if (Buffer.byteLength(text) > MAX_THEME_FILE_BYTES) {
+        return yield* refuse(
+          `Theme "${input.themeId}" is larger than ${MAX_THEME_FILE_BYTES} bytes.`,
+        );
+      }
+      const destination = `${themesDirectory}/${input.themeId}${THEME_FILE_SUFFIX}`;
+      const temporary = `${destination}.tmp`;
+      const write = Effect.gen(function* () {
+        yield* fileSystem.makeDirectory(themesDirectory, { recursive: true });
+        const names = yield* fileSystem.readDirectory(themesDirectory);
+        const themeFiles = names.filter((name) => name.endsWith(THEME_FILE_SUFFIX));
+        const replacing = themeFiles.includes(`${input.themeId}${THEME_FILE_SUFFIX}`);
+        if (!replacing && themeFiles.length >= MAX_THEME_FILES) {
+          return yield* refuse(`The themes folder already holds ${MAX_THEME_FILES} theme files.`);
+        }
+        yield* fileSystem.writeFileString(temporary, text);
+        yield* fileSystem.rename(temporary, destination);
+        yield* refreshFolder;
+        return yield* SubscriptionRef.get(current);
+      }).pipe(
+        Effect.catchTag("PlatformError", () =>
+          fileSystem
+            .remove(temporary, { force: true })
+            .pipe(Effect.ignore, Effect.andThen(Effect.fail(notPublished))),
+        ),
+      );
+      return yield* writes.withPermits(1)(Effect.uninterruptible(write));
+    }),
     setAppearance: Effect.fn("Themes.setAppearance")(function* (input) {
       return yield* choose((state) =>
         Effect.succeed({ ...state.choice, appearance: input.appearance }),
@@ -140,5 +266,8 @@ const make = Effect.gen(function* () {
   });
 });
 
-/** The theme choice, kept in Maildust's application support folder; the made-up mailbox keeps its own file. */
+/**
+ * The theme choice, kept in Maildust's application support folder (the made-up mailbox keeps its
+ * own file), and the theme files in its themes folder, followed as they change.
+ */
 export const layer = Layer.effect(Themes, make).pipe(Layer.provide(NodeServices.layer));

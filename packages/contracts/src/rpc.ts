@@ -28,7 +28,13 @@ import {
   InboxStartNotSavedError,
 } from "./errors.ts";
 import { InboxStart, SetInboxStartInput } from "./inboxStart.ts";
-import { SelectThemeInput, SetThemeModeInput, ThemeRefusedError, ThemeState } from "./theme.ts";
+import {
+  PublishThemeInput,
+  SelectThemeInput,
+  SetThemeModeInput,
+  ThemeRefusedError,
+  ThemeState,
+} from "./theme.ts";
 import {
   Conversation,
   ConversationInput,
@@ -105,6 +111,7 @@ export const MAIL_METHODS = {
   themesSubscribe: "themes.subscribe",
   themesSelect: "themes.select",
   themesSetAppearance: "themes.setAppearance",
+  themesPublish: "themes.publish",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -398,7 +405,7 @@ export const InboxStartSetRpc = Rpc.make(MAIL_METHODS.inboxStartSet, {
   error: Schema.Union([MailStoreUnavailableError, InboxStartNotSavedError]),
 });
 
-/** Every theme and the current choice. */
+/** Every theme, built in and from the themes folder, and the current choice. */
 export const ThemesListRpc = Rpc.make(MAIL_METHODS.themesList, {
   payload: Schema.Struct({}),
   success: ThemeState,
@@ -421,6 +428,13 @@ export const ThemesSelectRpc = Rpc.make(MAIL_METHODS.themesSelect, {
 /** Follows the system's light or dark, or holds the app in one, in every window at once. */
 export const ThemesSetAppearanceRpc = Rpc.make(MAIL_METHODS.themesSetAppearance, {
   payload: SetThemeModeInput,
+  success: ThemeState,
+  error: ThemeRefusedError,
+});
+
+/** Writes a theme into the themes folder, or refuses it with the reason, leaving nothing behind. */
+export const ThemesPublishRpc = Rpc.make(MAIL_METHODS.themesPublish, {
+  payload: PublishThemeInput,
   success: ThemeState,
   error: ThemeRefusedError,
 });
@@ -465,4 +479,5 @@ export const MailRpcGroup = RpcGroup.make(
   ThemesSubscribeRpc,
   ThemesSelectRpc,
   ThemesSetAppearanceRpc,
+  ThemesPublishRpc,
 );

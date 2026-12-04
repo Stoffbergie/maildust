@@ -6,7 +6,12 @@ import {
   type ThemeState,
 } from "@maildust/contracts";
 import { BUILT_IN_THEMES, DEFAULT_THEME_ID } from "@maildust/shared/builtInThemes";
-import { THEME_TOKENS, type ThemePaint, paintTheme } from "@maildust/shared/themePalette";
+import {
+  THEME_TOKENS,
+  type ThemePaint,
+  paintTheme,
+  themeAppearances,
+} from "@maildust/shared/themePalette";
 import * as Exit from "effect/Exit";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
@@ -184,6 +189,17 @@ export function startTheme(): () => void {
 /** The current state, or the built-in themes and the default choice before the server answers. */
 export function currentThemeState(): ThemeState {
   return shownState ?? DEFAULT_STATE;
+}
+
+/** The theme painted now: the chosen one for the appearance shown, or the default when it is gone. */
+export function shownThemeId(): string {
+  const state = currentThemeState();
+  const appearance = shownThemeAppearance();
+  const chosen = state.choice[appearance];
+  const paintable = state.themes.some(
+    (theme) => theme.id === chosen && themeAppearances(theme.file).includes(appearance),
+  );
+  return paintable ? chosen : DEFAULT_THEME_ID;
 }
 
 /** The appearance shown now: light or dark, after following the system. */
