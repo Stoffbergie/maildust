@@ -47,6 +47,8 @@ export interface ListState {
   readonly status: "loading" | "ready" | "failed";
   readonly rows: ReadonlyArray<ConversationSummary>;
   readonly nextCursor: MessageCursor | null;
+  /** The oldest row of the page `nextCursor` came with, where the rows read so far end. */
+  readonly readThrough: ConversationSummary | null;
   readonly loadingMore: boolean;
   readonly error: unknown;
   /** When the request behind the newest rows started. */
@@ -57,6 +59,7 @@ const INITIAL_STATE: ListState = {
   status: "loading",
   rows: [],
   nextCursor: null,
+  readThrough: null,
   loadingMore: false,
   error: null,
   requestedAt: 0,
@@ -235,18 +238,22 @@ function pageSortTime(row: ConversationSummary): number {
 }
 
 /**
- * The page's oldest row in the store's own order. An inbox's first page also carries its flagged
- * and returned conversations, which can be older than the rest and say nothing about where the
- * page ends.
+ * The page's oldest row in the store's own order, where rows at the same time sort by their newest
+ * message. An inbox's first page also carries its flagged and returned conversations, which can be
+ * older than the rest and say nothing about where the page ends.
  */
 function oldestPaged(page: ConversationPage, isInbox: boolean): ConversationSummary | undefined {
   const paged = isInbox
     ? page.conversations.filter((row) => !isLeadingRow(row))
     : page.conversations;
   const sortTime = isInbox ? pageSortTime : rowTime;
+  const isOlder = (row: ConversationSummary, than: ConversationSummary) => {
+    if (sortTime(row) !== sortTime(than)) return sortTime(row) < sortTime(than);
+    return Number(row.latest.id) < Number(than.latest.id);
+  };
   return paged.reduce<ConversationSummary | undefined>((oldest, row) => {
     if (oldest === undefined) return row;
-    return sortTime(row) < sortTime(oldest) ? row : oldest;
+    return isOlder(row, oldest) ? row : oldest;
   }, undefined);
 }
 
@@ -286,19 +293,14 @@ function mergeHead(
   previous: ListState,
   page: ConversationPage,
   isInbox: boolean,
-): Pick<ListState, "rows" | "nextCursor"> {
+): Pick<ListState, "rows" | "nextCursor" | "readThrough"> {
   const loadedBeyondHead = previous.rows.length > page.conversations.length;
   const oldest = oldestPaged(page, isInbox);
   if (page.nextCursor === null || !loadedBeyondHead || oldest === undefined) {
-    return { rows: page.conversations, nextCursor: page.nextCursor };
+    return { rows: page.conversations, nextCursor: page.nextCursor, readThrough: oldest ?? null };
   }
   const headIds = new Set(page.conversations.map((row) => row.conversationId));
-  const oldestLoaded = previous.rows
-    .filter((row) => !isInbox || !isLeadingRow(row))
-    .reduce<ConversationSummary | undefined>((found, row) => {
-      if (found === undefined) return row;
-      return isNewer(found, row) ? row : found;
-    }, undefined);
+  const readThrough = previous.readThrough;
   const tail: Array<ConversationSummary> = [];
   for (const row of previous.rows) {
     if (headIds.has(row.conversationId) || !isNewer(oldest, row)) continue;
@@ -310,10 +312,11 @@ function mergeHead(
       tail.push(row);
       continue;
     }
-    const withinLoaded = oldestLoaded !== undefined && !isNewer(oldestLoaded, row);
+    const allLoaded = previous.nextCursor === null;
+    const withinLoaded = allLoaded || (readThrough !== null && !isNewer(readThrough, row));
     if (withinLoaded) tail.push(asOrdinary(row));
   }
-  return { rows: [...page.conversations, ...tail], nextCursor: previous.nextCursor };
+  return { rows: [...page.conversations, ...tail], nextCursor: previous.nextCursor, readThrough };
 }
 
 /**
@@ -376,7 +379,11 @@ export async function refreshList(listKey: ListKey): Promise<void> {
     const isInbox = isInboxSource(source);
     const merged =
       replaces || wholeRange
-        ? { rows: exit.value.conversations, nextCursor: exit.value.nextCursor }
+        ? {
+            rows: exit.value.conversations,
+            nextCursor: exit.value.nextCursor,
+            readThrough: oldestPaged(exit.value, isInbox) ?? null,
+          }
         : mergeHead(previous, exit.value, isInbox);
     const settling = isInbox ? settlingPins(previous.rows, exit.value, requestedAt) : [];
     const settlingIds = new Set(settling.map((row) => row.conversationId));
@@ -389,6 +396,10 @@ export async function refreshList(listKey: ListKey): Promise<void> {
       error: null,
       requestedAt,
     });
+    if (isInbox && !replaces && !wholeRange) {
+      const notSettling = previous.rows.filter((row) => !settlingIds.has(row.conversationId));
+      void replaceDemoted(listKey, notSettling, exit.value);
+    }
   } else {
     controller.moreWanted ||= moreWanted;
     writeState(listKey, {
@@ -434,6 +445,8 @@ export async function loadMore(listKey: ListKey): Promise<void> {
       ...current,
       rows: [...current.rows, ...added],
       nextCursor: exit.value.nextCursor,
+      readThrough:
+        oldestPaged(exit.value, isInboxSource(listSourceFromKey(listKey))) ?? current.readThrough,
       loadingMore: false,
     });
     return;
@@ -441,7 +454,13 @@ export async function loadMore(listKey: ListKey): Promise<void> {
   const error = failureOf(exit);
   if (isInvalidCursor(error)) {
     controller.generation += 1;
-    writeState(listKey, { ...current, rows: [], nextCursor: null, loadingMore: false });
+    writeState(listKey, {
+      ...current,
+      rows: [],
+      nextCursor: null,
+      readThrough: null,
+      loadingMore: false,
+    });
     void refreshList(listKey);
     return;
   }
@@ -508,6 +527,91 @@ function rebuildRow(
     isFlagged: members.some((member) => member.isFlagged),
     members,
   };
+}
+
+/**
+ * The row as its list shows it from its messages re-read: those that left the list's scope go,
+ * and its newest remaining message places it. A message that could not be read stays as it was.
+ */
+function asListShowsIt(
+  row: ConversationSummary,
+  fresh: ReadonlyMap<string, MessageSummary>,
+  scopeKey: ScopeKey | null,
+): ConversationSummary | null {
+  const kept = row.members.filter((member) => {
+    const now = fresh.get(member.id);
+    return now === undefined || belongsToScope(now, scopeKey);
+  });
+  const members = kept.map((member) => {
+    const now = fresh.get(member.id);
+    if (now === undefined) return member;
+    const { mailboxId, labels, isRead, isFlagged } = now;
+    return { ...member, mailboxId, labels, isRead, isFlagged };
+  });
+  const newest = kept.reduce<MessageSummary | undefined>((found, member) => {
+    const now = fresh.get(member.id);
+    if (now === undefined) return found;
+    if (found === undefined || Date.parse(now.receivedAt) > Date.parse(found.receivedAt))
+      return now;
+    return found;
+  }, undefined);
+  return rebuildRow(row, members, newest ?? row.latest);
+}
+
+/**
+ * Rows that led the inbox and are missing from a fresh first page, re-read message by message and
+ * placed again from where their mail is now. One whose flag was cleared and whose mail left the
+ * inbox elsewhere goes, instead of staying as an ordinary row. A row a later read changed in the
+ * meantime is left to that read.
+ */
+async function replaceDemoted(
+  listKey: ListKey,
+  previous: ReadonlyArray<ConversationSummary>,
+  page: ConversationPage,
+) {
+  const freshIds = new Set(page.conversations.map((row) => row.conversationId));
+  const demotedIds = new Set(
+    previous
+      .filter((row) => isLeadingRow(row) && !freshIds.has(row.conversationId))
+      .map((row) => row.conversationId),
+  );
+  const demoted = new Map(
+    readState(listKey)
+      .rows.filter((row) => demotedIds.has(row.conversationId))
+      .map((row) => [row.conversationId, row]),
+  );
+  if (demoted.size === 0) return;
+  const toRead = [...demoted.values()].flatMap((row) => row.members);
+  const exit = await runMail(
+    Effect.forEach(
+      toRead,
+      (member) =>
+        MailClient.MailClient.use((client) =>
+          client[MAIL_METHODS.messagesDetail]({ message: refOf(member) }),
+        ).pipe(
+          Effect.map((detail) => detail.summary),
+          Effect.option,
+        ),
+      { concurrency: 4 },
+    ),
+  );
+  if (Exit.isFailure(exit)) return;
+  const fresh = new Map<string, MessageSummary>();
+  exit.value.forEach((result, index) => {
+    const asked = toRead[index];
+    if (asked !== undefined && result._tag === "Some") fresh.set(asked.id, result.value);
+  });
+  const source = listSourceFromKey(listKey);
+  const current = readState(listKey);
+  const rows = current.rows.flatMap((row) => {
+    if (demoted.get(row.conversationId) !== row) return [row];
+    const placed = asListShowsIt(row, fresh, source.scopeKey);
+    if (placed === null || isOutsideList(placed, placed.isFlagged, source)) return [];
+    const pastLoaded = current.readThrough !== null && isNewer(current.readThrough, placed);
+    if (current.nextCursor !== null && pastLoaded) return [];
+    return [placed];
+  });
+  writeState(listKey, { ...current, rows });
 }
 
 /**
