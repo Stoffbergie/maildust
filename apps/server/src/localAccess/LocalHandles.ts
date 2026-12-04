@@ -1,0 +1,190 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Handles are SHA-256 digests from Node's crypto.
+import * as NodeCrypto from "node:crypto";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { AccountId, ConversationId, MailboxId, MessageKey } from "@maildust/contracts";
+import * as Config from "effect/Config";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+
+import * as ServerConfig from "../config.ts";
+
+const REAL_FILE_NAME = "local-handles.ndjson";
+const SAMPLE_FILE_NAME = "local-handles-sample.ndjson";
+const OWNER_ONLY = 0o600;
+const KEPT_ENTRIES = 50_000;
+const HANDLE_LENGTH = 10;
+const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
+const MAX_CONVERSATION_KEYS = 10;
+
+/** What a handle stands for, enough to find it again after a move or a resync. */
+export const HandleEntry = Schema.Union([
+  Schema.Struct({
+    handle: Schema.String,
+    kind: Schema.Literal("message"),
+    accountId: AccountId,
+    key: MessageKey,
+  }),
+  Schema.Struct({
+    handle: Schema.String,
+    kind: Schema.Literal("conversation"),
+    conversationId: ConversationId,
+    keys: Schema.Array(MessageKey),
+  }),
+  Schema.Struct({
+    handle: Schema.String,
+    kind: Schema.Literal("mailbox"),
+    accountId: AccountId,
+    mailboxId: MailboxId,
+  }),
+]);
+export type HandleEntry = typeof HandleEntry.Type;
+
+const EntryLine = Schema.fromJsonString(HandleEntry);
+const decodeLine = Schema.decodeUnknownOption(EntryLine);
+const encodeLine = Schema.encodeSync(EntryLine);
+
+function digest(prefix: string, parts: ReadonlyArray<string>): string {
+  const bytes = NodeCrypto.createHash("sha256").update(parts.join("\u0000")).digest();
+  let handle = prefix;
+  for (let index = 0; index < HANDLE_LENGTH; index += 1) {
+    handle += BASE32.charAt((bytes[index] ?? 0) % BASE32.length);
+  }
+  return handle;
+}
+
+export function messageEntry(message: {
+  readonly accountId: AccountId;
+  readonly key: MessageKey;
+}): HandleEntry {
+  return {
+    handle: digest("m", [message.accountId, message.key]),
+    kind: "message",
+    accountId: message.accountId,
+    key: message.key,
+  };
+}
+
+export function conversationEntry(conversation: {
+  readonly conversationId: ConversationId;
+  readonly keys: ReadonlyArray<MessageKey>;
+}): HandleEntry {
+  return {
+    handle: digest("c", [conversation.conversationId]),
+    kind: "conversation",
+    conversationId: conversation.conversationId,
+    keys: conversation.keys.slice(0, MAX_CONVERSATION_KEYS),
+  };
+}
+
+export function mailboxEntry(mailbox: {
+  readonly accountId: AccountId;
+  readonly id: MailboxId;
+}): HandleEntry {
+  return {
+    handle: digest("b", [mailbox.id]),
+    kind: "mailbox",
+    accountId: mailbox.accountId,
+    mailboxId: mailbox.id,
+  };
+}
+
+/**
+ * Short names for conversations, messages and mailboxes. A handle is a digest of what identifies
+ * the item, so the same item always gets the same handle; the table only maps it back, and is
+ * kept on disk so handles outlive a restart.
+ */
+export class LocalHandles extends Context.Service<
+  LocalHandles,
+  {
+    /** Remembers these entries so their handles resolve later. Returns their handles. */
+    readonly remember: (
+      entries: ReadonlyArray<HandleEntry>,
+    ) => Effect.Effect<ReadonlyArray<string>>;
+    readonly lookup: (handle: string) => Effect.Effect<HandleEntry | undefined>;
+  }
+>()("@maildust/server/localAccess/LocalHandles") {}
+
+const make = Effect.gen(function* () {
+  const config = yield* ServerConfig.ServerConfig;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const home = yield* Config.String("HOME");
+  const directory = `${home}/Library/Application Support/Maildust`;
+  const fileName = config.adapters.store === "fake" ? SAMPLE_FILE_NAME : REAL_FILE_NAME;
+  const path = `${directory}/${fileName}`;
+
+  const lines = yield* fileSystem.readFileString(path).pipe(
+    Effect.map((text) => text.split("\n").filter((line) => line !== "")),
+    Effect.orElseSucceed((): ReadonlyArray<string> => []),
+  );
+  const entries = new Map<string, HandleEntry>();
+  for (const line of lines.slice(-KEPT_ENTRIES)) {
+    const entry = decodeLine(line);
+    if (Option.isSome(entry)) entries.set(entry.value.handle, entry.value);
+  }
+  const writes = yield* Semaphore.make(1);
+  const append = Effect.fn("LocalHandles.append")(
+    function* (batch: ReadonlyArray<HandleEntry>) {
+      yield* fileSystem.makeDirectory(directory, { recursive: true });
+      const text = batch.map((entry) => `${encodeLine(entry)}\n`).join("");
+      yield* fileSystem.writeFileString(path, text, { flag: "a", mode: OWNER_ONLY });
+    },
+    Effect.catch(() => Effect.logWarning("Handles could not be saved.")),
+  );
+  const rewrite = Effect.fn("LocalHandles.rewrite")(
+    function* () {
+      yield* fileSystem.makeDirectory(directory, { recursive: true });
+      const text = [...entries.values()].map((entry) => `${encodeLine(entry)}\n`).join("");
+      const temporary = `${path}.tmp`;
+      yield* fileSystem.writeFileString(temporary, text, { mode: OWNER_ONLY });
+      yield* fileSystem.chmod(temporary, OWNER_ONLY);
+      yield* fileSystem.rename(temporary, path);
+    },
+    Effect.catch(() => Effect.logWarning("Handles could not be saved.")),
+  );
+
+  let linesOnDisk = lines.length;
+  if (linesOnDisk > KEPT_ENTRIES) {
+    yield* rewrite();
+    linesOnDisk = entries.size;
+  }
+
+  const remember = Effect.fn("LocalHandles.remember")(function* (
+    batch: ReadonlyArray<HandleEntry>,
+  ) {
+    yield* writes.withPermits(1)(
+      Effect.gen(function* () {
+        const unique = new Map(batch.map((entry) => [entry.handle, entry]));
+        const fresh = [...unique.values()].filter((entry) => !entries.has(entry.handle));
+        if (fresh.length === 0) return;
+        for (const entry of fresh) entries.set(entry.handle, entry);
+        for (const oldest of entries.keys()) {
+          if (entries.size <= KEPT_ENTRIES) break;
+          entries.delete(oldest);
+        }
+        if (linesOnDisk + fresh.length > KEPT_ENTRIES * 2) {
+          yield* rewrite();
+          linesOnDisk = entries.size;
+          return;
+        }
+        yield* append(fresh);
+        linesOnDisk += fresh.length;
+      }),
+    );
+    return batch.map((entry) => entry.handle);
+  });
+
+  return LocalHandles.of({
+    remember,
+    lookup: Effect.fn("LocalHandles.lookup")((handle: string) =>
+      Effect.succeed(entries.get(handle)),
+    ),
+  });
+});
+
+export const layer = Layer.effect(LocalHandles, make).pipe(Layer.provide(NodeServices.layer));

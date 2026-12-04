@@ -512,6 +512,18 @@ function narrowingFilters(
     narrowing.push({ sql: `m.mailbox IN (${idList(own)})`, params: [] });
   }
   if (filters.unread === true) narrowing.push({ sql: "m.read = 0", params: [] });
+  if (filters.receivedAfter !== undefined) {
+    narrowing.push({
+      sql: "m.date_received >= ?",
+      params: [Math.ceil(Date.parse(filters.receivedAfter) / 1000)],
+    });
+  }
+  if (filters.receivedBefore !== undefined) {
+    narrowing.push({
+      sql: "m.date_received < ?",
+      params: [Math.ceil(Date.parse(filters.receivedBefore) / 1000)],
+    });
+  }
   if (filters.hasAttachment === true) {
     narrowing.push({
       sql: "EXISTS (SELECT 1 FROM attachments att WHERE att.message = m.ROWID)",

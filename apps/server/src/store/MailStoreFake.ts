@@ -163,6 +163,13 @@ function matchesFilters(message: FakeMessage, filters: SearchFilters | undefined
   }
   if (filters.hasAttachment === true && !message.summary.hasAttachments) return false;
   if (filters.unread === true && message.summary.isRead) return false;
+  const receivedAt = Date.parse(message.summary.receivedAt);
+  if (filters.receivedAfter !== undefined && receivedAt < Date.parse(filters.receivedAfter)) {
+    return false;
+  }
+  if (filters.receivedBefore !== undefined && receivedAt >= Date.parse(filters.receivedBefore)) {
+    return false;
+  }
   return true;
 }
 

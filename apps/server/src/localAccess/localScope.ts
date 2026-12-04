@@ -1,0 +1,174 @@
+import {
+  LocalAccessError,
+  LocalCaller,
+  type AccountId,
+  type ConversationId,
+  type ConversationSummary,
+  type ListScope,
+  type LocalPlace,
+  type Mailbox,
+  type MessageSummary,
+} from "@maildust/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+
+import * as MailStore from "../store/MailStore.ts";
+import { LocalHandles, conversationEntry } from "./LocalHandles.ts";
+
+const TRASH: ListScope = { _tag: "place", role: "trash" };
+
+export const notFound = (what: string) =>
+  new LocalAccessError({
+    code: "notFound",
+    detail: `No such ${what}.`,
+    next: "List or search again for a current handle.",
+  });
+
+export const invalid = (detail: string, next: string) =>
+  new LocalAccessError({ code: "invalid", detail, next });
+
+/** The accounts the calling connection may use. */
+export const allowedAccounts = Effect.gen(function* () {
+  const caller = yield* LocalCaller;
+  return new Set<string>(caller.accountIds);
+});
+
+/**
+ * The account a call is narrowed to: the one asked for, refused like a missing one when the
+ * connection may not use it, or the connection's only account.
+ */
+export const narrowedAccount = Effect.fn("LocalAccess.narrowedAccount")(function* (
+  requested: AccountId | undefined,
+) {
+  const caller = yield* LocalCaller;
+  if (requested !== undefined) {
+    if (!caller.accountIds.includes(requested)) return yield* notFound("account");
+    return requested;
+  }
+  if (caller.accountIds.length === 1) return caller.accountIds[0];
+  return undefined;
+});
+
+/** A time from a caller, as milliseconds, or a refusal saying how to write it. */
+export const timeInput = Effect.fn("LocalAccess.timeInput")(function* (
+  name: string,
+  value: string | undefined,
+) {
+  if (value === undefined) return undefined;
+  const millis = Date.parse(value);
+  if (!Number.isFinite(millis)) {
+    return yield* invalid(
+      `${name} is not a time.`,
+      "Give an ISO 8601 date and time, such as 2026-12-04T09:00:00+04:00.",
+    );
+  }
+  return millis;
+});
+
+/** A time as ISO 8601 with the owner's offset. */
+export function ownerTime(iso: string): string {
+  return DateTime.formatIsoOffset(
+    DateTime.setZone(DateTime.makeUnsafe(iso), DateTime.zoneMakeLocal()),
+  );
+}
+
+export function placeScope(place: LocalPlace, accountId: AccountId | undefined): ListScope {
+  const account = accountId === undefined ? {} : { accountId };
+  switch (place) {
+    case "inbox":
+      if (accountId === undefined) return { _tag: "unifiedInbox" };
+      return { _tag: "place", role: "inbox", accountId };
+    case "settled":
+      return { _tag: "place", role: "archive", ...account };
+    case "flagged":
+      return { _tag: "flagged", ...account };
+    case "unread":
+      return { _tag: "unread", ...account };
+    case "snoozed":
+      return { _tag: "snoozed", ...account };
+    default:
+      return { _tag: "place", role: place, ...account };
+  }
+}
+
+/** Every resolution below refuses an item in an account the caller may not use as if it did not exist. */
+export const resolveMailbox = Effect.fn("LocalAccess.resolveMailbox")(function* (handle: string) {
+  const handles = yield* LocalHandles;
+  const store = yield* MailStore.MailStore;
+  const allowed = yield* allowedAccounts;
+  const entry = yield* handles.lookup(handle);
+  if (entry === undefined || entry.kind !== "mailbox" || !allowed.has(entry.accountId)) {
+    return yield* notFound("mailbox");
+  }
+  const mailboxes = yield* store.listMailboxes;
+  const mailbox = mailboxes.find((candidate) => candidate.id === entry.mailboxId);
+  if (mailbox === undefined || !allowed.has(mailbox.accountId)) return yield* notFound("mailbox");
+  return mailbox satisfies Mailbox;
+});
+
+export const resolveMessage = Effect.fn("LocalAccess.resolveMessage")(function* (handle: string) {
+  const handles = yield* LocalHandles;
+  const store = yield* MailStore.MailStore;
+  const allowed = yield* allowedAccounts;
+  const entry = yield* handles.lookup(handle);
+  if (entry === undefined || entry.kind !== "message" || !allowed.has(entry.accountId)) {
+    return yield* notFound("message");
+  }
+  const copies = yield* store.findMessagesByKey(entry.key);
+  const copy = copies.find((candidate) => candidate.accountId === entry.accountId);
+  if (copy === undefined) return yield* notFound("message");
+  return copy satisfies MessageSummary;
+});
+
+/** A conversation's messages in allowed accounts, oldest first, from the trash too when it is all there. */
+const allowedMessages = Effect.fn("LocalAccess.allowedMessages")(function* (
+  conversationId: ConversationId,
+  allowed: ReadonlySet<string>,
+) {
+  const store = yield* MailStore.MailStore;
+  const conversation = yield* store.getConversation({ conversationId });
+  const messages = conversation.messages.filter((message) => allowed.has(message.accountId));
+  if (messages.length > 0) return messages;
+  const trashed = yield* store.getConversation({ conversationId, scope: TRASH });
+  return trashed.messages.filter((message) => allowed.has(message.accountId));
+});
+
+/**
+ * The conversation a handle names now, with only its messages in allowed accounts, oldest first.
+ * It must still hold one of the messages the handle was made from; after a move or resync the
+ * conversations holding those messages are tried in turn.
+ */
+export const resolveConversation = Effect.fn("LocalAccess.resolveConversation")(function* (
+  handle: string,
+) {
+  const handles = yield* LocalHandles;
+  const store = yield* MailStore.MailStore;
+  const allowed = yield* allowedAccounts;
+  const entry = yield* handles.lookup(handle);
+  if (entry === undefined || entry.kind !== "conversation") return yield* notFound("conversation");
+  const keys = new Set<string>(entry.keys);
+  const found = yield* store.conversationIdsForKeys(entry.keys.map((key) => [key]));
+  const candidates = new Set([entry.conversationId, ...found.flat()]);
+  for (const conversationId of candidates) {
+    const messages = yield* allowedMessages(conversationId, allowed);
+    if (messages.some((message) => keys.has(message.key))) {
+      return { handle, conversationId, messages };
+    }
+  }
+  return yield* notFound("conversation");
+});
+
+/** The rows' handles, remembered so they resolve later. */
+export const conversationHandles = Effect.fn("LocalAccess.conversationHandles")(function* (
+  rows: ReadonlyArray<ConversationSummary>,
+) {
+  const handles = yield* LocalHandles;
+  return yield* handles.remember(
+    rows.map((row) =>
+      conversationEntry({
+        conversationId: row.conversationId,
+        keys: row.members.map((member) => member.key),
+      }),
+    ),
+  );
+});
