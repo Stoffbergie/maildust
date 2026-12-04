@@ -313,7 +313,8 @@ const make = Effect.gen(function* () {
     const nowIso = isoAt(yield* Clock.currentTimeMillis);
     const changed = new Map<SnoozeEntry, SnoozeEntry | null>();
     for (const { entry, rows } of resolved) {
-      const next = afterMail(entry, rows, startsAt, nowIso);
+      let next = afterMail(entry, rows, startsAt, nowIso);
+      if (next !== null && rows.length > 0) next = holdAfterAbsenceCheck(next, true, nowIso);
       if (next !== entry) changed.set(entry, next);
     }
     if (changed.size === 0) return;

@@ -31,7 +31,7 @@ export interface ThreadHold extends PreviousHold {
   /** Its messages' keys as last seen, newest first. */
   readonly keys: ReadonlyArray<MessageKey>;
   /**
-   * When the daily check first found a thread that is back in no inbox; gone once a check finds
+   * When the daily check first found a thread that is back in no inbox; gone once Maildust sees
    * it in one again.
    */
   readonly awaySince?: IsoDateTime;
