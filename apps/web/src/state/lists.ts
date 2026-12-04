@@ -156,7 +156,7 @@ function isNewer(left: MessageSummary, right: MessageSummary): boolean {
  */
 function oldestPaged(page: ConversationPage, isInbox: boolean): ConversationSummary | undefined {
   const paged = isInbox
-    ? page.conversations.filter((row) => !isPinned(row) && row.snooze?._tag !== "returned")
+    ? page.conversations.filter((row) => !isLeadingRow(row))
     : page.conversations;
   return paged.reduce<ConversationSummary | undefined>((oldest, row) => {
     if (oldest === undefined) return row;
@@ -166,7 +166,7 @@ function oldestPaged(page: ConversationPage, isInbox: boolean): ConversationSumm
 
 /** Whether a row leads the inbox only because it is flagged or back from a snooze. */
 function isLeadingRow(row: ConversationSummary): boolean {
-  return isPinned(row) || row.snooze?._tag === "returned";
+  return isPinned(row) || (row.snooze !== undefined && row.snooze._tag !== "snoozed");
 }
 
 /** The row as an ordinary one: neither flagged nor marked as back from a snooze. */

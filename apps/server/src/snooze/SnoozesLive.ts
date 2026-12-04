@@ -95,7 +95,10 @@ function applyCommand(
         return { ...entry, state: "returned", wakeAt: isoAt(nowMillis) };
       });
     case "dismiss":
-      return entries.filter((entry) => entry.state !== "returned" || !overlaps(entry, touched));
+      return entries.map((entry) => {
+        if (entry.state !== "returned" || !overlaps(entry, touched)) return entry;
+        return { ...entry, state: "seen" };
+      });
   }
 }
 
@@ -243,7 +246,7 @@ const make = Effect.gen(function* () {
     const dropped = new Set<SnoozeEntry>();
     const kept = new Map<SnoozeEntry, SnoozeEntry>();
     for (const { entry, rows } of resolved) {
-      const leftInbox = entry.state === "returned" && rows.length === 0;
+      const leftInbox = entry.state !== "snoozed" && rows.length === 0;
       const belowStart = rows.find((row) => wokeBelowStart(entry, row, startsAt));
       const gotNewMail = rows.some((row) => hasNewMail(entry, row));
       if (belowStart !== undefined)

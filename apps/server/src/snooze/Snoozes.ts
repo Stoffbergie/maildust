@@ -22,7 +22,7 @@ import * as Schema from "effect/Schema";
 export const SnoozeEntry = Schema.Struct({
   keys: Schema.Array(MessageKey),
   conversationId: ConversationId,
-  state: Schema.Literals(["snoozed", "returned"]),
+  state: Schema.Literals(["snoozed", "returned", "seen"]),
   wakeAt: IsoDateTime,
   reason: SnoozeReason,
   snoozedAt: IsoDateTime,
@@ -62,7 +62,8 @@ export function wokeBelowStart(
 
 /**
  * The entry kept as back from a snooze, having seen the conversation's messages as they are now:
- * a snoozed one comes back at `nowIso`, a returned one keeps when it came back.
+ * a snoozed one comes back at `nowIso`, a returned or seen one keeps when it came back and a seen
+ * one stays seen.
  */
 export function returnedAfterNewMail(
   entry: SnoozeEntry,
@@ -72,8 +73,8 @@ export function returnedAfterNewMail(
   const keys = [...new Set([...row.members.map((member) => member.key), ...entry.keys])];
   return {
     ...entry,
-    state: "returned",
-    wakeAt: entry.state === "returned" ? entry.wakeAt : nowIso,
+    state: entry.state === "seen" ? "seen" : "returned",
+    wakeAt: entry.state === "snoozed" ? nowIso : entry.wakeAt,
     keys: keys.slice(0, MAX_SNOOZE_KEYS),
   };
 }

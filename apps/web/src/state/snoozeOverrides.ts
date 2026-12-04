@@ -69,8 +69,7 @@ export function applySnoozeOverrides(
     }
     if (unmarked.has(row.conversationId) && row.snooze?._tag === "returned") {
       changed = true;
-      const { snooze: _dropped, ...ordinary } = row;
-      visible.push(ordinary);
+      visible.push({ ...row, snooze: { ...row.snooze, _tag: "seen" } });
       continue;
     }
     visible.push(row);

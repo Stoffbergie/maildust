@@ -30,8 +30,8 @@ export async function sendSnoozeCommand(
 }
 
 /**
- * A returned conversation was opened or acted on: from now on it is an ordinary row, sorted by
- * its own time. Quiet, because nothing is lost if it fails.
+ * A returned conversation was opened or acted on: from now on it loses its mark but keeps its
+ * place in the inbox. Quiet, because nothing is lost if it fails.
  */
 export function dismissReturned(rows: ReadonlyArray<ConversationSummary>) {
   const returned = rows.filter((row) => row.snooze?._tag === "returned");
