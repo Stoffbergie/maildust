@@ -10,8 +10,10 @@ import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { actOnMessages } from "./actions";
+import { isInboxSource } from "./inboxOrder";
 import { visibleListFamily, hasMore, isOutsideList, loadMore } from "./lists";
 import { engineStatusAtom } from "./mail";
+import { mailboxes } from "./mailData";
 import { isMoveAction, patchSummary } from "./pending";
 import { prefetchConversation } from "./reader";
 import { dismissReturned } from "./snoozeCommands";
@@ -469,14 +471,26 @@ export function stepPastRows(
   }
 }
 
-/** The messages of each row an action works on. */
+/** Whether a message is stored in a Sent mailbox. */
+function isInSent(message: MessageSummary): boolean {
+  const all = appAtomRegistry.get(mailboxes.atom).value ?? [];
+  return all.some((mailbox) => mailbox.id === message.mailboxId && mailbox.role === "sent");
+}
+
+/**
+ * The messages of each row an action works on. Settling from an inbox leaves the sent messages a
+ * flagged row shows where they are.
+ */
 function messagesFor(
   action: MessageAction,
   rows: ReadonlyArray<ConversationSummary>,
+  fromInbox = false,
 ): ReadonlyArray<MessageSummary> {
   return rows.flatMap((row) => {
     const all = row.members.map((member) => memberSummary(row, member));
     switch (action._tag) {
+      case "archive":
+        return fromInbox ? all.filter((message) => !isInSent(message)) : all;
       case "markRead":
         return all.filter((message) => !message.isRead);
       case "markUnread":
@@ -539,7 +553,8 @@ export function actOnRows(
   } = {},
 ) {
   const rows = explicitRows ?? targetRows();
-  const targets = messagesFor(action, rows);
+  const fromInbox = isInboxSource(listSourceFromKey(readResolved().listKey));
+  const targets = messagesFor(action, rows, fromInbox);
   if (targets.length === 0) return;
   settleAwaitingFor(rows);
   const openId = openRowId();

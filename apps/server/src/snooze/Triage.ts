@@ -57,6 +57,32 @@ function inboxScopeOf(scope: ListScope): InboxScope | null {
   return null;
 }
 
+/** Where an inbox's flagged mail is read from: every mailbox of its accounts but Trash, Junk and Drafts. */
+function flaggedOf(scope: InboxScope): ListScope {
+  if (scope._tag === "unifiedInbox" || scope.accountId === undefined) return { _tag: "flagged" };
+  return { _tag: "flagged", accountId: scope.accountId };
+}
+
+/** The row with the flagged messages of `flags` it does not already show. */
+function withFlagsFrom(
+  row: ConversationSummary,
+  flags: ConversationSummary | undefined,
+): ConversationSummary {
+  const shownIds = new Set(row.members.map((member) => member.id));
+  const extra = (flags?.members ?? []).filter(
+    (member) => member.isFlagged && !shownIds.has(member.id),
+  );
+  if (extra.length === 0) return row;
+  return {
+    ...row,
+    isFlagged: true,
+    hasAttachments: row.hasAttachments || (flags?.hasAttachments ?? false),
+    messageCount: row.messageCount + extra.length,
+    unreadCount: row.unreadCount + extra.filter((member) => !member.isRead).length,
+    members: [...row.members, ...extra],
+  };
+}
+
 /** Where an inbox's conversations go once they are settled. */
 function settledOf(scope: InboxScope): ListScope {
   if (scope._tag === "unifiedInbox") return { _tag: "place", role: "archive" };
@@ -262,51 +288,35 @@ const make = Effect.gen(function* () {
     return { conversations: kept, nextCursor };
   });
 
-  /**
-   * An inbox's flagged conversations, settled ones too: a flag keeps one in the inbox. `settled`
-   * holds those with a flagged message where the inbox's mail goes once settled.
-   */
+  /** An inbox's flagged conversations: a flagged message anywhere in its accounts keeps one there. */
   const flaggedIn = Effect.fn("Triage.flaggedIn")(function* (scope: InboxScope) {
-    const inInbox = yield* store.flaggedConversationIds(scope);
-    const settled = yield* store.flaggedConversationIds(settledOf(scope));
-    return { all: [...new Set([...inInbox, ...settled])], settled: new Set(settled) };
+    return yield* store.flaggedConversationIds(flaggedOf(scope));
   });
 
   /**
    * These flagged conversations as the inbox's Flagged group shows them: their inbox messages with
-   * their flagged messages where settled mail goes, or the whole settled conversation when none of
-   * it is in the inbox. `settledIds` holds those with a flagged message there.
+   * their flagged messages elsewhere, or the whole settled conversation when none of it is in the
+   * inbox, or only their flagged messages when it is neither.
    */
   const flaggedRows = Effect.fn("Triage.flaggedRows")(function* (
     scope: InboxScope,
     flaggedIds: ReadonlyArray<ConversationId>,
-    settledIds: ReadonlySet<ConversationId>,
   ) {
     const inInbox = yield* store.conversationsByIds(scope, flaggedIds);
+    const withInboxMail = new Set(inInbox.map((row) => row.conversationId));
     const settled = yield* store.conversationsByIds(
       settledOf(scope),
-      flaggedIds.filter((conversationId) => settledIds.has(conversationId)),
+      flaggedIds.filter((conversationId) => !withInboxMail.has(conversationId)),
     );
-    const settledById = new Map(settled.map((row) => [row.conversationId, row]));
-    const pinned = inInbox.flatMap((row) => {
-      const settledRow = settledById.get(row.conversationId);
-      settledById.delete(row.conversationId);
-      const inboxIds = new Set(row.members.map((member) => member.id));
-      const settledFlags = (settledRow?.members ?? []).filter(
-        (member) => member.isFlagged && !inboxIds.has(member.id),
-      );
-      if (settledFlags.length === 0) return row.isFlagged ? [row] : [];
-      return [
-        {
-          ...row,
-          isFlagged: true,
-          messageCount: row.messageCount + settledFlags.length,
-          unreadCount: row.unreadCount + settledFlags.filter((member) => !member.isRead).length,
-          members: [...row.members, ...settledFlags],
-        },
-      ];
-    });
-    return [...pinned, ...settledById.values()];
+    const flags = yield* store.conversationsByIds(flaggedOf(scope), flaggedIds);
+    const flagsById = new Map(flags.map((row) => [row.conversationId, row]));
+    const shown = [...inInbox, ...settled];
+    const shownIds = new Set(shown.map((row) => row.conversationId));
+    const flagsOnly = flags.filter((row) => !shownIds.has(row.conversationId));
+    return [
+      ...shown.map((row) => withFlagsFrom(row, flagsById.get(row.conversationId))),
+      ...flagsOnly,
+    ].filter((row) => row.isFlagged);
   });
 
   /**
@@ -332,8 +342,9 @@ const make = Effect.gen(function* () {
     const since = yield* startsAt;
     const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
     const { hidden, returned } = sortEntries(yield* resolveIn(scope), since, nowIso);
-    const pins = yield* flaggedIn(scope);
-    const flaggedIds = pins.all.filter((conversationId) => !hidden.has(conversationId));
+    const flaggedIds = (yield* flaggedIn(scope)).filter(
+      (conversationId) => !hidden.has(conversationId),
+    );
     const skipped = new Set([
       ...hidden,
       ...flaggedIds,
@@ -353,7 +364,7 @@ const make = Effect.gen(function* () {
         conversations: [...backHere, ...ordinary.conversations].sort(newestFirst),
       };
     }
-    const shown = yield* flaggedRows(scope, flaggedIds, pins.settled);
+    const shown = yield* flaggedRows(scope, flaggedIds);
     const marks = new Map(returned.map((row) => [row.conversationId, row.snooze]));
     const flagged = shown.map((row) => {
       const mark = marks.get(row.conversationId);
@@ -438,7 +449,6 @@ const make = Effect.gen(function* () {
   ) {
     const recent = yield* store.inboxConversationIdsSince(since);
     const flagged = yield* flaggedIn(UNIFIED_INBOX).pipe(
-      Effect.map((pins) => pins.all),
       Effect.catchTags({
         AccountNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
         MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
@@ -455,15 +465,14 @@ const make = Effect.gen(function* () {
    * the inbox, so a count read from the inboxes' mail misses them.
    */
   const flaggedOutsideInboxes = flaggedIn(UNIFIED_INBOX).pipe(
-    Effect.flatMap((pins) => {
-      const settled = [...pins.settled];
-      return store.conversationsByIds(UNIFIED_INBOX, settled).pipe(
+    Effect.flatMap((flagged) =>
+      store.conversationsByIds(UNIFIED_INBOX, flagged).pipe(
         Effect.map((inInbox) => {
           const withInboxMail = new Set(inInbox.map((row) => row.conversationId));
-          return settled.filter((conversationId) => !withInboxMail.has(conversationId));
+          return flagged.filter((conversationId) => !withInboxMail.has(conversationId));
         }),
-      );
-    }),
+      ),
+    ),
     Effect.catchTags({
       AccountNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
       MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
@@ -478,9 +487,10 @@ const make = Effect.gen(function* () {
    */
   const unreadFlaggedOutsideInboxes = Effect.fn("Triage.unreadFlaggedOutsideInboxes")(
     function* (hidden: ReadonlySet<ConversationId>) {
-      const pins = yield* flaggedIn(UNIFIED_INBOX);
-      const flaggedIds = pins.all.filter((conversationId) => !hidden.has(conversationId));
-      const rows = yield* flaggedRows(UNIFIED_INBOX, flaggedIds, pins.settled);
+      const flaggedIds = (yield* flaggedIn(UNIFIED_INBOX)).filter(
+        (conversationId) => !hidden.has(conversationId),
+      );
+      const rows = yield* flaggedRows(UNIFIED_INBOX, flaggedIds);
       const unread = rows.filter((row) => row.unreadCount > 0);
       const inInbox = yield* store.inboxUnreadAmong(unread.map((row) => row.conversationId));
       const unreadInInbox = new Set(inInbox.map((found) => found.conversationId));
@@ -510,7 +520,7 @@ const make = Effect.gen(function* () {
           const flagged = yield* flaggedIn(UNIFIED_INBOX);
           return yield* settledPage(
             input,
-            { settledExcluding: flagged.all, settledWithoutInbox: true },
+            { settledExcluding: flagged, settledWithoutInbox: true },
             entries,
           );
         }
