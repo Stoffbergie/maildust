@@ -18,7 +18,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { isBack, isHeldBack, saysItIsBack, stateOf } from "@maildust/shared/threadStatus";
+import { inboxPlacementOf } from "@maildust/shared/placement";
+import { isHeldBack, saysItIsBack } from "@maildust/shared/threadStatus";
 
 import * as BlockedMail from "../blocking/BlockedMail.ts";
 import * as MailEngine from "../engine/MailEngine.ts";
@@ -307,7 +308,7 @@ export const layer = LocalRpcGroup.toLayer(
           after,
           before,
           newestFirst: scope._tag !== "snoozed",
-          pinned: (row) => inbox && (row.isFlagged || isBack(stateOf(row.snooze))),
+          pinned: (row) => inbox && inboxPlacementOf(row) !== "recent",
         });
       }, Effect.mapError(localAccessError)),
       search: Effect.fn("LocalAccess.search")(function* (input) {

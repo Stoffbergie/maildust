@@ -10,7 +10,7 @@ import {
   type MessageCursor,
   type MessageSummary,
 } from "@maildust/contracts";
-import { listOf, placementOf } from "@maildust/shared/placement";
+import { inboxPlacementOf, listOf, placementOf } from "@maildust/shared/placement";
 import { inboxSortTime, isBack, stateOf } from "@maildust/shared/threadStatus";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -23,7 +23,7 @@ import { runMail } from "../rpc/runtime";
 import { rememberAddresses } from "./contacts";
 import { failureOf } from "./loadable";
 import { inboxStart, mailboxes } from "./mailData";
-import { isInboxSource, isPinned, orderInbox } from "./inboxOrder";
+import { isInboxSource, orderInbox } from "./inboxOrder";
 import { applyPendingToRows, isBeingSettled, pendingActionsAtom } from "./pending";
 import { factsOfRow, factsWhereFound } from "./rowPlacement";
 import { applySnoozeOverrides, snoozeOverridesAtom } from "./snoozeOverrides";
@@ -260,7 +260,7 @@ function oldestPaged(page: ConversationPage, isInbox: boolean): ConversationSumm
 
 /** Whether a row leads the inbox only because it is flagged or back from a snooze. */
 function isLeadingRow(row: ConversationSummary): boolean {
-  return isPinned(row) || isBack(stateOf(row.snooze));
+  return inboxPlacementOf(row) !== "recent";
 }
 
 /** The row as an ordinary one: neither flagged nor marked as back from a snooze. */
@@ -320,6 +320,13 @@ function mergeHead(
   return { rows: [...page.conversations, ...tail], nextCursor: previous.nextCursor, readThrough };
 }
 
+/** Whether the inbox still shows a row once its mail is settled: a flag keeps it there. */
+function staysWhenSettled(row: ConversationSummary): boolean {
+  return (
+    listOf(placementOf({ mail: "archiveOnly", state: "none", flagged: row.isFlagged })) === "inbox"
+  );
+}
+
 /**
  * Flagged inbox rows a fresh read left out while a settle is still on its way. A flag keeps a
  * settled conversation in the inbox, but Gmail settles through Trash, which no list shows.
@@ -333,7 +340,7 @@ function settlingPins(
   const freshIds = new Set(page.conversations.map((row) => row.conversationId));
   return previous.filter(
     (row) =>
-      row.isFlagged &&
+      staysWhenSettled(row) &&
       !freshIds.has(row.conversationId) &&
       isBeingSettled(row, pending, readStartedAt),
   );
