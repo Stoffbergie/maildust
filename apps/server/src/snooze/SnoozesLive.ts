@@ -241,8 +241,12 @@ const make = Effect.gen(function* () {
     const resolved = yield* resolveEntries(due, UNIFIED_INBOX);
     const happened = new Map<SnoozeEntry, ThreadEvent>();
     for (const entry of stale) happened.set(entry, { _tag: "expiredUnopened" });
+    const at = isoAt(now);
     for (const { entry, rows } of resolved) {
-      happened.set(entry, { _tag: rows.length === 0 ? "cameDueOutsideInbox" : "cameDue" });
+      happened.set(
+        entry,
+        rows.length === 0 ? { _tag: "cameDueOutsideInbox" } : { _tag: "cameDue", at },
+      );
     }
     const next = entries.flatMap((entry): ReadonlyArray<SnoozeEntry> => {
       const event = happened.get(entry);
