@@ -142,6 +142,7 @@ export const ConversationRow = memo(function ConversationRow({
   focused,
   picked,
   hasDraft,
+  menuTarget,
 }: {
   readonly row: ConversationSummary;
   readonly open: boolean;
@@ -149,6 +150,7 @@ export const ConversationRow = memo(function ConversationRow({
   readonly picked: boolean;
   /** A reply to it is being written and not sent yet. */
   readonly hasDraft: boolean;
+  readonly menuTarget: boolean;
 }) {
   const unread = row.unreadCount > 0;
   const subject = subjectLine(row);
@@ -165,7 +167,7 @@ export const ConversationRow = memo(function ConversationRow({
         data-unread={unread || undefined}
         tabIndex={-1}
         onPointerDown={(event) => {
-          if (event.button !== 0) return;
+          if (event.button !== 0 || (isMac && event.ctrlKey)) return;
           event.preventDefault();
           blurActiveElement();
           choose(event, row);
@@ -174,8 +176,8 @@ export const ConversationRow = memo(function ConversationRow({
           "flex h-row items-center gap-2.5 rounded-row px-3.5 outline-none",
           open && !picked && "bg-open",
           picked && "bg-soft",
-          !filled && focused && "bg-faint",
-          !filled && !focused && "hover:bg-faint",
+          !filled && (focused || menuTarget) && "bg-faint",
+          !filled && !focused && !menuTarget && "hover:bg-faint",
         )}
       >
         {picked ? <PickedMark /> : <SenderAvatar address={leadingAddress(row)} size={28} />}

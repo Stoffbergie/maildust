@@ -1,3 +1,4 @@
+import type { ConversationSummary } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { readUiState, writeUiState } from "../lib/uiState";
@@ -5,13 +6,21 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 
 export type PaletteMode = "commands" | "move" | "blocked";
 
-export const paletteAtom = Atom.make<{ readonly open: boolean; readonly mode: PaletteMode }>({
+export const paletteAtom = Atom.make<{
+  readonly open: boolean;
+  readonly mode: PaletteMode;
+  readonly rows: ReadonlyArray<ConversationSummary> | null;
+}>({
   open: false,
   mode: "commands",
+  rows: null,
 }).pipe(Atom.keepAlive);
 
-export function openPalette(mode: PaletteMode = "commands") {
-  appAtomRegistry.set(paletteAtom, { open: true, mode });
+export function openPalette(
+  mode: PaletteMode = "commands",
+  rows: ReadonlyArray<ConversationSummary> | null = null,
+) {
+  appAtomRegistry.set(paletteAtom, { open: true, mode, rows });
 }
 
 export function closePalette() {
