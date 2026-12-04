@@ -29,7 +29,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 
 import * as BlockList from "../blocking/BlockList.ts";
-import * as MailController from "../controller/MailController.ts";
+import { makeSettlingApply } from "../settle/settlingApply.ts";
 import * as Snoozes from "../snooze/Snoozes.ts";
 import * as Triage from "../snooze/Triage.ts";
 import * as MailStore from "../store/MailStore.ts";
@@ -102,7 +102,7 @@ function snoozeTarget(resolved: Resolved): SnoozeTarget {
 export const makeLocalOrganise = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
   const handles = yield* LocalHandles;
-  const controller = yield* MailController.MailController;
+  const settlingApply = yield* makeSettlingApply;
   const snoozes = yield* Snoozes.Snoozes;
   const sweeper = yield* SenderSweep.SenderSweep;
   const unsubscriber = yield* Unsubscriber.Unsubscriber;
@@ -178,7 +178,7 @@ export const makeLocalOrganise = Effect.gen(function* () {
   ) {
     const outcomes: Array<MessageActionOutcome> = [];
     for (const batch of chunks(messages, MAX_ACTION_MESSAGES)) {
-      const result = yield* controller.apply({
+      const result = yield* settlingApply({
         action,
         messages: batch.map(refOf),
         ...(onlyFromInbox ? { onlyFromInbox } : {}),
