@@ -88,6 +88,8 @@ export class MailStore extends Context.Service<
       readonly receivedAt: number;
       readonly messageId: MessageId | null;
     }) => MessageCursor;
+    /** When the newest message a `listConversations` cursor goes on after was received, in epoch milliseconds. */
+    readonly cursorTime: (cursor: MessageCursor) => number | null;
     /** Runs the reads of `effect` against one unchanging state of the store. */
     readonly snapshot: <A, E, R>(
       effect: Effect.Effect<A, E, R>,
