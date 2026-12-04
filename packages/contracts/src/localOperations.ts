@@ -13,6 +13,7 @@ import {
 import {
   ActionGroup,
   LocalAccessError,
+  LocalActivityEntry,
   LocalCallerAuth,
   LocalDraftKind,
   LocalDraftOutcome,
@@ -608,6 +609,22 @@ export const LocalSendStatus = Schema.Struct({
 });
 export type LocalSendStatus = typeof LocalSendStatus.Type;
 
+/** How many calls the activity log keeps, across every connection. */
+export const LOCAL_ACTIVITY_KEPT = 500;
+
+export const LocalActivityInput = Schema.Struct({
+  limit: Schema.optionalKey(PageLimit).annotate({
+    description: `At most this many calls; ${LOCAL_DEFAULT_PAGE} by default, ${LOCAL_MAX_PAGE} at most.`,
+  }),
+});
+export type LocalActivityInput = typeof LocalActivityInput.Type;
+
+export const LocalActivityPage = Schema.Struct({
+  entries: Schema.Array(LocalActivityEntry),
+  hasMore: Schema.Boolean,
+});
+export type LocalActivityPage = typeof LocalActivityPage.Type;
+
 export const OverviewOperation = operation("overview", {
   group: "read",
   description:
@@ -767,6 +784,16 @@ export const SendStatusOperation = operation("sendStatus", {
   success: LocalSendStatus,
 });
 
+export const ActivityOperation = operation("activity", {
+  group: "read",
+  description: `Lists this connection's own recent calls, newest first: when, which operation, how many handles it named, whether it was a dry run, and done or the error code. It holds no mail content. Overview calls are not kept, and the log keeps the last ${LOCAL_ACTIVITY_KEPT} calls of all connections.`,
+  readOnly: true,
+  destructive: false,
+  idempotent: true,
+  payload: LocalActivityInput,
+  success: LocalActivityPage,
+});
+
 /** Every operation, each limited to its connection's accounts and groups. */
 export const LocalRpcGroup = RpcGroup.make(
   OverviewOperation,
@@ -784,4 +811,5 @@ export const LocalRpcGroup = RpcGroup.make(
   DraftOperation,
   SendOperation,
   SendStatusOperation,
+  ActivityOperation,
 ).middleware(LocalCallerAuth);

@@ -80,6 +80,7 @@ maildust send-status s3ihve6fxv6
 - Text by default; \`--json\` for the full result. Data goes to stdout, errors to stderr as \`code: what happened\` and a line on what to do.
 - Exit codes: 0 done, 2 invalid input, 3 Maildust not running, 4 bad or missing token, 5 not permitted for this connection, 6 not found, 7 unavailable (try later or ask the owner), 8 failed.
 - On 5, do not look for another way to do it; tell the owner what the connection would need.
+- Every call but overview is logged for the owner: when, which operation, how many handles, whether it was a dry run, and how it ended. \`maildust activity\` shows this connection's own.
 
 Report what you read or changed as counts and handles, and anything the owner should check. Never repeat mail content the owner did not ask for.
 `;

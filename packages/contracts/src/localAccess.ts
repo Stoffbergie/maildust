@@ -9,6 +9,7 @@ import {
   IsoDateTime,
   MessageKey,
   NonEmptyString,
+  NonNegativeInt,
 } from "./baseSchemas.ts";
 import { ConversationSummary } from "./listing.ts";
 import { MessageDetail } from "./mail.ts";
@@ -128,6 +129,31 @@ export class LocalAccessError extends Schema.TaggedError<LocalAccessError>()("Lo
     return `${this.detail} ${this.next}`;
   }
 }
+
+/** How a local call ended: done, or the code it was refused or failed with. */
+export const LocalActivityOutcome = Schema.Union([Schema.Literal("done"), LocalErrorCode]);
+export type LocalActivityOutcome = typeof LocalActivityOutcome.Type;
+
+/**
+ * One call a connection made, as the activity log keeps it, without subjects, bodies or
+ * addresses. `targets` counts the conversations, messages, attachments, undo ids and sends the
+ * call named.
+ */
+export const LocalActivityEntry = Schema.Struct({
+  at: IsoDateTime,
+  connectionId: LocalConnectionId,
+  connection: Schema.String,
+  operation: Schema.String,
+  targets: NonNegativeInt,
+  dryRun: Schema.Boolean,
+  outcome: LocalActivityOutcome,
+});
+export type LocalActivityEntry = typeof LocalActivityEntry.Type;
+
+export const LocalActivity = Schema.Struct({
+  entries: Schema.Array(LocalActivityEntry),
+});
+export type LocalActivity = typeof LocalActivity.Type;
 
 /** The connection a local call was made with, read again on every call. */
 export class LocalCaller extends Context.Service<LocalCaller, LocalConnection>()(
