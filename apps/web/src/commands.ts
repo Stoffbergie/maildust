@@ -36,7 +36,9 @@ import { thoughtfulReplyKind } from "./state/replyKind";
 import { canCopyMessageLink, copyLinkToOpenMessage } from "./state/messageLinks";
 import { openDetailMight } from "./state/openMessage";
 import {
+  commandLineState,
   hasDesktopSettings,
+  linkCommandLineTool,
   loginState,
   mailLinksState,
   makeDefaultMailApp,
@@ -624,6 +626,15 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     available: hasDesktopSettings,
     state: loginState,
     run: () => void toggleLaunchAtLogin(),
+  },
+  {
+    id: "install-command-line-tool",
+    title: "Install command line tool",
+    group: "App",
+    keys: [],
+    available: hasDesktopSettings,
+    state: commandLineState,
+    run: () => void linkCommandLineTool(),
   },
   {
     id: "inbox-start-from-zero",

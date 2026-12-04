@@ -30,6 +30,7 @@ import { clearAttachmentFolder, openAttachment } from "./electron/attachments.ts
 import { openExternalUrl } from "./electron/externalLinks.ts";
 import { applyHiddenVerification } from "./electron/hiddenVerification.ts";
 import { handleInboundListening } from "./electron/inbound.ts";
+import { handleCommandLineTool } from "./electron/commandLineTool.ts";
 import { handleLaunchAtLogin, wasOpenedAtLogin } from "./electron/launchAtLogin.ts";
 import { handleMailLinkHandler, routeComposeLink } from "./electron/mailLinks.ts";
 import {
@@ -139,6 +140,7 @@ handleUiState(isFromAppMainFrame);
 followThemeMode(isFromAppMainFrame);
 handleMailLinkHandler(isFromAppMainFrame);
 handleLaunchAtLogin(isFromAppMainFrame);
+handleCommandLineTool(isFromAppMainFrame);
 handleCopyMessageLink(isFromAppMainFrame);
 handleRecentFiles(isFromAppMainFrame);
 handleUnsubscribePages(isFromAppMainFrame);

@@ -1,4 +1,8 @@
-import type { DesktopLaunchAtLogin, DesktopMailLinkHandler } from "@maildust/contracts";
+import type {
+  DesktopCommandLineTool,
+  DesktopLaunchAtLogin,
+  DesktopMailLinkHandler,
+} from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { showToast } from "../lib/toasts";
@@ -7,12 +11,14 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 interface DesktopSettings {
   readonly mailLinks: DesktopMailLinkHandler | null;
   readonly login: DesktopLaunchAtLogin | null;
+  readonly commandLine: DesktopCommandLineTool | null;
 }
 
 /** How the Mac treats Maildust, read from the desktop shell when the command list opens. */
 export const desktopSettingsAtom = Atom.make<DesktopSettings>({
   mailLinks: null,
   login: null,
+  commandLine: null,
 }).pipe(Atom.keepAlive);
 
 function update(patch: Partial<DesktopSettings>) {
@@ -24,6 +30,7 @@ export function refreshDesktopSettings() {
   if (desktop === undefined) return;
   void desktop.getMailLinkHandler().then((mailLinks) => update({ mailLinks }));
   void desktop.getLaunchAtLogin().then((login) => update({ login }));
+  void desktop.getCommandLineTool().then((commandLine) => update({ commandLine }));
 }
 
 export function hasDesktopSettings(): boolean {
@@ -88,5 +95,36 @@ export async function toggleLaunchAtLogin() {
   }
   showToast({
     title: result.enabled ? "Maildust starts at login" : "Maildust no longer starts at login",
+  });
+}
+
+export function commandLineState(): string | null {
+  const commandLine = appAtomRegistry.get(desktopSettingsAtom).commandLine;
+  if (commandLine === null) return null;
+  if (commandLine.path === null) return ONLY_INSTALLED;
+  return commandLine.linkedAt === null ? null : "Installed";
+}
+
+/** Links `maildust` into ~/.local/bin, so a terminal or an agent can run it by name. */
+export async function linkCommandLineTool() {
+  const desktop = window.maildustDesktop;
+  if (desktop === undefined) return;
+  const result = await desktop.linkCommandLineTool();
+  update({ commandLine: result });
+  if (result.path === null) {
+    showToast({ title: "Only the installed app has the command line tool" });
+    return;
+  }
+  if (result.linkedAt === null) {
+    showToast({
+      title: "Couldn't install the command line tool",
+      description: result.problem ?? undefined,
+      tone: "error",
+    });
+    return;
+  }
+  showToast({
+    title: "maildust is installed in ~/.local/bin",
+    description: "Run ~/.local/bin/maildust guide in a terminal to start.",
   });
 }

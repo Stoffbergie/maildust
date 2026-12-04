@@ -112,6 +112,16 @@ export interface DesktopNotificationSetup {
 export type DesktopUnsubscribe = () => void;
 
 /** Exposed to the renderer as `window.maildustDesktop` by the desktop preload. */
+/** The `maildust` command line tool that ships inside the app. */
+export interface DesktopCommandLineTool {
+  /** Its absolute path inside the app, for MCP client configs; null in development builds. */
+  readonly path: string | null;
+  /** Where it is linked onto PATH, or null while it is not. */
+  readonly linkedAt: string | null;
+  /** Why it could not be linked, in one sentence, or null. */
+  readonly problem: string | null;
+}
+
 export interface DesktopBridge {
   /** Null for anything but the app's own page. */
   readonly getServerConnection: () => DesktopServerConnection | null;
@@ -142,6 +152,10 @@ export interface DesktopBridge {
 
   readonly getLaunchAtLogin: () => Promise<DesktopLaunchAtLogin>;
   readonly setLaunchAtLogin: (enabled: boolean) => Promise<DesktopLaunchAtLogin>;
+
+  readonly getCommandLineTool: () => Promise<DesktopCommandLineTool>;
+  /** Links the tool into ~/.local/bin, without sudo. Only on the user's say-so. */
+  readonly linkCommandLineTool: () => Promise<DesktopCommandLineTool>;
 
   /** Builds a `maildust-link://message?...` link that reopens the message in Maildust. Null when the target cannot make one. */
   readonly createMessageLink: (target: DesktopMessageLinkTarget) => string | null;
