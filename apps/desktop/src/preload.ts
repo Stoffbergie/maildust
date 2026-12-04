@@ -4,6 +4,7 @@ import type {
   DesktopAttachmentToSave,
   DesktopAttachmentMode,
   DesktopBridge,
+  DesktopCommandLineTool,
   DesktopComposeLink,
   DesktopLaunchAtLogin,
   DesktopLocalFileResult,
@@ -21,12 +22,14 @@ import { linkForTarget } from "./electron/messageLinkFormat.ts";
 import {
   COMPOSE_LINK_CHANNEL,
   COPY_MESSAGE_LINK_CHANNEL,
+  GET_COMMAND_LINE_TOOL_CHANNEL,
   GET_LATEST_DOWNLOAD_CHANNEL,
   GET_LATEST_SCREENSHOT_CHANNEL,
   GET_LAUNCH_AT_LOGIN_CHANNEL,
   GET_MAIL_LINK_HANDLER_CHANNEL,
   GET_SERVER_CONNECTION_CHANNEL,
   INBOUND_LISTENING_CHANNEL,
+  LINK_COMMAND_LINE_TOOL_CHANNEL,
   MAKE_DEFAULT_MAIL_LINK_HANDLER_CHANNEL,
   MESSAGE_LINK_CHANNEL,
   OPEN_ATTACHMENT_CHANNEL,
@@ -87,6 +90,11 @@ const bridge: DesktopBridge = {
     ipcRenderer.invoke(GET_LAUNCH_AT_LOGIN_CHANNEL) as Promise<DesktopLaunchAtLogin>,
   setLaunchAtLogin: (enabled: boolean) =>
     ipcRenderer.invoke(SET_LAUNCH_AT_LOGIN_CHANNEL, enabled) as Promise<DesktopLaunchAtLogin>,
+
+  getCommandLineTool: () =>
+    ipcRenderer.invoke(GET_COMMAND_LINE_TOOL_CHANNEL) as Promise<DesktopCommandLineTool>,
+  linkCommandLineTool: () =>
+    ipcRenderer.invoke(LINK_COMMAND_LINE_TOOL_CHANNEL) as Promise<DesktopCommandLineTool>,
 
   createMessageLink: (target: DesktopMessageLinkTarget) => linkForTarget(target),
   copyMessageLink: (target: DesktopMessageLinkTarget, title: string) =>
