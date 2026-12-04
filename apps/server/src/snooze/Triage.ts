@@ -403,6 +403,27 @@ const make = Effect.gen(function* () {
     return visible;
   });
 
+  /**
+   * The unified inbox's flagged conversations with no inbox mail, which only their flag keeps in
+   * the inbox, so a count read from the inboxes' mail misses them.
+   */
+  const flaggedOutsideInboxes = flaggedIn(UNIFIED_INBOX).pipe(
+    Effect.flatMap((pins) => {
+      const settled = [...pins.settled];
+      return store.conversationsByIds(UNIFIED_INBOX, settled).pipe(
+        Effect.map((inInbox) => {
+          const withInboxMail = new Set(inInbox.map((row) => row.conversationId));
+          return settled.filter((conversationId) => !withInboxMail.has(conversationId));
+        }),
+      );
+    }),
+    Effect.catchTags({
+      AccountNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
+      MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
+      InvalidCursorError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
+    }),
+  );
+
   return Triage.of({
     listConversations: Effect.fn("Triage.listConversations")(function* (input) {
       const scope = input.scope;
@@ -441,7 +462,8 @@ const make = Effect.gen(function* () {
       const since = yield* startsAt;
       const inbox =
         since === null
-          ? Math.max(0, (yield* store.countInboxConversations) - snoozed.conversations.length)
+          ? Math.max(0, (yield* store.countInboxConversations) - snoozed.conversations.length) +
+            (yield* flaggedOutsideInboxes).length
           : (yield* visibleSince(since, snoozed)).size;
       const nextWakeAt = Number.isFinite(snoozed.nextWake)
         ? DateTime.formatIso(DateTime.makeUnsafe(snoozed.nextWake))
