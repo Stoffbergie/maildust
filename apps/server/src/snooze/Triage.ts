@@ -18,7 +18,13 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { type PlacementList, listOf, mailPlaceOf, placementOf } from "@maildust/shared/placement";
+import {
+  type PlacementList,
+  inboxPlacementOf,
+  listOf,
+  mailPlaceOf,
+  placementOf,
+} from "@maildust/shared/placement";
 import { inboxSortTime, isBack, markOf } from "@maildust/shared/threadStatus";
 
 import { settledPage } from "../settle/settledPage.ts";
@@ -359,7 +365,7 @@ const make = Effect.gen(function* () {
     return [
       ...shown.map((row) => withFlagsFrom(row, flagsById.get(row.conversationId))),
       ...flagsOnly,
-    ].filter((row) => row.isFlagged);
+    ].filter((row) => inboxPlacementOf(row) === "flagged");
   });
 
   /**

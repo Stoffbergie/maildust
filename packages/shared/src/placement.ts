@@ -1,4 +1,6 @@
-import type { ThreadState } from "./threadStatus.ts";
+import type { ConversationSummary } from "@maildust/contracts";
+
+import { type ThreadState, isBack, stateOf } from "./threadStatus.ts";
 
 /**
  * Where a conversation's mail is, as the lists see it: in a server inbox since where the inbox
@@ -79,6 +81,19 @@ const LISTS = {
   settled: "settled",
   nowhere: null,
 } as const satisfies Record<Placement, PlacementList | null>;
+
+/**
+ * Where an inbox shows a row it holds: in its Flagged group, back from a snooze, or among its
+ * recent conversations. A snooze is left to whatever holds the row back, so it counts as none.
+ */
+export function inboxPlacementOf(row: ConversationSummary): Placement {
+  const state = stateOf(row.snooze);
+  return placementOf({
+    mail: "recentInbox",
+    state: isBack(state) ? state : "none",
+    flagged: row.isFlagged,
+  });
+}
 
 /** The list a conversation shows in, or null for none. */
 export function listOf(placement: Placement): PlacementList | null {

@@ -1,4 +1,5 @@
 import type { ConversationSummary } from "@maildust/contracts";
+import { inboxPlacementOf } from "@maildust/shared/placement";
 import { inboxSortTime } from "@maildust/shared/threadStatus";
 
 import { type ListSource, locationOf } from "./scopes";
@@ -12,7 +13,7 @@ export function isInboxSource(source: ListSource): boolean {
 
 /** Whether a row sits in the inbox's top group, which keeps the flagged conversations. */
 export function isPinned(row: ConversationSummary): boolean {
-  return row.isFlagged;
+  return inboxPlacementOf(row) === "flagged";
 }
 
 function comesBefore(left: ConversationSummary, right: ConversationSummary): number {
