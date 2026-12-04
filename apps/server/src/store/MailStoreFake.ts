@@ -188,6 +188,22 @@ function distinctSenders(senders: ReadonlyArray<Address>): ReadonlyArray<Address
   return distinct;
 }
 
+/** Whether a listing of the scope holds the message: `settledBefore` adds older inbox mail to an archive place. */
+function inListing(
+  state: FakeMailState,
+  scope: ListScope,
+  message: FakeMessage,
+  settledBefore: string | undefined,
+): boolean {
+  if (inScope(state, scope, message)) return true;
+  const isArchivePlace = scope._tag === "place" && scope.role === "archive";
+  if (!isArchivePlace || settledBefore === undefined) return false;
+  return (
+    isInPlace(state, message, "inbox", scope.accountId) &&
+    Date.parse(message.summary.receivedAt) < Date.parse(settledBefore)
+  );
+}
+
 /** Groups matching messages into conversations, newest conversation first, the way the store does. */
 function toConversations(matching: ReadonlyArray<FakeMessage>): ReadonlyArray<ConversationSummary> {
   const groups = new Map<string, Array<FakeMessage>>();
@@ -221,24 +237,42 @@ function toConversations(matching: ReadonlyArray<FakeMessage>): ReadonlyArray<Co
   return conversations;
 }
 
+function conversationCursor(receivedAt: number, messageId: number): MessageCursor {
+  return MessageCursor.make(`v1.${receivedAt}.${messageId}`);
+}
+
+/** Where a conversation page goes on, the way the store does: after a newest message's time and id. */
+const decodeKeyset = Effect.fn("MailStoreFake.decodeKeyset")(function* (
+  cursor: MessageCursor | undefined,
+) {
+  if (cursor === undefined) return null;
+  const match = /^v1\.(-?\d+)\.(\d+)$/.exec(cursor);
+  if (match === null) return yield* new InvalidCursorError();
+  return { receivedAt: Number(match[1]), messageId: Number(match[2]) };
+});
+
 const conversationPage = Effect.fn("MailStoreFake.conversationPage")(function* (
   matching: ReadonlyArray<FakeMessage>,
   cursor: MessageCursor | undefined,
   limit: number | undefined,
   receivedSince?: string,
 ) {
-  const offset = yield* decodeOffset(cursor);
+  const after = yield* decodeKeyset(cursor);
   const size = limit ?? DEFAULT_PAGE_SIZE;
-  const grouped = toConversations(matching);
-  const all =
-    receivedSince === undefined
-      ? grouped
-      : grouped.filter((row) => Date.parse(row.latest.receivedAt) >= Date.parse(receivedSince));
-  const slice = all.slice(offset, offset + size);
-  const nextOffset = offset + slice.length;
+  const all = toConversations(matching).filter((row) => {
+    const receivedAt = Date.parse(row.latest.receivedAt);
+    if (receivedSince !== undefined && receivedAt < Date.parse(receivedSince)) return false;
+    if (after === null || receivedAt < after.receivedAt) return true;
+    return receivedAt === after.receivedAt && Number(row.latest.id) < after.messageId;
+  });
+  const slice = all.slice(0, size);
+  const last = slice.at(-1);
+  const hasMore = all.length > size && last !== undefined;
   return {
     conversations: slice,
-    nextCursor: nextOffset < all.length ? MessageCursor.make(`offset:${nextOffset}`) : null,
+    nextCursor: hasMore
+      ? conversationCursor(Date.parse(last.latest.receivedAt), Number(last.latest.id))
+      : null,
   };
 });
 
@@ -329,6 +363,16 @@ const make = Effect.gen(function* () {
       );
       return yield* page(matching, input.cursor, input.limit);
     }),
+    cursorAt: ({ receivedAt, messageId }) =>
+      conversationCursor(
+        receivedAt,
+        messageId === null ? Number.MAX_SAFE_INTEGER : Number(messageId),
+      ),
+    snapshot: Effect.fn("MailStoreFake.snapshot")(function* <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+    ) {
+      return yield* effect;
+    }),
     listConversations: Effect.fn("MailStoreFake.listConversations")(function* (
       input,
       options = {},
@@ -336,19 +380,12 @@ const make = Effect.gen(function* () {
       const state = yield* data.read;
       yield* checkScope(state, input.scope);
       const scope = input.scope;
-      const settledBefore = options.settledBefore;
       const excluded = new Set(options.settledExcluding ?? []);
-      const isArchivePlace = scope._tag === "place" && scope.role === "archive";
-      const accountId = scope._tag === "place" ? scope.accountId : undefined;
-      const matching = [...state.messages.values()].filter((message) => {
-        if (excluded.has(message.summary.conversationId)) return false;
-        if (inScope(state, scope, message)) return true;
-        if (!isArchivePlace || settledBefore === undefined) return false;
-        return (
-          isInPlace(state, message, "inbox", accountId) &&
-          Date.parse(message.summary.receivedAt) < Date.parse(settledBefore)
-        );
-      });
+      const matching = [...state.messages.values()].filter(
+        (message) =>
+          !excluded.has(message.summary.conversationId) &&
+          inListing(state, scope, message, options.settledBefore),
+      );
       const result = yield* conversationPage(
         matching,
         input.cursor,
@@ -448,17 +485,21 @@ const make = Effect.gen(function* () {
         ...new Set(flagged.sort(newestFirst).map((message) => message.summary.conversationId)),
       ];
     }),
-    conversationsByIds: Effect.fn("MailStoreFake.conversationsByIds")(
-      function* (scope, conversationIds) {
-        const state = yield* data.read;
-        yield* checkScope(state, scope);
-        const wanted = new Set(conversationIds);
-        const matching = [...state.messages.values()].filter(
-          (message) => wanted.has(message.summary.conversationId) && inScope(state, scope, message),
-        );
-        return toConversations(matching);
-      },
-    ),
+    conversationsByIds: Effect.fn("MailStoreFake.conversationsByIds")(function* (
+      scope,
+      conversationIds,
+      options = {},
+    ) {
+      const state = yield* data.read;
+      yield* checkScope(state, scope);
+      const wanted = new Set(conversationIds);
+      const matching = [...state.messages.values()].filter(
+        (message) =>
+          wanted.has(message.summary.conversationId) &&
+          inListing(state, scope, message, options.settledBefore),
+      );
+      return toConversations(matching);
+    }),
     conversationIdsForKeys: Effect.fn("MailStoreFake.conversationIdsForKeys")(function* (groups) {
       const state = yield* data.read;
       const byKey = new Map<string, Set<ConversationId>>();

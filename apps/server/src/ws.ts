@@ -1,5 +1,6 @@
 import { MAIL_METHODS, MailRpcGroup } from "@maildust/contracts";
 import { SOCKET_PATH } from "@maildust/shared/connectionUrl";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -25,6 +26,7 @@ import * as SendPipeline from "./send/SendPipeline.ts";
 import * as MailStore from "./store/MailStore.ts";
 import * as MailStoreWatcher from "./store/MailStoreWatcher.ts";
 import * as InboxStart from "./inboxStart/InboxStart.ts";
+import * as Settles from "./settle/Settles.ts";
 import * as Snoozes from "./snooze/Snoozes.ts";
 import * as Triage from "./snooze/Triage.ts";
 import * as SenderSweep from "./sweep/SenderSweep.ts";
@@ -45,6 +47,7 @@ const layerHandlers = MailRpcGroup.toLayer(
     const sweep = yield* SenderSweep.SenderSweep;
     const triage = yield* Triage.Triage;
     const snoozes = yield* Snoozes.Snoozes;
+    const settles = yield* Settles.Settles;
     const inboxStart = yield* InboxStart.InboxStart;
     const readInboxStart = Effect.gen(function* () {
       const state = yield* inboxStart.state;
@@ -77,7 +80,12 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.messagesDetail]: (input) => detailWithInsights(input.message),
       [MAIL_METHODS.messagesAttachment]: (input) =>
         store.getAttachment(input.message, input.attachmentId),
-      [MAIL_METHODS.messagesAct]: (input) => controller.apply(input),
+      [MAIL_METHODS.messagesAct]: (input) =>
+        Effect.flatMap(Clock.currentTimeMillis, (startedAtMillis) =>
+          controller
+            .apply(input)
+            .pipe(Effect.tap((result) => settles.note(input, result, startedAtMillis))),
+        ),
       [MAIL_METHODS.sendSubmit]: (input) => send.submit(input),
       [MAIL_METHODS.sendSubscribeStatus]: (input) => send.statusChanges(input.sendId),
       [MAIL_METHODS.changesSubscribe]: () =>

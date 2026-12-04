@@ -132,6 +132,8 @@ export const ConversationSummary = Schema.Struct({
   recipients: Schema.optionalKey(Schema.Array(Address)),
   /** Set while the conversation is snoozed, and once back until it is opened or acted on. */
   snooze: Schema.optionalKey(SnoozeMark),
+  /** When the user settled it in Maildust. Set only in Settled, which it orders. */
+  settledAt: Schema.optionalKey(IsoDateTime),
 });
 export type ConversationSummary = typeof ConversationSummary.Type;
 

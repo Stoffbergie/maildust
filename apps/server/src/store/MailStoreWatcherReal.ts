@@ -128,33 +128,28 @@ function readLabels(store: OpenMailStore): ReadonlyMap<number, string> {
   return labels;
 }
 
-/** Reads the fingerprint and, when it moved, every message's state, in one read transaction. */
+/** Reads the fingerprint and, when it moved, every message's state. Run it in one read transaction. */
 function readSnapshot(store: OpenMailStore, previous: Snapshot | null): Snapshot | null {
-  store.mail.exec("BEGIN");
-  try {
-    const fingerprint = readFingerprint(store);
-    if (previous !== null && previous.fingerprint === fingerprint) return null;
-    const maxRowId = maxRowIdOf(fingerprint);
-    const counters = mailboxCountersOf(fingerprint);
-    const states = new Int32Array(maxRowId + 1).fill(ABSENT);
-    const globalIds = new Int32Array(maxRowId + 1);
-    const statement = store.statement(MESSAGE_STATE_SQL);
-    statement.setReturnArrays(true);
-    for (const row of statement.all() as unknown as ReadonlyArray<
-      readonly [number, number, number]
-    >) {
-      if (row[0] > maxRowId) continue;
-      states[row[0]] = row[1];
-      globalIds[row[0]] = row[2];
-    }
-    const labels =
-      previous !== null && !labelsNeedRescan(store, previous, fingerprint, counters)
-        ? previous.labels
-        : readLabels(store);
-    return { fingerprint, mailboxCounters: counters, states, globalIds, labels };
-  } finally {
-    store.mail.exec("COMMIT");
+  const fingerprint = readFingerprint(store);
+  if (previous !== null && previous.fingerprint === fingerprint) return null;
+  const maxRowId = maxRowIdOf(fingerprint);
+  const counters = mailboxCountersOf(fingerprint);
+  const states = new Int32Array(maxRowId + 1).fill(ABSENT);
+  const globalIds = new Int32Array(maxRowId + 1);
+  const statement = store.statement(MESSAGE_STATE_SQL);
+  statement.setReturnArrays(true);
+  for (const row of statement.all() as unknown as ReadonlyArray<
+    readonly [number, number, number]
+  >) {
+    if (row[0] > maxRowId) continue;
+    states[row[0]] = row[1];
+    globalIds[row[0]] = row[2];
   }
+  const labels =
+    previous !== null && !labelsNeedRescan(store, previous, fingerprint, counters)
+      ? previous.labels
+      : readLabels(store);
+  return { fingerprint, mailboxCounters: counters, states, globalIds, labels };
 }
 
 function labelIds(labels: string | undefined): ReadonlyArray<number> {
@@ -260,14 +255,16 @@ const make = Effect.gen(function* () {
   const awaitingBody = new Map<number, number>();
   const triggers = yield* Queue.sliding<void>(1);
 
-  const check = database.use((store): Check => {
-    const previous = current;
-    const next = readSnapshot(store, previous);
-    if (next === null) return { _tag: "unchanged" };
-    current = next;
-    if (previous === null) return { _tag: "baseline" };
-    return { _tag: "changed", diff: diffSnapshots(store, previous, next) };
-  });
+  const check = database.readTransaction(
+    database.use((store): Check => {
+      const previous = current;
+      const next = readSnapshot(store, previous);
+      if (next === null) return { _tag: "unchanged" };
+      current = next;
+      if (previous === null) return { _tag: "baseline" };
+      return { _tag: "changed", diff: diffSnapshots(store, previous, next) };
+    }),
+  );
 
   const publish = (change: (sequence: number) => MailChange) =>
     Ref.updateAndGet(sequence, (value) => value + 1).pipe(
