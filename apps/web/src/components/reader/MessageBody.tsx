@@ -23,6 +23,7 @@ import { reservePictureSpace } from "~/state/pictureSizes";
 import { type FrameFontFace, interfaceFontAtom } from "~/state/interfaceFont";
 import { enlargeImage, setHoveredLink } from "~/state/messageView";
 
+import { paintedValue } from "~/state/theme";
 import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
 
 import { ICON } from "../ui/icons";
@@ -92,7 +93,7 @@ export function followMessageLink(href: string) {
 }
 
 function token(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return paintedValue(name);
 }
 
 /**

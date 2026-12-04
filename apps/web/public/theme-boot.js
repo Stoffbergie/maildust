@@ -20,6 +20,7 @@
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     document.documentElement.dataset.theme = paint.themeId;
     document.documentElement.dataset.appearance = paint.tone;
+    document.documentElement.classList.toggle("dark", paint.tone === "dark");
     window.maildustBootPalette = sheet;
   } catch {}
 })();
