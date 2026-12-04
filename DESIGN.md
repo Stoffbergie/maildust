@@ -214,7 +214,7 @@ Times and counts use tabular numerals (`tabular`). Nothing is smaller than 13px 
 Three panes side by side, no cards, no raised surfaces, no shadows in the main window.
 
 - **Top line**: 56px tall with 12px top padding, so everything on it is centred 34px from the top: the window buttons and sidebar toggle, the list title with search and new message, and the message actions.
-- **Sidebar**: 208px, 14px side padding. Places 24px below the top line, 34px rows 2px apart. Accounts 28px below that: a 13px label, 30px rows, the first four then "N more".
+- **Sidebar**: 208px, 14px side padding. Places 24px below the top line, 34px rows 2px apart. Accounts 28px below that: a 13px label, 30px rows, the first four then "N more". "N more" and "Fewer" are one quiet toggle, not a row: the 13px label size in muted text with a 14px chevron after it, pointing down to show more and up to show fewer, and no fill; hover brightens it to primary text.
 - **List**: 404px with 10px side padding and a hairline on its right. Header 60px. Rows 52px with 2px between them: a 28px sender icon in its own column, 10px from the text, and beside it two lines centred in the row, the first 20px and the subject 18px with no gap.
 - **Message**: the rest. Actions with 36px side padding (left: settle, flag, Unsubscribe when the email offers it, more; right: reply, reply all, forward); content with 44px side padding filling the width.
 - **Sidebar folded**: the list starts at the window edge; the window buttons and the toggle move to the left of the list's title line.
