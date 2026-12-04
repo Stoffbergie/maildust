@@ -8,11 +8,12 @@ import type {
   MailboxId,
   MessageAction,
   MessageKey,
-  SnoozeCommand,
   SnoozeTarget,
 } from "@maildust/contracts";
 import { LocalAccessError } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
+
+import type { SnoozeEntry } from "../snooze/Snoozes.ts";
 
 const KEPT_UNDOS = 200;
 
@@ -40,8 +41,10 @@ export type UndoStep =
     }
   | {
       readonly _tag: "snooze";
-      readonly command: SnoozeCommand;
-      readonly targets: ReadonlyArray<SnoozeTarget>;
+      readonly target: SnoozeTarget;
+      /** The record the change left, put back to the one it replaced; null for none. */
+      readonly left: SnoozeEntry | null;
+      readonly replaced: SnoozeEntry | null;
       readonly accountIds: ReadonlyArray<AccountId>;
     }
   | { readonly _tag: "unblock"; readonly address: string };

@@ -75,20 +75,6 @@ function chunks<A>(items: ReadonlyArray<A>, size: number): Array<ReadonlyArray<A
   return result;
 }
 
-/** Whether undoing with this command would change the conversation's snooze as it is now. */
-function snoozeWouldChange(
-  command: SnoozeCommand,
-  target: SnoozeTarget,
-  entries: ReadonlyArray<Snoozes.SnoozeEntry>,
-): boolean {
-  const entry = entries.find((candidate) =>
-    candidate.keys.some((key) => target.keys.includes(key)),
-  );
-  if (command._tag === "cancel") return entry !== undefined;
-  if (command._tag !== "snooze" || entry === undefined || !isHeldBack(entry.state)) return true;
-  return Date.parse(entry.wakeAt) !== Date.parse(command.wakeAt);
-}
-
 function snoozeTarget(resolved: Resolved): SnoozeTarget {
   return {
     conversationId: resolved.conversationId,
@@ -409,24 +395,20 @@ export const makeLocalOrganise = Effect.gen(function* () {
     const done: Array<Resolved> = [];
     const steps: Array<UndoStep> = [];
     for (const target of eligible) {
-      const previous = snoozedNow(target);
-      const result = yield* Effect.result(
-        snoozes.apply({ command, targets: [snoozeTarget(target)] }),
-      );
+      const asTarget = snoozeTarget(target);
+      const result = yield* Effect.result(snoozes.apply({ command, targets: [asTarget] }));
       if (Result.isFailure(result)) {
         if (result.failure._tag === "MailStoreUnavailableError") return yield* result.failure;
         failed.push({ handle: target.handle, reason: result.failure.message });
         continue;
       }
+      const change = result.success[0];
+      if (change === undefined) continue;
       done.push(target);
-      const undoCommand: SnoozeCommand =
-        previous === undefined
-          ? { _tag: "cancel" }
-          : { _tag: "snooze", wakeAt: previous.wakeAt, reason: previous.reason };
       steps.push({
         _tag: "snooze",
-        command: undoCommand,
-        targets: [snoozeTarget(target)],
+        target: asTarget,
+        ...change,
         accountIds: [...new Set(target.messages.map((message) => message.accountId))],
       });
     }
@@ -692,21 +674,18 @@ export const makeLocalOrganise = Effect.gen(function* () {
             failed.push({ handle: "", reason: "It is in an account this connection may not use." });
             break;
           }
-          const entries = yield* snoozes.entries;
-          const targets = step.targets.filter((target) =>
-            snoozeWouldChange(step.command, target, entries),
-          );
-          if (dryRun || targets.length === 0) {
-            for (const target of targets) conversations.add(target.conversationId);
+          const current = Snoozes.entryFor(yield* snoozes.entries, step.target);
+          if (!Snoozes.isSameEntry(current, step.left)) break;
+          if (dryRun) {
+            conversations.add(step.target.conversationId);
             break;
           }
-          const result = yield* Effect.result(snoozes.apply({ command: step.command, targets }));
+          const result = yield* Effect.result(snoozes.restore(step));
           if (Result.isFailure(result)) {
-            if (result.failure._tag === "MailStoreUnavailableError") return yield* result.failure;
             failed.push({ handle: "", reason: result.failure.message });
             break;
           }
-          for (const target of targets) conversations.add(target.conversationId);
+          if (result.success) conversations.add(step.target.conversationId);
           break;
         }
         case "unblock": {
