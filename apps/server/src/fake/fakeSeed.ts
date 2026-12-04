@@ -781,6 +781,71 @@ const HANNAH: Address = { name: "Hannah Okafor", address: "hannah.okafor@example
  * The conversations the approved design shows, newest first, so the made-up inbox opens looking
  * like it. Each one sits in the Personal inbox; a message from the owner sits in Sent.
  */
+/** A bank notice that ships its own light and dark variants, from the dark theme issue. */
+const TRANSFER_NOTICE_HTML = `<!doctype html>
+<html>
+<head>
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<style type="text/css">
+  :root { color-scheme: light dark; supported-color-schemes: light dark; }
+  .logo .logo-design-revamp-light, .logo .logo-design-revamp-dark { display: none !important; }
+  :root .logo .logo-design-revamp-fallback { display: none !important; }
+  :root .logo .logo-design-revamp-light { display: block !important; }
+  .logo-business-name { font-size: 12px !important; color: #717173 !important; }
+  @media (prefers-color-scheme: dark) {
+    :root .logo .logo-design-revamp-light { display: none !important; }
+    :root .logo .logo-design-revamp-dark { display: block !important; }
+    .title-title h1 { color: #FFFFFF !important; }
+    .detailsCells { background-color: #262626 !important; }
+    .detailsCells, .detailsCells .detailsCells-value div { color: #FFFFFF !important; }
+    :root .detailsCells { background-color: rgba(255, 255, 255, 0.05) !important; }
+    .detailsCells .detailsCells-title div { color: #A1A1A3 !important; }
+  }
+  [data-ogsc] .detailsCells .detailsCells-value div { color: #FFFFFF !important; }
+</style>
+</head>
+<body style="margin:0;background:#FFFFFF;">
+<div style="max-width:600px;margin:0 auto;font-family:Inter,-apple-system,Arial,sans-serif;">
+  <table class="logo" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+    <tr>
+      <td style="vertical-align:top;width:50%;padding:24px;">
+        <img class="logo-image logo-design-revamp-fallback" alt="" style="max-height:28px;display:block;border:0" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='28'%3E%3Crect width='150' height='28' fill='%23000'/%3E%3Ctext x='8' y='19' fill='%23fff' font-family='Arial' font-size='14'%3EACME Bank%3C/text%3E%3C/svg%3E">
+        <img class="logo-image logo-design-revamp-light" alt="" style="max-height:16px;display:none;border:0" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='16'%3E%3Ctext x='0' y='13' fill='%23000' font-family='Arial' font-size='14'%3EACME Bank%3C/text%3E%3C/svg%3E">
+        <img class="logo-image logo-design-revamp-dark" alt="" style="max-height:16px;display:none;border:0" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='16'%3E%3Ctext x='0' y='13' fill='%23fff' font-family='Arial' font-size='14'%3EACME Bank%3C/text%3E%3C/svg%3E">
+      </td>
+      <td class="logo-business-name" style="vertical-align:middle;width:50%;text-align:right;padding:24px;">EXAMPLE COMPANY LTD</td>
+    </tr>
+  </table>
+  <div class="title" style="padding:0 24px;">
+    <div class="title-title" style="padding-bottom:16px;">
+      <div style="font-size:13px;color:#000000;">
+        <h1 style="margin:0;font-size:32px;font-weight:500;color:#191C1F;line-height:1.125;">EXAMPLE COMPANY LTD has sent you a transfer</h1>
+      </div>
+    </div>
+  </div>
+  <div class="text" style="padding:0 24px;">
+    <p style="margin:0;padding:8px 0;font-size:16px;color:#191C1F;">Hi,</p>
+    <p style="margin:0;padding:8px 0;font-size:16px;color:#191C1F;">You've been sent USD100.00. It's expected to arrive by 01/01/2027.</p>
+  </div>
+  <div class="detailsCells" style="margin:8px 24px;background-color:#F4F5F6;color:#191C1F;border-radius:16px;padding:16px;">
+    <div class="detailsCells-row" style="padding-bottom:16px;">
+      <div class="detailsCells-title"><div style="color:#717173;font-size:16px;">Sender:</div></div>
+      <div class="detailsCells-value"><div style="color:#000000;font-size:16px;">Example Company Ltd</div></div>
+    </div>
+    <div class="detailsCells-row" style="padding-bottom:16px;">
+      <div class="detailsCells-title"><div style="color:#717173;font-size:16px;">Amount:</div></div>
+      <div class="detailsCells-value"><div style="color:#000000;font-size:16px;">USD100.00</div></div>
+    </div>
+    <div class="detailsCells-row">
+      <div class="detailsCells-title"><div style="color:#717173;font-size:16px;">Expected by:</div></div>
+      <div class="detailsCells-value"><div style="color:#000000;font-size:16px;">01/01/2027</div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>`;
+
 const FEATURED: ReadonlyArray<FeaturedConversation> = [
   {
     subject: "Beacon design sync",
@@ -1169,6 +1234,18 @@ const FEATURED: ReadonlyArray<FeaturedConversation> = [
         isRead: true,
         cc: [CLAIRE],
         paragraphs: ["Hi both,", "Agreed, I will send them round.", "Jonas"],
+      },
+    ],
+  },
+  {
+    subject: "You've been sent a transfer",
+    messages: [
+      {
+        from: { name: "Acme Bank", address: "notifications@acme-bank.example" },
+        ago: 4 * DAY + 3 * HOUR + MINUTE,
+        isRead: true,
+        paragraphs: [],
+        extraHtml: TRANSFER_NOTICE_HTML,
       },
     ],
   },

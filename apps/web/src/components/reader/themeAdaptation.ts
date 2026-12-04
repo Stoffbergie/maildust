@@ -423,6 +423,36 @@ function longBackgroundSelector(document: Document): string | null {
   return selectors.length === 0 ? null : selectors.join(",");
 }
 
+const DARK_SCHEME = /prefers-color-scheme\s*:\s*dark/i;
+
+function darkVariantSelector(document: Document, property: string): string | null {
+  const view = document.defaultView;
+  if (view === null) return null;
+  const selectors: Array<string> = [];
+  const visit = (list: CSSRuleList, isDark: boolean) => {
+    for (const rule of list) {
+      if ("selectorText" in rule) {
+        const styleRule = rule as CSSStyleRule;
+        if (!isDark || styleRule.style.getPropertyValue(property) === "") continue;
+        try {
+          document.documentElement.matches(styleRule.selectorText);
+          selectors.push(styleRule.selectorText);
+        } catch {}
+      } else if ("cssRules" in rule) {
+        const condition = "media" in rule ? (rule as CSSMediaRule).media.mediaText : "";
+        if (condition !== "" && !view.matchMedia(condition).matches) continue;
+        visit((rule as CSSGroupingRule).cssRules, isDark || DARK_SCHEME.test(condition));
+      }
+    }
+  };
+  for (const sheet of document.styleSheets) {
+    try {
+      visit(sheet.cssRules, false);
+    } catch {}
+  }
+  return selectors.length === 0 ? null : selectors.join(",");
+}
+
 /**
  * Reads every shown element's own styles in one pass, before any of them is changed, so the
  * layout is worked out once and never between a change and a read. Each element's computed style
@@ -692,13 +722,21 @@ function greyTextColor(snapshot: Snapshot, stoodOut: number, palette: ThemePalet
  * is really behind it. On a colour of the sender's, the sender's is kept and moved only as far as
  * reading it needs; on a picture it is kept as sent.
  */
-function chooseTextColor(snapshot: Snapshot, surface: Surface, palette: ThemePalette): string {
+function chooseTextColor(
+  snapshot: Snapshot,
+  surface: Surface,
+  palette: ThemePalette,
+  isMadeForDark: () => boolean,
+): string {
   if (surface.treatment === "kept" && surface.onPicture) return snapshot.colorValue;
   const color = over(snapshot.color, surface.original);
-  const stoodOut = contrast(color, surface.original);
+  let stoodOut = contrast(color, surface.original);
   if (surface.treatment === "kept") {
     if (stoodOut < HIDDEN_CONTRAST) return snapshot.colorValue;
     return readableOn(color, surface.shown, READABLE_CONTRAST) ?? css(color);
+  }
+  if (stoodOut < HIDDEN_CONTRAST && isMadeForDark()) {
+    stoodOut = contrast(over(snapshot.color, surface.shown), surface.shown);
   }
   if (stoodOut < HIDDEN_CONTRAST) return css(surface.shown);
   if (!isNeutral(color)) {
@@ -780,6 +818,22 @@ export function adaptMessageToTheme(
     if (isPaper && isNew) paperColors.push(snapshot.background);
   }
   const page: Page = { width, height, paperColors };
+  const darkTextColors = palette.isDark ? darkVariantSelector(document, "color") : null;
+  const darkPictureSwaps = palette.isDark ? darkVariantSelector(document, "display") : null;
+  const isShownByDarkVariant = (element: HTMLElement) =>
+    darkPictureSwaps !== null && element.closest(darkPictureSwaps) !== null;
+  const isColoredByDarkVariant = (element: HTMLElement) => {
+    if (darkTextColors === null) return false;
+    let node = element;
+    while (!node.matches(darkTextColors)) {
+      const parent = node.parentElement;
+      if (parent === null) return false;
+      const inheritsColor = snapshots.get(parent)?.colorValue === snapshots.get(node)?.colorValue;
+      if (!inheritsColor) return false;
+      node = parent;
+    }
+    return true;
+  };
   const root: Surface = {
     original: over(parseColor(sendersPage), WHITE),
     shown: parseColor(palette.ground),
@@ -796,7 +850,11 @@ export function adaptMessageToTheme(
     const { surface, paint } = chooseSurface(snapshot, parent, themed, page, palette, options);
     set(element, "background-color", paint);
     if (paint !== null && snapshot.isGradientColor) set(element, "background-image", "none");
-    if (snapshot.hasOwnText) set(element, "color", chooseTextColor(snapshot, surface, palette));
+    if (snapshot.hasOwnText) {
+      const isMadeForDark = () => isColoredByDarkVariant(element);
+      const color = chooseTextColor(snapshot, surface, palette, isMadeForDark);
+      set(element, "color", color);
+    }
     for (const border of snapshot.borders) {
       const color = chooseBorderColor(border.color, parent, palette);
       set(element, `border-${border.side}-color`, color);
@@ -808,7 +866,7 @@ export function adaptMessageToTheme(
       pictures.push({
         image: element as HTMLImageElement,
         groundIsDark: luminance(surface.shown) < 0.5,
-        backing: css(surface.original),
+        backing: css(isShownByDarkVariant(element) ? surface.shown : surface.original),
       });
     }
     const nextThemed = surface.treatment === "kept" ? themed : surface;
