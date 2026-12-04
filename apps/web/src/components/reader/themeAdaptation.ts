@@ -425,13 +425,14 @@ function longBackgroundSelector(document: Document): string | null {
 }
 
 const DARK_SCHEME = /prefers-color-scheme\s*:\s*dark/i;
+const INHERITS = /^(inherit|unset|currentcolor|revert|revert-layer)$/i;
 
 function activeRuleSelector(
   document: Document,
   property: string,
   onlyDark: boolean,
 ): string | null {
-  const view = document.defaultView;
+  const view = document.defaultView as (Window & typeof globalThis) | null;
   if (view === null) return null;
   const selectors: Array<string> = [];
   const visit = (list: CSSRuleList, isDark: boolean) => {
@@ -439,12 +440,15 @@ function activeRuleSelector(
       if ("selectorText" in rule) {
         const styleRule = rule as CSSStyleRule;
         if (onlyDark && !isDark) continue;
-        if (styleRule.style.getPropertyValue(property) === "") continue;
+        const value = styleRule.style.getPropertyValue(property).trim();
+        if (value === "" || INHERITS.test(value)) continue;
         try {
           document.documentElement.matches(styleRule.selectorText);
           selectors.push(styleRule.selectorText);
         } catch {}
       } else if ("cssRules" in rule) {
+        const isSupports = rule instanceof view.CSSSupportsRule;
+        if (isSupports && !view.CSS.supports(rule.conditionText)) continue;
         const condition = "media" in rule ? (rule as CSSMediaRule).media.mediaText : "";
         if (condition !== "" && !view.matchMedia(condition).matches) continue;
         visit((rule as CSSGroupingRule).cssRules, isDark || DARK_SCHEME.test(condition));
@@ -488,6 +492,7 @@ function readSnapshots(root: HTMLElement): Map<HTMLElement, Snapshot> {
     if (style.display === "none") return NOTHING;
     const ownText = hasOwnText(element);
     const colorValue = style.color;
+    const inlineColor = element.style.getPropertyValue("color").trim();
     const color = parseColor(colorValue);
     let textColor = ownText && isShownText(style) ? color : null;
     for (const child of element.children) {
@@ -510,7 +515,7 @@ function readSnapshots(root: HTMLElement): Map<HTMLElement, Snapshot> {
       isGradientColor,
       color,
       colorValue,
-      hasInlineColor: element.style.getPropertyValue("color") !== "",
+      hasInlineColor: inlineColor !== "" && !INHERITS.test(inlineColor),
       borders: bordersOf(style),
       fontFamily: ownText ? style.fontFamily : "",
       fontWeight: ownText ? Number.parseInt(style.fontWeight, 10) || 400 : 400,
