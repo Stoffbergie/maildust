@@ -41,7 +41,8 @@ const HEAD_PAGE_SIZE = 100;
 const MORE_PAGE_SIZE = 200;
 const SCOPE_IDLE_TTL = "10 minutes";
 const SEARCH_IDLE_TTL = "1 minute";
-const HIDDEN_FROM_FLAGGED_AND_UNREAD = new Set<MailboxRole>(["trash", "junk", "sent", "drafts"]);
+const HIDDEN_FROM_FLAGGED = new Set<MailboxRole>(["trash", "junk", "drafts"]);
+const HIDDEN_FROM_UNREAD = new Set<MailboxRole>(["trash", "junk", "sent", "drafts"]);
 
 export interface ListState {
   readonly status: "loading" | "ready" | "failed";
@@ -492,10 +493,10 @@ function belongsToScope(message: MessageSummary, scopeKey: ScopeKey | null): boo
   const roleOf = (id: MessageSummary["mailboxId"]) =>
     allMailboxes.find((mailbox) => mailbox.id === id)?.role;
   const storageRole = roleOf(message.mailboxId);
-  const hiddenFromFlaggedAndUnread =
-    storageRole !== undefined && HIDDEN_FROM_FLAGGED_AND_UNREAD.has(storageRole);
-  if (location.place === "flagged") return message.isFlagged && !hiddenFromFlaggedAndUnread;
-  if (location.place === "unread") return !message.isRead && !hiddenFromFlaggedAndUnread;
+  const isHidden = (hidden: ReadonlySet<MailboxRole>) =>
+    storageRole !== undefined && hidden.has(storageRole);
+  if (location.place === "flagged") return message.isFlagged && !isHidden(HIDDEN_FROM_FLAGGED);
+  if (location.place === "unread") return !message.isRead && !isHidden(HIDDEN_FROM_UNREAD);
   const place = location.place === "snoozed" ? "inbox" : location.place;
   const homes = [message.mailboxId, ...message.labels];
   if (homes.some((id) => roleOf(id) === place)) return true;

@@ -33,7 +33,8 @@ import { withPreviewFacts } from "../attachmentPreview/previewFacts.ts";
 import { bytesAccess } from "../attachmentPreview/randomAccess.ts";
 
 const ALL_SEARCH_FIELDS: ReadonlyArray<SearchField> = ["subject", "sender", "body"];
-const HIDDEN_FROM_FLAGGED_AND_UNREAD = new Set(["trash", "junk", "sent", "drafts"]);
+const HIDDEN_FROM_FLAGGED = new Set(["trash", "junk", "drafts"]);
+const HIDDEN_FROM_UNREAD = new Set(["trash", "junk", "sent", "drafts"]);
 
 function newestFirst(left: FakeMessage, right: FakeMessage): number {
   if (left.summary.receivedAt === right.summary.receivedAt) {
@@ -125,7 +126,7 @@ function inScope(state: FakeMailState, scope: ListScope, message: FakeMessage): 
       const role = mailboxRole(state, message) ?? "other";
       return (
         message.summary.isFlagged &&
-        !HIDDEN_FROM_FLAGGED_AND_UNREAD.has(role) &&
+        !HIDDEN_FROM_FLAGGED.has(role) &&
         matchesAccount(message, scope.accountId)
       );
     }
@@ -133,7 +134,7 @@ function inScope(state: FakeMailState, scope: ListScope, message: FakeMessage): 
       const role = mailboxRole(state, message) ?? "other";
       return (
         !message.summary.isRead &&
-        !HIDDEN_FROM_FLAGGED_AND_UNREAD.has(role) &&
+        !HIDDEN_FROM_UNREAD.has(role) &&
         matchesAccount(message, scope.accountId)
       );
     }

@@ -43,7 +43,8 @@ import { repairKey } from "./storedNames.ts";
 const CANDIDATE_LIMIT = 3_000;
 const DATE_WALK_INDEX = "messages_deleted_date_received_index";
 const MAILBOX_DATE_WALK_INDEX = "messages_mailbox_date_received_index";
-const HIDDEN_FROM_FLAGGED_AND_UNREAD = new Set<MailboxRole>(["trash", "junk", "sent", "drafts"]);
+const HIDDEN_FROM_FLAGGED = new Set<MailboxRole>(["trash", "junk", "drafts"]);
+const HIDDEN_FROM_UNREAD = new Set<MailboxRole>(["trash", "junk", "sent", "drafts"]);
 
 /** The counts the store itself knows; the inbox and snooze counts are added above it. */
 export type StoreScopeCounts = Pick<ScopeCounts, "flagged" | "unread">;
@@ -82,11 +83,14 @@ function sumOf(mailboxes: ReadonlyArray<CatalogMailbox>, count: "totalCount" | "
   return mailboxes.reduce((total, mailbox) => total + mailbox[count], 0);
 }
 
-function eligibleForFlaggedAndUnread(catalog: MailboxCatalog, accountId: string | undefined) {
+function eligibleMailboxes(
+  catalog: MailboxCatalog,
+  accountId: string | undefined,
+  hidden: ReadonlySet<MailboxRole>,
+) {
   return visibleStorage(catalog).filter(
     (mailbox) =>
-      !HIDDEN_FROM_FLAGGED_AND_UNREAD.has(mailbox.role) &&
-      (accountId === undefined || mailbox.accountId === accountId),
+      !hidden.has(mailbox.role) && (accountId === undefined || mailbox.accountId === accountId),
   );
 }
 
@@ -181,7 +185,7 @@ function scopePlan(catalog: MailboxCatalog, scope: ListScope | undefined): Plan 
       };
     }
     case "flagged": {
-      const eligible = eligibleForFlaggedAndUnread(catalog, scope.accountId);
+      const eligible = eligibleMailboxes(catalog, scope.accountId, HIDDEN_FROM_FLAGGED);
       return {
         filters: [{ sql: `m.flagged = 1 AND m.mailbox IN (${idList(eligible)})`, params: [] }],
         walkIndex: DATE_WALK_INDEX,
@@ -194,7 +198,7 @@ function scopePlan(catalog: MailboxCatalog, scope: ListScope | undefined): Plan 
       };
     }
     case "unread": {
-      const eligible = eligibleForFlaggedAndUnread(catalog, scope.accountId);
+      const eligible = eligibleMailboxes(catalog, scope.accountId, HIDDEN_FROM_UNREAD);
       const isSmall = sumOf(eligible, "unreadCount") <= CANDIDATE_LIMIT;
       return {
         filters: [{ sql: `m.read = 0 AND m.mailbox IN (${idList(eligible)})`, params: [] }],
@@ -295,18 +299,19 @@ function toPage(
 
 /** The Flagged and Unread lists' sizes, counted with the same filters those lists use. */
 export function scopeCounts(store: OpenMailStore, catalog: MailboxCatalog): StoreScopeCounts {
-  const eligible = idList(eligibleForFlaggedAndUnread(catalog, undefined));
-  if (eligible === "") return { flagged: 0, unread: 0 };
+  const forFlagged = idList(eligibleMailboxes(catalog, undefined, HIDDEN_FROM_FLAGGED));
+  const forUnread = idList(eligibleMailboxes(catalog, undefined, HIDDEN_FROM_UNREAD));
+  if (forFlagged === "") return { flagged: 0, unread: 0 };
   const flagged = store
     .statement(
       `SELECT count(*) AS n FROM messages INDEXED BY messages_flagged_index
-       WHERE flagged = 1 AND deleted = 0 AND mailbox IN (${eligible})`,
+       WHERE flagged = 1 AND deleted = 0 AND mailbox IN (${forFlagged})`,
     )
     .get();
   const unread = store
     .statement(
       `SELECT count(*) AS n FROM messages INDEXED BY messages_read_deleted_global_message_id_mailbox_read0_deleted0_index
-       WHERE read = 0 AND deleted = 0 AND mailbox IN (${eligible})`,
+       WHERE read = 0 AND deleted = 0 AND mailbox IN (${forUnread})`,
     )
     .get();
   return {
