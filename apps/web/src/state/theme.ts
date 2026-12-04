@@ -23,7 +23,8 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { mailRuntime, runMail } from "../rpc/runtime";
 import { failureOf } from "./loadable";
-import { colorSchemeAtom } from "./ui";
+import { applyThemeCss } from "./themeCss";
+import { colorSchemeAtom, paletteAtom } from "./ui";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 /** The paint saved for the next launch, which `public/theme-boot.js` applies before first paint. */
@@ -37,6 +38,8 @@ interface SavedPaint {
   /** The colour the desktop window is filled with before the page draws. */
   readonly window: string;
   readonly rule: string;
+  /** The theme's own CSS, applied by the app once it runs, before it draws anything. */
+  readonly css?: string;
 }
 
 interface SavedPaints {
@@ -68,6 +71,23 @@ export const themeStateAtom = mailRuntime
   .pipe(Atom.keepAlive);
 
 let paletteSheet: CSSStyleSheet | null = null;
+let shownCss = "";
+let cssSuspended = false;
+let gateScreens = 0;
+
+function applyShownCss() {
+  applyThemeCss(cssSuspended || gateScreens > 0 ? "" : shownCss);
+}
+
+/** Sets theme CSS aside while a first-run or problem screen shows; the returned function ends it. */
+export function holdThemeCssBack(): () => void {
+  gateScreens += 1;
+  applyShownCss();
+  return () => {
+    gateScreens -= 1;
+    applyShownCss();
+  };
+}
 let shownState: ThemeState | null = null;
 
 function systemAppearance(): ThemeAppearance {
@@ -99,6 +119,7 @@ function resolvePaint(
       tone: painted.tone,
       window: windowColor(chosen.id, painted),
       rule: paletteRule(painted),
+      ...(chosen.file.css === undefined ? {} : { css: chosen.file.css }),
     };
   }
   const fallback = BUILT_IN_ENTRIES.find((theme) => theme.id === DEFAULT_THEME_ID);
@@ -127,6 +148,9 @@ function applyPaint(paint: SavedPaint) {
   const root = document.documentElement;
   root.dataset.theme = paint.themeId;
   root.dataset.appearance = paint.tone;
+  root.classList.toggle("dark", paint.tone === "dark");
+  shownCss = paint.css ?? "";
+  applyShownCss();
   if (appAtomRegistry.get(colorSchemeAtom) !== paint.tone) {
     appAtomRegistry.set(colorSchemeAtom, paint.tone);
   }
@@ -179,11 +203,29 @@ export function startTheme(): () => void {
   const unsubscribe = appAtomRegistry.subscribe(themeStateAtom, (result) => {
     if (result._tag === "Success") showState(result.value);
   });
+  const unsubscribePalette = appAtomRegistry.subscribe(paletteAtom, (palette) => {
+    const suspended = palette.open && palette.mode === "theme";
+    if (suspended === cssSuspended) return;
+    cssSuspended = suspended;
+    applyShownCss();
+  });
   return () => {
     query.removeEventListener("change", followSystem);
+    unsubscribePalette();
     unsubscribe();
     unmount();
   };
+}
+
+/**
+ * A variable as the app painted it: a colour from the theme's palette, or one the app set on the
+ * root, such as the interface font. Never what theme CSS overrides, so mail gets checked colours.
+ */
+export function paintedValue(name: string): string {
+  const rule = paletteSheet?.cssRules[0];
+  const painted = rule instanceof CSSStyleRule ? rule.style.getPropertyValue(name).trim() : "";
+  if (painted !== "") return painted;
+  return document.documentElement.style.getPropertyValue(name).trim();
 }
 
 /** The current state, or the built-in themes and the default choice before the server answers. */
