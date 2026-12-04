@@ -225,6 +225,9 @@ catalogs:
     '@tiptap/starter-kit':
       specifier: 3.35.1
       version: 3.35.1
+    '@types/culori':
+      specifier: 4.0.1
+      version: 4.0.1
     '@types/mailparser':
       specifier: 3.9.0
       version: 3.9.0
@@ -240,6 +243,9 @@ catalogs:
     bplist-parser:
       specifier: 0.7.0
       version: 0.7.0
+    culori:
+      specifier: 4.0.2
+      version: 4.0.2
     htmlparser2:
       specifier: 12.0.0
       version: 12.0.0
@@ -484,10 +490,16 @@ importers:
       '@maildust/contracts':
         specifier: workspace:*
         version: link:../contracts
+      culori:
+        specifier: 'catalog:'
+        version: 4.0.2
       effect:
         specifier: 4.1.6
         version: 4.1.6
     devDependencies:
+      '@types/culori':
+        specifier: 'catalog:'
+        version: 4.0.1
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4
@@ -1700,6 +1712,9 @@ packages:
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
 
+  '@types/culori@4.0.1':
+    resolution: {integrity: sha512-43M51r/22CjhbOXyGT361GZ9vncSVQ39u62x5eJdBQFviI8zWp2X5jzqg7k4M6PVgDQAClpy2bUe2dtwEgEDVQ==}
+
   '@types/debug@4.1.13':
     resolution: {integrity: sha512-KSVgmQmzMwPlmtljOomayoR89W4FynCAi3E8PPs7vmDVPe84hT+vGPKkJfThkmXs0x0jAaa9U8uW8bbfyS2fWw==}
 
@@ -2220,6 +2235,10 @@ packages:
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
+
+  culori@4.0.2:
+    resolution: {integrity: sha512-1+BhOB8ahCn4O0cep0Sh2l9KCOfOdY+BXJnKMHFFzDEouSr/el18QwXEMRlOj9UY5nCeA8UN3a/82rUWRBeyBw==}
+    engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
   dayjs@1.11.23:
     resolution: {integrity: sha512-QDTCU0M0MxR3hQfnlDJfwekQiaanm1ubOD231u73WBckQ/fsamwRLiE2GBz6D3a/xF1NgfiDLJjXBa1hYOYTtQ==}
@@ -4710,6 +4729,8 @@ snapshots:
       '@types/deep-eql': 4.0.2
       assertion-error: 2.0.1
 
+  '@types/culori@4.0.1': {}
+
   '@types/debug@4.1.13':
     dependencies:
       '@types/ms': 2.1.0
@@ -5244,6 +5265,8 @@ snapshots:
       which: 2.0.2
 
   csstype@3.2.4: {}
+
+  culori@4.0.2: {}
 
   dayjs@1.11.23: {}
 

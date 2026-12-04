@@ -55,6 +55,14 @@
       "types": "./src/snoozeTimes.ts",
       "import": "./src/snoozeTimes.ts"
     },
+    "./themePalette": {
+      "types": "./src/themePalette.ts",
+      "import": "./src/themePalette.ts"
+    },
+    "./builtInThemes": {
+      "types": "./src/builtInThemes.ts",
+      "import": "./src/builtInThemes.ts"
+    },
     "./quotedMail": {
       "types": "./src/quotedMail.ts",
       "import": "./src/quotedMail.ts"
@@ -65,9 +73,11 @@
   },
   "dependencies": {
     "@maildust/contracts": "workspace:*",
+    "culori": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@types/culori": "catalog:",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
   }

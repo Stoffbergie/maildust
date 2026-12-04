@@ -8,7 +8,9 @@ import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 import { getRouter } from "./router";
 import { applySavedInterfaceFont } from "./state/interfaceFont";
 import { startPlaceMemory } from "./state/placeMemory";
+import { startTheme } from "./state/theme";
 
+startTheme();
 const fontApplied = applySavedInterfaceFont();
 startPlaceMemory();
 const router = getRouter();

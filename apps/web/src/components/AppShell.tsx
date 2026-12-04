@@ -15,7 +15,7 @@ import { startFollowingMessageLinks } from "~/state/messageLinks";
 import { startNotificationBridge } from "~/state/notifications";
 import { listKeyFor } from "~/state/scopes";
 import { startKeepingConversationOpen } from "~/state/selection";
-import { followSystemScheme, sidebarCollapsedAtom } from "~/state/ui";
+import { sidebarCollapsedAtom } from "~/state/ui";
 
 import { CommandPalette } from "./CommandPalette";
 import { Composer } from "./compose/Composer";
@@ -31,7 +31,6 @@ import { WindowDrop } from "./WindowDrop";
 import { ImageViewer } from "./reader/ImageViewer";
 
 function useAppServices() {
-  useEffect(() => followSystemScheme(), []);
   useEffect(() => startKeepingConversationOpen(), []);
   useEffect(() => startComposingFromMac(), []);
   useEffect(() => startFollowingMessageLinks(), []);

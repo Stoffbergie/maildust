@@ -163,7 +163,7 @@ Sidebar, list and message are always on screen. A message is always open; the on
 
 Every action has a key, and no key is printed anywhere: not on buttons, not in tooltips, not in the command palette. The shortcuts reference opens only when asked for from the command palette.
 
-The source of truth for exact values is `apps/web/src/index.css`: colours and type steps are theme tokens there, and components use them by name (`bg-soft`, `text-secondary`, `text-title`, `h-row`, `w-list`). Do not scatter literal values through components.
+Colours and type steps are theme tokens, and components use them by name (`bg-soft`, `text-secondary`, `text-title`, `h-row`, `w-list`). Do not scatter literal values through components. Every colour is painted from a theme (`packages/shared/src/themePalette.ts`, see "Themes" under Colors); type steps and sizes live in `apps/web/src/index.css`.
 
 ## Colors
 
@@ -192,6 +192,18 @@ True neutral greys with no tint, taken from the owner's own dark theme for T3 Co
 **The Meaning Rule.** Everything is grey unless the colour says something: amber is a flag, red is a send problem, a tint is a sender. Unread, open, picked and active are shown with weight and grey steps.
 
 **The Light Theme Rule.** Light is derived the same way, true neutral with the same steps reversed and the same grain: ground `#FCFCFC` (drawn `#FBFBFB` on average), faint fill `#F5F5F5`, open fill `#F1F1F1`, soft fill `#EFEFEF`, hairline `#EBEBEB`, primary text `#171717`, secondary `#5F5F5F`. Every text step keeps 4.5:1. The theme follows the system setting and is applied by CSS before first paint.
+
+### Themes
+
+Every colour is a token painted from a theme. The values above are the default theme, Maildust, in dark and light; `index.css` carries the same values so the page has them before any script runs. Another theme is a file in T3 Code's format: a canvas and an accent, and optionally single colours by T3 Code's role names (`text`, `textMuted`, `border`, `input`, `surface`, `surfaceOverlay`, `error`, `warning`). The canvas is the ground, the accent the icon grey's place, `text` the primary text and `textMuted` the secondary step; roles Maildust has no use for are ignored. Every token a theme does not name is the default's own step taken onto its canvas, in the canvas's hue: a neutral canvas of `#0A0A0A` or `#FCFCFC` gives back the default exactly.
+
+Every theme meets these rules. A colour that does not is moved just far enough to meet them: in lightness when that is enough, so it keeps its hue, and otherwise toward the primary text.
+
+- A ground darker than the middle grey is painted in the dark tone (dark shadows, the dark sender tints, mail re-set dark), whatever the file calls its appearance.
+- Primary text keeps 7:1 on the ground when it is generated and the canvas allows it (a mid-grey canvas allows less), and 4.5:1 always.
+- A fill a theme names too close to the primary text is moved toward the ground until primary text keeps 4.5:1 on it; the Send fill keeps it on hover too, when the button is drawn 10% brighter.
+- Every text step (body, read, sender read, icon, secondary, row quiet, muted) keeps 4.5:1 on each fill it can sit on: the ground, faint, open and soft fills, the composer, the popover and its chosen row, and the chip; primary and body text on the Send button too.
+- Danger keeps 4.5:1 on the ground, the composer, the popover and the chip; the flag keeps 3:1 on the ground and the soft fill.
 
 ## Typography
 

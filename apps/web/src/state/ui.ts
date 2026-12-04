@@ -69,20 +69,5 @@ export function setFromPicker(draftId: string | null) {
 
 export type ColorScheme = "light" | "dark";
 
-const DARK_QUERY = "(prefers-color-scheme: dark)";
-
-function systemScheme(): ColorScheme {
-  if (typeof window === "undefined") return "light";
-  return window.matchMedia(DARK_QUERY).matches ? "dark" : "light";
-}
-
-/** The system's light or dark setting. The page's colours follow it in CSS before first paint. */
-export const colorSchemeAtom = Atom.make<ColorScheme>(systemScheme()).pipe(Atom.keepAlive);
-
-export function followSystemScheme(): () => void {
-  const query = window.matchMedia(DARK_QUERY);
-  const apply = () => appAtomRegistry.set(colorSchemeAtom, systemScheme());
-  apply();
-  query.addEventListener("change", apply);
-  return () => query.removeEventListener("change", apply);
-}
+/** Whether the theme the window is painted in has a light or a dark ground. */
+export const colorSchemeAtom = Atom.make<ColorScheme>("light").pipe(Atom.keepAlive);
