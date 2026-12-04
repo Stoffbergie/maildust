@@ -100,6 +100,9 @@ function historyIn(state: FakeMailState, person: string): CorrespondentHistory {
   for (const account of state.accounts) {
     for (const identity of account.identities) own.set(identity.address.toLowerCase(), account.id);
   }
+  const drafts = new Set(
+    state.mailboxes.filter((mailbox) => mailbox.role === "drafts").map((mailbox) => mailbox.id),
+  );
   const usages = new Map<string, Usage>();
   const names = new Map<string, number>();
   const usageFor = (identity: string) => {
@@ -113,6 +116,7 @@ function historyIn(state: FakeMailState, person: string): CorrespondentHistory {
     const from = message.summary.from.address.toLowerCase();
     const recipients = [...message.to, ...message.cc];
     if (own.has(from)) {
+      if (drafts.has(message.summary.mailboxId)) continue;
       const toPerson = recipients.find((recipient) => recipient.address.toLowerCase() === person);
       if (toPerson === undefined) continue;
       const usage = usageFor(from);

@@ -25,6 +25,7 @@ import { makeLocalCursors } from "./localCursors.ts";
 import { makeLocalDrafting } from "./localDrafting.ts";
 import { makeLocalOrganise } from "./localOrganise.ts";
 import { makeLocalReading } from "./localReading.ts";
+import { makeLocalSending } from "./localSending.ts";
 import { LocalHandles, mailboxEntry } from "./LocalHandles.ts";
 import { localAccessError } from "./localErrors.ts";
 import {
@@ -93,6 +94,7 @@ export const layer = LocalRpcGroup.toLayer(
     const reading = yield* makeLocalReading;
     const organise = yield* makeLocalOrganise;
     const drafting = yield* makeLocalDrafting;
+    const sending = yield* makeLocalSending;
     const services = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.provideService(LocalHandles, handles),
@@ -268,7 +270,7 @@ export const layer = LocalRpcGroup.toLayer(
           ),
         );
         return {
-          connection: { name: caller.name, groups: caller.groups },
+          connection: { name: caller.name, groups: caller.groups, sendTo: caller.sendTo },
           accounts: ownAccounts.map((account) => ({
             id: account.id,
             name: account.name,
@@ -355,6 +357,8 @@ export const layer = LocalRpcGroup.toLayer(
       block: (input) => organise.block(input).pipe(Effect.mapError(localAccessError)),
       undo: (input) => organise.undo(input).pipe(Effect.mapError(localAccessError)),
       draft: (input) => drafting.draft(input).pipe(Effect.mapError(localAccessError)),
+      send: (input) => sending.send(input).pipe(Effect.mapError(localAccessError)),
+      sendStatus: (input) => sending.status(input).pipe(Effect.mapError(localAccessError)),
     });
   }),
 );

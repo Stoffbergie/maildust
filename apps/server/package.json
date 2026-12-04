@@ -19,6 +19,7 @@
     "effect": "catalog:",
     "htmlparser2": "catalog:",
     "mailparser": "catalog:",
+    "marked": "catalog:",
     "nodemailer": "catalog:",
     "parse5": "catalog:",
     "sanitize-html": "catalog:",

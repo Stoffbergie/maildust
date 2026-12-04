@@ -23,6 +23,13 @@ import { DraftAttachment } from "./send.ts";
 export const ActionGroup = Schema.Literals(["read", "organise", "draft", "send"]);
 export type ActionGroup = typeof ActionGroup.Type;
 
+/**
+ * Who a connection with `send` may send to: `known`, only people the owner has exchanged mail
+ * with or who are on the conversation answered; `anyone`, any address.
+ */
+export const LocalSendReach = Schema.Literals(["known", "anyone"]);
+export type LocalSendReach = typeof LocalSendReach.Type;
+
 export const LocalConnectionId = NonEmptyString.pipe(Schema.brand("LocalConnectionId"));
 export type LocalConnectionId = typeof LocalConnectionId.Type;
 
@@ -32,6 +39,7 @@ export const LocalConnection = Schema.Struct({
   name: Schema.String,
   accountIds: Schema.Array(AccountId),
   groups: Schema.Array(ActionGroup),
+  sendTo: LocalSendReach,
   createdAt: IsoDateTime,
 });
 export type LocalConnection = typeof LocalConnection.Type;
@@ -58,6 +66,7 @@ export const UpdateLocalConnectionInput = Schema.Struct({
   name: Schema.optionalKey(NonEmptyString),
   accountIds: Schema.optionalKey(Schema.Array(AccountId)),
   groups: Schema.optionalKey(Schema.Array(ActionGroup)),
+  sendTo: Schema.optionalKey(LocalSendReach),
 });
 export type UpdateLocalConnectionInput = typeof UpdateLocalConnectionInput.Type;
 

@@ -1,17 +1,4 @@
-export function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-export function textToHtml(text: string): string {
-  return text
-    .split(/\n{2,}/)
-    .map((paragraph) => `<p>${escapeHtml(paragraph).replaceAll("\n", "<br>")}</p>`)
-    .join("");
-}
+export { escapeHtml, quoteText, textToHtml } from "@maildust/shared/replyDraft";
 
 export function htmlToText(html: string): string {
   const document = new DOMParser().parseFromString(html, "text/html");
@@ -20,11 +7,4 @@ export function htmlToText(html: string): string {
     element.append("\n");
   }
   return (document.body.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
-}
-
-export function quoteText(text: string): string {
-  return text
-    .split("\n")
-    .map((line) => (line.startsWith(">") ? `>${line}` : `> ${line}`))
-    .join("\n");
 }

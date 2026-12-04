@@ -1,6 +1,8 @@
 import { type CxOptions, cx } from "class-variance-authority";
 import { extendTailwindMerge } from "tailwind-merge";
 
+export { formatLongDate } from "@maildust/shared/replyDraft";
+
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
@@ -32,15 +34,6 @@ const FULL_DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
   month: "numeric",
   day: "numeric",
 });
-const LONG_DATE_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
-
 const DAY_MILLIS = 24 * 60 * 60 * 1000;
 
 function startOfDay(date: Date): number {
@@ -89,10 +82,6 @@ export function formatShortDay(isoDate: string, now: Date = new Date()): string 
   if (daysAgo < 7) return WEEKDAY_FORMAT.format(date);
   if (date.getFullYear() === now.getFullYear()) return MONTH_DAY_FORMAT.format(date);
   return FULL_DATE_FORMAT.format(date);
-}
-
-export function formatLongDate(isoDate: string): string {
-  return LONG_DATE_TIME_FORMAT.format(new Date(isoDate));
 }
 
 export function formatFileSize(bytes: number): string {

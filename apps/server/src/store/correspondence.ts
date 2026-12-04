@@ -40,6 +40,8 @@ export interface CorrespondenceIndex {
   /** The user's own addresses, lower case, with the account that sends from each. */
   readonly own: ReadonlyMap<string, AccountId | null>;
   readonly ownRowIds: ReadonlyArray<number>;
+  /** Drafts and outgoing mailboxes, whose messages have not been sent. */
+  readonly unsentMailboxRowIds: ReadonlyArray<number>;
   readonly addresses: Map<number, AddressRow>;
   readonly correspondents: Map<string, Correspondent>;
   /** `global id|person row|identity row|direction`, so a copy in a second mailbox counts once. */
@@ -57,15 +59,18 @@ const ADDRESSES_SQL = "SELECT ROWID, lower(address), comment FROM addresses";
 const MISSING_ADDRESSES_SQL =
   "SELECT ROWID, lower(address), comment FROM addresses WHERE ROWID IN (SELECT value FROM json_each(?))";
 
+/** Leaves out drafts and mail waiting to go, which the owner has not sent. */
+const NOT_UNSENT = `AND m.mailbox NOT IN (SELECT value FROM json_each(?))
+  AND NOT EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (SELECT value FROM json_each(?)))`;
 const SENT_ROWS_SQL = `SELECT m.global_message_id, m.sender, r.address, coalesce(m.date_sent, m.date_received), r.type
   FROM messages m INDEXED BY messages_sender_index JOIN recipients r ON r.message = m.ROWID
-  WHERE m.sender IN (SELECT value FROM json_each(?)) AND m.deleted = 0`;
+  WHERE m.sender IN (SELECT value FROM json_each(?)) AND m.deleted = 0 ${NOT_UNSENT}`;
 const RECEIVED_ROWS_SQL = `SELECT m.global_message_id, m.sender, r.address, m.date_received
   FROM recipients r INDEXED BY recipients_address_index JOIN messages m ON m.ROWID = r.message
   WHERE r.address IN (SELECT value FROM json_each(?)) AND m.deleted = 0`;
 const CHANGED_ROWS_SQL = `SELECT m.global_message_id, m.sender, r.address, coalesce(m.date_sent, m.date_received), m.date_received, r.type
   FROM messages m JOIN recipients r ON r.message = m.ROWID
-  WHERE m.ROWID IN (SELECT value FROM json_each(?)) AND m.deleted = 0`;
+  WHERE m.ROWID IN (SELECT value FROM json_each(?)) AND m.deleted = 0 ${NOT_UNSENT}`;
 
 type ExchangeRow = readonly [globalId: number, sender: number, recipient: number, date: number];
 
@@ -221,16 +226,27 @@ export function buildCorrespondenceIndex(
   for (const [rowId, row] of addresses) {
     if (own.has(row.address)) ownRowIds.push(rowId);
   }
+  const unsentMailboxRowIds = catalog.mailboxes
+    .filter((mailbox) => mailbox.role === "drafts" || !mailbox.visible)
+    .map((mailbox) => mailbox.rowId);
   const index: CorrespondenceIndex = {
     own,
     ownRowIds,
+    unsentMailboxRowIds,
     addresses,
     correspondents: new Map(),
     seen: new Set(),
     people: makePeopleIndex(),
   };
   const ownParameter = idsParameter(ownRowIds);
-  const sentRows = rowsAsArrays<ParticipantRow>(store, SENT_ROWS_SQL, ownParameter);
+  const unsentParameter = idsParameter(unsentMailboxRowIds);
+  const sentRows = rowsAsArrays<ParticipantRow>(
+    store,
+    SENT_ROWS_SQL,
+    ownParameter,
+    unsentParameter,
+    unsentParameter,
+  );
   for (const [globalId, sender, recipient, date] of sentRows) {
     record(index, "sent", globalId, recipient, sender, date ?? 0);
   }
@@ -268,7 +284,13 @@ export function addChangedMessages(
       receivedAt: number,
       type: number,
     ]
-  >(store, CHANGED_ROWS_SQL, idsParameter(rowIds));
+  >(
+    store,
+    CHANGED_ROWS_SQL,
+    idsParameter(rowIds),
+    idsParameter(index.unsentMailboxRowIds),
+    idsParameter(index.unsentMailboxRowIds),
+  );
   const referenced = new Set<number>();
   for (const row of rows) {
     referenced.add(row[1]);

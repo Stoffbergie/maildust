@@ -530,25 +530,30 @@ export const makeLocalOrganise = Effect.gen(function* () {
         detail: "Maildust already unsubscribed from this list.",
       };
     }
-    const sendsEmail = offer.methods.some((method) => method._tag === "email");
-    if (sendsEmail && !caller.groups.includes("send")) {
+    const mayEmail = caller.groups.includes("send") && caller.sendTo === "anyone";
+    const usable = mayEmail
+      ? offer.methods
+      : offer.methods.filter((method) => method._tag !== "email");
+    const first = usable[0];
+    if (first === undefined) {
       return yield* new LocalAccessError({
         code: "notPermitted",
-        detail: "This list may need an email to unsubscribe, and this connection may not send.",
-        next: "Ask the owner to unsubscribe in Maildust, or to allow this connection to send.",
+        detail:
+          "This list only takes an email to unsubscribe, and this connection may not email it.",
+        next: "Ask the owner to unsubscribe in Maildust, or to let this connection send to anyone.",
       });
     }
     if (dryRun) {
       return {
         dryRun,
         outcome: "wouldTry" as const,
-        method: offer.preferred,
-        detail: `Would unsubscribe by ${offer.preferred}.`,
+        method: first._tag,
+        detail: `Would unsubscribe by ${first._tag}.`,
       };
     }
     const outcome: UnsubscribeOutcome = yield* unsubscriber.run(
       { message: refOf(message), canRunPage: false },
-      { canSend: caller.groups.includes("send") },
+      { canSend: mayEmail },
     );
     switch (outcome._tag) {
       case "done":
