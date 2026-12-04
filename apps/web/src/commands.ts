@@ -44,6 +44,7 @@ import {
   makeDefaultMailApp,
   toggleLaunchAtLogin,
 } from "./state/desktopSettings";
+import { refreshLocalActivity, refreshLocalConnections } from "./state/localConnections";
 import {
   openMessageHasHtml,
   openMessageShownAsSent,
@@ -635,6 +636,33 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     available: hasDesktopSettings,
     state: commandLineState,
     run: () => void linkCommandLineTool(),
+  },
+  {
+    id: "connect-agent",
+    title: "Connect an agent",
+    group: "App",
+    keys: [],
+    run: () => openPalette("connect"),
+  },
+  {
+    id: "agent-connections",
+    title: "Agent connections",
+    group: "App",
+    keys: [],
+    run: () => {
+      void refreshLocalConnections();
+      openPalette("connections");
+    },
+  },
+  {
+    id: "agent-activity",
+    title: "Agent activity",
+    group: "App",
+    keys: [],
+    run: () => {
+      void refreshLocalActivity();
+      openPalette("activity");
+    },
   },
   {
     id: "inbox-start-from-zero",

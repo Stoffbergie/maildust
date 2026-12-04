@@ -4,7 +4,16 @@ import { Atom } from "effect/reactivity";
 import { readUiState, writeUiState } from "../lib/uiState";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
-export type PaletteMode = "commands" | "move" | "blocked" | "theme" | "appearance";
+export type PaletteMode =
+  | "commands"
+  | "move"
+  | "blocked"
+  | "theme"
+  | "appearance"
+  | "connect"
+  | "connections"
+  | "connection"
+  | "activity";
 
 export const paletteAtom = Atom.make<{
   readonly open: boolean;

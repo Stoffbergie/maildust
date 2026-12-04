@@ -1,5 +1,6 @@
 import type {
   ConversationSummary,
+  LocalConnection,
   MessageDetail,
   MessageRef,
   MessageSummary,
@@ -42,8 +43,13 @@ export interface UnsubscribeQuestion {
   readonly others: ReadonlyArray<MessageRef>;
 }
 
+export interface RevokeConnectionQuestion {
+  readonly _tag: "revokeConnection";
+  readonly connection: LocalConnection;
+}
+
 /** A question with two real answers, asked once, over the app. */
-export type Question = DeleteQuestion | UnsubscribeQuestion;
+export type Question = DeleteQuestion | UnsubscribeQuestion | RevokeConnectionQuestion;
 
 export const questionAtom = Atom.make<Question | null>(null).pipe(Atom.keepAlive);
 

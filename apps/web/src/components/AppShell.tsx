@@ -18,6 +18,7 @@ import { startKeepingConversationOpen } from "~/state/selection";
 import { sidebarCollapsedAtom } from "~/state/ui";
 
 import { CommandPalette } from "./CommandPalette";
+import { LocalConnectionDialogs } from "./LocalConnectionDialogs";
 import { Composer } from "./compose/Composer";
 import { EngineGate } from "./EngineGate";
 import { ListPane } from "./list/ListPane";
@@ -85,6 +86,7 @@ export function AppShell() {
           <Panes />
           <Composer />
           <CommandPalette />
+          <LocalConnectionDialogs />
           <QuestionDialog />
           <ShortcutsDialog />
           <WindowDrop />

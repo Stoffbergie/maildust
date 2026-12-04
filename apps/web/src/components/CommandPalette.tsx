@@ -15,6 +15,12 @@ import { mailboxScopeKey } from "~/state/scopes";
 import { actOnRows, selectScope, targetRows } from "~/state/selection";
 import { type PaletteMode, closePalette, paletteAtom } from "~/state/ui";
 
+import {
+  useActivityItems,
+  useConnectItems,
+  useConnectionItems,
+  useConnectionsItems,
+} from "./localConnectionItems";
 import { useAppearanceItems, useThemeItems } from "./themePaletteItems";
 import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
 import { ICON } from "./ui/icons";
@@ -89,6 +95,22 @@ const PALETTE_WORDS: Record<
     placeholder: "Change appearance…",
     empty: "Nothing to show.",
   },
+  connect: {
+    label: "Name the agent",
+    placeholder: "Name the agent, like Claude Code",
+    empty: "Type a name for the agent, like Claude Code.",
+  },
+  connections: {
+    label: "Agent connections",
+    placeholder: "Change a connection…",
+    empty: "No agent is connected.",
+  },
+  connection: {
+    label: "Change connection",
+    placeholder: "Change what it may do…",
+    empty: "That connection is gone.",
+  },
+  activity: { label: "Agent activity", placeholder: "Find a call…", empty: "No calls yet." },
 };
 
 function useCommandItems(): ReadonlyArray<PaletteItem> {
@@ -164,12 +186,20 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
   const blockedItems = useBlockedItems();
   const themeItems = useThemeItems();
   const appearanceItems = useAppearanceItems();
+  const connectItems = useConnectItems(query);
+  const connectionsItems = useConnectionsItems();
+  const connectionItems = useConnectionItems();
+  const activityItems = useActivityItems();
   const words = PALETTE_WORDS[mode];
   let items = commandItems;
   if (mode === "move") items = moveItems;
   if (mode === "blocked") items = blockedItems;
   if (mode === "theme") items = themeItems;
   if (mode === "appearance") items = appearanceItems;
+  if (mode === "connect") items = connectItems;
+  if (mode === "connections") items = connectionsItems;
+  if (mode === "connection") items = connectionItems;
+  if (mode === "activity") items = activityItems;
   const shown = items.filter((item) => matches(item, query));
   const active = Math.min(highlight, Math.max(0, shown.length - 1));
 
@@ -255,6 +285,10 @@ const PALETTE_TITLES: Record<PaletteMode, string> = {
   blocked: "Blocked senders",
   theme: "Change theme",
   appearance: "Change appearance",
+  connect: "Connect an agent",
+  connections: "Agent connections",
+  connection: "Change connection",
+  activity: "Agent activity",
 };
 
 /** Everything the app can do, and every place and mailbox, found by typing. */
