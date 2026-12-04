@@ -51,6 +51,12 @@ function inboxScopeOf(scope: ListScope): InboxScope | null {
   return null;
 }
 
+/** Where an inbox's conversations go once they are settled. */
+function settledOf(scope: InboxScope): ListScope {
+  if (scope._tag === "unifiedInbox") return { _tag: "place", role: "archive" };
+  return { ...scope, role: "archive" };
+}
+
 function inboxOfSnoozed(accountId: AccountId | undefined): ListScope {
   if (accountId === undefined) return { _tag: "unifiedInbox" };
   return { _tag: "place", role: "inbox", accountId };
@@ -156,6 +162,16 @@ const make = Effect.gen(function* () {
     return { conversations: kept, nextCursor };
   });
 
+  /**
+   * An inbox's flagged conversations, settled ones too: a flag keeps one in the inbox. `settled`
+   * holds those with a flagged message where the inbox's mail goes once settled.
+   */
+  const flaggedIn = Effect.fn("Triage.flaggedIn")(function* (scope: InboxScope) {
+    const inInbox = yield* store.flaggedConversationIds(scope);
+    const settled = yield* store.flaggedConversationIds(settledOf(scope));
+    return { all: [...new Set([...inInbox, ...settled])], settled: new Set(settled) };
+  });
+
   const inboxPage = Effect.fn("Triage.inboxPage")(function* (
     input: ListConversationsInput,
     scope: InboxScope,
@@ -163,18 +179,45 @@ const make = Effect.gen(function* () {
     const since = yield* startsAt;
     const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
     const { hidden, returned } = sortEntries(yield* resolveIn(scope), since, nowIso);
-    const skipped = new Set([...hidden, ...returned.map((row) => row.conversationId)]);
+    const pins = yield* flaggedIn(scope);
+    const flaggedIds = pins.all.filter((conversationId) => !hidden.has(conversationId));
+    const skipped = new Set([
+      ...hidden,
+      ...flaggedIds,
+      ...returned.map((row) => row.conversationId),
+    ]);
     const ordinary = yield* ordinaryPage(
       input,
       skipped,
       since === null ? {} : { receivedSince: since },
     );
     if (input.cursor !== undefined) return ordinary;
-    const flaggedIds = (yield* store.flaggedConversationIds(scope)).filter(
-      (conversationId) => !hidden.has(conversationId),
+    const inInbox = yield* store.conversationsByIds(scope, flaggedIds);
+    const settled = yield* store.conversationsByIds(
+      settledOf(scope),
+      flaggedIds.filter((conversationId) => pins.settled.has(conversationId)),
     );
+    const settledById = new Map(settled.map((row) => [row.conversationId, row]));
+    const pinned = inInbox.flatMap((row) => {
+      const settledRow = settledById.get(row.conversationId);
+      settledById.delete(row.conversationId);
+      const inboxIds = new Set(row.members.map((member) => member.id));
+      const settledFlags = (settledRow?.members ?? []).filter(
+        (member) => member.isFlagged && !inboxIds.has(member.id),
+      );
+      if (settledFlags.length === 0) return row.isFlagged ? [row] : [];
+      return [
+        {
+          ...row,
+          isFlagged: true,
+          messageCount: row.messageCount + settledFlags.length,
+          unreadCount: row.unreadCount + settledFlags.filter((member) => !member.isRead).length,
+          members: [...row.members, ...settledFlags],
+        },
+      ];
+    });
     const marks = new Map(returned.map((row) => [row.conversationId, row.snooze]));
-    const flagged = (yield* store.conversationsByIds(scope, flaggedIds)).map((row) => {
+    const flagged = [...pinned, ...settledById.values()].map((row) => {
       const mark = marks.get(row.conversationId);
       return mark === undefined ? row : { ...row, snooze: mark };
     });
@@ -253,7 +296,8 @@ const make = Effect.gen(function* () {
     snoozed: SnoozedConversations,
   ) {
     const recent = yield* store.inboxConversationIdsSince(since);
-    const flagged = yield* store.flaggedConversationIds(UNIFIED_INBOX).pipe(
+    const flagged = yield* flaggedIn(UNIFIED_INBOX).pipe(
+      Effect.map((pins) => pins.all),
       Effect.catchTags({
         AccountNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
         MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),

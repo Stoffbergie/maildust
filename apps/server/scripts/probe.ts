@@ -358,12 +358,12 @@ const exerciseReads = Effect.fn("probe.exerciseReads")(function* (
     `${conversationRows.length} conversations, ${conversations.ms.toFixed(1)} ms`,
   );
   check(
-    "conversations.list gives each conversation one row, built from its messages in scope",
+    "conversations.list gives each conversation one row, built from its messages in scope or, flagged and settled, in Settled",
     new Set(conversationRows.map((row) => row.conversationId)).size === conversationRows.length &&
       conversationRows.every(
         (row) =>
           row.members[0]?.id === row.latest.id &&
-          row.members.every(inUnifiedInbox) &&
+          (row.members.every(inUnifiedInbox) || row.isFlagged) &&
           row.messageCount >= row.members.length &&
           row.unreadCount === row.members.filter((member) => !member.isRead).length,
       ),
