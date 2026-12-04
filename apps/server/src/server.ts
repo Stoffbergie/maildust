@@ -28,6 +28,7 @@ import * as SenderIconRoute from "./senderIcon/senderIconRoute.ts";
 import * as ThemeBackgroundRoute from "./themes/themeBackgroundRoute.ts";
 import * as SignaturesLayer from "./signatures/SignaturesLayer.ts";
 import * as InboxStartLive from "./inboxStart/InboxStartLive.ts";
+import * as SettlesLive from "./settle/SettlesLive.ts";
 import * as SnoozesLive from "./snooze/SnoozesLive.ts";
 import * as Triage from "./snooze/Triage.ts";
 import * as ThemesLive from "./themes/ThemesLive.ts";
@@ -44,6 +45,7 @@ const layerMailServices = Layer.mergeAll(
 const layerTriage = Triage.layer.pipe(
   Layer.provideMerge(SnoozesLive.layer),
   Layer.provideMerge(InboxStartLive.layer),
+  Layer.provideMerge(SettlesLive.layer),
 );
 
 const layerFeatureBase = Layer.mergeAll(

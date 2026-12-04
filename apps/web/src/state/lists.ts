@@ -185,9 +185,21 @@ function writeState(listKey: ListKey, next: ListState) {
   appAtomRegistry.set(listStateFamily(listKey), next);
 }
 
-function isNewer(left: MessageSummary, right: MessageSummary): boolean {
-  if (left.receivedAt === right.receivedAt) return Number(left.id) > Number(right.id);
-  return left.receivedAt > right.receivedAt;
+/** When a row sorts among loaded rows: when it was settled in Maildust, else its newest message. */
+function rowTime(row: ConversationSummary): number {
+  return Date.parse(row.settledAt ?? row.latest.receivedAt);
+}
+
+function isNewer(left: ConversationSummary, right: ConversationSummary): boolean {
+  if (rowTime(left) !== rowTime(right)) return rowTime(left) > rowTime(right);
+  const leftSettled = left.settledAt !== undefined;
+  if (leftSettled !== (right.settledAt !== undefined)) return leftSettled;
+  return Number(left.latest.id) > Number(right.latest.id);
+}
+
+function pageSortTime(row: ConversationSummary): number {
+  if (row.settledAt !== undefined) return Date.parse(row.settledAt);
+  return inboxSortTime(row);
 }
 
 /**
@@ -201,7 +213,7 @@ function oldestPaged(page: ConversationPage, isInbox: boolean): ConversationSumm
     : page.conversations;
   return paged.reduce<ConversationSummary | undefined>((oldest, row) => {
     if (oldest === undefined) return row;
-    return inboxSortTime(row) < inboxSortTime(oldest) ? row : oldest;
+    return pageSortTime(row) < pageSortTime(oldest) ? row : oldest;
   }, undefined);
 }
 
@@ -245,19 +257,37 @@ function mergeHead(
     .filter((row) => !isInbox || !isLeadingRow(row))
     .reduce<ConversationSummary | undefined>((found, row) => {
       if (found === undefined) return row;
-      return isNewer(found.latest, row.latest) ? row : found;
+      return isNewer(found, row) ? row : found;
     }, undefined);
   const tail: Array<ConversationSummary> = [];
   for (const row of previous.rows) {
-    if (headIds.has(row.conversationId) || !isNewer(oldest.latest, row.latest)) continue;
+    if (headIds.has(row.conversationId) || !isNewer(oldest, row)) continue;
     if (!isInbox || !isLeadingRow(row)) {
       tail.push(row);
       continue;
     }
-    const withinLoaded = oldestLoaded !== undefined && !isNewer(oldestLoaded.latest, row.latest);
+    const withinLoaded = oldestLoaded !== undefined && !isNewer(oldestLoaded, row);
     if (withinLoaded) tail.push(asOrdinary(row));
   }
   return { rows: [...page.conversations, ...tail], nextCursor: previous.nextCursor };
+}
+
+/**
+ * Whether a settled row the fresh first page should hold is missing from it or lost messages: it
+ * lost its settle time, or Mail split it and the other half may belong further down, so the list
+ * starts again from the fresh page.
+ */
+function lostSettle(previous: ListState, page: ConversationPage, isInbox: boolean): boolean {
+  const oldest = oldestPaged(page, isInbox);
+  if (oldest === undefined) return false;
+  const head = new Map(page.conversations.map((row) => [row.conversationId, row]));
+  return previous.rows.some((row) => {
+    if (row.settledAt === undefined) return false;
+    const fresh = head.get(row.conversationId);
+    if (fresh === undefined) return !isNewer(oldest, row);
+    const freshKeys = new Set(fresh.members.map((member) => member.key));
+    return row.members.some((member) => !freshKeys.has(member.key));
+  });
 }
 
 /**
@@ -305,15 +335,19 @@ export async function refreshList(listKey: ListKey): Promise<void> {
     const replaces = controller.replaceNext;
     controller.replaceNext = false;
     const isInbox = isInboxSource(listSourceFromKey(listKey));
-    const merged = replaces
-      ? { rows: exit.value.conversations, nextCursor: exit.value.nextCursor }
-      : mergeHead(previous, exit.value, isInbox);
+    const restarts = !replaces && lostSettle(previous, exit.value, isInbox);
+    if (restarts) controller.generation += 1;
+    const merged =
+      replaces || restarts
+        ? { rows: exit.value.conversations, nextCursor: exit.value.nextCursor }
+        : mergeHead(previous, exit.value, isInbox);
     const settling = isInbox ? settlingPins(previous.rows, exit.value, requestedAt) : [];
     const settlingIds = new Set(settling.map((row) => row.conversationId));
     writeState(listKey, {
       ...previous,
       ...merged,
       rows: [...merged.rows.filter((row) => !settlingIds.has(row.conversationId)), ...settling],
+      loadingMore: restarts ? false : previous.loadingMore,
       status: "ready",
       error: null,
       requestedAt,

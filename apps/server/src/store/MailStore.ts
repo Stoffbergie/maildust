@@ -20,6 +20,8 @@ import type {
   MailboxNotFoundError,
   MailStoreUnavailableError,
   MessageDetail,
+  MessageCursor,
+  MessageId,
   MessageKey,
   MessageNotFoundError,
   MessagePage,
@@ -71,6 +73,18 @@ export class MailStore extends Context.Service<
       input: ListConversationsInput,
       options?: InboxStartOptions,
     ) => Effect.Effect<ConversationPage, ListError>;
+    /**
+     * A `listConversations` cursor that goes on after a newest message received at `receivedAt`
+     * (epoch milliseconds) with this id; with no id, after everything received at or before it.
+     */
+    readonly cursorAt: (position: {
+      readonly receivedAt: number;
+      readonly messageId: MessageId | null;
+    }) => MessageCursor;
+    /** Runs the reads of `effect` against one unchanging state of the store. */
+    readonly snapshot: <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E | MailStoreUnavailableError, R>;
     /** Conversations with an inbox message that arrived at or after `since`, each once. */
     readonly inboxConversationIdsSince: (
       since: IsoDateTime,
@@ -96,10 +110,14 @@ export class MailStore extends Context.Service<
     readonly flaggedConversationIds: (
       scope: ListScope,
     ) => Effect.Effect<ReadonlyArray<ConversationId>, ListError>;
-    /** These conversations as rows of the scope, each over its messages there; empty ones are left out. */
+    /**
+     * These conversations as rows of the scope, each over its messages there; empty ones are left
+     * out. `settledBefore` widens an archive place the way `listConversations` does.
+     */
     readonly conversationsByIds: (
       scope: ListScope,
       conversationIds: ReadonlyArray<ConversationId>,
+      options?: Pick<InboxStartOptions, "settledBefore">,
     ) => Effect.Effect<ReadonlyArray<ConversationSummary>, ListError>;
     /**
      * For each group of keys, newest first, the conversations holding the first key found in a

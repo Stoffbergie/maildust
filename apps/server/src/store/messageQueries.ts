@@ -988,14 +988,18 @@ export function flaggedConversationIds(
     .map((row) => numberColumn(row, "conversationId"));
 }
 
-/** These conversations as rows of the scope, each over its messages there; empty ones are left out. */
+/**
+ * These conversations as rows of the scope, each over its messages there; empty ones are left out.
+ * `settledBefore` widens an archive place the way a listing does.
+ */
 export function conversationsByIds(
   store: OpenMailStore,
   catalog: MailboxCatalog,
   scope: ListScope,
   conversationIds: ReadonlyArray<number>,
+  options: Pick<ListOptions, "settledBefore"> = {},
 ): ReadonlyArray<ConversationSummary> {
-  const plan = scopePlan(catalog, scope);
+  const plan = planFor(catalog, scope, options);
   const selection: MemberSelection = { filters: plan.filters, matches: () => true };
   const conversations: Array<ConversationSummary> = [];
   for (const conversationId of new Set(conversationIds)) {

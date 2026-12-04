@@ -15,6 +15,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { settledPage } from "../settle/settledPage.ts";
+import { Settles } from "../settle/Settles.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { type ResolvedEntry, resolveEntries } from "./snoozeRows.ts";
 import { InboxStart } from "../inboxStart/InboxStart.ts";
@@ -126,6 +128,7 @@ const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
   const snoozes = yield* Snoozes;
   const inboxStart = yield* InboxStart;
+  const settles = yield* Settles;
   const startsAt = Effect.map(inboxStart.state, (state) => state.startsAt);
   const withStore = Effect.provideService(MailStore.MailStore, store);
 
@@ -317,16 +320,19 @@ const make = Effect.gen(function* () {
       if (inbox !== null) return yield* inboxPage(input, inbox);
       const since = yield* startsAt;
       const isSettled = scope._tag === "place" && scope.role === "archive";
-      if (isSettled && since !== null) {
+      if (!isSettled) return yield* store.listConversations(input);
+      const page = Effect.gen(function* () {
+        const entries = yield* settles.entries;
+        if (since === null) return yield* settledPage(input, {}, entries);
         const snoozed = yield* snoozedInUnifiedInbox;
         const shown = yield* visibleSince(since, snoozed);
         const settledExcluding = [
           ...shown,
           ...snoozed.conversations.map((row) => row.conversationId),
         ];
-        return yield* store.listConversations(input, { settledBefore: since, settledExcluding });
-      }
-      return yield* store.listConversations(input);
+        return yield* settledPage(input, { settledBefore: since, settledExcluding }, entries);
+      });
+      return yield* store.snapshot(page.pipe(withStore));
     }),
     countScopes: Effect.gen(function* () {
       const counts = yield* store.countScopes;

@@ -61,6 +61,10 @@ export class MailStoreDatabase extends Context.Service<
     readonly use: <A>(
       work: (store: OpenMailStore) => A,
     ) => Effect.Effect<A, MailStoreUnavailableError>;
+    /** Runs the effect inside one read transaction on Apple Mail's index, one at a time. */
+    readonly readTransaction: <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E | MailStoreUnavailableError, R>;
   }
 >()("@maildust/server/store/MailStoreDatabase") {}
 
@@ -204,6 +208,7 @@ const make = Effect.gen(function* () {
     checkedAtMillis: Number.NEGATIVE_INFINITY,
   });
   const opening = yield* Semaphore.make(1);
+  const transactions = yield* Semaphore.make(1);
 
   const current = opening.withPermits(1)(
     Effect.gen(function* () {
@@ -259,12 +264,28 @@ const make = Effect.gen(function* () {
       );
     });
 
+  const readTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    transactions.withPermits(1)(
+      Effect.acquireUseRelease(
+        use((store) => {
+          store.mail.exec("BEGIN");
+          return store;
+        }),
+        () => effect,
+        (store) =>
+          Effect.sync(() => {
+            if (store.mail.isTransaction) store.mail.exec("COMMIT");
+          }),
+      ),
+    );
+
   return MailStoreDatabase.of({
     access: Effect.map(current, (known): StoreAccess => {
       if (known._tag === "open") return { _tag: "readable" };
       return { _tag: "unavailable", reason: known.reason };
     }),
     use,
+    readTransaction,
   });
 });
 

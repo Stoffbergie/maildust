@@ -65,6 +65,7 @@ import {
 } from "./messageQueries.ts";
 import {
   decodeCursor,
+  encodeCursor,
   headerMatches,
   isoFromUnixSeconds,
   keyLookupFor,
@@ -442,6 +443,12 @@ const make = Effect.gen(function* () {
       };
       return yield* database.use((store) => searchPage(store, readCatalog(store), search, page));
     }),
+    cursorAt: ({ receivedAt, messageId }) =>
+      encodeCursor(
+        Math.floor(receivedAt / 1000),
+        messageId === null ? Number.MAX_SAFE_INTEGER : Number(messageId),
+      ),
+    snapshot: database.readTransaction,
     listConversations: Effect.fn("MailStoreReal.listConversations")(function* (
       input,
       options = {},
@@ -527,17 +534,23 @@ const make = Effect.gen(function* () {
         ),
       );
     }),
-    conversationsByIds: Effect.fn("MailStoreReal.conversationsByIds")(
-      function* (scope, conversationIds) {
-        yield* checkScope(yield* database.use(readCatalog), scope);
-        const rowIds = conversationIds
-          .map(Number)
-          .filter((conversationId) => Number.isInteger(conversationId));
-        return yield* database.use((store) =>
-          conversationsByIds(store, readCatalog(store), scope, rowIds),
-        );
-      },
-    ),
+    conversationsByIds: Effect.fn("MailStoreReal.conversationsByIds")(function* (
+      scope,
+      conversationIds,
+      options = {},
+    ) {
+      yield* checkScope(yield* database.use(readCatalog), scope);
+      const rowIds = conversationIds
+        .map(Number)
+        .filter((conversationId) => Number.isInteger(conversationId));
+      const listOptions =
+        options.settledBefore === undefined
+          ? {}
+          : { settledBefore: unixSecondsOf(options.settledBefore) };
+      return yield* database.use((store) =>
+        conversationsByIds(store, readCatalog(store), scope, rowIds, listOptions),
+      );
+    }),
     conversationIdsForKeys: Effect.fn("MailStoreReal.conversationIdsForKeys")(function* (groups) {
       return yield* database.use((store) =>
         groups.map((keys) => {
