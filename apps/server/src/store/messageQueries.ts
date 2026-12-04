@@ -789,7 +789,7 @@ function recipientsOf(
 export interface ListOptions {
   readonly receivedSince?: number;
   readonly settledBefore?: number;
-  /** Conversations an archive place with `settledBefore` leaves out: those the inbox or Snoozed shows. */
+  /** Conversations an archive place leaves out because the inbox or Snoozed shows them. */
   readonly settledExcluding?: ReadonlyArray<number>;
 }
 
@@ -860,7 +860,7 @@ function walkOnlyFilters(scope: ListScope, options: ListOptions): ReadonlyArray<
   }
   const excluding = options.settledExcluding ?? [];
   const isSettled = scope._tag === "place" && scope.role === "archive";
-  if (isSettled && options.settledBefore !== undefined && excluding.length > 0) {
+  if (isSettled && excluding.length > 0) {
     filters.push({
       sql: "m.conversation_id NOT IN (SELECT value FROM json_each(?))",
       params: [JSON.stringify(excluding)],

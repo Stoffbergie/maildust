@@ -46,7 +46,7 @@ import type * as Option from "effect/Option";
 export interface InboxStartOptions {
   readonly receivedSince?: IsoDateTime;
   readonly settledBefore?: IsoDateTime;
-  /** Conversations Settled leaves out with `settledBefore`: those the inbox or Snoozed shows. */
+  /** Conversations Settled leaves out because the inbox or Snoozed shows them. */
   readonly settledExcluding?: ReadonlyArray<ConversationId>;
 }
 
