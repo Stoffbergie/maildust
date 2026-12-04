@@ -1,8 +1,8 @@
 import type { ConversationId, ConversationSummary, SnoozeTarget } from "@maildust/contracts";
+import { listOf, placementOf } from "@maildust/shared/placement";
 import {
   type ThreadEventTag,
   type ThreadState,
-  isHeldBack,
   markIn,
   stateAfter,
   stateOf,
@@ -47,11 +47,17 @@ function placeOf(source: ListSource): "inbox" | "snoozed" | null {
   return null;
 }
 
-/** Whether a list in this place shows a thread with this status; lists elsewhere show every one. */
-function isShownIn(place: "inbox" | "snoozed" | null, state: ThreadState): boolean {
+/**
+ * Whether a list in this place shows the row with this status; lists elsewhere show every one. A
+ * snooze command only applies to inbox mail, so the row is placed as if its mail is in the inbox.
+ */
+function isShownIn(
+  place: "inbox" | "snoozed" | null,
+  row: ConversationSummary,
+  state: ThreadState,
+): boolean {
   if (place === null) return true;
-  if (place === "inbox") return !isHeldBack(state);
-  return isHeldBack(state);
+  return listOf(placementOf({ mail: "recentInbox", state, flagged: row.isFlagged })) === place;
 }
 
 /** The rows as they should look now, with snooze commands still on their way already applied. */
@@ -73,7 +79,7 @@ export function applySnoozeOverrides(
     for (const override of active) {
       if (!override.conversationIds.has(row.conversationId)) continue;
       const stepped = stateAfter(before, override.event);
-      if (!isShownIn(place, stepped)) hidden = true;
+      if (!isShownIn(place, row, stepped)) hidden = true;
       else if (stepped !== before) after = stepped;
     }
     if (hidden) {

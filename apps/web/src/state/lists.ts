@@ -10,6 +10,7 @@ import {
   type MessageCursor,
   type MessageSummary,
 } from "@maildust/contracts";
+import { listOf, placementOf, showsInSettled } from "@maildust/shared/placement";
 import { inboxSortTime, isBack, stateOf } from "@maildust/shared/threadStatus";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -24,6 +25,7 @@ import { failureOf } from "./loadable";
 import { inboxStart, mailboxes } from "./mailData";
 import { isInboxSource, isPinned, orderInbox } from "./inboxOrder";
 import { applyPendingToRows, isBeingSettled, pendingActionsAtom } from "./pending";
+import { factsOfRow, factsWhereFound } from "./rowPlacement";
 import { applySnoozeOverrides, snoozeOverridesAtom } from "./snoozeOverrides";
 import {
   type ListKey,
@@ -179,36 +181,32 @@ const fetchRange = Effect.fn("lists.fetchRange")(function* (source: ListSource, 
   return { conversations, nextCursor: cursor };
 });
 
-/** Whether a conversation is settled: it has no inbox mail, or only mail from before the inbox starts. */
-function isSettledRow(row: ConversationSummary): boolean {
-  const allMailboxes = appAtomRegistry.get(mailboxes.atom).value ?? null;
-  if (allMailboxes === null) return false;
-  const inboxIds = new Set(
-    allMailboxes.filter((mailbox) => mailbox.role === "inbox").map((mailbox) => mailbox.id),
-  );
-  const inInbox = row.members.some(
-    (member) =>
-      inboxIds.has(member.mailboxId) || member.labels.some((label) => inboxIds.has(label)),
-  );
-  if (!inInbox) return true;
-  const startsAt = appAtomRegistry.get(inboxStart.atom).value?.startsAt ?? null;
-  return startsAt !== null && Date.parse(row.latest.receivedAt) < Date.parse(startsAt);
+/**
+ * Whether the inbox places a conversation there once its flag is `flagged`. A row marked back
+ * keeps its inbox mail until the next read, as the server marks one only while it has some. A
+ * snooze is left to the snooze overrides, so any other row counts as not snoozed.
+ */
+function isPlacedInInbox(row: ConversationSummary, flagged: boolean): boolean {
+  if (isBack(stateOf(row.snooze))) {
+    return listOf(placementOf(factsWhereFound(row, flagged, "recentInbox"))) === "inbox";
+  }
+  const facts = factsOfRow(row, flagged, "recentInbox");
+  return listOf(placementOf({ ...facts, state: "none" })) === "inbox";
 }
 
 /**
- * Whether a list leaves a conversation out once its flag is `flagged`. A flag pins a conversation
- * to the inbox: the inbox shows a settled one only while it is flagged or back from a snooze, and
- * Settled, once the inbox has a start, shows no flagged one.
+ * Whether a list leaves a conversation out once its flag is `flagged`: the inbox shows it only
+ * where it is placed in the inbox, and Settled only where it shows in Settled.
  */
 export function isOutsideList(
   row: ConversationSummary,
   flagged: boolean,
   source: ListSource,
 ): boolean {
-  if (isInboxSource(source)) return !flagged && !isBack(stateOf(row.snooze)) && isSettledRow(row);
+  if (isInboxSource(source)) return !isPlacedInInbox(row, flagged);
   if (!isSettledSource(source)) return false;
-  const startsAt = appAtomRegistry.get(inboxStart.atom).value?.startsAt ?? null;
-  return flagged && startsAt !== null;
+  const facts = factsWhereFound(row, flagged, "archiveOnly");
+  return !showsInSettled(placementOf(facts), facts);
 }
 
 function readState(listKey: ListKey): ListState {
