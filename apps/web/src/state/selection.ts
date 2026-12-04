@@ -486,22 +486,28 @@ function doneLabel(action: MessageAction, count: number): string | undefined {
 
 /**
  * Lays an action over the open conversation's snapshot, which the reader falls back to once its
- * row is no longer loaded, so the reader keeps showing the conversation as it now is.
+ * row is no longer loaded, so the reader keeps showing the conversation as it now is. Hands back
+ * the step that puts the snapshot back, for when Mail does not carry the action out.
  */
-function patchOpenRow(action: MessageAction, rows: ReadonlyArray<ConversationSummary>) {
+function patchOpenRow(
+  action: MessageAction,
+  rows: ReadonlyArray<ConversationSummary>,
+): (() => void) | null {
   const open = appAtomRegistry.get(openConversationAtom);
   const row = rows.find((candidate) => candidate.conversationId === open?.row.conversationId);
-  if (open === null || row === undefined) return;
+  if (open === null || row === undefined) return null;
   const targetIds = new Set(messagesFor(action, [row]).map((message) => message.id));
   const members = row.members.map((member) =>
     targetIds.has(member.id) ? patchSummary(member, action) : member,
   );
   const latest = targetIds.has(row.latest.id) ? patchSummary(row.latest, action) : row.latest;
   const isFlagged = members.some((member) => member.isFlagged);
-  appAtomRegistry.set(openConversationAtom, {
-    ...open,
-    row: { ...row, latest, members, isFlagged },
-  });
+  const patched = { ...row, latest, members, isFlagged };
+  appAtomRegistry.set(openConversationAtom, { ...open, row: patched });
+  return () => {
+    const current = appAtomRegistry.get(openConversationAtom);
+    if (current?.row === patched) appAtomRegistry.set(openConversationAtom, { ...current, row });
+  };
 }
 
 /**
@@ -527,10 +533,11 @@ export function actOnRows(
     if (row.conversationId === openId) noteSeen(row);
   }
   dismissReturned(rows.filter((row) => row.conversationId !== openId));
+  let restoreOpenRow: (() => void) | null = null;
   if (isMoveAction(action)) {
     stepPastRows(new Set(rows.map((row) => row.conversationId)), options.openNextAs);
   } else if (action._tag === "flag" || action._tag === "unflag") {
-    patchOpenRow(action, rows);
+    restoreOpenRow = patchOpenRow(action, rows);
     const source = listSourceFromKey(readResolved().listKey);
     const flagged = action._tag === "flag";
     const leaving = rows.filter((row) => isOutsideList(row, flagged, source));
@@ -542,6 +549,8 @@ export function actOnRows(
   void actOnMessages(action, targets, {
     ...(label === undefined ? {} : { label }),
     ...(options.scopeKey === undefined ? {} : { scopeKey: options.scopeKey }),
+  }).then((collected) => {
+    if (restoreOpenRow !== null && collected.applied < targets.length) restoreOpenRow();
   });
 }
 

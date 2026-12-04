@@ -162,11 +162,14 @@ const make = Effect.gen(function* () {
     return { conversations: kept, nextCursor };
   });
 
-  /** An inbox's flagged conversations, settled ones too: a flag keeps one in the inbox. */
+  /**
+   * An inbox's flagged conversations, settled ones too: a flag keeps one in the inbox. `settled`
+   * holds those with a flagged message where the inbox's mail goes once settled.
+   */
   const flaggedIn = Effect.fn("Triage.flaggedIn")(function* (scope: InboxScope) {
     const inInbox = yield* store.flaggedConversationIds(scope);
     const settled = yield* store.flaggedConversationIds(settledOf(scope));
-    return [...new Set([...inInbox, ...settled])];
+    return { all: [...new Set([...inInbox, ...settled])], settled: new Set(settled) };
   });
 
   const inboxPage = Effect.fn("Triage.inboxPage")(function* (
@@ -176,9 +179,8 @@ const make = Effect.gen(function* () {
     const since = yield* startsAt;
     const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
     const { hidden, returned } = sortEntries(yield* resolveIn(scope), since, nowIso);
-    const flaggedIds = (yield* flaggedIn(scope)).filter(
-      (conversationId) => !hidden.has(conversationId),
-    );
+    const pins = yield* flaggedIn(scope);
+    const flaggedIds = pins.all.filter((conversationId) => !hidden.has(conversationId));
     const skipped = new Set([
       ...hidden,
       ...flaggedIds,
@@ -191,7 +193,10 @@ const make = Effect.gen(function* () {
     );
     if (input.cursor !== undefined) return ordinary;
     const inInbox = yield* store.conversationsByIds(scope, flaggedIds);
-    const settled = yield* store.conversationsByIds(settledOf(scope), flaggedIds);
+    const settled = yield* store.conversationsByIds(
+      settledOf(scope),
+      flaggedIds.filter((conversationId) => pins.settled.has(conversationId)),
+    );
     const settledById = new Map(settled.map((row) => [row.conversationId, row]));
     const pinned = inInbox.flatMap((row) => {
       const settledRow = settledById.get(row.conversationId);
@@ -292,6 +297,7 @@ const make = Effect.gen(function* () {
   ) {
     const recent = yield* store.inboxConversationIdsSince(since);
     const flagged = yield* flaggedIn(UNIFIED_INBOX).pipe(
+      Effect.map((pins) => pins.all),
       Effect.catchTags({
         AccountNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
         MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
