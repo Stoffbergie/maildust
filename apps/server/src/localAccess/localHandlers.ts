@@ -37,7 +37,6 @@ import { localAccessError } from "./localErrors.ts";
 import {
   allowedAccounts,
   conversationHandles,
-  invalid,
   narrowedAccount,
   notFound,
   ownerTime,
@@ -312,12 +311,6 @@ export const layer = LocalRpcGroup.toLayer(
         });
       }, Effect.mapError(localAccessError)),
       search: Effect.fn("LocalAccess.search")(function* (input) {
-        if (input.place === "snoozed") {
-          return yield* invalid(
-            "Search cannot narrow to snoozed conversations.",
-            "List the snoozed place instead.",
-          );
-        }
         const accountId = yield* narrowedAccount(input.account);
         const after = yield* timeInput("after", input.after);
         const before = yield* timeInput("before", input.before);
