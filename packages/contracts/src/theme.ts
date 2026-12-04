@@ -35,3 +35,64 @@ export const ThemeFile = Schema.Struct({
   css: Schema.optional(Schema.String.check(Schema.isMaxLength(THEME_CSS_MAX_LENGTH))),
 });
 export type ThemeFile = typeof ThemeFile.Type;
+
+/** A theme's id, such as `maildust`. */
+export const ThemeId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/));
+export type ThemeId = typeof ThemeId.Type;
+
+/** Whether the app follows the system's light or dark, or stays in one. */
+export const ThemeMode = Schema.Literals(["system", "light", "dark"]);
+export type ThemeMode = typeof ThemeMode.Type;
+
+/**
+ * The one current choice, kept by the server so every window and every way of setting it agree:
+ * the appearance, and the theme paired with each of light and dark.
+ */
+export const ThemeChoice = Schema.Struct({
+  appearance: ThemeMode,
+  light: ThemeId,
+  dark: ThemeId,
+});
+export type ThemeChoice = typeof ThemeChoice.Type;
+
+export const ThemeSource = Schema.Literals(["builtIn"]);
+export type ThemeSource = typeof ThemeSource.Type;
+
+/** A theme the app can be painted in, with the file it is painted from. */
+export const ThemeEntry = Schema.Struct({
+  id: ThemeId,
+  source: ThemeSource,
+  file: ThemeFile,
+});
+export type ThemeEntry = typeof ThemeEntry.Type;
+
+/** Every theme and the current choice. */
+export const ThemeState = Schema.Struct({
+  choice: ThemeChoice,
+  themes: Schema.Array(ThemeEntry),
+});
+export type ThemeState = typeof ThemeState.Type;
+
+/**
+ * Makes a theme current. With `appearance`, only for light or dark; without it, for every
+ * appearance the theme has, and a theme with only one appearance also switches the app to it
+ * while the app is held in the other.
+ */
+export const SelectThemeInput = Schema.Struct({
+  themeId: Schema.String,
+  appearance: Schema.optional(ThemeAppearance),
+});
+export type SelectThemeInput = typeof SelectThemeInput.Type;
+
+export const SetThemeModeInput = Schema.Struct({ appearance: ThemeMode });
+export type SetThemeModeInput = typeof SetThemeModeInput.Type;
+
+/** A theme was not made current; `reason` is a sentence saying why. */
+export class ThemeRefusedError extends Schema.TaggedError<ThemeRefusedError>()(
+  "ThemeRefusedError",
+  { themeId: Schema.optional(Schema.String), reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}

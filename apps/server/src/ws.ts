@@ -29,6 +29,7 @@ import * as InboxStart from "./inboxStart/InboxStart.ts";
 import * as Snoozes from "./snooze/Snoozes.ts";
 import * as Triage from "./snooze/Triage.ts";
 import * as SenderSweep from "./sweep/SenderSweep.ts";
+import * as Themes from "./themes/Themes.ts";
 import * as Unsubscriber from "./unsubscribe/Unsubscriber.ts";
 
 const layerHandlers = MailRpcGroup.toLayer(
@@ -55,6 +56,7 @@ const layerHandlers = MailRpcGroup.toLayer(
     const readNotificationSettings = yield* makeNotificationSettingsReader;
     const blockList = yield* BlockList.BlockList;
     const blockedMail = yield* BlockedMail.BlockedMail;
+    const themes = yield* Themes.Themes;
     return MailRpcGroup.of({
       [MAIL_METHODS.engineGetStatus]: () => engine.status,
       [MAIL_METHODS.engineSubscribeStatus]: () => engine.statusChanges,
@@ -111,6 +113,10 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.inboxStartGet]: () => readInboxStart,
       [MAIL_METHODS.inboxStartSet]: (input) =>
         inboxStart.set(input.startsAt).pipe(Effect.andThen(readInboxStart)),
+      [MAIL_METHODS.themesList]: () => themes.state,
+      [MAIL_METHODS.themesSubscribe]: () => themes.changes,
+      [MAIL_METHODS.themesSelect]: (input) => themes.select(input),
+      [MAIL_METHODS.themesSetAppearance]: (input) => themes.setAppearance(input),
     });
   }),
 );
