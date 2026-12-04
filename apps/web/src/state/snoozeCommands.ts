@@ -11,8 +11,7 @@ import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
 import { refreshAllLists } from "./lists";
 import { failureOf } from "./loadable";
-import { scopeCounts } from "./mailData";
-import { addOverride, settleOverride, targetOf } from "./snoozeOverrides";
+import { addOverride, refreshCountsWhenSettled, settleOverride, targetOf } from "./snoozeOverrides";
 
 /**
  * Sends a snooze command for these rows, then reads the lists and counts again. Resolves to null
@@ -28,7 +27,7 @@ export async function sendSnoozeCommand(
       client[MAIL_METHODS.snoozeApply]({ command, targets: rows.map(targetOf) }),
     ),
   );
-  void scopeCounts.refresh();
+  refreshCountsWhenSettled();
   refreshAllLists();
   if (Exit.isSuccess(exit)) return null;
   const failure = failureOf(exit);
