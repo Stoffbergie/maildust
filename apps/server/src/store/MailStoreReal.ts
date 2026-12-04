@@ -456,6 +456,10 @@ const make = Effect.gen(function* () {
         Math.floor(receivedAt / 1000),
         messageId === null ? Number.MAX_SAFE_INTEGER : Number(messageId),
       ),
+    cursorTime: (cursor) => {
+      const position = decodeCursor(cursor);
+      return position === null ? null : position.receivedAt * 1000;
+    },
     snapshot: database.readTransaction,
     listConversations: Effect.fn("MailStoreReal.listConversations")(function* (
       input,

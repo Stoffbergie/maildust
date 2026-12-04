@@ -309,6 +309,22 @@ const make = Effect.gen(function* () {
     return [...pinned, ...settledById.values()];
   });
 
+  /**
+   * Whether a conversation back from a snooze shows on this page of the inbox: its time falls
+   * between where the page's cursor and the next page's cursor go on, so each shows on one page.
+   */
+  const fallsOnPage = (
+    row: ConversationSummary,
+    input: ListConversationsInput,
+    ordinary: ConversationPage,
+  ): boolean => {
+    const at = inboxSortTime(row);
+    const before = input.cursor === undefined ? null : store.cursorTime(input.cursor);
+    const after = ordinary.nextCursor === null ? null : store.cursorTime(ordinary.nextCursor);
+    if (before !== null && at >= before) return false;
+    return after === null || at >= after;
+  };
+
   const inboxPage = Effect.fn("Triage.inboxPage")(function* (
     input: ListConversationsInput,
     scope: InboxScope,
@@ -328,7 +344,15 @@ const make = Effect.gen(function* () {
       skipped,
       since === null ? {} : { receivedSince: since },
     );
-    if (input.cursor !== undefined) return ordinary;
+    const back = returned.filter((row) => fallsOnPage(row, input, ordinary));
+    if (input.cursor !== undefined) {
+      const pinnedIds = new Set(flaggedIds);
+      const backHere = back.filter((row) => !pinnedIds.has(row.conversationId));
+      return {
+        ...ordinary,
+        conversations: [...backHere, ...ordinary.conversations].sort(newestFirst),
+      };
+    }
     const shown = yield* flaggedRows(scope, flaggedIds, pins.settled);
     const marks = new Map(returned.map((row) => [row.conversationId, row.snooze]));
     const flagged = shown.map((row) => {
@@ -337,7 +361,7 @@ const make = Effect.gen(function* () {
     });
     const flaggedSet = new Set(flagged.map((row) => row.conversationId));
     const rest = [
-      ...returned.filter((row) => !flaggedSet.has(row.conversationId)),
+      ...back.filter((row) => !flaggedSet.has(row.conversationId)),
       ...ordinary.conversations,
     ].sort(newestFirst);
     return {

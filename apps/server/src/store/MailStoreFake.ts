@@ -391,6 +391,10 @@ const make = Effect.gen(function* () {
         receivedAt,
         messageId === null ? Number.MAX_SAFE_INTEGER : Number(messageId),
       ),
+    cursorTime: (cursor) => {
+      const match = /^v1\.(-?\d+)\.(\d+)$/.exec(cursor);
+      return match === null ? null : Number(match[1]);
+    },
     snapshot: Effect.fn("MailStoreFake.snapshot")(function* <A, E, R>(
       effect: Effect.Effect<A, E, R>,
     ) {
