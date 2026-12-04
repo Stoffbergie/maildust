@@ -20,7 +20,7 @@ import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
 import { refreshAllLists } from "./lists";
 import { failureOf } from "./loadable";
-import { findMailboxByRole, mailboxes, scopeCounts } from "./mailData";
+import { findMailboxByRole, inboxUnread, mailboxes, scopeCounts } from "./mailData";
 import {
   type NeededMailbox,
   accountsMissing,
@@ -421,6 +421,7 @@ async function actOnPossible(
   }
   void mailboxes.refresh();
   void scopeCounts.refresh();
+  void inboxUnread.refresh();
   refreshAllLists();
   refreshReaderForChange({
     _tag: "changed",

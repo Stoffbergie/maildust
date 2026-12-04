@@ -10,7 +10,6 @@ import type {
   ConversationId,
   ConversationSummary,
   ConversationInput,
-  InboxUnreadCount,
   ConversationPage,
   InvalidCursorError,
   IsoDateTime,
@@ -52,6 +51,12 @@ export interface InboxStartOptions {
   readonly settledWithoutInbox?: boolean;
 }
 
+/** A conversation with an unread message in an inbox of this account. */
+export interface UnreadInInbox {
+  readonly conversationId: ConversationId;
+  readonly accountId: AccountId;
+}
+
 type ListError =
   | MailStoreUnavailableError
   | MailboxNotFoundError
@@ -91,10 +96,10 @@ export class MailStore extends Context.Service<
     readonly inboxConversationIdsSince: (
       since: IsoDateTime,
     ) => Effect.Effect<ReadonlyArray<ConversationId>, MailStoreUnavailableError>;
-    /** Which of these conversations have an unread inbox message. */
+    /** Which of these conversations have an unread inbox message, once per account holding one. */
     readonly inboxUnreadAmong: (
       conversationIds: ReadonlyArray<ConversationId>,
-    ) => Effect.Effect<ReadonlyArray<ConversationId>, MailStoreUnavailableError>;
+    ) => Effect.Effect<ReadonlyArray<UnreadInInbox>, MailStoreUnavailableError>;
     /** Search grouped into conversations, narrowed in the store by its filters. */
     readonly searchConversations: (
       input: SearchConversationsInput,
@@ -129,7 +134,8 @@ export class MailStore extends Context.Service<
     readonly conversationIdsForKeys: (
       groups: ReadonlyArray<ReadonlyArray<MessageKey>>,
     ) => Effect.Effect<ReadonlyArray<ReadonlyArray<ConversationId>>, MailStoreUnavailableError>;
-    readonly countInboxUnread: Effect.Effect<InboxUnreadCount, MailStoreUnavailableError>;
+    /** Every conversation with an unread inbox message, once per account holding one. */
+    readonly inboxUnread: Effect.Effect<ReadonlyArray<UnreadInInbox>, MailStoreUnavailableError>;
     readonly searchIndexStatus: Effect.Effect<SearchIndexStatus>;
     readonly getMessageDetail: (
       message: MessageRef,

@@ -10,7 +10,7 @@ import {
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { scopeCounts } from "./mailData";
+import { inboxUnread, scopeCounts } from "./mailData";
 import { type ListSource, locationOf } from "./scopes";
 
 const CONFIRMED_RETENTION_MILLIS = 60_000;
@@ -161,14 +161,16 @@ export function settleOverride(id: number, confirmed: boolean) {
 }
 
 /**
- * Reads the Inbox and Snoozed counts again, unless a snooze command is still on its way: a read
- * started then may or may not hold it already, so settling the command reads them instead.
+ * Reads the Inbox, Snoozed and unread counts again, unless a snooze command is still on its way:
+ * a read started then may or may not hold it already, so settling the command reads them instead.
  */
 export function refreshCountsWhenSettled() {
   const isWaiting = appAtomRegistry
     .get(snoozeOverridesAtom)
     .some((override) => override.confirmedAt === null);
-  if (!isWaiting) void scopeCounts.refresh();
+  if (isWaiting) return;
+  void scopeCounts.refresh();
+  void inboxUnread.refresh();
 }
 
 export function removeOverride(id: number) {

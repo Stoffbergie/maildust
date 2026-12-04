@@ -10,7 +10,7 @@ import { clearUndo, setUndo } from "./actions";
 import { isInboxSource } from "./inboxOrder";
 import { replaceLists } from "./lists";
 import { failureOf } from "./loadable";
-import { inboxStart, scopeCounts } from "./mailData";
+import { inboxStart, inboxUnread, scopeCounts } from "./mailData";
 import { type ListSource, locationOf } from "./scopes";
 
 /** How many days a fresh start keeps in the inbox. */
@@ -40,6 +40,7 @@ export async function setInboxStart(startsAt: string | null): Promise<string | n
   );
   void inboxStart.refresh();
   void scopeCounts.refresh();
+  void inboxUnread.refresh();
   if (Exit.isFailure(exit)) {
     const failure = failureOf(exit);
     return failure instanceof Error ? failure.message : "Maildust's server did not answer.";

@@ -51,8 +51,9 @@ import {
   flaggedConversationIds,
   inboxConversationCount,
   inboxConversationIdsSince,
+  inboxUnread,
   inboxUnreadAmong,
-  inboxUnreadCount,
+  type UnreadConversation,
   listConversationPage,
   listPage,
   rowById,
@@ -88,6 +89,13 @@ const RECIPIENT_TO = 0;
 const RECIPIENT_CC = 1;
 
 /** An ISO time as the unix seconds Mail stores received times in. */
+function unreadInInbox(unread: UnreadConversation): MailStore.UnreadInInbox {
+  return {
+    conversationId: ConversationId.make(String(unread.conversation)),
+    accountId: unread.accountId,
+  };
+}
+
 function unixSecondsOf(iso: string): number {
   return Math.floor(Date.parse(iso) / 1000);
 }
@@ -485,9 +493,7 @@ const make = Effect.gen(function* () {
         .map(Number)
         .filter((conversationId) => Number.isInteger(conversationId));
       return yield* database.use((store) =>
-        inboxUnreadAmong(store, readCatalog(store), rowIds).map((id) =>
-          ConversationId.make(String(id)),
-        ),
+        inboxUnreadAmong(store, readCatalog(store), rowIds).map(unreadInInbox),
       );
     }),
     searchConversations: Effect.fn("MailStoreReal.searchConversations")(function* (input) {
@@ -521,9 +527,9 @@ const make = Effect.gen(function* () {
     countScopes: database
       .use((store) => scopeCounts(store, readCatalog(store)))
       .pipe(Effect.withSpan("MailStoreReal.countScopes")),
-    countInboxUnread: database
-      .use((store) => inboxUnreadCount(store, readCatalog(store)))
-      .pipe(Effect.withSpan("MailStoreReal.countInboxUnread")),
+    inboxUnread: database
+      .use((store) => inboxUnread(store, readCatalog(store)).map(unreadInInbox))
+      .pipe(Effect.withSpan("MailStoreReal.inboxUnread")),
     countInboxConversations: database
       .use((store) => inboxConversationCount(store, readCatalog(store)))
       .pipe(Effect.withSpan("MailStoreReal.countInboxConversations")),
