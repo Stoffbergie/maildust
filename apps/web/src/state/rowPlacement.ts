@@ -40,7 +40,12 @@ export function factsOfRow(
         roleOf.get(member.mailboxId) === role ||
         member.labels.some((label) => roleOf.get(label) === role),
     );
+  const archived = row.members.some(
+    (member) =>
+      roleOf.get(member.mailboxId) === "archive" &&
+      !member.labels.some((label) => roleOf.get(label) === "sent"),
+  );
   const inboxNewestAt = holds("inbox") ? Date.parse(row.latest.receivedAt) : null;
-  const mail = mailPlaceOf({ inboxNewestAt, archived: holds("archive") }, startsAt);
+  const mail = mailPlaceOf({ inboxNewestAt, archived }, startsAt);
   return { mail, state, flagged };
 }

@@ -87,11 +87,19 @@ function isInPlace(
   role: Mailbox["role"],
   accountId: AccountId | undefined,
 ): boolean {
+  if (role === "archive" && isSentLabelled(state, message)) return false;
   return state.mailboxes.some(
     (mailbox) =>
       mailbox.role === role &&
       (accountId === undefined || mailbox.accountId === accountId) &&
       isInMailbox(message, mailbox.id),
+  );
+}
+
+/** Gmail's sent mail sits in All Mail with a Sent label; it is not archived. */
+function isSentLabelled(state: FakeMailState, message: FakeMessage): boolean {
+  return state.mailboxes.some(
+    (mailbox) => mailbox.role === "sent" && message.summary.labels.includes(mailbox.id),
   );
 }
 
