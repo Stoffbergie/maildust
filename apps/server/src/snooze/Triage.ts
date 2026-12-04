@@ -414,7 +414,10 @@ const make = Effect.gen(function* () {
       if (!isSettled) return yield* withMarks(yield* store.listConversations(input));
       const page = Effect.gen(function* () {
         const entries = yield* settles.entries;
-        if (since === null) return yield* settledPage(input, {}, entries);
+        if (since === null) {
+          const flagged = yield* flaggedIn(UNIFIED_INBOX);
+          return yield* settledPage(input, { settledExcluding: flagged.all }, entries);
+        }
         const snoozed = yield* snoozedInUnifiedInbox;
         const shown = yield* visibleSince(since, snoozed);
         const settledExcluding = [
