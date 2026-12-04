@@ -1,3 +1,4 @@
+import * as NodeOS from "node:os";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Resolves the bundled server and web build next to the app.
 import * as NodePath from "node:path";
 
@@ -28,7 +29,7 @@ import { clearDragFolder, handleAttachmentDrag } from "./electron/attachmentDrag
 import { handleAttachmentSaving } from "./electron/attachmentSaving.ts";
 import { clearAttachmentFolder, openAttachment } from "./electron/attachments.ts";
 import { openExternalUrl } from "./electron/externalLinks.ts";
-import { applyHiddenVerification } from "./electron/hiddenVerification.ts";
+import { applyHiddenVerification, isHiddenVerification } from "./electron/hiddenVerification.ts";
 import { handleInboundListening } from "./electron/inbound.ts";
 import { handleCommandLineTool } from "./electron/commandLineTool.ts";
 import { handleLaunchAtLogin, wasOpenedAtLogin } from "./electron/launchAtLogin.ts";
@@ -59,6 +60,12 @@ import { handleNotificationSetup } from "./notifications/notificationSetup.ts";
 import { handleUnsubscribePages } from "./unsubscribe/unsubscribePages.ts";
 
 applyHiddenVerification();
+if (!isHiddenVerification) {
+  Electron.app.setPath(
+    "userData",
+    NodePath.join(NodeOS.homedir(), "Library", "Application Support", Electron.app.getName()),
+  );
+}
 movePreviousAppData();
 
 const isOnlyCopy = Electron.app.requestSingleInstanceLock();
