@@ -30,6 +30,11 @@ export interface PreviousHold {
 export interface ThreadHold extends PreviousHold {
   /** Its messages' keys as last seen, newest first. */
   readonly keys: ReadonlyArray<MessageKey>;
+  /**
+   * When the daily check first found a thread that is back in no inbox; gone once a check finds
+   * it in one again.
+   */
+  readonly awaySince?: IsoDateTime;
 }
 
 /** A kept record with the conversation it was last seen in. */
@@ -58,7 +63,8 @@ export type ThreadEvent =
       readonly at: IsoDateTime;
       readonly keys: ReadonlyArray<MessageKey>;
     }
-  | { readonly _tag: "leftInbox" };
+  | { readonly _tag: "leftInbox" }
+  | { readonly _tag: "absentTooLong" };
 
 export type ThreadEventTag = ThreadEvent["_tag"];
 
@@ -76,6 +82,7 @@ const STEPS = {
     newMail: "unchanged",
     newMailBelowStart: "unchanged",
     leftInbox: "unchanged",
+    absentTooLong: "unchanged",
   },
   snoozed: {
     snoozedByOwner: "snoozed",
@@ -88,6 +95,7 @@ const STEPS = {
     newMail: "forget",
     newMailBelowStart: "returned",
     leftInbox: "unchanged",
+    absentTooLong: "unchanged",
   },
   returned: {
     snoozedByOwner: "snoozed",
@@ -99,7 +107,8 @@ const STEPS = {
     expiredUnopened: "seen",
     newMail: "forget",
     newMailBelowStart: "returned",
-    leftInbox: "forget",
+    leftInbox: "unchanged",
+    absentTooLong: "forget",
   },
   seen: {
     snoozedByOwner: "snoozed",
@@ -111,7 +120,8 @@ const STEPS = {
     expiredUnopened: "unchanged",
     newMail: "forget",
     newMailBelowStart: "seen",
-    leftInbox: "forget",
+    leftInbox: "unchanged",
+    absentTooLong: "forget",
   },
 } as const satisfies Record<ThreadState, Record<ThreadEventTag, Step>>;
 
@@ -172,7 +182,8 @@ function heldAfter(
     case "newMailBelowStart": {
       if (current === null) return null;
       const keys = firstKeys([...event.keys, ...current.keys]);
-      return { ...settledHold(current), state, wakeAt: event.at, keys };
+      const { awaySince: _awaySince, ...inInbox } = settledHold(current);
+      return { ...inInbox, state, wakeAt: event.at, keys };
     }
     case "undoneByOwner":
     case "openedByOwner":
@@ -180,6 +191,7 @@ function heldAfter(
     case "expiredUnopened":
     case "newMail":
     case "leftInbox":
+    case "absentTooLong":
       if (current === null) return null;
       return { ...settledHold(current), state };
     default:
@@ -214,6 +226,32 @@ export function holdAfter(current: ThreadRecord, event: ThreadEvent): ThreadReco
     default:
       return change satisfies never;
   }
+}
+
+/** How long a thread that is back may be in no inbox before Maildust forgets it. */
+const ABSENT_TOO_LONG_MILLIS = 30 * 24 * 3_600_000;
+
+/**
+ * A kept record once the daily check looked for its thread in the inboxes. Found in one, it no
+ * longer notes when it was away; found in none, it notes when that was first seen, and 30 days
+ * later it is forgotten. Only threads that are back are looked for: a snoozed one away from the
+ * inbox ends when it comes due.
+ */
+export function holdAfterAbsenceCheck(
+  current: ThreadRecord,
+  isInInbox: boolean,
+  nowIso: IsoDateTime,
+): ThreadRecord | null {
+  if (!isBack(current.state)) return current;
+  if (isInInbox) {
+    if (current.awaySince === undefined) return current;
+    const { awaySince: _awaySince, ...inInbox } = current;
+    return inInbox;
+  }
+  if (current.awaySince === undefined) return { ...current, awaySince: nowIso };
+  const awayMillis = Date.parse(nowIso) - Date.parse(current.awaySince);
+  if (awayMillis < ABSENT_TOO_LONG_MILLIS) return current;
+  return holdAfter(current, { _tag: "absentTooLong" });
 }
 
 /**

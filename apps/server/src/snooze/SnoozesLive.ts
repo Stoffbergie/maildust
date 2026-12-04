@@ -21,6 +21,8 @@ import * as Stream from "effect/Stream";
 import {
   type ThreadEvent,
   holdAfter,
+  holdAfterAbsenceCheck,
+  isBack,
   isHeldBack,
   saysItIsBack,
   transition,
@@ -47,6 +49,8 @@ const MAX_ENTRIES = 5_000;
 const LONGEST_SLEEP_MILLIS = 15_000;
 /** How long a returned conversation says it is back when it is not opened. */
 const RETURNED_LABEL_MILLIS = 30 * 24 * 3_600_000;
+/** How often threads that are back are looked for in the inboxes, to forget those gone too long. */
+const ABSENCE_CHECK_MILLIS = 24 * 3_600_000;
 /** A wake check that could not read the store or save is tried again after this, doubling to a minute. */
 const FIRST_RETRY_MILLIS = 1_000;
 const LONGEST_RETRY_MILLIS = 60_000;
@@ -326,6 +330,34 @@ const make = Effect.gen(function* () {
     );
   }).pipe(changes.withPermits(1));
 
+  const lastAbsenceCheck = yield* Ref.make(Number.NEGATIVE_INFINITY);
+  const checkAbsence = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    if (now - (yield* Ref.get(lastAbsenceCheck)) < ABSENCE_CHECK_MILLIS) return;
+    const entries = yield* Ref.get(book);
+    const resolved = yield* resolveEntries(
+      entries.filter((entry) => isBack(entry.state)),
+      UNIFIED_INBOX,
+    );
+    const nowIso = isoAt(now);
+    const changed = new Map<SnoozeEntry, SnoozeEntry | null>();
+    for (const { entry, rows } of resolved) {
+      const next = holdAfterAbsenceCheck(entry, rows.length > 0, nowIso);
+      if (next !== entry) changed.set(entry, next);
+    }
+    if (changed.size > 0) {
+      yield* commit(
+        entries.flatMap((entry) => {
+          if (!changed.has(entry)) return [entry];
+          const next = changed.get(entry) ?? null;
+          return next === null ? [] : [next];
+        }),
+        [...changed.keys()].flatMap((entry) => entry.keys),
+      );
+    }
+    yield* Ref.set(lastAbsenceCheck, now);
+  }).pipe(changes.withPermits(1));
+
   const quietly = <E, R>(effect: Effect.Effect<void, E, R>) =>
     effect.pipe(Effect.catch(() => Effect.logWarning("A snooze check could not read the store.")));
 
@@ -347,6 +379,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+    yield* quietly(checkAbsence);
     const failures = woke ? 0 : (yield* Ref.get(failedWakes)) + 1;
     yield* Ref.set(failedWakes, failures);
     const delay = failures === 0 ? yield* untilNextWake : retryDelay(failures);
