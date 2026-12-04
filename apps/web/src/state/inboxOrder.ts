@@ -11,7 +11,8 @@ export function isInboxSource(source: ListSource): boolean {
 
 /** When an inbox row sorts: when it came back from a snooze, else its newest message. */
 export function inboxSortTime(row: ConversationSummary): number {
-  if (row.snooze?._tag === "returned") return Date.parse(row.snooze.wakeAt);
+  if (row.snooze !== undefined && row.snooze._tag !== "snoozed")
+    return Date.parse(row.snooze.wakeAt);
   return Date.parse(row.latest.receivedAt);
 }
 

@@ -58,7 +58,8 @@ function inboxOfSnoozed(accountId: AccountId | undefined): ListScope {
 
 /** When a row sorts in the inbox: when it came back from a snooze, else its newest message. */
 function sortTime(row: ConversationSummary): number {
-  if (row.snooze?._tag === "returned") return Date.parse(row.snooze.wakeAt);
+  if (row.snooze !== undefined && row.snooze._tag !== "snoozed")
+    return Date.parse(row.snooze.wakeAt);
   return Date.parse(row.latest.receivedAt);
 }
 
@@ -225,7 +226,7 @@ const make = Effect.gen(function* () {
             continue;
           }
           if (hasNewMail(entry, row)) continue;
-          if (entry.state === "returned") {
+          if (entry.state !== "snoozed") {
             returned.add(row.conversationId);
             continue;
           }

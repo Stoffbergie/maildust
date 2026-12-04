@@ -131,7 +131,11 @@ const sortedNewestFirst = (messages: ReadonlyArray<MessageSummary>) =>
 
 /** When an inbox row sorts: when it came back from a snooze, else its newest message. */
 const inboxSortTime = (row: ConversationSummary) =>
-  Date.parse(row.snooze?._tag === "returned" ? row.snooze.wakeAt : row.latest.receivedAt);
+  Date.parse(
+    row.snooze !== undefined && row.snooze._tag !== "snoozed"
+      ? row.snooze.wakeAt
+      : row.latest.receivedAt,
+  );
 
 /** Flagged conversations first, newest first, then the rest by received or wake time. */
 const inboxOrdered = (rows: ReadonlyArray<ConversationSummary>) => {
@@ -1428,8 +1432,8 @@ const exerciseSnoozes = Effect.fn("probe.exerciseSnoozes")(function* (client: Ma
       row.conversationId === soon.conversationId || row.conversationId === later.conversationId,
   );
   check(
-    "opening or acting on a returned conversation makes it ordinary",
-    dismissed.length === 2 && dismissed.every((row) => row.snooze === undefined),
+    "opening or acting on a returned conversation takes its mark off and keeps it in place",
+    dismissed.length === 2 && dismissed.every((row) => row.snooze?._tag === "seen"),
   );
 
   const renewals = yield* client[MAIL_METHODS.conversationsSearch]({
@@ -1549,9 +1553,8 @@ const exerciseInboxStart = Effect.fn("probe.exerciseInboxStart")(function* (
   const visible = yield* readAll(client, UNIFIED_INBOX);
   check(
     "the inbox then shows only recent, flagged or returned conversations",
-    visible.every(
-      (row) => !isOlderThan(row, since) || row.isFlagged || row.snooze?._tag === "returned",
-    ) && visible.length < everything.length,
+    visible.every((row) => !isOlderThan(row, since) || row.isFlagged || row.snooze !== undefined) &&
+      visible.length < everything.length,
     `${everything.length} → ${visible.length} rows`,
   );
   check(

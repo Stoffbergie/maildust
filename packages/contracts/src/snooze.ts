@@ -18,11 +18,13 @@ export type SnoozeReason = typeof SnoozeReason.Type;
 
 /**
  * Maildust's own snooze state on a list row. `snoozed` rows wait under Snoozed until `wakeAt`;
- * `returned` rows are back in the inbox and say so until they are opened or acted on.
+ * `returned` rows are back in the inbox and say so until they are opened or acted on; `seen` rows
+ * were opened since and stay where they came back until they are settled, moved or snoozed.
  */
 export const SnoozeMark = Schema.TaggedUnion({
   snoozed: { wakeAt: IsoDateTime, reason: SnoozeReason },
   returned: { wakeAt: IsoDateTime, reason: SnoozeReason },
+  seen: { wakeAt: IsoDateTime, reason: SnoozeReason },
 });
 export type SnoozeMark = typeof SnoozeMark.Type;
 
@@ -35,7 +37,8 @@ export type SnoozeTarget = typeof SnoozeTarget.Type;
 
 /**
  * `snooze` hides conversations until `wakeAt`; `cancel` forgets a snooze as if it never happened;
- * `wake` brings snoozed ones back now; `dismiss` makes returned ones ordinary again.
+ * `wake` brings snoozed ones back now; `dismiss` takes the mark off returned ones and keeps them
+ * where they came back.
  */
 export const SnoozeCommand = Schema.TaggedUnion({
   snooze: { wakeAt: IsoDateTime, reason: SnoozeReason },
