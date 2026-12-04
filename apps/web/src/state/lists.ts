@@ -1,6 +1,7 @@
 import {
   InvalidCursorError,
   MAIL_METHODS,
+  MAX_PAGE_SIZE,
   type ConversationMember,
   type ConversationPage,
   type ConversationSummary,
@@ -144,6 +145,37 @@ function isSettledSource(source: ListSource): boolean {
   return location._tag === "place" && location.place === "archive";
 }
 
+/**
+ * Whether a change re-reads every row the list has loaded instead of only its first page. Settled
+ * orders rows by when they were settled, so a change can move or add a row anywhere in what is
+ * loaded, where a first page never reaches.
+ */
+function rereadsLoadedRange(source: ListSource): boolean {
+  return isSettledSource(source);
+}
+
+/** Reads from the top until it covers every loaded row, including rows loaded while it reads. */
+function fetchLoadedRange(listKey: ListKey) {
+  const source = listSourceFromKey(listKey);
+  const loadedCount = () => Math.max(HEAD_PAGE_SIZE, readState(listKey).rows.length);
+  return Effect.gen(function* () {
+    const conversations: Array<ConversationSummary> = [];
+    const seen = new Set<string>();
+    let cursor: MessageCursor | undefined = undefined;
+    do {
+      const page: ConversationPage = yield* fetchPage(source, cursor, MAX_PAGE_SIZE);
+      for (const row of page.conversations) {
+        if (seen.has(row.conversationId)) continue;
+        seen.add(row.conversationId);
+        conversations.push(row);
+      }
+      if (page.nextCursor === null) return { conversations, nextCursor: null };
+      cursor = page.nextCursor;
+    } while (conversations.length < loadedCount());
+    return { conversations, nextCursor: cursor };
+  });
+}
+
 /** Whether a conversation is settled: it has no inbox mail, or only mail from before the inbox starts. */
 function isSettledRow(row: ConversationSummary): boolean {
   const allMailboxes = appAtomRegistry.get(mailboxes.atom).value ?? null;
@@ -273,24 +305,6 @@ function mergeHead(
 }
 
 /**
- * Whether a settled row the fresh first page should hold is missing from it or lost messages: it
- * lost its settle time, or Mail split it and the other half may belong further down, so the list
- * starts again from the fresh page.
- */
-function lostSettle(previous: ListState, page: ConversationPage, isInbox: boolean): boolean {
-  const oldest = oldestPaged(page, isInbox);
-  if (oldest === undefined) return false;
-  const head = new Map(page.conversations.map((row) => [row.conversationId, row]));
-  return previous.rows.some((row) => {
-    if (row.settledAt === undefined) return false;
-    const fresh = head.get(row.conversationId);
-    if (fresh === undefined) return !isNewer(oldest, row);
-    const freshKeys = new Set(fresh.members.map((member) => member.key));
-    return row.members.some((member) => !freshKeys.has(member.key));
-  });
-}
-
-/**
  * Flagged inbox rows a fresh read left out while a settle is still on its way. A flag keeps a
  * settled conversation in the inbox, but Gmail settles through Trash, which no list shows.
  */
@@ -319,7 +333,11 @@ export async function refreshList(listKey: ListKey): Promise<void> {
   controller.headRunning = true;
   const generation = controller.generation;
   const requestedAt = Date.now();
-  const exit = await runMail(fetchPage(listSourceFromKey(listKey), undefined, HEAD_PAGE_SIZE));
+  const source = listSourceFromKey(listKey);
+  const wholeRange = rereadsLoadedRange(source);
+  const exit = await runMail(
+    wholeRange ? fetchLoadedRange(listKey) : fetchPage(source, undefined, HEAD_PAGE_SIZE),
+  );
   controller.headRunning = false;
   if (!controllers.has(listKey)) return;
   if (controller.generation !== generation) {
@@ -334,11 +352,10 @@ export async function refreshList(listKey: ListKey): Promise<void> {
     rememberParticipants(exit.value);
     const replaces = controller.replaceNext;
     controller.replaceNext = false;
-    const isInbox = isInboxSource(listSourceFromKey(listKey));
-    const restarts = !replaces && lostSettle(previous, exit.value, isInbox);
-    if (restarts) controller.generation += 1;
+    const isInbox = isInboxSource(source);
+    if (wholeRange) controller.generation += 1;
     const merged =
-      replaces || restarts
+      replaces || wholeRange
         ? { rows: exit.value.conversations, nextCursor: exit.value.nextCursor }
         : mergeHead(previous, exit.value, isInbox);
     const settling = isInbox ? settlingPins(previous.rows, exit.value, requestedAt) : [];
@@ -347,7 +364,7 @@ export async function refreshList(listKey: ListKey): Promise<void> {
       ...previous,
       ...merged,
       rows: [...merged.rows.filter((row) => !settlingIds.has(row.conversationId)), ...settling],
-      loadingMore: restarts ? false : previous.loadingMore,
+      loadingMore: wholeRange ? false : previous.loadingMore,
       status: "ready",
       error: null,
       requestedAt,
@@ -581,6 +598,10 @@ export function refreshListsForChange(change: Extract<MailChange, { _tag: "chang
     }
     const source = listSourceFromKey(listKey);
     if (!listIsAffected(source, change)) continue;
+    if (rereadsLoadedRange(source)) {
+      void refreshList(listKey);
+      continue;
+    }
     dropRemoved(listKey, new Set(change.removedMessageIds));
     void refreshList(listKey);
     void refreshTailRows(listKey, change);
