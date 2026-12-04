@@ -389,7 +389,7 @@ export async function refreshList(listKey: ListKey): Promise<void> {
     void refreshList(listKey);
     return;
   }
-  if (controller.moreWanted) {
+  if (controller.moreWanted && Exit.isSuccess(exit)) {
     controller.moreWanted = false;
     void loadMore(listKey);
   }
