@@ -416,7 +416,11 @@ const make = Effect.gen(function* () {
         const entries = yield* settles.entries;
         if (since === null) {
           const flagged = yield* flaggedIn(UNIFIED_INBOX);
-          return yield* settledPage(input, { settledExcluding: flagged.all }, entries);
+          return yield* settledPage(
+            input,
+            { settledExcluding: flagged.all, settledWithoutInbox: true },
+            entries,
+          );
         }
         const snoozed = yield* snoozedInUnifiedInbox;
         const shown = yield* visibleSince(since, snoozed);

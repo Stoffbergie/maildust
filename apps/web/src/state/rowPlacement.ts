@@ -5,11 +5,6 @@ import { stateOf } from "@maildust/shared/threadStatus";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { inboxStart, mailboxes } from "./mailData";
 
-export interface RowFacts extends PlacementFacts {
-  readonly archived: boolean;
-  readonly startsAt: number | null;
-}
-
 function startsAtNow(): number | null {
   const startsAt = appAtomRegistry.get(inboxStart.atom).value?.startsAt ?? null;
   return startsAt === null ? null : Date.parse(startsAt);
@@ -20,15 +15,8 @@ export function factsWhereFound(
   row: ConversationSummary,
   flagged: boolean,
   foundIn: MailPlace,
-): RowFacts {
-  const state = stateOf(row.snooze);
-  return {
-    mail: foundIn,
-    state,
-    flagged,
-    archived: foundIn === "archiveOnly",
-    startsAt: startsAtNow(),
-  };
+): PlacementFacts {
+  return { mail: foundIn, state: stateOf(row.snooze), flagged };
 }
 
 /**
@@ -40,7 +28,7 @@ export function factsOfRow(
   row: ConversationSummary,
   flagged: boolean,
   foundIn: MailPlace,
-): RowFacts {
+): PlacementFacts {
   const allMailboxes = appAtomRegistry.get(mailboxes.atom).value ?? null;
   if (allMailboxes === null) return factsWhereFound(row, flagged, foundIn);
   const startsAt = startsAtNow();
@@ -52,8 +40,7 @@ export function factsOfRow(
         roleOf.get(member.mailboxId) === role ||
         member.labels.some((label) => roleOf.get(label) === role),
     );
-  const archived = holds("archive");
   const inboxNewestAt = holds("inbox") ? Date.parse(row.latest.receivedAt) : null;
-  const mail = mailPlaceOf({ inboxNewestAt, archived }, startsAt);
-  return { mail, state, flagged, archived, startsAt };
+  const mail = mailPlaceOf({ inboxNewestAt, archived: holds("archive") }, startsAt);
+  return { mail, state, flagged };
 }

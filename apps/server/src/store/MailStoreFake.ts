@@ -204,6 +204,19 @@ function inListing(
   );
 }
 
+/** The conversations an archive place leaves out with `settledWithoutInbox`: those with inbox mail. */
+function withInboxMail(
+  state: FakeMailState,
+  scope: ListScope,
+  options: MailStore.InboxStartOptions,
+): ReadonlyArray<ConversationId> {
+  const isArchivePlace = scope._tag === "place" && scope.role === "archive";
+  if (!isArchivePlace || options.settledWithoutInbox !== true) return [];
+  return [...state.messages.values()]
+    .filter((message) => isInPlace(state, message, "inbox", undefined))
+    .map((message) => message.summary.conversationId);
+}
+
 /** Groups matching messages into conversations, newest conversation first, the way the store does. */
 function toConversations(matching: ReadonlyArray<FakeMessage>): ReadonlyArray<ConversationSummary> {
   const groups = new Map<string, Array<FakeMessage>>();
@@ -380,7 +393,10 @@ const make = Effect.gen(function* () {
       const state = yield* data.read;
       yield* checkScope(state, input.scope);
       const scope = input.scope;
-      const excluded = new Set(options.settledExcluding ?? []);
+      const excluded = new Set([
+        ...(options.settledExcluding ?? []),
+        ...withInboxMail(state, scope, options),
+      ]);
       const matching = [...state.messages.values()].filter(
         (message) =>
           !excluded.has(message.summary.conversationId) &&
@@ -493,9 +509,11 @@ const make = Effect.gen(function* () {
       const state = yield* data.read;
       yield* checkScope(state, scope);
       const wanted = new Set(conversationIds);
+      const excluded = new Set(withInboxMail(state, scope, options));
       const matching = [...state.messages.values()].filter(
         (message) =>
           wanted.has(message.summary.conversationId) &&
+          !excluded.has(message.summary.conversationId) &&
           inListing(state, scope, message, options.settledBefore),
       );
       return toConversations(matching);
