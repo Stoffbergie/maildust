@@ -44,6 +44,7 @@ import { handlePasteAndMatchStyle } from "./electron/pasteAndMatchStyle.ts";
 import { movePreviousAppData } from "./electron/previousAppData.ts";
 import { handleRecentFiles } from "./electron/recentFiles.ts";
 import { handleTextContextMenu } from "./electron/textContextMenu.ts";
+import { followThemeMode } from "./electron/themePaint.ts";
 import { handleUiState } from "./electron/uiState.ts";
 import {
   GET_SERVER_CONNECTION_CHANNEL,
@@ -135,6 +136,7 @@ registerAppSchemePrivileges();
 handleInboundListening();
 handleOpenFiles();
 handleUiState(isFromAppMainFrame);
+followThemeMode(isFromAppMainFrame);
 handleMailLinkHandler(isFromAppMainFrame);
 handleLaunchAtLogin(isFromAppMainFrame);
 handleCopyMessageLink(isFromAppMainFrame);
