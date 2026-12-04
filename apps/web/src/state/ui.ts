@@ -71,3 +71,9 @@ export type ColorScheme = "light" | "dark";
 
 /** Whether the theme the window is painted in has a light or a dark ground. */
 export const colorSchemeAtom = Atom.make<ColorScheme>("light").pipe(Atom.keepAlive);
+
+/** Every colour the window is painted in, by variable name: what mail is set in. */
+export type PaintedPalette = Readonly<Record<string, string>>;
+
+/** The colours the window is painted in now, which change with any colour, so mail is set again. */
+export const paintedPaletteAtom = Atom.make<PaintedPalette>({}).pipe(Atom.keepAlive);

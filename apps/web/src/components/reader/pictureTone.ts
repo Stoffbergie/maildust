@@ -50,7 +50,7 @@ function decide(picture: PictureOnNewGround, tone: PictureTone | undefined) {
 
 /**
  * A logo drawn in black on a clear background disappears when its white page turns dark, and a
- * white one disappears on a light page. Each small picture whose ground changed sides is looked
+ * white one disappears on a light page. Each small picture whose new ground hides a tone is looked
  * at now, unless it was looked at before, while the message is warmed or shown earlier, and the
  * returned function decides them all when the message is about to be shown, which never waits for
  * them: a picture whose tone is not known by then keeps the colour it sat on as sent behind it for
@@ -59,11 +59,14 @@ function decide(picture: PictureOnNewGround, tone: PictureTone | undefined) {
  */
 export function lookAtPicturesOnNewGround(pictures: ReadonlyArray<PictureOnNewGround>): () => void {
   const pending: Array<Pending> = [];
-  for (const picture of pictures.slice(0, MAX_PICTURES_PER_MESSAGE)) {
+  for (const picture of pictures) {
+    if (pending.length === MAX_PICTURES_PER_MESSAGE) break;
     const { image } = picture;
     const source = image.currentSrc === "" ? image.src : image.currentSrc;
     if (!couldBeClear(source) || image.offsetHeight > MAX_PICTURE_HEIGHT) continue;
-    const entry: Pending = { picture, found: knownTone(source) };
+    const found = knownTone(source);
+    if (found !== undefined && !found.isClear) continue;
+    const entry: Pending = { picture, found };
     pending.push(entry);
     if (entry.found !== undefined) continue;
     void toneOf(source).then((tone) => {

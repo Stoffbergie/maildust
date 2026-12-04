@@ -24,7 +24,12 @@ import { type FrameFontFace, interfaceFontAtom } from "~/state/interfaceFont";
 import { enlargeImage, setHoveredLink } from "~/state/messageView";
 
 import { paintedValue } from "~/state/theme";
-import { type ColorScheme, colorSchemeAtom } from "~/state/ui";
+import {
+  type ColorScheme,
+  type PaintedPalette,
+  colorSchemeAtom,
+  paintedPaletteAtom,
+} from "~/state/ui";
 
 import { ICON } from "../ui/icons";
 import {
@@ -96,6 +101,10 @@ function token(name: string): string {
   return paintedValue(name);
 }
 
+function colorOf(palette: PaintedPalette, name: string): string {
+  return palette[name] ?? token(name);
+}
+
 /**
  * Gives a frame the interface's typeface, for mail set in the app's type, and the message's own
  * fonts that are kept, each only where its `@media` and `@supports` conditions hold for the frame
@@ -157,15 +166,15 @@ const SENDER_DEFAULTS = {
   rule: "rgba(0,0,0,.14)",
 };
 
-function themePalette(scheme: ColorScheme): ThemePalette {
+function themePalette(painted: PaintedPalette, scheme: ColorScheme): ThemePalette {
   return {
-    ground: token("--ground"),
-    raised: [token("--soft"), token("--chip")],
-    hairline: token("--hairline-strong"),
-    text: token("--fg-body"),
-    strong: token("--fg"),
-    soft: token("--icon"),
-    quiet: token("--secondary"),
+    ground: colorOf(painted, "--ground"),
+    raised: [colorOf(painted, "--soft"), colorOf(painted, "--chip")],
+    hairline: colorOf(painted, "--hairline-strong"),
+    text: colorOf(painted, "--fg-body"),
+    strong: colorOf(painted, "--fg"),
+    soft: colorOf(painted, "--icon"),
+    quiet: colorOf(painted, "--secondary"),
     fontFamily: token("--font-sans"),
     isDark: scheme === "dark",
   };
@@ -185,7 +194,12 @@ function frameScheme(treatment: Treatment, look: MessageLook, scheme: ColorSchem
  * in the theme once it is laid out. A design shown as sent keeps its own type and spacing on the
  * paper it was made for.
  */
-function frameDocument(html: string, treatment: Treatment, colorScheme: ColorScheme): string {
+function frameDocument(
+  html: string,
+  treatment: Treatment,
+  colorScheme: ColorScheme,
+  painted: PaintedPalette,
+): string {
   const lineBreaksBeforeQuotes = QUOTE_SELECTORS.filter((selector) => !selector.includes("~")).map(
     (selector) => `br:has(+ ${selector})`,
   );
@@ -193,9 +207,9 @@ function frameDocument(html: string, treatment: Treatment, colorScheme: ColorSch
     .map((selector) => `body:not(.${SHOW_QUOTES_CLASS}) ${selector}`)
     .join(",");
   const darkVariant = treatment === "asSent" && colorScheme === "dark";
-  const paper = darkVariant ? token("--soft") : SENDER_DEFAULTS.paper;
+  const paper = darkVariant ? colorOf(painted, "--soft") : SENDER_DEFAULTS.paper;
   const ground = treatment === "theme" ? "transparent" : paper;
-  const text = darkVariant ? token("--fg-body") : SENDER_DEFAULTS.text;
+  const text = darkVariant ? colorOf(painted, "--fg-body") : SENDER_DEFAULTS.text;
   const typeface =
     treatment === "theme"
       ? `font:15px/25px ${token("--font-sans")}`
@@ -314,6 +328,7 @@ export function HtmlFrame({
   readonly switched?: boolean;
 }) {
   const scheme = useAtomValue(colorSchemeAtom);
+  const painted = useAtomValue(paintedPaletteAtom);
   const settlement = useContext(FrameSettlementContext);
   const look = useMemo(() => messageLook(html), [html]);
   const parcelsKey = JSON.stringify(parcels);
@@ -335,7 +350,9 @@ export function HtmlFrame({
   const canWrite = preparing === null || preparedHtml === html;
   const local = useMemo(() => (canWrite ? framedHtml(html) : null), [html, canWrite]);
   const content =
-    local === null ? null : frameDocument(withOptionalFonts(local.html), treatment, colorScheme);
+    local === null
+      ? null
+      : frameDocument(withOptionalFonts(local.html), treatment, colorScheme, painted);
 
   useEffect(() => {
     if (preparing === null) return;
@@ -401,7 +418,7 @@ export function HtmlFrame({
         frameDocumentNode.body?.classList.add(SHOW_QUOTES_CLASS);
         const keepPanels = shownKind === "designed" && scheme === "dark" && look.hasDarkVariant;
         const fonts = shownKind === "designed" ? "stock" : "all";
-        onNewGround = adaptMessageToTheme(frameDocumentNode, themePalette(scheme), {
+        onNewGround = adaptMessageToTheme(frameDocumentNode, themePalette(painted, scheme), {
           keepPanels,
           fonts,
         });
@@ -490,6 +507,7 @@ export function HtmlFrame({
     shownKind,
     look,
     scheme,
+    painted,
     settlement,
     frameRef,
     quotesShownNow,
