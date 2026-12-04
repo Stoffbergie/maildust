@@ -63,6 +63,10 @@
       "types": "./src/builtInThemes.ts",
       "import": "./src/builtInThemes.ts"
     },
+    "./themeFileCheck": {
+      "types": "./src/themeFileCheck.ts",
+      "import": "./src/themeFileCheck.ts"
+    },
     "./quotedMail": {
       "types": "./src/quotedMail.ts",
       "import": "./src/quotedMail.ts"

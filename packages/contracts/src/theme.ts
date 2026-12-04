@@ -36,7 +36,7 @@ export const ThemeFile = Schema.Struct({
 });
 export type ThemeFile = typeof ThemeFile.Type;
 
-/** A theme's id, such as `maildust`. */
+/** A theme's id: a built-in's, such as `maildust`, or a theme file's name without `.json`. */
 export const ThemeId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/));
 export type ThemeId = typeof ThemeId.Type;
 
@@ -55,7 +55,7 @@ export const ThemeChoice = Schema.Struct({
 });
 export type ThemeChoice = typeof ThemeChoice.Type;
 
-export const ThemeSource = Schema.Literals(["builtIn"]);
+export const ThemeSource = Schema.Literals(["builtIn", "folder"]);
 export type ThemeSource = typeof ThemeSource.Type;
 
 /** A theme the app can be painted in, with the file it is painted from. */
@@ -66,7 +66,7 @@ export const ThemeEntry = Schema.Struct({
 });
 export type ThemeEntry = typeof ThemeEntry.Type;
 
-/** Every theme and the current choice. */
+/** Every theme, built in first, then the themes folder's, and the current choice. */
 export const ThemeState = Schema.Struct({
   choice: ThemeChoice,
   themes: Schema.Array(ThemeEntry),
@@ -84,10 +84,21 @@ export const SelectThemeInput = Schema.Struct({
 });
 export type SelectThemeInput = typeof SelectThemeInput.Type;
 
+/**
+ * Writes a theme into the themes folder as `<themeId>.json`, checked as a file dropped there is,
+ * replacing one of the same id. It is not made current. `file` is a theme file's JSON value; one
+ * that is not in T3 Code's format is refused with the reason.
+ */
+export const PublishThemeInput = Schema.Struct({
+  themeId: Schema.String,
+  file: Schema.Unknown,
+});
+export type PublishThemeInput = typeof PublishThemeInput.Type;
+
 export const SetThemeModeInput = Schema.Struct({ appearance: ThemeMode });
 export type SetThemeModeInput = typeof SetThemeModeInput.Type;
 
-/** A theme was not made current; `reason` is a sentence saying why. */
+/** A theme was not made current or not published; `reason` is a sentence saying why. */
 export class ThemeRefusedError extends Schema.TaggedError<ThemeRefusedError>()(
   "ThemeRefusedError",
   { themeId: Schema.optional(Schema.String), reason: Schema.String },

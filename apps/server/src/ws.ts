@@ -117,6 +117,7 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.themesSubscribe]: () => themes.changes,
       [MAIL_METHODS.themesSelect]: (input) => themes.select(input),
       [MAIL_METHODS.themesSetAppearance]: (input) => themes.setAppearance(input),
+      [MAIL_METHODS.themesPublish]: (input) => themes.publish(input),
     });
   }),
 );
