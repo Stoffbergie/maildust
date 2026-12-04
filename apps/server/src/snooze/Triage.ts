@@ -89,6 +89,16 @@ function settledOf(scope: InboxScope): ListScope {
   return { ...scope, role: "archive" };
 }
 
+function accountOf(scope: InboxScope): AccountId | undefined {
+  return scope._tag === "unifiedInbox" ? undefined : scope.accountId;
+}
+
+/** Whether this unread inbox mail is in one of the inbox's accounts. */
+function isOfInbox(scope: InboxScope, unread: MailStore.UnreadInInbox): boolean {
+  const accountId = accountOf(scope);
+  return accountId === undefined || unread.accountId === accountId;
+}
+
 function inboxOfSnoozed(accountId: AccountId | undefined): ListScope {
   if (accountId === undefined) return { _tag: "unifiedInbox" };
   return { _tag: "place", role: "inbox", accountId };
@@ -205,7 +215,17 @@ export class Triage extends Context.Service<
     readonly countScopes: Effect.Effect<ScopeCounts, MailStoreUnavailableError>;
     readonly countInboxUnread: Effect.Effect<InboxUnreadCount, MailStoreUnavailableError>;
     /** How many conversations the server's inboxes hold, older mail included. */
-    readonly allInboxConversations: MailStore.MailStore["Service"]["countInboxConversations"];
+    readonly allInboxConversations: Effect.Effect<number, MailStoreUnavailableError>;
+    /** What one account's inbox shows: its conversations, the unread and flagged ones, and those snoozed. */
+    readonly countAccount: (accountId: AccountId) => Effect.Effect<
+      {
+        readonly inbox: number;
+        readonly unread: number;
+        readonly flagged: number;
+        readonly snoozed: number;
+      },
+      MailStore.ListError
+    >;
   }
 >()("@maildust/server/snooze/Triage") {}
 
@@ -407,48 +427,48 @@ const make = Effect.gen(function* () {
     return { conversations: rows, nextCursor: null };
   });
 
-  const snoozedInUnifiedInbox = Effect.all([
-    resolveIn(UNIFIED_INBOX),
-    startsAt,
-    Clock.currentTimeMillis,
-  ]).pipe(
-    Effect.map(([resolved, since, nowMillis]): SnoozedConversations => {
-      const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMillis));
-      const conversations = new Map<ConversationId, ConversationSummary>();
-      const returned = new Set<ConversationId>();
-      let nextWake = Infinity;
-      for (const { entry, rows } of resolved) {
-        for (const row of rows) {
-          const held = asRead(entry, row, since, nowIso);
-          if (held === null) continue;
-          if (!isShownInSnoozed(row, held, since)) {
-            returned.add(row.conversationId);
-            continue;
+  /** An inbox's snoozed conversations, the soonest wake among them, and those back from a snooze. */
+  const snoozedIn = (scope: InboxScope) =>
+    Effect.all([resolveIn(scope), startsAt, Clock.currentTimeMillis]).pipe(
+      Effect.map(([resolved, since, nowMillis]): SnoozedConversations => {
+        const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMillis));
+        const conversations = new Map<ConversationId, ConversationSummary>();
+        const returned = new Set<ConversationId>();
+        let nextWake = Infinity;
+        for (const { entry, rows } of resolved) {
+          for (const row of rows) {
+            const held = asRead(entry, row, since, nowIso);
+            if (held === null) continue;
+            if (!isShownInSnoozed(row, held, since)) {
+              returned.add(row.conversationId);
+              continue;
+            }
+            conversations.set(row.conversationId, row);
+            nextWake = Math.min(nextWake, Date.parse(held.wakeAt));
           }
-          conversations.set(row.conversationId, row);
-          nextWake = Math.min(nextWake, Date.parse(held.wakeAt));
         }
-      }
-      return { conversations: [...conversations.values()], nextWake, returned: [...returned] };
-    }),
-    Effect.catchTags({
-      AccountNotFoundError: () => Effect.succeed(NOTHING_SNOOZED),
-      MailboxNotFoundError: () => Effect.succeed(NOTHING_SNOOZED),
-      InvalidCursorError: () => Effect.succeed(NOTHING_SNOOZED),
-    }),
-  );
+        return { conversations: [...conversations.values()], nextWake, returned: [...returned] };
+      }),
+      Effect.catchTags({
+        AccountNotFoundError: () => Effect.succeed(NOTHING_SNOOZED),
+        MailboxNotFoundError: () => Effect.succeed(NOTHING_SNOOZED),
+        InvalidCursorError: () => Effect.succeed(NOTHING_SNOOZED),
+      }),
+    );
+  const snoozedInUnifiedInbox = snoozedIn(UNIFIED_INBOX);
 
   /**
-   * The unified inbox's conversations when it starts at `since`: those with inbox mail since then,
-   * the flagged ones and those back from a snooze, without the snoozed ones. Read from the date
-   * and flag indexes and the snooze book, never by walking the whole inbox.
+   * An inbox's conversations when it starts at `since`: those with inbox mail since then, the
+   * flagged ones and those back from a snooze, without the snoozed ones. Read from the date and
+   * flag indexes and the snooze book, never by walking the whole inbox.
    */
   const visibleSince = Effect.fn("Triage.visibleSince")(function* (
+    scope: InboxScope,
     since: string,
     snoozed: SnoozedConversations,
   ) {
-    const recent = yield* store.inboxConversationIdsSince(since);
-    const flagged = yield* flaggedIn(UNIFIED_INBOX).pipe(
+    const recent = yield* store.inboxConversationIdsSince(since, accountOf(scope));
+    const flagged = yield* flaggedIn(scope).pipe(
       Effect.catchTags({
         AccountNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
         MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
@@ -461,24 +481,25 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * The unified inbox's flagged conversations with no inbox mail, which only their flag keeps in
-   * the inbox, so a count read from the inboxes' mail misses them.
+   * An inbox's flagged conversations with no inbox mail, which only their flag keeps in the inbox,
+   * so a count read from the inboxes' mail misses them.
    */
-  const flaggedOutsideInboxes = flaggedIn(UNIFIED_INBOX).pipe(
-    Effect.flatMap((flagged) =>
-      store.conversationsByIds(UNIFIED_INBOX, flagged).pipe(
-        Effect.map((inInbox) => {
-          const withInboxMail = new Set(inInbox.map((row) => row.conversationId));
-          return flagged.filter((conversationId) => !withInboxMail.has(conversationId));
-        }),
+  const flaggedOutsideInboxes = (scope: InboxScope) =>
+    flaggedIn(scope).pipe(
+      Effect.flatMap((flagged) =>
+        store.conversationsByIds(scope, flagged).pipe(
+          Effect.map((inInbox) => {
+            const withInboxMail = new Set(inInbox.map((row) => row.conversationId));
+            return flagged.filter((conversationId) => !withInboxMail.has(conversationId));
+          }),
+        ),
       ),
-    ),
-    Effect.catchTags({
-      AccountNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
-      MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
-      InvalidCursorError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
-    }),
-  );
+      Effect.catchTags({
+        AccountNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
+        MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
+        InvalidCursorError: () => Effect.succeed<ReadonlyArray<ConversationId>>([]),
+      }),
+    );
 
   /**
    * The unified inbox's flagged conversations that show as unread with no unread inbox mail: their
@@ -486,14 +507,16 @@ const make = Effect.gen(function* () {
    * inbox.
    */
   const unreadFlaggedOutsideInboxes = Effect.fn("Triage.unreadFlaggedOutsideInboxes")(
-    function* (hidden: ReadonlySet<ConversationId>) {
-      const flaggedIds = (yield* flaggedIn(UNIFIED_INBOX)).filter(
+    function* (scope: InboxScope, hidden: ReadonlySet<ConversationId>) {
+      const flaggedIds = (yield* flaggedIn(scope)).filter(
         (conversationId) => !hidden.has(conversationId),
       );
-      const rows = yield* flaggedRows(UNIFIED_INBOX, flaggedIds);
+      const rows = yield* flaggedRows(scope, flaggedIds);
       const unread = rows.filter((row) => row.unreadCount > 0);
       const inInbox = yield* store.inboxUnreadAmong(unread.map((row) => row.conversationId));
-      const unreadInInbox = new Set(inInbox.map((found) => found.conversationId));
+      const unreadInInbox = new Set(
+        inInbox.filter((found) => isOfInbox(scope, found)).map((found) => found.conversationId),
+      );
       return unread
         .filter((row) => !unreadInInbox.has(row.conversationId))
         .map((row) => ({ conversationId: row.conversationId, accountId: row.latest.accountId }));
@@ -504,6 +527,42 @@ const make = Effect.gen(function* () {
       InvalidCursorError: () => Effect.succeed<ReadonlyArray<MailStore.UnreadInInbox>>([]),
     }),
   );
+
+  /**
+   * The unread conversations an inbox shows, once per account whose mail makes one unread: unread
+   * inbox mail, or a flagged row's unread mail elsewhere.
+   */
+  const unreadIn = Effect.fn("Triage.unreadIn")(function* (
+    scope: InboxScope,
+    since: string | null,
+    snoozed: SnoozedConversations,
+  ) {
+    const hidden = new Set(snoozed.conversations.map((row) => row.conversationId));
+    const flaggedElsewhere = yield* unreadFlaggedOutsideInboxes(scope, hidden);
+    let inInbox: ReadonlyArray<MailStore.UnreadInInbox>;
+    if (since === null) {
+      inInbox = yield* store.inboxUnread;
+    } else {
+      const visible = yield* visibleSince(scope, since, snoozed);
+      inInbox = yield* store.inboxUnreadAmong([...visible]);
+    }
+    const shown = inInbox.filter(
+      (unread) => !hidden.has(unread.conversationId) && isOfInbox(scope, unread),
+    );
+    return [...shown, ...flaggedElsewhere];
+  });
+
+  /** How many conversations an inbox shows, each once, without walking it. */
+  const inboxCount = Effect.fn("Triage.inboxCount")(function* (
+    scope: InboxScope,
+    since: string | null,
+    snoozed: SnoozedConversations,
+  ) {
+    if (since !== null) return (yield* visibleSince(scope, since, snoozed)).size;
+    const withInboxMail = yield* store.countInboxConversations(accountOf(scope));
+    const flaggedOnly = yield* flaggedOutsideInboxes(scope);
+    return Math.max(0, withInboxMail - snoozed.conversations.length) + flaggedOnly.length;
+  });
 
   return Triage.of({
     listConversations: Effect.fn("Triage.listConversations")(function* (input) {
@@ -525,7 +584,7 @@ const make = Effect.gen(function* () {
           );
         }
         const snoozed = yield* snoozedInUnifiedInbox;
-        const shown = yield* visibleSince(since, snoozed);
+        const shown = yield* visibleSince(UNIFIED_INBOX, since, snoozed);
         const settledExcluding = [
           ...shown,
           ...snoozed.conversations.map((row) => row.conversationId),
@@ -541,11 +600,7 @@ const make = Effect.gen(function* () {
       const counts = yield* store.countScopes;
       const snoozed = yield* snoozedInUnifiedInbox;
       const since = yield* startsAt;
-      const inbox =
-        since === null
-          ? Math.max(0, (yield* store.countInboxConversations) - snoozed.conversations.length) +
-            (yield* flaggedOutsideInboxes).length
-          : (yield* visibleSince(since, snoozed)).size;
+      const inbox = yield* inboxCount(UNIFIED_INBOX, since, snoozed);
       const nextWakeAt = Number.isFinite(snoozed.nextWake)
         ? DateTime.formatIso(DateTime.makeUnsafe(snoozed.nextWake))
         : null;
@@ -554,19 +609,23 @@ const make = Effect.gen(function* () {
     countInboxUnread: Effect.gen(function* () {
       const snoozed = yield* snoozedInUnifiedInbox;
       const since = yield* startsAt;
-      const hidden = new Set(snoozed.conversations.map((row) => row.conversationId));
-      const flaggedElsewhere = yield* unreadFlaggedOutsideInboxes(hidden);
-      let inInbox: ReadonlyArray<MailStore.UnreadInInbox>;
-      if (since === null) {
-        inInbox = yield* store.inboxUnread;
-      } else {
-        const visible = yield* visibleSince(since, snoozed);
-        inInbox = yield* store.inboxUnreadAmong([...visible]);
-      }
-      const shown = inInbox.filter((unread) => !hidden.has(unread.conversationId));
-      return unreadByAccount([...shown, ...flaggedElsewhere]);
+      return unreadByAccount(yield* unreadIn(UNIFIED_INBOX, since, snoozed));
     }).pipe(Effect.withSpan("Triage.countInboxUnread")),
-    allInboxConversations: store.countInboxConversations,
+    allInboxConversations: store.countInboxConversations(),
+    countAccount: Effect.fn("Triage.countAccount")(function* (accountId) {
+      const scope: InboxScope = { _tag: "place", role: "inbox", accountId };
+      const since = yield* startsAt;
+      const snoozed = yield* snoozedIn(scope);
+      const hidden = new Set(snoozed.conversations.map((row) => row.conversationId));
+      const flagged = yield* flaggedIn(scope);
+      const unread = yield* unreadIn(scope, since, snoozed);
+      return {
+        inbox: yield* inboxCount(scope, since, snoozed),
+        unread: new Set(unread.map((found) => found.conversationId)).size,
+        flagged: flagged.filter((conversationId) => !hidden.has(conversationId)).length,
+        snoozed: snoozed.conversations.length,
+      };
+    }),
   });
 });
 

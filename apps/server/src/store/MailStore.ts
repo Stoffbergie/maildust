@@ -57,7 +57,7 @@ export interface UnreadInInbox {
   readonly accountId: AccountId;
 }
 
-type ListError =
+export type ListError =
   | MailStoreUnavailableError
   | MailboxNotFoundError
   | AccountNotFoundError
@@ -97,6 +97,7 @@ export class MailStore extends Context.Service<
     /** Conversations with an inbox message that arrived at or after `since`, each once. */
     readonly inboxConversationIdsSince: (
       since: IsoDateTime,
+      accountId?: AccountId,
     ) => Effect.Effect<ReadonlyArray<ConversationId>, MailStoreUnavailableError>;
     /** Which of these conversations have an unread inbox message, once per account holding one. */
     readonly inboxUnreadAmong: (
@@ -113,8 +114,10 @@ export class MailStore extends Context.Service<
       Pick<ScopeCounts, "flagged" | "unread">,
       MailStoreUnavailableError
     >;
-    /** How many conversations the unified inbox holds, each counted once. */
-    readonly countInboxConversations: Effect.Effect<number, MailStoreUnavailableError>;
+    /** How many conversations the unified inbox, or one account's, holds, each counted once. */
+    readonly countInboxConversations: (
+      accountId?: AccountId,
+    ) => Effect.Effect<number, MailStoreUnavailableError>;
     /** Conversations of the scope with a flagged message there, newest first. */
     readonly flaggedConversationIds: (
       scope: ListScope,
