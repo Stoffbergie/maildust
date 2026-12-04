@@ -1,6 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  MAX_SNOOZE_KEYS,
   SnoozeRefusedError,
   type ConversationSummary,
   type MailChange,
@@ -19,6 +18,13 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import {
+  type ThreadEvent,
+  holdAfter,
+  isHeldBack,
+  saysItIsBack,
+  transition,
+} from "@maildust/shared/threadStatus";
 
 import * as ServerConfig from "../config.ts";
 import { InboxStart } from "../inboxStart/InboxStart.ts";
@@ -29,9 +35,7 @@ import {
   type SnoozeEntry,
   SnoozeEntry as SnoozeEntrySchema,
   Snoozes,
-  hasNewMail,
-  returnedAfterNewMail,
-  wokeBelowStart,
+  afterMail,
 } from "./Snoozes.ts";
 
 const REAL_FILE_NAME = "snoozed.json";
@@ -62,6 +66,19 @@ function keysOf(targets: ReadonlyArray<SnoozeTarget>): ReadonlySet<MessageKey> {
   return new Set(targets.flatMap((target) => target.keys));
 }
 
+/** Each touched entry once the event happened to it; the rest as they are. */
+function applyToTouched(
+  entries: ReadonlyArray<SnoozeEntry>,
+  touched: ReadonlySet<MessageKey>,
+  event: ThreadEvent,
+): ReadonlyArray<SnoozeEntry> {
+  return entries.flatMap((entry) => {
+    if (!overlaps(entry, touched)) return [entry];
+    const next = holdAfter(entry, event);
+    return next === null ? [] : [next];
+  });
+}
+
 /**
  * What a command makes of the book, at `nowMillis`. A snoozed target keeps `recordedKeys`: its
  * inbox messages' keys at the moment it was snoozed.
@@ -74,31 +91,32 @@ function applyCommand(
 ): ReadonlyArray<SnoozeEntry> {
   const touched = keysOf(input.targets);
   const command = input.command;
+  const at = isoAt(nowMillis);
   switch (command._tag) {
     case "snooze": {
       const kept = entries.filter((entry) => !overlaps(entry, touched));
-      const added = input.targets.map((target, index): SnoozeEntry => ({
-        keys: [...new Set(recordedKeys[index] ?? target.keys)].slice(0, MAX_SNOOZE_KEYS),
-        conversationId: target.conversationId,
-        state: "snoozed",
-        wakeAt: command.wakeAt,
-        reason: command.reason,
-        snoozedAt: isoAt(nowMillis),
-      }));
+      const added = input.targets.flatMap((target, index): ReadonlyArray<SnoozeEntry> => {
+        const targetKeys = new Set(target.keys);
+        const replaced = entries.find((entry) => overlaps(entry, targetKeys)) ?? null;
+        const change = transition(replaced, {
+          _tag: "snoozedByOwner",
+          wakeAt: command.wakeAt,
+          reason: command.reason,
+          at,
+          keys: recordedKeys[index] ?? target.keys,
+        });
+        if (change._tag === "forget") return [];
+        if (change._tag === "unchanged") return replaced === null ? [] : [replaced];
+        return [{ conversationId: target.conversationId, ...change.hold }];
+      });
       return [...kept, ...added].slice(-MAX_ENTRIES);
     }
     case "cancel":
-      return entries.filter((entry) => !overlaps(entry, touched));
+      return applyToTouched(entries, touched, { _tag: "undoneByOwner" });
     case "wake":
-      return entries.map((entry) => {
-        if (entry.state !== "snoozed" || !overlaps(entry, touched)) return entry;
-        return { ...entry, state: "returned", wakeAt: isoAt(nowMillis) };
-      });
+      return applyToTouched(entries, touched, { _tag: "wokenByOwner", at });
     case "dismiss":
-      return entries.map((entry) => {
-        if (entry.state !== "returned" || !overlaps(entry, touched)) return entry;
-        return { ...entry, state: "seen" };
-      });
+      return applyToTouched(entries, touched, { _tag: "openedByOwner" });
   }
 }
 
@@ -212,24 +230,23 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const entries = yield* Ref.get(book);
     const due = entries.filter(
-      (entry) => entry.state === "snoozed" && Date.parse(entry.wakeAt) <= now,
+      (entry) => isHeldBack(entry.state) && Date.parse(entry.wakeAt) <= now,
     );
     const stale = entries.filter(
-      (entry) =>
-        entry.state === "returned" && now - Date.parse(entry.wakeAt) > RETURNED_KEPT_MILLIS,
+      (entry) => saysItIsBack(entry.state) && now - Date.parse(entry.wakeAt) > RETURNED_KEPT_MILLIS,
     );
     if (due.length === 0 && stale.length === 0) return;
     const resolved = yield* resolveEntries(due, UNIFIED_INBOX);
-    const gone = new Set<SnoozeEntry>(stale);
-    const returned = new Set<SnoozeEntry>();
+    const happened = new Map<SnoozeEntry, ThreadEvent>();
+    for (const entry of stale) happened.set(entry, { _tag: "expiredUnopened" });
     for (const { entry, rows } of resolved) {
-      if (rows.length === 0) gone.add(entry);
-      else returned.add(entry);
+      happened.set(entry, { _tag: rows.length === 0 ? "cameDueOutsideInbox" : "cameDue" });
     }
     const next = entries.flatMap((entry): ReadonlyArray<SnoozeEntry> => {
-      if (gone.has(entry)) return [];
-      if (returned.has(entry)) return [{ ...entry, state: "returned" }];
-      return [entry];
+      const event = happened.get(entry);
+      if (event === undefined) return [entry];
+      const after = holdAfter(entry, event);
+      return after === null ? [] : [after];
     });
     yield* commit(
       next,
@@ -243,23 +260,22 @@ const make = Effect.gen(function* () {
     const resolved = yield* resolveEntries(entries, UNIFIED_INBOX);
     const { startsAt } = yield* inboxStart.state;
     const nowIso = isoAt(yield* Clock.currentTimeMillis);
-    const dropped = new Set<SnoozeEntry>();
-    const kept = new Map<SnoozeEntry, SnoozeEntry>();
+    const changed = new Map<SnoozeEntry, SnoozeEntry | null>();
     for (const { entry, rows } of resolved) {
-      const leftInbox = entry.state !== "snoozed" && rows.length === 0;
-      const belowStart = rows.find((row) => wokeBelowStart(entry, row, startsAt));
-      const gotNewMail = rows.some((row) => hasNewMail(entry, row));
-      if (belowStart !== undefined)
-        kept.set(entry, returnedAfterNewMail(entry, belowStart, nowIso));
-      else if (leftInbox || gotNewMail) dropped.add(entry);
+      const next = afterMail(entry, rows, startsAt, nowIso);
+      if (next !== entry) changed.set(entry, next);
     }
-    if (dropped.size === 0 && kept.size === 0) return;
+    if (changed.size === 0) return;
     yield* commit(
       entries.flatMap((entry) => {
-        if (dropped.has(entry)) return [];
-        return [kept.get(entry) ?? entry];
+        if (!changed.has(entry)) return [entry];
+        const next = changed.get(entry) ?? null;
+        return next === null ? [] : [next];
       }),
-      [...dropped, ...kept.keys()].flatMap((entry) => entry.keys),
+      [
+        ...[...changed].filter(([, next]) => next === null),
+        ...[...changed].filter(([, next]) => next !== null),
+      ].flatMap(([entry]) => entry.keys),
     );
   }).pipe(changes.withPermits(1));
 
@@ -269,7 +285,7 @@ const make = Effect.gen(function* () {
   const untilNextWake = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const soonest = (yield* Ref.get(book))
-      .filter((entry) => entry.state === "snoozed")
+      .filter((entry) => isHeldBack(entry.state))
       .reduce((earliest, entry) => Math.min(earliest, Date.parse(entry.wakeAt)), Infinity);
     return Math.max(0, Math.min(soonest - now, LONGEST_SLEEP_MILLIS));
   });

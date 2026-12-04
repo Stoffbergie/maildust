@@ -5,6 +5,7 @@ import type {
   MessageId,
   MessageSummary,
 } from "@maildust/contracts";
+import { saysItIsBack, stateOf } from "@maildust/shared/threadStatus";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -170,7 +171,7 @@ export function focusRow(row: ConversationSummary) {
 let seenReturn: ConversationSummary | null = null;
 
 function noteSeen(row: ConversationSummary) {
-  if (row.snooze?._tag === "returned") seenReturn = row;
+  if (saysItIsBack(stateOf(row.snooze))) seenReturn = row;
 }
 
 function leaveSeenReturn(nextId: ConversationId | null) {

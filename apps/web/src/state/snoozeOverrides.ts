@@ -1,4 +1,12 @@
 import type { ConversationId, ConversationSummary, SnoozeTarget } from "@maildust/contracts";
+import {
+  type ThreadEventTag,
+  type ThreadState,
+  isHeldBack,
+  markIn,
+  stateAfter,
+  stateOf,
+} from "@maildust/shared/threadStatus";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -6,12 +14,12 @@ import { type ListSource, locationOf } from "./scopes";
 
 const CONFIRMED_RETENTION_MILLIS = 60_000;
 
-/** What a snooze command already did on screen before the server confirms it. */
-type OverrideEffect = "hideFromInbox" | "hideFromSnoozed" | "unmark";
+/** The events the app's own snooze commands stand for, applied on screen before the server confirms them. */
+type OverrideEvent = Extract<ThreadEventTag, "snoozedByOwner" | "wokenByOwner" | "openedByOwner">;
 
 interface SnoozeOverride {
   readonly id: number;
-  readonly effect: OverrideEffect;
+  readonly event: OverrideEvent;
   readonly conversationIds: ReadonlySet<ConversationId>;
   readonly confirmedAt: number | null;
 }
@@ -38,6 +46,12 @@ function placeOf(source: ListSource): "inbox" | "snoozed" | null {
   return null;
 }
 
+/** Whether a list in this place shows a thread with this status. */
+function isShownIn(place: "inbox" | "snoozed", state: ThreadState): boolean {
+  if (place === "inbox") return !isHeldBack(state);
+  return isHeldBack(state);
+}
+
 /** The rows as they should look now, with snooze commands still on their way already applied. */
 export function applySnoozeOverrides(
   rows: ReadonlyArray<ConversationSummary>,
@@ -49,32 +63,50 @@ export function applySnoozeOverrides(
   if (place === null) return rows;
   const active = overrides.filter((override) => isActiveFor(override, readStartedAt));
   if (active.length === 0) return rows;
-  const hidden = new Set<ConversationId>();
-  const unmarked = new Set<ConversationId>();
-  for (const override of active) {
-    const hides =
-      (place === "inbox" && override.effect === "hideFromInbox") ||
-      (place === "snoozed" && override.effect === "hideFromSnoozed");
-    for (const conversationId of override.conversationIds) {
-      if (hides) hidden.add(conversationId);
-      if (override.effect === "unmark") unmarked.add(conversationId);
-    }
-  }
   let changed = false;
   const visible: Array<ConversationSummary> = [];
   for (const row of rows) {
-    if (hidden.has(row.conversationId)) {
+    const before = stateOf(row.snooze);
+    let after = before;
+    let hidden = false;
+    for (const override of active) {
+      if (!override.conversationIds.has(row.conversationId)) continue;
+      const stepped = stateAfter(before, override.event);
+      if (!isShownIn(place, stepped)) hidden = true;
+      else if (stepped !== before) after = stepped;
+    }
+    if (hidden) {
       changed = true;
       continue;
     }
-    if (unmarked.has(row.conversationId) && row.snooze?._tag === "returned") {
-      changed = true;
-      visible.push({ ...row, snooze: { ...row.snooze, _tag: "seen" } });
+    if (after === before) {
+      visible.push(row);
       continue;
     }
-    visible.push(row);
+    changed = true;
+    const mark = markIn(after, row.snooze);
+    if (mark !== undefined) {
+      visible.push({ ...row, snooze: mark });
+      continue;
+    }
+    const { snooze: _mark, ...unmarked } = row;
+    visible.push(unmarked);
   }
   return changed ? visible : rows;
+}
+
+/** How many conversations the inbox count moves by for each conversation a command touches. */
+function inboxShiftOf(event: OverrideEvent): number {
+  switch (event) {
+    case "snoozedByOwner":
+      return -1;
+    case "wokenByOwner":
+      return 1;
+    case "openedByOwner":
+      return 0;
+    default:
+      return event satisfies never;
+  }
 }
 
 /** How many conversations snooze commands still on their way move out of, or into, the inbox. */
@@ -85,8 +117,7 @@ export function pendingInboxShift(
   let shift = 0;
   for (const override of overrides) {
     if (!isActiveFor(override, readStartedAt)) continue;
-    if (override.effect === "hideFromInbox") shift -= override.conversationIds.size;
-    if (override.effect === "hideFromSnoozed") shift += override.conversationIds.size;
+    shift += inboxShiftOf(override.event) * override.conversationIds.size;
   }
   return shift;
 }
@@ -96,14 +127,14 @@ export function targetOf(row: ConversationSummary): SnoozeTarget {
 }
 
 export function addOverride(
-  effect: OverrideEffect,
+  event: OverrideEvent,
   rows: ReadonlyArray<ConversationSummary>,
 ): number {
   const id = nextOverrideId++;
   const conversationIds = new Set(rows.map((row) => row.conversationId));
   appAtomRegistry.update(snoozeOverridesAtom, (current) => [
     ...current,
-    { id, effect, conversationIds, confirmedAt: null },
+    { id, event, conversationIds, confirmedAt: null },
   ]);
   return id;
 }

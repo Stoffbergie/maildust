@@ -16,6 +16,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { isBack, isHeldBack, stateOf } from "@maildust/shared/threadStatus";
 
 import * as BlockedMail from "../blocking/BlockedMail.ts";
 import * as MailEngine from "../engine/MailEngine.ts";
@@ -82,7 +83,7 @@ function rowOf(row: ConversationSummary, handle: string): LocalConversationRow {
     flagged: row.isFlagged,
     attachments: row.hasAttachments,
   };
-  if (row.snooze?._tag !== "snoozed") return conversation;
+  if (row.snooze === undefined || !isHeldBack(row.snooze._tag)) return conversation;
   return { ...conversation, snoozedUntil: ownerTime(row.snooze.wakeAt) };
 }
 
@@ -311,7 +312,7 @@ export const layer = LocalRpcGroup.toLayer(
           after,
           before,
           newestFirst: scope._tag !== "snoozed",
-          pinned: (row) => inbox && (row.isFlagged || row.snooze !== undefined),
+          pinned: (row) => inbox && (row.isFlagged || isBack(stateOf(row.snooze))),
         });
       }, Effect.mapError(localAccessError)),
       search: Effect.fn("LocalAccess.search")(function* (input) {

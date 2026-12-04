@@ -1,4 +1,5 @@
 import type { ConversationSummary, Mailbox, SnoozeReason } from "@maildust/contracts";
+import { isHeldBack, stateOf } from "@maildust/shared/threadStatus";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 
@@ -86,7 +87,7 @@ export async function snoozeConversations(
   const conversationIds = new Set(rows.map((row) => row.conversationId));
   const source = listSourceFromKey(appAtomRegistry.get(currentListKeyAtom));
   if (isInboxSource(source)) stepPastRows(conversationIds);
-  const overrideId = addOverride("hideFromInbox", rows);
+  const overrideId = addOverride("snoozedByOwner", rows);
   const problem = await sendSnoozeCommand(
     {
       _tag: "snooze",
@@ -118,12 +119,12 @@ export function snoozeTargets(wakeAt: Date, reason: SnoozeReason) {
 
 /** "Back to inbox" from Snoozed: the conversations return now, marked, and the next one opens. */
 export async function returnToInbox(rows: ReadonlyArray<ConversationSummary>) {
-  const snoozed = rows.filter((row) => row.snooze?._tag === "snoozed");
+  const snoozed = rows.filter((row) => isHeldBack(stateOf(row.snooze)));
   if (snoozed.length === 0) return;
   const conversationIds = new Set(snoozed.map((row) => row.conversationId));
   const source = listSourceFromKey(appAtomRegistry.get(currentListKeyAtom));
   if (isSnoozedSource(source)) stepPastRows(conversationIds);
-  const overrideId = addOverride("hideFromSnoozed", snoozed);
+  const overrideId = addOverride("wokenByOwner", snoozed);
   const problem = await sendSnoozeCommand({ _tag: "wake" }, snoozed);
   settleOverride(overrideId, problem === null);
   if (problem !== null) {
@@ -135,5 +136,5 @@ export async function returnToInbox(rows: ReadonlyArray<ConversationSummary>) {
 
 /** Whether every one of these conversations is snoozed, so they can go back to the inbox. */
 export function areSnoozed(rows: ReadonlyArray<ConversationSummary>): boolean {
-  return rows.length > 0 && rows.every((row) => row.snooze?._tag === "snoozed");
+  return rows.length > 0 && rows.every((row) => isHeldBack(stateOf(row.snooze)));
 }

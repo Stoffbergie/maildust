@@ -1,6 +1,7 @@
 import type { ConversationSummary } from "@maildust/contracts";
 import { headerDisplayText } from "@maildust/shared/encodedWords";
 import { rowSubject } from "@maildust/shared/rowSubject";
+import { isHeldBack, saysItIsBack } from "@maildust/shared/threadStatus";
 import { CalendarIcon, CheckIcon, FlagIcon, PaperclipIcon, SquarePenIcon } from "lucide-react";
 import { memo } from "react";
 import type * as React from "react";
@@ -94,14 +95,14 @@ function TimeSlot({
 }) {
   const mark = row.snooze;
   const className = cn("tabular shrink-0 text-row-meta", unread ? "text-icon" : "text-row-quiet");
-  if (mark?._tag === "snoozed") {
+  if (mark !== undefined && isHeldBack(mark._tag)) {
     return (
       <ExactTime iso={mark.wakeAt} className={className}>
         {shortWakeTime(new Date(mark.wakeAt))}
       </ExactTime>
     );
   }
-  if (mark?._tag === "returned") {
+  if (mark !== undefined && saysItIsBack(mark._tag)) {
     return (
       <ExactTime iso={mark.wakeAt} className={cn(className, "text-fg-read")}>
         {returnedLabel(mark)}

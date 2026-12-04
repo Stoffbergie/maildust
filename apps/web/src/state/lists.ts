@@ -10,6 +10,7 @@ import {
   type MessageCursor,
   type MessageSummary,
 } from "@maildust/contracts";
+import { inboxSortTime, isBack, stateOf } from "@maildust/shared/threadStatus";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -21,7 +22,7 @@ import { runMail } from "../rpc/runtime";
 import { rememberAddresses } from "./contacts";
 import { failureOf } from "./loadable";
 import { inboxStart, mailboxes } from "./mailData";
-import { inboxSortTime, isInboxSource, isPinned, orderInbox } from "./inboxOrder";
+import { isInboxSource, isPinned, orderInbox } from "./inboxOrder";
 import { applyPendingToRows, isBeingSettled, pendingActionsAtom } from "./pending";
 import { applySnoozeOverrides, snoozeOverridesAtom } from "./snoozeOverrides";
 import {
@@ -204,7 +205,7 @@ export function isOutsideList(
   flagged: boolean,
   source: ListSource,
 ): boolean {
-  if (isInboxSource(source)) return !flagged && row.snooze === undefined && isSettledRow(row);
+  if (isInboxSource(source)) return !flagged && !isBack(stateOf(row.snooze)) && isSettledRow(row);
   if (!isSettledSource(source)) return false;
   const startsAt = appAtomRegistry.get(inboxStart.atom).value?.startsAt ?? null;
   return flagged && startsAt !== null;
@@ -253,7 +254,7 @@ function oldestPaged(page: ConversationPage, isInbox: boolean): ConversationSumm
 
 /** Whether a row leads the inbox only because it is flagged or back from a snooze. */
 function isLeadingRow(row: ConversationSummary): boolean {
-  return isPinned(row) || (row.snooze !== undefined && row.snooze._tag !== "snoozed");
+  return isPinned(row) || isBack(stateOf(row.snooze));
 }
 
 /** The row as an ordinary one: neither flagged nor marked as back from a snooze. */

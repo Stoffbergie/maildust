@@ -14,13 +14,14 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { inboxSortTime, isHeldBack, markOf } from "@maildust/shared/threadStatus";
 
 import { settledPage } from "../settle/settledPage.ts";
 import { Settles } from "../settle/Settles.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { type ResolvedEntry, resolveEntries } from "./snoozeRows.ts";
 import { InboxStart } from "../inboxStart/InboxStart.ts";
-import { Snoozes, hasNewMail, markOf, returnedAfterNewMail, wokeBelowStart } from "./Snoozes.ts";
+import { Snoozes, afterMail, hasNewMail } from "./Snoozes.ts";
 
 interface SnoozedConversations {
   readonly conversations: ReadonlyArray<ConversationSummary>;
@@ -64,15 +65,8 @@ function inboxOfSnoozed(accountId: AccountId | undefined): ListScope {
   return { _tag: "place", role: "inbox", accountId };
 }
 
-/** When a row sorts in the inbox: when it came back from a snooze, else its newest message. */
-function sortTime(row: ConversationSummary): number {
-  if (row.snooze !== undefined && row.snooze._tag !== "snoozed")
-    return Date.parse(row.snooze.wakeAt);
-  return Date.parse(row.latest.receivedAt);
-}
-
 function newestFirst(left: ConversationSummary, right: ConversationSummary): number {
-  return sortTime(right) - sortTime(left);
+  return inboxSortTime(right) - inboxSortTime(left);
 }
 
 interface Sorted {
@@ -96,13 +90,10 @@ function sortEntries(
   const returned: Array<ConversationSummary> = [];
   for (const { entry, rows } of resolved) {
     for (const row of rows) {
-      if (wokeBelowStart(entry, row, startsAt)) {
-        returned.push({ ...row, snooze: markOf(returnedAfterNewMail(entry, row, nowIso)) });
-        continue;
-      }
-      if (hasNewMail(entry, row)) continue;
-      if (entry.state === "snoozed") hidden.add(row.conversationId);
-      else returned.push({ ...row, snooze: markOf(entry) });
+      const held = afterMail(entry, [row], startsAt, nowIso);
+      if (held === null) continue;
+      if (isHeldBack(held.state)) hidden.add(row.conversationId);
+      else returned.push({ ...row, snooze: markOf(held) });
     }
   }
   return { hidden, returned };
@@ -245,7 +236,7 @@ const make = Effect.gen(function* () {
     const seen = new Set<ConversationId>();
     const rows: Array<ConversationSummary> = [];
     for (const { entry, rows: found } of resolved) {
-      if (entry.state !== "snoozed") continue;
+      if (!isHeldBack(entry.state)) continue;
       for (const row of found) {
         if (hasNewMail(entry, row) || seen.has(row.conversationId)) continue;
         seen.add(row.conversationId);
@@ -260,24 +251,26 @@ const make = Effect.gen(function* () {
     return { conversations: rows, nextCursor: null };
   });
 
-  const snoozedInUnifiedInbox = Effect.all([resolveIn(UNIFIED_INBOX), startsAt]).pipe(
-    Effect.map(([resolved, since]): SnoozedConversations => {
+  const snoozedInUnifiedInbox = Effect.all([
+    resolveIn(UNIFIED_INBOX),
+    startsAt,
+    Clock.currentTimeMillis,
+  ]).pipe(
+    Effect.map(([resolved, since, nowMillis]): SnoozedConversations => {
+      const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMillis));
       const conversations = new Map<ConversationId, ConversationSummary>();
       const returned = new Set<ConversationId>();
       let nextWake = Infinity;
       for (const { entry, rows } of resolved) {
         for (const row of rows) {
-          if (wokeBelowStart(entry, row, since)) {
-            returned.add(row.conversationId);
-            continue;
-          }
-          if (hasNewMail(entry, row)) continue;
-          if (entry.state !== "snoozed") {
+          const held = afterMail(entry, [row], since, nowIso);
+          if (held === null) continue;
+          if (!isHeldBack(held.state)) {
             returned.add(row.conversationId);
             continue;
           }
           conversations.set(row.conversationId, row);
-          nextWake = Math.min(nextWake, Date.parse(entry.wakeAt));
+          nextWake = Math.min(nextWake, Date.parse(held.wakeAt));
         }
       }
       return { conversations: [...conversations.values()], nextWake, returned: [...returned] };

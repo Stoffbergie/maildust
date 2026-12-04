@@ -1,4 +1,5 @@
 import type { ConversationSummary } from "@maildust/contracts";
+import { inboxSortTime } from "@maildust/shared/threadStatus";
 
 import { type ListSource, locationOf } from "./scopes";
 
@@ -7,13 +8,6 @@ export function isInboxSource(source: ListSource): boolean {
   if (source._tag !== "scope") return false;
   const location = locationOf(source.scopeKey);
   return location._tag === "place" && location.place === "inbox";
-}
-
-/** When an inbox row sorts: when it came back from a snooze, else its newest message. */
-export function inboxSortTime(row: ConversationSummary): number {
-  if (row.snooze !== undefined && row.snooze._tag !== "snoozed")
-    return Date.parse(row.snooze.wakeAt);
-  return Date.parse(row.latest.receivedAt);
 }
 
 /** Whether a row sits in the inbox's top group, which keeps the flagged conversations. */
