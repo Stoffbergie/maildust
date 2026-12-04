@@ -1,5 +1,5 @@
 import type { ConversationId, ConversationSummary, SnoozeTarget } from "@maildust/contracts";
-import { listOf, placementOf } from "@maildust/shared/placement";
+import { type PlacementList, listOf, placementOf } from "@maildust/shared/placement";
 import {
   type ThreadEventTag,
   type ThreadState,
@@ -11,6 +11,7 @@ import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { inboxUnread, scopeCounts } from "./mailData";
+import { factsOfRow } from "./rowPlacement";
 import { type ListSource, locationOf } from "./scopes";
 
 const CONFIRMED_RETENTION_MILLIS = 60_000;
@@ -18,10 +19,18 @@ const CONFIRMED_RETENTION_MILLIS = 60_000;
 /** The events the app's own snooze commands stand for, applied on screen before the server confirms them. */
 type OverrideEvent = Extract<ThreadEventTag, "snoozedByOwner" | "wokenByOwner" | "openedByOwner">;
 
+/** How many conversations the Inbox and Snoozed counts move by. */
+interface CountShift {
+  readonly inbox: number;
+  readonly snoozed: number;
+}
+
 interface SnoozeOverride {
   readonly id: number;
   readonly event: OverrideEvent;
   readonly conversationIds: ReadonlySet<ConversationId>;
+  /** How the command moves the counts, from where its rows were placed when it was sent. */
+  readonly shift: CountShift;
   readonly confirmedAt: number | null;
 }
 
@@ -102,46 +111,72 @@ export function applySnoozeOverrides(
   return changed ? visible : rows;
 }
 
-/** How many conversations the inbox count moves by for each conversation a command touches. */
-function inboxShiftOf(event: OverrideEvent): number {
-  switch (event) {
-    case "snoozedByOwner":
-      return -1;
-    case "wokenByOwner":
-      return 1;
-    case "openedByOwner":
-      return 0;
-    default:
-      return event satisfies never;
-  }
+/** The list a source shows, when it is one of those placement decides. */
+function listShownBy(source: ListSource | null): PlacementList | null {
+  if (source === null) return null;
+  const place = placeOf(source);
+  if (place !== null) return place;
+  if (source._tag !== "scope") return null;
+  const location = locationOf(source.scopeKey);
+  return location._tag === "place" && location.place === "archive" ? "settled" : null;
 }
 
-/** How many conversations snooze commands still on their way move out of, or into, the inbox. */
-export function pendingInboxShift(
+/**
+ * How a command moves the counts: each row leaves the list it is placed in, or the list it was
+ * taken from, for the one it lands in.
+ */
+function shiftOf(
+  event: OverrideEvent,
+  rows: ReadonlyArray<ConversationSummary>,
+  source: ListSource | null,
+): CountShift {
+  const byConversation = new Map(rows.map((row) => [row.conversationId, row]));
+  const shownIn = listShownBy(source);
+  let inbox = 0;
+  let snoozed = 0;
+  for (const row of byConversation.values()) {
+    const facts = factsOfRow(row, row.isFlagged, "recentInbox");
+    const before = shownIn ?? listOf(placementOf(facts));
+    const after = listOf(placementOf({ ...facts, state: stateAfter(facts.state, event) }));
+    if (before === after) continue;
+    if (before === "inbox") inbox -= 1;
+    if (after === "inbox") inbox += 1;
+    if (before === "snoozed") snoozed -= 1;
+    if (after === "snoozed") snoozed += 1;
+  }
+  return { inbox, snoozed };
+}
+
+/** How snooze commands still on their way move the Inbox and Snoozed counts. */
+export function pendingCountShift(
   overrides: ReadonlyArray<SnoozeOverride>,
   readStartedAt: number,
-): number {
-  let shift = 0;
+): CountShift {
+  let inbox = 0;
+  let snoozed = 0;
   for (const override of overrides) {
     if (!isActiveFor(override, readStartedAt)) continue;
-    shift += inboxShiftOf(override.event) * override.conversationIds.size;
+    inbox += override.shift.inbox;
+    snoozed += override.shift.snoozed;
   }
-  return shift;
+  return { inbox, snoozed };
 }
 
 export function targetOf(row: ConversationSummary): SnoozeTarget {
   return { conversationId: row.conversationId, keys: row.members.map((member) => member.key) };
 }
 
+/** Lays a snooze command over the lists; `source` is the list its rows were taken from, if any. */
 export function addOverride(
   event: OverrideEvent,
   rows: ReadonlyArray<ConversationSummary>,
+  source: ListSource | null,
 ): number {
   const id = nextOverrideId++;
   const conversationIds = new Set(rows.map((row) => row.conversationId));
   appAtomRegistry.update(snoozeOverridesAtom, (current) => [
     ...current,
-    { id, event, conversationIds, confirmedAt: null },
+    { id, event, conversationIds, shift: shiftOf(event, rows, source), confirmedAt: null },
   ]);
   return id;
 }
