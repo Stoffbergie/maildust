@@ -19,26 +19,27 @@ import {
   type SendState,
   type SendStatus,
 } from "@maildust/contracts";
-import { prefixedSubject } from "@maildust/shared/subjectPrefix";
+import {
+  quoteFor,
+  replyContextFor,
+  replyRecipients,
+  replySender,
+  replySubject,
+  sentBodies,
+  type SenderChoice as SharedSenderChoice,
+} from "@maildust/shared/replyDraft";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Atom } from "effect/reactivity";
 
-import {
-  displayName,
-  formatAddress,
-  formatAddressList,
-  isValidAddress,
-  sameAddress,
-  shortName,
-} from "../lib/addresses";
-import { escapeHtml, htmlToText, quoteText, textToHtml } from "../lib/html";
+import { displayName, isValidAddress, shortName } from "../lib/addresses";
+import { htmlToText, textToHtml } from "../lib/html";
 import { parseMailtoLink } from "../lib/links";
 import { showToast } from "../lib/toasts";
 import { readStored, writeStored } from "../lib/storage";
-import { formatLongDate, randomId } from "../lib/utils";
+import { randomId } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
@@ -174,10 +175,7 @@ function removeDraft(id: string) {
   if (appAtomRegistry.get(openDraftIdAtom) === id) appAtomRegistry.set(openDraftIdAtom, null);
 }
 
-interface SenderChoice {
-  readonly accountId: AccountId;
-  readonly fromAddress: string;
-}
+type SenderChoice = SharedSenderChoice;
 
 function isSenderChoice(value: unknown): value is SenderChoice {
   return (
@@ -404,79 +402,15 @@ function ownAddresses(): ReadonlyArray<string> {
   return allAccounts().flatMap((account) => account.identities.map((identity) => identity.address));
 }
 
-function withoutAddresses(
-  addresses: ReadonlyArray<Address>,
-  excluded: ReadonlyArray<string>,
-): ReadonlyArray<Address> {
-  const seen = new Set<string>();
-  const kept: Array<Address> = [];
-  for (const address of addresses) {
-    const id = address.address.toLowerCase();
-    if (seen.has(id) || excluded.some((own) => sameAddress(own, address.address))) continue;
-    seen.add(id);
-    kept.push(address);
-  }
-  return kept;
-}
-
 function originalBody(detail: MessageDetail): { readonly html: string; readonly text: string } {
   const text = detail.body.text ?? (detail.body.html === null ? "" : htmlToText(detail.body.html));
   const html = detail.body.html ?? textToHtml(text);
   return { html, text };
 }
 
-function quoteFor(
-  kind: ReplyKind,
-  detail: MessageDetail,
-  selection: string | null,
-): QuotedOriginal {
-  const { summary } = detail;
-  const partial = kind !== "forward" && selection !== null;
-  const body = partial ? { html: textToHtml(selection), text: selection } : originalBody(detail);
-  const sentAt = formatLongDate(detail.sentAt ?? summary.receivedAt);
-  if (kind === "forward") {
-    const lines = [
-      "---------- Forwarded message ----------",
-      `From: ${formatAddress(summary.from)}`,
-      `Date: ${sentAt}`,
-      `Subject: ${summary.subject}`,
-      `To: ${formatAddressList(detail.to)}`,
-      ...(detail.cc.length > 0 ? [`Cc: ${formatAddressList(detail.cc)}`] : []),
-    ];
-    return {
-      author: shortName(summary.from),
-      header: "Forwarded message",
-      html: `<div>${lines.map(escapeHtml).join("<br>")}</div><br>${body.html}`,
-      text: `${lines.join("\n")}\n\n${body.text}`,
-    };
-  }
-  const header = `On ${sentAt}, ${formatAddress(summary.from)} wrote:`;
-  return {
-    author: shortName(summary.from),
-    partial,
-    header,
-    html: `<div class="moz-cite-prefix">${escapeHtml(header)}</div><blockquote type="cite" style="margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex">${body.html}</blockquote>`,
-    text: `${header}\n${quoteText(body.text)}`,
-  };
-}
-
-/**
- * The sender of a reply or forward: the account that received the message, from the address it
- * was sent to when that is one of the account's own, else the account's default.
- */
-function sendingAccountFor(detail: MessageDetail): SenderChoice | null {
-  const everyAccount = allAccounts();
-  const account =
-    everyAccount.find((candidate) => candidate.id === detail.summary.accountId) ??
-    everyAccount.find((candidate) => candidate.identities.length > 0);
-  if (account === undefined) return null;
-  const recipients = [...detail.to, ...detail.cc, ...detail.bcc];
-  const addressedTo = account.identities.find((identity) =>
-    recipients.some((recipient) => sameAddress(recipient.address, identity.address)),
-  );
-  const fromAddress = addressedTo?.address ?? account.identities[0]?.address;
-  if (fromAddress === undefined) return null;
-  return { accountId: account.id, fromAddress };
+function quoteOf(kind: ReplyKind, detail: MessageDetail, selection: string | null): QuotedOriginal {
+  const quote = quoteFor(kind, detail, originalBody(detail), selection);
+  return { ...quote, author: shortName(detail.summary.from) };
 }
 
 /**
@@ -505,29 +439,8 @@ export function startReply(
     showInComposer(existing.id);
     return { draftId: existing.id, alreadyWriting: true };
   }
-  const sender = sendingAccountFor(detail);
-  const own = ownAddresses();
-  const replyTargets = (detail.replyTo.length > 0 ? detail.replyTo : [summary.from]).filter(
-    (address) => isValidAddress(address.address),
-  );
-  let to: ReadonlyArray<Address> = [];
-  let cc: ReadonlyArray<Address> = [];
-  const sentByMe = own.some((address) => sameAddress(address, summary.from.address));
-  if (kind === "reply") to = sentByMe ? withoutAddresses(detail.to, own) : replyTargets;
-  if (kind === "replyAll") {
-    to = sentByMe
-      ? withoutAddresses(detail.to, own)
-      : withoutAddresses([...replyTargets, ...detail.to], own);
-    cc = withoutAddresses(detail.cc, [...own, ...to.map((address) => address.address)]);
-    if (to.length === 0 && cc.length > 0) {
-      to = cc;
-      cc = [];
-    }
-  }
-  if (to.length === 0 && kind !== "forward") to = sentByMe ? detail.to : replyTargets;
-  const messageId = detail.replyHeaders.messageId;
-  const references = [...detail.replyHeaders.references];
-  if (messageId !== null && !references.includes(messageId)) references.push(messageId);
+  const sender = replySender(detail, allAccounts());
+  const { to, cc } = replyRecipients(kind, detail, ownAddresses());
   const draft: ComposeDraft = {
     ...blankDraft(),
     kind,
@@ -539,14 +452,9 @@ export function startReply(
     to,
     cc,
     showCcBcc: cc.length > 0,
-    subject: prefixedSubject(summary.subject, kind === "forward" ? "forward" : "reply"),
-    replyContext: {
-      kind,
-      original: refOf(summary),
-      inReplyTo: messageId,
-      references,
-    },
-    quoted: quoteFor(kind, detail, options.selection ?? null),
+    subject: replySubject(kind, detail),
+    replyContext: replyContextFor(kind, detail),
+    quoted: quoteOf(kind, detail, options.selection ?? null),
     ...(kind === "forward" || options.inboxAtReply === undefined || options.inboxAtReply === null
       ? {}
       : { inboxAtReply: options.inboxAtReply }),
@@ -647,11 +555,7 @@ export function draftProblem(draft: ComposeDraft): string | null {
 
 function buildDraft(draft: ComposeDraft): Draft | null {
   if (draft.accountId === null || draft.fromAddress === null) return null;
-  const quotedHtml = draft.quoted === null ? "" : `<br>${draft.quoted.html}`;
-  const quotedText = draft.quoted === null ? "" : `\n\n${draft.quoted.text}`;
-  const signature = signatureFor(draft.accountId);
-  const signatureHtml = signature === null ? "" : `<div>${signature.html}</div>`;
-  const signatureText = signature === null ? "" : `\n\n${signature.text}`;
+  const bodies = sentBodies(draft, signatureFor(draft.accountId), draft.quoted);
   return {
     accountId: draft.accountId,
     fromAddress: draft.fromAddress,
@@ -659,8 +563,8 @@ function buildDraft(draft: ComposeDraft): Draft | null {
     cc: draft.cc,
     bcc: draft.bcc,
     subject: draft.subject,
-    html: `${draft.html}${signatureHtml}${quotedHtml}`,
-    text: `${draft.text}${signatureText}${quotedText}`,
+    html: bodies.html,
+    text: bodies.text,
     attachments: draft.attachments.map((attachment) => ({
       fileName: attachment.fileName,
       mimeType: attachment.mimeType,

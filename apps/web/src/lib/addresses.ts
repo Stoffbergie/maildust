@@ -1,12 +1,16 @@
 import type { Address, ConversationSummary } from "@maildust/contracts";
 import { headerDisplayText } from "@maildust/shared/encodedWords";
+import { hasAddress } from "@maildust/shared/replyDraft";
 
-const ADDRESS_PATTERN = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
+export {
+  formatAddress,
+  formatAddressList,
+  hasAddress,
+  isValidAddress,
+  sameAddress,
+} from "@maildust/shared/replyDraft";
+
 const NAME_AND_ADDRESS = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/;
-
-export function isValidAddress(address: string): boolean {
-  return ADDRESS_PATTERN.test(address);
-}
 
 /** Reads `Name <a@b.c>`, `"Name" <a@b.c>` or a bare address. */
 export function parseAddress(input: string): Address | null {
@@ -52,11 +56,6 @@ export function parseAddressList(input: string): ReadonlyArray<Address> {
 }
 
 const UNKNOWN_SENDER = "Unknown sender";
-
-/** Whether this is a real address. The store reports a sender it has no address for as a stand-in. */
-export function hasAddress(address: Address): boolean {
-  return address.address.includes("@");
-}
 
 /** A name to draw, cleaned of control and direction characters; the address keeps the original. */
 export function displayName(address: Address): string {
@@ -126,21 +125,6 @@ export function shortName(address: Address): string {
   return first === "" ? name : first;
 }
 
-/**
- * An address as written, `Name <address>`, with the name decoded but not cleaned for display: it
- * goes into what is sent, such as a forward's From line or a reply's attribution.
- */
-export function formatAddress(address: Address): string {
-  const name = address.name?.trim() ?? "";
-  if (!hasAddress(address)) return name === "" ? UNKNOWN_SENDER : name;
-  if (name === "") return address.address;
-  return `${address.name} <${address.address}>`;
-}
-
-export function formatAddressList(addresses: ReadonlyArray<Address>): string {
-  return addresses.map(formatAddress).join(", ");
-}
-
 export function initials(address: Address): string {
   const name = displayName(address).replace(/@.*/, "");
   const words = name.split(/[\s._-]+/).filter((word) => word !== "");
@@ -158,10 +142,6 @@ export function tintIndex(address: Address): number {
     hash = (hash * 31 + character.charCodeAt(0)) | 0;
   }
   return Math.abs(hash) % TINT_COUNT;
-}
-
-export function sameAddress(left: string, right: string): boolean {
-  return left.trim().toLowerCase() === right.trim().toLowerCase();
 }
 
 /** Whose icon leads a list row: the first recipient in Sent and Drafts, else the sender. */

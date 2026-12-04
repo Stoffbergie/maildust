@@ -19,6 +19,10 @@
       "types": "./src/mimeTypes.ts",
       "import": "./src/mimeTypes.ts"
     },
+    "./replyDraft": {
+      "types": "./src/replyDraft.ts",
+      "import": "./src/replyDraft.ts"
+    },
     "./messageLook": {
       "types": "./src/messageLook.ts",
       "import": "./src/messageLook.ts"

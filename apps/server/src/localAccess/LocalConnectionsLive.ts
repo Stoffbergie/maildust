@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ActionGroup,
+  LocalSendReach,
   LocalConnection,
   LocalConnectionNotFoundError,
   LocalConnectionsNotSavedError,
@@ -26,10 +27,14 @@ const SAMPLE_FILE_NAME = "local-connections-sample.json";
 const OWNER_ONLY = 0o600;
 const TOKEN_PREFIX = "mdc_";
 
-/** Groups are kept as plain names, so a file naming a group this build does not know still loads. */
+/**
+ * Groups and reach are kept as plain names, so a file naming one this build does not know still
+ * loads; a connection saved before reach existed sends only to known people.
+ */
 const StoredConnection = Schema.Struct({
   ...LocalConnection.fields,
   groups: Schema.Array(Schema.String),
+  sendTo: Schema.optionalKey(Schema.String),
   tokenHash: Schema.String,
 });
 type StoredConnection = typeof StoredConnection.Type;
@@ -52,6 +57,7 @@ function sameHash(left: string, right: string): boolean {
 }
 
 const isActionGroup = Schema.is(ActionGroup);
+const isSendReach = Schema.is(LocalSendReach);
 
 function publicConnection(stored: StoredConnection): LocalConnection {
   return {
@@ -59,6 +65,7 @@ function publicConnection(stored: StoredConnection): LocalConnection {
     name: stored.name,
     accountIds: stored.accountIds,
     groups: stored.groups.filter(isActionGroup),
+    sendTo: isSendReach(stored.sendTo) ? stored.sendTo : "known",
     createdAt: stored.createdAt,
   };
 }
@@ -109,6 +116,7 @@ const make = Effect.gen(function* () {
       name,
       accountIds: [],
       groups: ["read"],
+      sendTo: "known",
       createdAt: DateTime.formatIso(yield* DateTime.now),
       tokenHash: hashToken(token),
     };
@@ -128,7 +136,7 @@ const make = Effect.gen(function* () {
         const current = yield* Ref.get(connections);
         const existing = current.find((connection) => connection.id === input.id);
         if (existing === undefined) return yield* new LocalConnectionNotFoundError();
-        const changed: StoredConnection = {
+        let changed: StoredConnection = {
           ...existing,
           name: input.name ?? existing.name,
           accountIds:
@@ -141,6 +149,7 @@ const make = Effect.gen(function* () {
                   ...existing.groups.filter((group) => !isActionGroup(group)),
                 ],
         };
+        if (input.sendTo !== undefined) changed = { ...changed, sendTo: input.sendTo };
         yield* commit(
           current.map((connection) => (connection.id === input.id ? changed : connection)),
         );
