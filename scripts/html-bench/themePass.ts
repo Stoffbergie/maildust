@@ -237,6 +237,17 @@ const CASES: ReadonlyArray<Case> = [
       return { holds: seen.heading >= 4.5 && seen.value >= 4.5, seen };
     },
   },
+  {
+    name: "9b a preheader in its own white stays hidden in a wrapper a dark variant turns white",
+    html: `<style>@media (prefers-color-scheme: dark){.wrapper{color:#ffffff!important}}</style><div style="background:#ffffff"><div class="wrapper" style="color:#191c1f"><div id="preheader" style="color:#ffffff">A preview line for the inbox list</div><p id="body">The message itself.</p></div><p style="height:400px">More.</p></div>`,
+    check: (document) => {
+      const seen = new Function(
+        "document",
+        `${HELPERS} return { preheader: textContrast("#preheader"), body: textContrast("#body") };`,
+      )(document) as { preheader: number; body: number };
+      return { holds: seen.preheader < 1.1 && seen.body >= 4.5, seen };
+    },
+  },
 ];
 
 interface TimedCase {

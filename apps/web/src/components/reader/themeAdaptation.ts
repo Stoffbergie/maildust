@@ -67,6 +67,7 @@ interface Snapshot {
   readonly color: Rgba;
   /** The text colour as the sender's styles gave it, kept when the text is to look as sent. */
   readonly colorValue: string;
+  readonly hasInlineColor: boolean;
   readonly borders: ReadonlyArray<{ readonly side: BorderSide; readonly color: Rgba }>;
   readonly fontFamily: string;
   readonly fontWeight: number;
@@ -425,7 +426,11 @@ function longBackgroundSelector(document: Document): string | null {
 
 const DARK_SCHEME = /prefers-color-scheme\s*:\s*dark/i;
 
-function darkVariantSelector(document: Document, property: string): string | null {
+function activeRuleSelector(
+  document: Document,
+  property: string,
+  onlyDark: boolean,
+): string | null {
   const view = document.defaultView;
   if (view === null) return null;
   const selectors: Array<string> = [];
@@ -433,7 +438,8 @@ function darkVariantSelector(document: Document, property: string): string | nul
     for (const rule of list) {
       if ("selectorText" in rule) {
         const styleRule = rule as CSSStyleRule;
-        if (!isDark || styleRule.style.getPropertyValue(property) === "") continue;
+        if (onlyDark && !isDark) continue;
+        if (styleRule.style.getPropertyValue(property) === "") continue;
         try {
           document.documentElement.matches(styleRule.selectorText);
           selectors.push(styleRule.selectorText);
@@ -504,6 +510,7 @@ function readSnapshots(root: HTMLElement): Map<HTMLElement, Snapshot> {
       isGradientColor,
       color,
       colorValue,
+      hasInlineColor: element.style.getPropertyValue("color") !== "",
       borders: bordersOf(style),
       fontFamily: ownText ? style.fontFamily : "",
       fontWeight: ownText ? Number.parseInt(style.fontWeight, 10) || 400 : 400,
@@ -818,8 +825,12 @@ export function adaptMessageToTheme(
     if (isPaper && isNew) paperColors.push(snapshot.background);
   }
   const page: Page = { width, height, paperColors };
-  const darkTextColors = palette.isDark ? darkVariantSelector(document, "color") : null;
-  const darkPictureSwaps = palette.isDark ? darkVariantSelector(document, "display") : null;
+  const darkTextColors = palette.isDark ? activeRuleSelector(document, "color", true) : null;
+  const darkPictureSwaps = palette.isDark ? activeRuleSelector(document, "display", true) : null;
+  const textColors = darkTextColors === null ? null : activeRuleSelector(document, "color", false);
+  const setsOwnColor = (element: HTMLElement) =>
+    snapshots.get(element)?.hasInlineColor === true ||
+    (textColors !== null && element.matches(textColors));
   const isShownByDarkVariant = (element: HTMLElement) =>
     darkPictureSwaps !== null && element.closest(darkPictureSwaps) !== null;
   const isColoredByDarkVariant = (element: HTMLElement) => {
@@ -827,7 +838,7 @@ export function adaptMessageToTheme(
     let node = element;
     while (!node.matches(darkTextColors)) {
       const parent = node.parentElement;
-      if (parent === null) return false;
+      if (parent === null || setsOwnColor(node)) return false;
       const inheritsColor = snapshots.get(parent)?.colorValue === snapshots.get(node)?.colorValue;
       if (!inheritsColor) return false;
       node = parent;
