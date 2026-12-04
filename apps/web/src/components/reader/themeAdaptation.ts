@@ -441,7 +441,8 @@ function activeRuleSelector(
         const styleRule = rule as CSSStyleRule;
         if (onlyDark && !isDark) continue;
         const value = styleRule.style.getPropertyValue(property).trim();
-        if (value === "" || INHERITS.test(value)) continue;
+        const inheritsColor = property === "color" && INHERITS.test(value);
+        if (value === "" || inheritsColor) continue;
         try {
           document.documentElement.matches(styleRule.selectorText);
           selectors.push(styleRule.selectorText);
