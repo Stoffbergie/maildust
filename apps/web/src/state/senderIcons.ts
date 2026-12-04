@@ -12,6 +12,13 @@ import {
 } from "./senderIconPicture";
 
 const MAX_LOADING = 6;
+/**
+ * Prefetched icons loaded at once, only while no icon on screen is loading or waiting. A sender
+ * can take two of the service's six lookups, so this leaves room for the icons on screen.
+ */
+const MAX_PREFETCHING = 2;
+/** How many of those the icons asked for later may take, so the next ones always find room. */
+const MAX_PREFETCHING_LATER = 1;
 /** The service keeps an unsettled answer this long before looking the sender up again. */
 const RETRY_DELAY_MILLIS = 2 * 60 * 1000;
 const MAX_RETRIES = 3;
@@ -44,6 +51,10 @@ const requests = new Map<string, IconRequest>();
 const layouts = new Map<string, PictureLayout | null>();
 const queue: Array<IconRequest> = [];
 const queued = new Set<string>();
+/** Icons asked for ahead of being shown: the latest batch wanted next, then the rest. */
+let prefetchNext: Array<IconRequest> = [];
+let prefetchLater: Array<IconRequest> = [];
+let prefetching = 0;
 /** Icons with a retry waiting, and how many retries each has run. */
 const retryPending = new Set<string>();
 const retriesRun = new Map<string, number>();
@@ -125,25 +136,62 @@ function askAgainLater(request: IconRequest) {
   }, RETRY_DELAY_MILLIS);
 }
 
+function load(request: IconRequest, finished: () => void) {
+  const scaleWhenStarted = scaleChanges;
+  drawIcon(request)
+    .catch(() => MONOGRAM)
+    .then((drawing) => {
+      if (drawing.askAgain) askAgainLater(request);
+      else retriesRun.delete(request.key);
+      if (scaleWhenStarted === scaleChanges) settle(request.key, drawing.drawn);
+    })
+    .finally(() => {
+      finished();
+      pump();
+    });
+}
+
+/** Loads icons on screen first; prefetched ones only load while none of those is loading or waits. */
 function pump() {
   while (loading < MAX_LOADING && queue.length > 0) {
     const request = queue.shift();
     if (request === undefined) return;
     queued.delete(request.key);
     loading += 1;
-    const scaleWhenStarted = scaleChanges;
-    drawIcon(request)
-      .catch(() => MONOGRAM)
-      .then((drawing) => {
-        if (drawing.askAgain) askAgainLater(request);
-        else retriesRun.delete(request.key);
-        if (scaleWhenStarted === scaleChanges) settle(request.key, drawing.drawn);
-      })
-      .finally(() => {
-        loading -= 1;
-        pump();
-      });
+    load(request, () => {
+      loading -= 1;
+    });
   }
+  if (loading > 0 || queue.length > 0) return;
+  while (prefetching < MAX_PREFETCHING) {
+    const request = nextPrefetch();
+    if (request === undefined) return;
+    prefetching += 1;
+    load(request, () => {
+      prefetching -= 1;
+    });
+  }
+}
+
+function nextPrefetch(): IconRequest | undefined {
+  if (prefetchNext.length > 0) return prefetchNext.shift();
+  if (prefetching < MAX_PREFETCHING_LATER) return prefetchLater.shift();
+  return undefined;
+}
+
+function withoutKeys(waiting: ReadonlyArray<IconRequest>, keys: ReadonlySet<string>) {
+  return waiting.filter((request) => !keys.has(request.key));
+}
+
+/** Moves an icon waiting as a prefetch to the icons on screen, when a row showing it appears. */
+function promote(key: string) {
+  const request = [...prefetchNext, ...prefetchLater].find((waiting) => waiting.key === key);
+  if (request === undefined) return;
+  const keys = new Set([key]);
+  prefetchNext = withoutKeys(prefetchNext, keys);
+  prefetchLater = withoutKeys(prefetchLater, keys);
+  enqueue(request);
+  pump();
 }
 
 /** Redraws every icon when the window moves to a display of another scale. */
@@ -171,10 +219,52 @@ export function requestSenderIcon(address: string, size: SenderIconSize) {
   const normalized = address.trim().toLowerCase();
   if (!normalized.includes("@")) return;
   const key = senderIconKey(normalized, size);
-  if (requests.has(key)) return;
+  if (requests.has(key)) {
+    promote(key);
+    return;
+  }
   if (drawnScale === 0) followDisplayScale();
   const request: IconRequest = { key, address: normalized, size };
   requests.set(key, request);
   enqueue(request);
+  pump();
+}
+
+/** Whether prefetched icons go before those already waiting, or after them. */
+export type PrefetchOrder = "next" | "later";
+
+/**
+ * Asks ahead for the icons of senders about to be shown, always behind every icon on screen, so
+ * they are ready when their rows appear.
+ */
+export function prefetchSenderIcons(
+  addresses: ReadonlyArray<string>,
+  size: SenderIconSize,
+  order: PrefetchOrder,
+) {
+  if (drawnScale === 0) followDisplayScale();
+  const waitingKeys = new Set([...prefetchNext, ...prefetchLater].map((waiting) => waiting.key));
+  const batch = new Map<string, IconRequest>();
+  for (const address of addresses) {
+    const normalized = address.trim().toLowerCase();
+    if (!normalized.includes("@")) continue;
+    const key = senderIconKey(normalized, size);
+    const known = requests.get(key);
+    if (known === undefined) {
+      const request: IconRequest = { key, address: normalized, size };
+      requests.set(key, request);
+      batch.set(key, request);
+    } else if (order === "next" && waitingKeys.has(key)) {
+      batch.set(key, known);
+    }
+  }
+  const inBatch = new Set(batch.keys());
+  if (order === "next") {
+    const superseded = withoutKeys(prefetchNext, inBatch);
+    prefetchNext = [...batch.values()];
+    prefetchLater = [...superseded, ...withoutKeys(prefetchLater, inBatch)];
+  } else {
+    prefetchLater = [...prefetchLater, ...batch.values()];
+  }
   pump();
 }

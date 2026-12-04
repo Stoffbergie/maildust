@@ -5,7 +5,7 @@ import { CalendarIcon, CheckIcon, FlagIcon, PaperclipIcon, SquarePenIcon } from 
 import { memo } from "react";
 import type * as React from "react";
 
-import { displayName, shortName } from "~/lib/addresses";
+import { displayName, leadingAddress, shortName } from "~/lib/addresses";
 import { returnedLabel, shortWakeTime } from "~/lib/snoozeWords";
 import { blurActiveElement } from "~/lib/focus";
 import { cn, formatListDate, isMac } from "~/lib/utils";
@@ -50,11 +50,6 @@ function subjectLine(row: ConversationSummary): string {
   });
   if (cleaned === "") return "(No subject)";
   return cleaned;
-}
-
-/** Whose icon leads the row: the first recipient in Sent and Drafts, else the sender. */
-function leadingAddress(row: ConversationSummary) {
-  return row.recipients?.[0] ?? row.latest.from;
 }
 
 function choose(event: React.PointerEvent, row: ConversationSummary) {

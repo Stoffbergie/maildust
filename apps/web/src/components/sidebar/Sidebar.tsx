@@ -13,6 +13,7 @@ import {
   placeEntriesAtom,
   renameAccount,
 } from "~/state/places";
+import { prefetchAccount, prefetchPlace, prefetchPlaces } from "~/state/prefetch";
 import { currentScopeAtom, locationOf } from "~/state/scopes";
 import { accountsExpandedAtom, toggleAccountsExpanded } from "~/state/ui";
 
@@ -26,6 +27,8 @@ function PlaceRow({ entry, active }: { readonly entry: PlaceEntry; readonly acti
       type="button"
       aria-current={active ? "page" : undefined}
       onClick={() => goToPlace(entry.place)}
+      onPointerEnter={() => prefetchPlace(entry.place)}
+      onFocus={() => prefetchPlace(entry.place)}
       className={cn(
         "flex h-place w-full shrink-0 items-center rounded-row px-3 text-left text-ui outline-none",
         active ? "bg-soft font-medium text-fg" : "text-icon hover:bg-faint",
@@ -102,6 +105,7 @@ function AccountRow({
       type="button"
       aria-pressed={active}
       onClick={() => chooseAccount(entry.accountId)}
+      onPointerEnter={() => prefetchAccount(entry.accountId)}
       className={cn(
         "flex h-account w-full shrink-0 items-center rounded-row px-3 text-left text-ui outline-none",
         active ? "bg-soft font-medium text-fg" : "text-secondary hover:bg-faint",
@@ -200,6 +204,7 @@ export function Sidebar() {
     <aside
       className="flex h-full w-sidebar shrink-0 flex-col border-r border-hairline px-3.5 pb-4"
       data-sidebar=""
+      onPointerEnter={prefetchPlaces}
     >
       <WindowBar placement="sidebar" />
       <nav aria-label="Places" className="flex shrink-0 flex-col gap-0.5 pt-6">
