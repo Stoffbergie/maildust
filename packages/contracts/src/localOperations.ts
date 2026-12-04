@@ -205,7 +205,7 @@ export const LocalSearchInput = Schema.Struct({
   account: Schema.optionalKey(AccountId).annotate({ description: "Only this account." }),
   place: Schema.optionalKey(LocalPlace).annotate({
     description:
-      "Only mail stored in this place, as the app's own search narrows it: inbox here includes snoozed mail, and settled is the archive mailbox alone.",
+      "Only conversations this place shows, as its list does: inbox leaves out snoozed conversations and mail older than where the inbox starts, snoozed keeps to the conversations held back, and settled includes that older inbox mail. Other places narrow to the mail stored there.",
   }),
   attachments: Schema.optionalKey(Schema.Boolean).annotate({
     description: "Only mail with attachments.",

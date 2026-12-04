@@ -1,5 +1,6 @@
 import {
   DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
   type AccountId,
   type ConversationId,
   type ConversationPage,
@@ -9,6 +10,7 @@ import {
   type ListScope,
   type MailStoreUnavailableError,
   type ScopeCounts,
+  type SearchConversationsInput,
   type SnoozeMark,
 } from "@maildust/contracts";
 import * as Clock from "effect/Clock";
@@ -16,7 +18,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { listOf, mailPlaceOf, placementOf } from "@maildust/shared/placement";
+import { type PlacementList, listOf, mailPlaceOf, placementOf } from "@maildust/shared/placement";
 import { inboxSortTime, isBack, markOf } from "@maildust/shared/threadStatus";
 
 import { settledPage } from "../settle/settledPage.ts";
@@ -87,6 +89,27 @@ function withFlagsFrom(
 function settledOf(scope: InboxScope): ListScope {
   if (scope._tag === "unifiedInbox") return { _tag: "place", role: "archive" };
   return { ...scope, role: "archive" };
+}
+
+/** What an inbox holds apart from its mail: where it starts, its snoozes and its flags. */
+interface InboxHolds {
+  readonly startsAtMs: number | null;
+  readonly hidden: ReadonlySet<ConversationId>;
+  readonly returned: ReadonlySet<ConversationId>;
+  readonly flagged: ReadonlySet<ConversationId>;
+}
+
+/** The list a search narrowed to this scope keeps to, and the inbox that list belongs to. */
+function searchedList(
+  scope: ListScope | undefined,
+): { readonly list: PlacementList; readonly inbox: InboxScope } | null {
+  if (scope === undefined) return null;
+  const inbox = inboxScopeOf(scope);
+  if (inbox !== null) return { list: "inbox", inbox };
+  const isSettled = scope._tag === "place" && scope.role === "archive";
+  if (scope._tag !== "snoozed" && !isSettled) return null;
+  const owner = inboxScopeOf(inboxOfSnoozed(scope.accountId)) ?? UNIFIED_INBOX;
+  return { list: isSettled ? "settled" : "snoozed", inbox: owner };
 }
 
 function accountOf(scope: InboxScope): AccountId | undefined {
@@ -564,6 +587,107 @@ const make = Effect.gen(function* () {
     return Math.max(0, withInboxMail - snoozed.conversations.length) + flaggedOnly.length;
   });
 
+  /**
+   * The list each of these conversations shows in, worked out from the same facts the lists use:
+   * its newest inbox message, whether it has archived mail, its snooze and its flag.
+   */
+  const listsOf = Effect.fn("Triage.listsOf")(function* (
+    inbox: InboxScope,
+    held: InboxHolds,
+    conversationIds: ReadonlyArray<ConversationId>,
+  ) {
+    const { startsAtMs, hidden, returned, flagged } = held;
+    const inInbox = yield* store.conversationsByIds(inbox, conversationIds);
+    const newestInbox = new Map(
+      inInbox.map((row) => [row.conversationId, Date.parse(row.latest.receivedAt)]),
+    );
+    const archived = yield* store.conversationsByIds(settledOf(inbox), conversationIds);
+    const archivedIds = new Set(archived.map((row) => row.conversationId));
+    return new Map(
+      conversationIds.map((conversationId): [ConversationId, PlacementList | null] => {
+        if (hidden.has(conversationId)) return [conversationId, "snoozed"];
+        const mail = mailPlaceOf(
+          {
+            inboxNewestAt: newestInbox.get(conversationId) ?? null,
+            archived: archivedIds.has(conversationId),
+          },
+          startsAtMs,
+        );
+        const state = returned.has(conversationId) ? "returned" : "none";
+        const placement = placementOf({ mail, state, flagged: flagged.has(conversationId) });
+        return [conversationId, listOf(placement)];
+      }),
+    );
+  });
+
+  /**
+   * A search narrowed to the inbox, Snoozed or Settled, keeping only the conversations that list
+   * shows, read on until a page is full. The inbox and Snoozed search inbox mail, and Settled its
+   * archive, or every mailbox when the inbox starts somewhere, since older inbox mail is settled.
+   * The inbox's first page also searches the flagged mail of flagged conversations with no inbox
+   * mail, which only their flag keeps there.
+   */
+  const searchInList = Effect.fn("Triage.searchInList")(function* (
+    input: SearchConversationsInput,
+    searched: { readonly list: PlacementList; readonly inbox: InboxScope },
+  ) {
+    const { scope, ...unscoped } = input;
+    const accountId = accountOf(searched.inbox);
+    const filters = accountId === undefined ? input.filters : { ...input.filters, accountId };
+    const since = yield* startsAt;
+    let searchedScope: ListScope | undefined = searched.inbox;
+    if (searched.list === "settled") searchedScope = since === null ? scope : undefined;
+    const snoozed = yield* snoozedIn(searched.inbox);
+    const held: InboxHolds = {
+      startsAtMs: since === null ? null : Date.parse(since),
+      hidden: new Set(snoozed.conversations.map((row) => row.conversationId)),
+      returned: new Set(snoozed.returned),
+      flagged: new Set(yield* flaggedIn(searched.inbox)),
+    };
+    const limit = input.limit ?? DEFAULT_PAGE_SIZE;
+    const kept: Array<ConversationSummary> = [];
+    const isFirstInboxPage = searched.list === "inbox" && input.cursor === undefined;
+    const flaggedOnly = new Set(
+      isFirstInboxPage ? yield* flaggedOutsideInboxes(searched.inbox) : [],
+    );
+    if (flaggedOnly.size > 0) {
+      const flaggedPage = yield* store.searchConversations({
+        ...unscoped,
+        ...(filters === undefined ? {} : { filters }),
+        scope: flaggedOf(searched.inbox),
+        limit: MAX_PAGE_SIZE,
+      });
+      kept.push(
+        ...flaggedPage.conversations.filter(
+          (row) => flaggedOnly.has(row.conversationId) && !held.hidden.has(row.conversationId),
+        ),
+      );
+    }
+    let cursor = input.cursor;
+    let nextCursor: ConversationPage["nextCursor"] = null;
+    for (let reads = 0; reads < MAX_PAGE_READS; reads += 1) {
+      const page = yield* store.searchConversations({
+        ...unscoped,
+        ...(searchedScope === undefined ? {} : { scope: searchedScope }),
+        ...(filters === undefined ? {} : { filters }),
+        limit: Math.max(1, limit - kept.length),
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      const lists = yield* listsOf(
+        searched.inbox,
+        held,
+        page.conversations.map((row) => row.conversationId),
+      );
+      kept.push(
+        ...page.conversations.filter((row) => lists.get(row.conversationId) === searched.list),
+      );
+      nextCursor = page.nextCursor;
+      if (nextCursor === null || kept.length >= limit) break;
+      cursor = nextCursor;
+    }
+    return { conversations: kept, nextCursor };
+  });
+
   return Triage.of({
     listConversations: Effect.fn("Triage.listConversations")(function* (input) {
       const scope = input.scope;
@@ -594,7 +718,9 @@ const make = Effect.gen(function* () {
       return yield* store.snapshot(page.pipe(withStore));
     }),
     searchConversations: Effect.fn("Triage.searchConversations")(function* (input) {
-      return yield* withMarks(yield* store.searchConversations(input));
+      const searched = searchedList(input.scope);
+      if (searched === null) return yield* withMarks(yield* store.searchConversations(input));
+      return yield* withMarks(yield* store.snapshot(searchInList(input, searched)));
     }),
     countScopes: Effect.gen(function* () {
       const counts = yield* store.countScopes;
