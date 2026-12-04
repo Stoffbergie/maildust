@@ -110,7 +110,7 @@ export type LocalMailbox = typeof LocalMailbox.Type;
 
 export const LocalAccountCounts = Schema.Struct({
   accountId: AccountId,
-  inboxMessages: NonNegativeInt,
+  inboxConversations: NonNegativeInt,
   inboxUnread: NonNegativeInt,
   flaggedConversations: NonNegativeInt,
   snoozedConversations: NonNegativeInt,

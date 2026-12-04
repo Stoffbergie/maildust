@@ -484,10 +484,10 @@ const make = Effect.gen(function* () {
       );
     }),
     inboxConversationIdsSince: Effect.fn("MailStoreReal.inboxConversationIdsSince")(
-      function* (since) {
+      function* (since, accountId) {
         return yield* database.use((store) =>
-          inboxConversationIdsSince(store, readCatalog(store), unixSecondsOf(since)).map((id) =>
-            ConversationId.make(String(id)),
+          inboxConversationIdsSince(store, readCatalog(store), unixSecondsOf(since), accountId).map(
+            (id) => ConversationId.make(String(id)),
           ),
         );
       },
@@ -534,9 +534,13 @@ const make = Effect.gen(function* () {
     inboxUnread: database
       .use((store) => inboxUnread(store, readCatalog(store)).map(unreadInInbox))
       .pipe(Effect.withSpan("MailStoreReal.inboxUnread")),
-    countInboxConversations: database
-      .use((store) => inboxConversationCount(store, readCatalog(store)))
-      .pipe(Effect.withSpan("MailStoreReal.countInboxConversations")),
+    countInboxConversations: Effect.fn("MailStoreReal.countInboxConversations")(
+      function* (accountId) {
+        return yield* database.use((store) =>
+          inboxConversationCount(store, readCatalog(store), accountId),
+        );
+      },
+    ),
     flaggedConversationIds: Effect.fn("MailStoreReal.flaggedConversationIds")(function* (scope) {
       yield* checkScope(yield* database.use(readCatalog), scope);
       return yield* database.use((store) =>

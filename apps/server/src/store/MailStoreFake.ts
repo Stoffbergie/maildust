@@ -480,12 +480,12 @@ const make = Effect.gen(function* () {
       return { flagged, unread };
     }),
     inboxConversationIdsSince: Effect.fn("MailStoreFake.inboxConversationIdsSince")(
-      function* (since) {
+      function* (since, accountId) {
         const state = yield* data.read;
         const found = new Set<ConversationId>();
         for (const message of state.messages.values()) {
           const recent = Date.parse(message.summary.receivedAt) >= Date.parse(since);
-          if (recent && isInPlace(state, message, "inbox", undefined)) {
+          if (recent && isInPlace(state, message, "inbox", accountId)) {
             found.add(message.summary.conversationId);
           }
         }
@@ -497,15 +497,18 @@ const make = Effect.gen(function* () {
       const wanted = new Set(conversationIds);
       return unreadInInboxes(state).filter((unread) => wanted.has(unread.conversationId));
     }),
-    countInboxConversations: Effect.map(data.read, (state) => {
-      const conversations = new Set<string>();
-      for (const message of state.messages.values()) {
-        if (isInPlace(state, message, "inbox", undefined)) {
-          conversations.add(message.summary.conversationId);
+    countInboxConversations: Effect.fn("MailStoreFake.countInboxConversations")(
+      function* (accountId) {
+        const state = yield* data.read;
+        const conversations = new Set<string>();
+        for (const message of state.messages.values()) {
+          if (isInPlace(state, message, "inbox", accountId)) {
+            conversations.add(message.summary.conversationId);
+          }
         }
-      }
-      return conversations.size;
-    }),
+        return conversations.size;
+      },
+    ),
     flaggedConversationIds: Effect.fn("MailStoreFake.flaggedConversationIds")(function* (scope) {
       const state = yield* data.read;
       yield* checkScope(state, scope);

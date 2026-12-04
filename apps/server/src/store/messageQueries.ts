@@ -374,9 +374,12 @@ export function inboxUnread(
   return unreadByAccount(store, catalog, sources, []);
 }
 
-function inboxSources(catalog: MailboxCatalog) {
+function inboxSources(catalog: MailboxCatalog, accountId?: AccountId) {
   const inboxes = catalog.mailboxes.filter(
-    (mailbox) => mailbox.visible && mailbox.role === "inbox",
+    (mailbox) =>
+      mailbox.visible &&
+      mailbox.role === "inbox" &&
+      (accountId === undefined || mailbox.accountId === accountId),
   );
   return {
     storage: idList(inboxes.filter((mailbox) => mailbox.sourceRowId === null)),
@@ -404,8 +407,9 @@ export function inboxConversationIdsSince(
   store: OpenMailStore,
   catalog: MailboxCatalog,
   since: number,
+  accountId?: AccountId,
 ): ReadonlyArray<number> {
-  const { storage, labels } = inboxSources(catalog);
+  const { storage, labels } = inboxSources(catalog, accountId);
   const sources: Array<string> = [];
   const params: Array<SQLInputValue> = [];
   if (storage !== "") {
@@ -1082,11 +1086,16 @@ export function conversationsByIds(
   return conversations;
 }
 
-/** The last inbox conversation count per open store, with the inbox membership it was counted at. */
-const inboxCounts = new WeakMap<
-  OpenMailStore,
-  { readonly membership: string; readonly count: number }
->();
+interface InboxCount {
+  readonly membership: string;
+  readonly count: number;
+}
+
+/**
+ * The last inbox conversation counts per open store, unified and per account, each with the inbox
+ * membership it was counted at.
+ */
+const inboxCounts = new WeakMap<OpenMailStore, Map<string, InboxCount>>();
 
 /**
  * Which messages the inboxes hold, as a count and a sum of row ids read from covering indexes in
@@ -1119,14 +1128,16 @@ function inboxMembership(store: OpenMailStore, storage: string, labels: string):
  * through its labels takes tens of milliseconds, so the count is kept until a message enters or
  * leaves an inbox; reading or flagging mail never counts again.
  */
-export function inboxConversationCount(store: OpenMailStore, catalog: MailboxCatalog): number {
-  const inboxes = catalog.mailboxes.filter(
-    (mailbox) => mailbox.visible && mailbox.role === "inbox",
-  );
-  const storage = idList(inboxes.filter((mailbox) => mailbox.sourceRowId === null));
-  const labels = idList(inboxes.filter((mailbox) => mailbox.sourceRowId !== null));
+export function inboxConversationCount(
+  store: OpenMailStore,
+  catalog: MailboxCatalog,
+  accountId?: AccountId,
+): number {
+  const { storage, labels } = inboxSources(catalog, accountId);
   const membership = inboxMembership(store, storage, labels);
-  const known = inboxCounts.get(store);
+  const counts = inboxCounts.get(store) ?? new Map<string, InboxCount>();
+  inboxCounts.set(store, counts);
+  const known = counts.get(accountId ?? "");
   if (known !== undefined && known.membership === membership) return known.count;
   const sources: Array<string> = [];
   if (storage !== "") {
@@ -1146,6 +1157,6 @@ export function inboxConversationCount(store: OpenMailStore, catalog: MailboxCat
     .statement(`SELECT count(DISTINCT conversation) AS n FROM (${sources.join(" UNION ALL ")})`)
     .get();
   const count = row === undefined ? 0 : numberColumn(row, "n");
-  inboxCounts.set(store, { membership, count });
+  counts.set(accountId ?? "", { membership, count });
   return count;
 }

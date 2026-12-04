@@ -48,7 +48,6 @@ import {
 
 /** How many store pages one list or search may read to fill a page for a narrowed connection. */
 const MAX_PAGE_READS = 10;
-const MAX_COUNTED = 200;
 
 const encodeRequest = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -245,21 +244,14 @@ export const layer = LocalRpcGroup.toLayer(
       return scope;
     });
 
-    const accountCounts = Effect.fn("LocalAccess.accountCounts")(function* (
-      accountId: AccountId,
-      inboxes: ReadonlyArray<{ readonly totalCount: number; readonly unreadCount: number }>,
-    ) {
-      const flagged = yield* store.flaggedConversationIds({ _tag: "flagged", accountId });
-      const snoozed = yield* triage.listConversations({
-        scope: { _tag: "snoozed", accountId },
-        limit: MAX_COUNTED,
-      });
+    const accountCounts = Effect.fn("LocalAccess.accountCounts")(function* (accountId: AccountId) {
+      const counts = yield* triage.countAccount(accountId);
       return {
         accountId,
-        inboxMessages: inboxes.reduce((sum, mailbox) => sum + mailbox.totalCount, 0),
-        inboxUnread: inboxes.reduce((sum, mailbox) => sum + mailbox.unreadCount, 0),
-        flaggedConversations: flagged.length,
-        snoozedConversations: snoozed.conversations.length,
+        inboxConversations: counts.inbox,
+        inboxUnread: counts.unread,
+        flaggedConversations: counts.flagged,
+        snoozedConversations: counts.snoozed,
       };
     });
 
@@ -279,14 +271,7 @@ export const layer = LocalRpcGroup.toLayer(
             mailboxEntry({ accountId: mailbox.accountId, id: mailbox.id }),
           ),
         );
-        const counts = yield* Effect.forEach(ownAccounts, (account) =>
-          accountCounts(
-            account.id,
-            mailboxes.filter(
-              (mailbox) => mailbox.accountId === account.id && mailbox.role === "inbox",
-            ),
-          ),
-        );
+        const counts = yield* Effect.forEach(ownAccounts, (account) => accountCounts(account.id));
         return {
           connection: { name: caller.name, groups: caller.groups, sendTo: caller.sendTo },
           accounts: ownAccounts.map((account) => ({
