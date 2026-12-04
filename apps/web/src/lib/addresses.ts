@@ -1,4 +1,4 @@
-import type { Address } from "@maildust/contracts";
+import type { Address, ConversationSummary } from "@maildust/contracts";
 import { headerDisplayText } from "@maildust/shared/encodedWords";
 
 const ADDRESS_PATTERN = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
@@ -162,4 +162,9 @@ export function tintIndex(address: Address): number {
 
 export function sameAddress(left: string, right: string): boolean {
   return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
+/** Whose icon leads a list row: the first recipient in Sent and Drafts, else the sender. */
+export function leadingAddress(row: ConversationSummary): Address {
+  return row.recipients?.[0] ?? row.latest.from;
 }

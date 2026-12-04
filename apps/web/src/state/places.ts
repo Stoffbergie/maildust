@@ -234,14 +234,16 @@ export const accountEntriesAtom = Atom.make((get): ReadonlyArray<AccountEntry> =
  * account is already the one shown. From a single mailbox it goes to that account's Inbox.
  */
 export function chooseAccount(accountId: AccountId) {
+  selectScope(accountChoiceScope(accountId));
+}
+
+/** Where choosing an account goes from the scope on screen. */
+export function accountChoiceScope(accountId: AccountId): ScopeKey {
   const current = appAtomRegistry.get(currentScopeAtom);
   const location = locationOf(current);
-  if (location._tag === "mailbox") {
-    selectScope(placeScopeKey("inbox", accountId));
-    return;
-  }
+  if (location._tag === "mailbox") return placeScopeKey("inbox", accountId);
   const next = location.accountId === accountId ? null : accountId;
-  selectScope(withAccount(current, next));
+  return withAccount(current, next);
 }
 
 /** Goes to a place across every account. */
