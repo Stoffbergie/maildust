@@ -4,9 +4,11 @@ import type * as React from "react";
 
 import { pluralize } from "~/lib/utils";
 import { deleteAndBlock, deleteOnly } from "~/state/blocking";
+import { revokeConnection } from "~/state/localConnections";
 import {
   type DeleteQuestion,
   type Question,
+  type RevokeConnectionQuestion,
   type UnsubscribeQuestion,
   closeQuestion,
   questionAtom,
@@ -66,12 +68,24 @@ function unsubscribeWording(question: UnsubscribeQuestion): Wording {
   };
 }
 
+function revokeConnectionWording(question: RevokeConnectionQuestion): Wording {
+  const connection = question.connection;
+  return {
+    title: `Revoke ${connection.name}?`,
+    body: "Its token stops working at once. To use Maildust again it needs a new connection.",
+    plain: null,
+    main: { label: "Revoke", run: () => void revokeConnection(connection) },
+  };
+}
+
 function wordingFor(question: Question): Wording {
   switch (question._tag) {
     case "delete":
       return deleteWording(question);
     case "unsubscribe":
       return unsubscribeWording(question);
+    case "revokeConnection":
+      return revokeConnectionWording(question);
   }
 }
 
