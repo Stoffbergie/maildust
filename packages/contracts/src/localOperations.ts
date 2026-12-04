@@ -371,6 +371,120 @@ export type LocalPerson = typeof LocalPerson.Type;
 export const LocalPeople = Schema.Struct({ people: Schema.Array(LocalPerson) });
 export type LocalPeople = typeof LocalPeople.Type;
 
+export const LOCAL_MAX_BATCH = 100;
+
+/** Opaque: pass it to undo to reverse the change it came with. */
+export const LocalUndoId = NonEmptyString;
+
+const DryRun = Schema.optionalKey(Schema.Boolean).annotate({
+  description: "Check and count without changing anything.",
+});
+
+/**
+ * What to do to each conversation. `settle` puts its inbox mail away as dealt with (the app's
+ * word for archive); `snooze` holds it back from the inbox until `until`; `unsnooze` brings a
+ * snoozed one back now.
+ */
+export const LocalUpdateAction = Schema.Literals([
+  "read",
+  "unread",
+  "flag",
+  "unflag",
+  "settle",
+  "move",
+  "trash",
+  "snooze",
+  "unsnooze",
+]);
+export type LocalUpdateAction = typeof LocalUpdateAction.Type;
+
+export const LocalUpdateInput = Schema.Struct({
+  conversations: Schema.Array(LocalHandle)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(LOCAL_MAX_BATCH))
+    .annotate({ description: `Conversation handles, at most ${LOCAL_MAX_BATCH}.` }),
+  action: LocalUpdateAction,
+  mailbox: Schema.optionalKey(LocalHandle).annotate({
+    description: "For move: a mailbox handle from overview, in the conversations' account.",
+  }),
+  until: Schema.optionalKey(IsoDateTime).annotate({
+    description: "For snooze: when it comes back, ISO 8601, in the future.",
+  }),
+  dryRun: DryRun,
+});
+export type LocalUpdateInput = typeof LocalUpdateInput.Type;
+
+export const LocalFailure = Schema.Struct({
+  handle: Schema.String,
+  /** One sentence on what went wrong. */
+  reason: Schema.String,
+});
+export type LocalFailure = typeof LocalFailure.Type;
+
+export const LocalChange = Schema.Struct({
+  dryRun: Schema.Boolean,
+  /** Conversations changed, or that would change in a dry run. */
+  changed: NonNegativeInt,
+  /** Messages changed, or that would change. */
+  messages: NonNegativeInt,
+  failed: Schema.Array(LocalFailure),
+  /** Pass to undo to reverse this change; null when nothing changed or it cannot be undone. */
+  undo: Schema.NullOr(LocalUndoId),
+});
+export type LocalChange = typeof LocalChange.Type;
+
+export const LocalSweepInput = Schema.Struct({
+  conversation: LocalHandle.annotate({
+    description:
+      "A conversation with mail from the sender to sweep: its newest message not from the owner.",
+  }),
+  dryRun: DryRun,
+});
+export type LocalSweepInput = typeof LocalSweepInput.Type;
+
+export const LocalSweep = Schema.Struct({
+  ...LocalChange.fields,
+  sender: EmailAddress,
+});
+export type LocalSweep = typeof LocalSweep.Type;
+
+export const LocalSenderInput = Schema.Struct({
+  conversation: LocalHandle.annotate({
+    description:
+      "A conversation with mail from the sender or list: its newest message not from the owner.",
+  }),
+  dryRun: DryRun,
+});
+export type LocalSenderInput = typeof LocalSenderInput.Type;
+
+/**
+ * `done`: unsubscribed. `needsOwner`: the list wants its page finished by a person, at `url`.
+ * `failed`: every way the list offers failed. A dry run says which way would be tried.
+ */
+export const LocalUnsubscribe = Schema.Struct({
+  dryRun: Schema.Boolean,
+  outcome: Schema.Literals(["done", "alreadyDone", "needsOwner", "failed", "wouldTry"]),
+  method: Schema.optionalKey(Schema.Literals(["oneClick", "email", "page"])),
+  url: Schema.optionalKey(Schema.String),
+  /** One sentence on what happened. */
+  detail: Schema.String,
+});
+export type LocalUnsubscribe = typeof LocalUnsubscribe.Type;
+
+export const LocalBlock = Schema.Struct({
+  dryRun: Schema.Boolean,
+  sender: EmailAddress,
+  /** False when the sender was already blocked. */
+  added: Schema.Boolean,
+  undo: Schema.NullOr(LocalUndoId),
+});
+export type LocalBlock = typeof LocalBlock.Type;
+
+export const LocalUndoInput = Schema.Struct({
+  undo: LocalUndoId.annotate({ description: "The undo id an earlier change returned." }),
+  dryRun: DryRun,
+});
+export type LocalUndoInput = typeof LocalUndoInput.Type;
+
 export const OverviewOperation = operation("overview", {
   group: "read",
   description:
@@ -444,6 +558,60 @@ export const PeopleOperation = operation("people", {
   success: LocalPeople,
 });
 
+export const UpdateOperation = operation("update", {
+  group: "organise",
+  description: `Changes up to ${LOCAL_MAX_BATCH} conversations at once: read, unread, flag, unflag, settle (put inbox mail away as dealt with), move (to a mailbox handle), trash, snooze (until a time) or unsnooze (bring back now). Returns how many changed, each failure with its reason, and an undo id. Use dryRun to count first.`,
+  readOnly: false,
+  destructive: false,
+  idempotent: true,
+  payload: LocalUpdateInput,
+  success: LocalChange,
+});
+
+export const SweepOperation = operation("sweep", {
+  group: "organise",
+  description:
+    "Settles everything in the inbox from the sender of a conversation's newest message not from the owner, across the connection's accounts. Run it with dryRun first to see how many conversations and messages it would settle. Returns an undo id.",
+  readOnly: false,
+  destructive: false,
+  idempotent: true,
+  payload: LocalSweepInput,
+  success: LocalSweep,
+});
+
+export const UnsubscribeOperation = operation("unsubscribe", {
+  group: "organise",
+  description:
+    "Unsubscribes from the list that sent a conversation's newest message not from the owner, the way the list offers: one click, or an email when the connection may also send. Some lists need a person to finish on their page; the url is returned for the owner. Cannot be undone; dryRun says which way would be tried.",
+  readOnly: false,
+  destructive: false,
+  idempotent: true,
+  payload: LocalSenderInput,
+  success: LocalUnsubscribe,
+});
+
+export const BlockOperation = operation("block", {
+  group: "organise",
+  description:
+    "Blocks the sender of a conversation's newest message not from the owner: their new mail goes to Trash in every account. Needs a connection that may use every account. Returns an undo id.",
+  readOnly: false,
+  destructive: false,
+  idempotent: true,
+  payload: LocalSenderInput,
+  success: LocalBlock,
+});
+
+export const UndoOperation = operation("undo", {
+  group: "organise",
+  description:
+    "Reverses one earlier update, sweep or block by its undo id: moved mail goes back, marks are restored, a snooze is taken back, a block is lifted. Undo ids last until the app restarts.",
+  readOnly: false,
+  destructive: false,
+  idempotent: false,
+  payload: LocalUndoInput,
+  success: LocalChange,
+});
+
 /** Every operation, each limited to its connection's accounts and groups. */
 export const LocalRpcGroup = RpcGroup.make(
   OverviewOperation,
@@ -453,4 +621,9 @@ export const LocalRpcGroup = RpcGroup.make(
   MessageOperation,
   AttachmentOperation,
   PeopleOperation,
+  UpdateOperation,
+  SweepOperation,
+  UnsubscribeOperation,
+  BlockOperation,
+  UndoOperation,
 ).middleware(LocalCallerAuth);

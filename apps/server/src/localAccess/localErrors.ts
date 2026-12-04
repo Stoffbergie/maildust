@@ -9,7 +9,8 @@ type AppError =
   | { readonly _tag: "InvalidCursorError"; readonly message: string }
   | { readonly _tag: "MessageNotFoundError"; readonly message: string }
   | { readonly _tag: "AttachmentNotFoundError"; readonly message: string }
-  | { readonly _tag: "AttachmentNotDownloadedError"; readonly message: string };
+  | { readonly _tag: "AttachmentNotDownloadedError"; readonly message: string }
+  | { readonly _tag: "BlockListNotSavedError"; readonly message: string };
 
 /** Turns the app's own failures into errors a caller can act on, without internal details. */
 export function localAccessError(error: AppError): LocalAccessError {
@@ -47,6 +48,12 @@ export function localAccessError(error: AppError): LocalAccessError {
         code: "unavailable",
         detail: error.message,
         next: "Try again once Apple Mail has downloaded it; opening the message in Maildust asks for it.",
+      });
+    case "BlockListNotSavedError":
+      return new LocalAccessError({
+        code: "failed",
+        detail: error.message,
+        next: "Try again; if it keeps failing, ask the owner to check Maildust.",
       });
     case "InvalidCursorError":
       return new LocalAccessError({
