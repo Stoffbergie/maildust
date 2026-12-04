@@ -8,6 +8,7 @@ import {
   type ListScope,
   type MailStoreUnavailableError,
   type ScopeCounts,
+  type SnoozeMark,
 } from "@maildust/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -100,6 +101,26 @@ function sortEntries(
 }
 
 /**
+ * The status each of these conversations has in the inbox, for lists that show them elsewhere:
+ * held back or back from a snooze, unless new mail made it ordinary.
+ */
+function marksOf(
+  resolved: ReadonlyArray<ResolvedEntry>,
+  startsAt: string | null,
+  nowIso: string,
+): ReadonlyMap<ConversationId, SnoozeMark> {
+  const marks = new Map<ConversationId, SnoozeMark>();
+  for (const { entry, rows } of resolved) {
+    for (const row of rows) {
+      const held = afterMail(entry, [row], startsAt, nowIso);
+      if (held === null || marks.has(row.conversationId)) continue;
+      marks.set(row.conversationId, markOf(held));
+    }
+  }
+  return marks;
+}
+
+/**
  * What the inbox, the Snoozed place and their counts show once Maildust's own triage is laid
  * over the store: flagged conversations first, snoozed ones held back until their time, and
  * returned ones sorted by when they came back.
@@ -108,6 +129,7 @@ export class Triage extends Context.Service<
   Triage,
   {
     readonly listConversations: MailStore.MailStore["Service"]["listConversations"];
+    readonly searchConversations: MailStore.MailStore["Service"]["searchConversations"];
     readonly countScopes: Effect.Effect<ScopeCounts, MailStoreUnavailableError>;
     readonly countInboxUnread: MailStore.MailStore["Service"]["countInboxUnread"];
     /** How many conversations the server's inboxes hold, older mail included. */
@@ -125,6 +147,44 @@ const make = Effect.gen(function* () {
 
   const resolveIn = (scope: ListScope) =>
     Effect.flatMap(snoozes.entries, (entries) => resolveEntries(entries, scope)).pipe(withStore);
+
+  /**
+   * A page outside the inbox with each conversation's snooze status, so a returned one there
+   * loses its mark when opened and a snoozed one offers Back to inbox. A row gets it only when it
+   * shows one of the conversation's inbox messages, so it can be snoozed and its commands reach
+   * that snooze. Only the book's records for conversations on the page are read as inbox rows.
+   */
+  const withMarks = Effect.fn("Triage.withMarks")(function* (page: ConversationPage) {
+    const entries = yield* snoozes.entries;
+    if (entries.length === 0 || page.conversations.length === 0) return page;
+    const onPage = new Set(page.conversations.map((row) => row.conversationId));
+    const groups = yield* store.conversationIdsForKeys(entries.map((entry) => entry.keys));
+    const listed = entries.filter((_entry, index) =>
+      (groups[index] ?? []).some((conversationId) => onPage.has(conversationId)),
+    );
+    if (listed.length === 0) return page;
+    const resolved = yield* resolveEntries(listed, UNIFIED_INBOX).pipe(
+      withStore,
+      Effect.catchTags({
+        AccountNotFoundError: () => Effect.succeed<ReadonlyArray<ResolvedEntry>>([]),
+        MailboxNotFoundError: () => Effect.succeed<ReadonlyArray<ResolvedEntry>>([]),
+        InvalidCursorError: () => Effect.succeed<ReadonlyArray<ResolvedEntry>>([]),
+      }),
+    );
+    const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+    const marks = marksOf(resolved, yield* startsAt, nowIso);
+    if (marks.size === 0) return page;
+    const inboxMessages = new Set(
+      resolved.flatMap(({ rows }) => rows.flatMap((row) => row.members.map((member) => member.id))),
+    );
+    const conversations = page.conversations.map((row) => {
+      const mark = marks.get(row.conversationId);
+      if (mark === undefined) return row;
+      if (!row.members.some((member) => inboxMessages.has(member.id))) return row;
+      return { ...row, snooze: mark };
+    });
+    return { ...page, conversations };
+  });
 
   /** Store pages with the flagged, snoozed and returned conversations taken out, filled to the limit. */
   const ordinaryPage = Effect.fn("Triage.ordinaryPage")(function* (
@@ -313,7 +373,7 @@ const make = Effect.gen(function* () {
       if (inbox !== null) return yield* inboxPage(input, inbox);
       const since = yield* startsAt;
       const isSettled = scope._tag === "place" && scope.role === "archive";
-      if (!isSettled) return yield* store.listConversations(input);
+      if (!isSettled) return yield* withMarks(yield* store.listConversations(input));
       const page = Effect.gen(function* () {
         const entries = yield* settles.entries;
         if (since === null) return yield* settledPage(input, {}, entries);
@@ -326,6 +386,9 @@ const make = Effect.gen(function* () {
         return yield* settledPage(input, { settledBefore: since, settledExcluding }, entries);
       });
       return yield* store.snapshot(page.pipe(withStore));
+    }),
+    searchConversations: Effect.fn("Triage.searchConversations")(function* (input) {
+      return yield* withMarks(yield* store.searchConversations(input));
     }),
     countScopes: Effect.gen(function* () {
       const counts = yield* store.countScopes;

@@ -46,8 +46,9 @@ function placeOf(source: ListSource): "inbox" | "snoozed" | null {
   return null;
 }
 
-/** Whether a list in this place shows a thread with this status. */
-function isShownIn(place: "inbox" | "snoozed", state: ThreadState): boolean {
+/** Whether a list in this place shows a thread with this status; lists elsewhere show every one. */
+function isShownIn(place: "inbox" | "snoozed" | null, state: ThreadState): boolean {
+  if (place === null) return true;
   if (place === "inbox") return !isHeldBack(state);
   return isHeldBack(state);
 }
@@ -60,7 +61,6 @@ export function applySnoozeOverrides(
   readStartedAt: number,
 ): ReadonlyArray<ConversationSummary> {
   const place = placeOf(source);
-  if (place === null) return rows;
   const active = overrides.filter((override) => isActiveFor(override, readStartedAt));
   if (active.length === 0) return rows;
   let changed = false;
