@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { ConversationSummary } from "@maildust/contracts";
+import { inboxSortTime } from "@maildust/shared/threadStatus";
 import { CheckIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import type * as React from "react";
@@ -16,7 +17,7 @@ import { loadMore, refreshList, visibleListFamily } from "~/state/lists";
 import { rememberScroll, rememberedScroll } from "~/state/placeMemory";
 import { useSeenLine } from "~/state/seenLine";
 import { visibleMailboxesAtom } from "~/state/mail";
-import { inboxSortTime, isInboxSource, pinnedCount } from "~/state/inboxOrder";
+import { isInboxSource, pinnedCount } from "~/state/inboxOrder";
 import { accountNamesAtom, triageCountsAtom } from "~/state/places";
 import { type ListKey, PLACE_NAMES, listSourceFromKey, locationOf } from "~/state/scopes";
 import { searchAtom, setSearchInput, startSearch } from "~/state/search";

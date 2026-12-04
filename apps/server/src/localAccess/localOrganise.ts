@@ -27,6 +27,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import { isHeldBack } from "@maildust/shared/threadStatus";
 
 import * as BlockList from "../blocking/BlockList.ts";
 import { makeSettlingApply } from "../settle/settlingApply.ts";
@@ -84,7 +85,7 @@ function snoozeWouldChange(
     candidate.keys.some((key) => target.keys.includes(key)),
   );
   if (command._tag === "cancel") return entry !== undefined;
-  if (command._tag !== "snooze" || entry === undefined || entry.state !== "snoozed") return true;
+  if (command._tag !== "snooze" || entry === undefined || !isHeldBack(entry.state)) return true;
   return Date.parse(entry.wakeAt) !== Date.parse(command.wakeAt);
 }
 
@@ -379,7 +380,8 @@ export const makeLocalOrganise = Effect.gen(function* () {
       const row = snoozedRows.conversations.find(
         (candidate) => candidate.conversationId === target.conversationId,
       );
-      return row?.snooze?._tag === "snoozed" ? row.snooze : undefined;
+      if (row?.snooze === undefined || !isHeldBack(row.snooze._tag)) return undefined;
+      return row.snooze;
     };
     const eligible = resolved.filter((target) => {
       if (target.elsewhere > 0) {

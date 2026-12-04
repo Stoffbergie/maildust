@@ -1,6 +1,5 @@
 import {
   ConversationId,
-  MAX_SNOOZE_KEYS,
   IsoDateTime,
   MessageKey,
   SnoozeReason,
@@ -8,8 +7,8 @@ import {
   type MailStoreUnavailableError,
   type SnoozeInput,
   type SnoozeRefusedError,
-  type SnoozeMark,
 } from "@maildust/contracts";
+import { type ThreadEvent, holdAfter, isHeldBack } from "@maildust/shared/threadStatus";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -29,11 +28,6 @@ export const SnoozeEntry = Schema.Struct({
 });
 export type SnoozeEntry = typeof SnoozeEntry.Type;
 
-/** The row mark an entry gives its conversation. */
-export function markOf(entry: SnoozeEntry): SnoozeMark {
-  return { _tag: entry.state, wakeAt: entry.wakeAt, reason: entry.reason };
-}
-
 /**
  * Whether the conversation got mail the entry has not seen: a message of it in an inbox that was
  * not one of its inbox messages when it was snoozed, however late Mail fetched it. When its newest
@@ -43,7 +37,7 @@ export function hasNewMail(entry: SnoozeEntry, row: ConversationSummary): boolea
   const known = new Set(entry.keys);
   if (row.members.some((member) => !known.has(member.key))) return true;
   if (known.has(row.latest.key)) return false;
-  const since = entry.state === "snoozed" ? entry.snoozedAt : entry.wakeAt;
+  const since = isHeldBack(entry.state) ? entry.snoozedAt : entry.wakeAt;
   return Date.parse(row.latest.receivedAt) > Date.parse(since);
 }
 
@@ -61,22 +55,38 @@ export function wokeBelowStart(
 }
 
 /**
- * The entry kept as back from a snooze, having seen the conversation's messages as they are now:
- * a snoozed one comes back at `nowIso`, a returned or seen one keeps when it came back and a seen
- * one stays seen.
+ * What the conversation's rows in an inbox show happened to the entry's mail, if anything: new
+ * mail older than where the inbox starts, the mail gone from every inbox, or new mail.
  */
-export function returnedAfterNewMail(
+function mailEventOf(
   entry: SnoozeEntry,
-  row: ConversationSummary,
+  rows: ReadonlyArray<ConversationSummary>,
+  startsAt: string | null,
   nowIso: string,
-): SnoozeEntry {
-  const keys = [...new Set([...row.members.map((member) => member.key), ...entry.keys])];
-  return {
-    ...entry,
-    state: entry.state === "seen" ? "seen" : "returned",
-    wakeAt: entry.state === "snoozed" ? nowIso : entry.wakeAt,
-    keys: keys.slice(0, MAX_SNOOZE_KEYS),
-  };
+): ThreadEvent | null {
+  const belowStart = rows.find((row) => wokeBelowStart(entry, row, startsAt));
+  if (belowStart !== undefined) {
+    return {
+      _tag: "newMailBelowStart",
+      at: nowIso,
+      keys: belowStart.members.map((member) => member.key),
+    };
+  }
+  if (rows.length === 0) return { _tag: "leftInbox" };
+  if (rows.some((row) => hasNewMail(entry, row))) return { _tag: "newMail" };
+  return null;
+}
+
+/** The entry once what happened to its mail is applied: the same entry when nothing did, null once forgotten. */
+export function afterMail(
+  entry: SnoozeEntry,
+  rows: ReadonlyArray<ConversationSummary>,
+  startsAt: string | null,
+  nowIso: string,
+): SnoozeEntry | null {
+  const event = mailEventOf(entry, rows, startsAt, nowIso);
+  if (event === null) return entry;
+  return holdAfter(entry, event);
 }
 
 /**

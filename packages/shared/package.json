@@ -86,6 +86,10 @@
     "./quotedMail": {
       "types": "./src/quotedMail.ts",
       "import": "./src/quotedMail.ts"
+    },
+    "./threadStatus": {
+      "types": "./src/threadStatus.ts",
+      "import": "./src/threadStatus.ts"
     }
   },
   "scripts": {

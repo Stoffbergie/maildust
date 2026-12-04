@@ -1,4 +1,5 @@
 import { MAIL_METHODS, type ConversationSummary, type SnoozeCommand } from "@maildust/contracts";
+import { saysItIsBack, stateOf } from "@maildust/shared/threadStatus";
 import * as Exit from "effect/Exit";
 
 import * as MailClient from "../rpc/client";
@@ -34,9 +35,9 @@ export async function sendSnoozeCommand(
  * place in the inbox. Quiet, because nothing is lost if it fails.
  */
 export function dismissReturned(rows: ReadonlyArray<ConversationSummary>) {
-  const returned = rows.filter((row) => row.snooze?._tag === "returned");
+  const returned = rows.filter((row) => saysItIsBack(stateOf(row.snooze)));
   if (returned.length === 0) return;
-  const id = addOverride("unmark", returned);
+  const id = addOverride("openedByOwner", returned);
   void sendSnoozeCommand({ _tag: "dismiss" }, returned).then((problem) =>
     settleOverride(id, problem === null),
   );
