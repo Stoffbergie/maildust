@@ -284,34 +284,32 @@
     isolation: isolate;
   }
 
-  @media (prefers-color-scheme: dark) {
-    .reader-ground::before {
-      position: absolute;
-      inset: 0;
-      z-index: -1;
-      pointer-events: none;
-      content: "";
-      background-color: var(--ground);
-      background-image:
-        linear-gradient(
-          90deg,
-          rgb(0 0 0 / 0%) 0%,
-          rgb(0 0 0 / 55%) 30%,
-          rgb(0 0 0 / 55%) 70%,
-          rgb(0 0 0 / 0%) 100%
-        ),
-        url("./assets/reader-texture.webp"), var(--grain);
-      background-position:
-        center,
-        center top,
-        0 0;
-      background-repeat: no-repeat, repeat, repeat;
-      background-size:
-        100% 100%,
-        1920px 1200px,
-        256px 256px;
-      will-change: transform;
-    }
+  :where([data-appearance="dark"]) .reader-ground::before {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    content: "";
+    background-color: var(--ground);
+    background-image:
+      linear-gradient(
+        90deg,
+        rgb(0 0 0 / 0%) 0%,
+        rgb(0 0 0 / 55%) 30%,
+        rgb(0 0 0 / 55%) 70%,
+        rgb(0 0 0 / 0%) 100%
+      ),
+      url("./assets/reader-texture.webp"), var(--grain);
+    background-position:
+      center,
+      center top,
+      0 0;
+    background-repeat: no-repeat, repeat, repeat;
+    background-size:
+      100% 100%,
+      1920px 1200px,
+      256px 256px;
+    will-change: transform;
   }
 
   .sender-icon {
@@ -368,11 +366,9 @@
     --tint-fg: #b6b6b6;
   }
 
-  @media (prefers-color-scheme: light) {
-    .sender-icon {
-      background: color-mix(in oklab, var(--tint-fg) 34%, white);
-      color: color-mix(in oklab, var(--tint-bg) 80%, black);
-    }
+  :where([data-appearance="light"]) .sender-icon {
+    background: color-mix(in oklab, var(--tint-fg) 34%, white);
+    color: color-mix(in oklab, var(--tint-bg) 80%, black);
   }
 }
 
