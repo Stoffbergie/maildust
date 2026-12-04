@@ -30,7 +30,7 @@ export interface AdaptOptions {
   readonly fonts: "stock" | "all";
 }
 
-/** A picture whose ground changed from light to dark, or the other way, under it. */
+/** A picture whose new ground hides black or white that showed on the sender's. */
 export interface PictureOnNewGround {
   readonly image: HTMLImageElement;
   readonly groundIsDark: boolean;
@@ -292,6 +292,11 @@ function contrast(first: Rgb, second: Rgb): number {
   const lighter = Math.max(luminance(first), luminance(second));
   const darker = Math.min(luminance(first), luminance(second));
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** Whether white reads better on the colour than black does: the rule a theme's tone follows. */
+function isDarkSide(color: Rgb): boolean {
+  return contrast(color, WHITE) > contrast(color, BLACK);
 }
 
 function isSameColor(first: Rgb, second: Rgb): boolean {
@@ -788,9 +793,12 @@ function takesAppFont(fontFamily: string, fonts: AdaptOptions["fonts"]): boolean
   return STOCK_SANS.has(family);
 }
 
-function changedSides(surface: Surface): boolean {
+function hidesATone(surface: Surface): boolean {
   if (surface.treatment === "kept") return false;
-  return luminance(surface.original) >= 0.5 !== luminance(surface.shown) >= 0.5;
+  return [BLACK, WHITE].some((tone) => {
+    const shown = contrast(tone, surface.shown);
+    return shown < READABLE_CONTRAST && shown < contrast(tone, surface.original);
+  });
 }
 
 function set(element: HTMLElement, property: string, value: string | null) {
@@ -805,8 +813,8 @@ function set(element: HTMLElement, property: string, value: string | null) {
  *
  * The document has to be laid out, with the sender's colours still in place, when this runs. The
  * frame takes the app's colour scheme first, so colours a sender wrote for each scheme are read
- * as they will be shown. Returns the pictures now on a ground of the other tone, which may need
- * looking at.
+ * as they will be shown. Returns the pictures whose new ground hides black or white that showed on
+ * the sender's, which may need looking at.
  */
 export function adaptMessageToTheme(
   document: Document,
@@ -879,10 +887,10 @@ export function adaptMessageToTheme(
     if (snapshot.hasOwnText && takesAppFont(snapshot.fontFamily, options.fonts)) {
       set(element, "font-family", palette.fontFamily);
     }
-    if (element.tagName === "IMG" && changedSides(surface)) {
+    if (element.tagName === "IMG" && hidesATone(surface)) {
       pictures.push({
         image: element as HTMLImageElement,
-        groundIsDark: luminance(surface.shown) < 0.5,
+        groundIsDark: isDarkSide(surface.shown),
         backing: css(isShownByDarkVariant(element) ? surface.shown : surface.original),
       });
     }

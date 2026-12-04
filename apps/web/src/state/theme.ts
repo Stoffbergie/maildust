@@ -28,7 +28,7 @@ import { resolveServerUrl } from "../rpc/connection";
 import { mailRuntime, runMail } from "../rpc/runtime";
 import { failureOf } from "./loadable";
 import { applyThemeCss } from "./themeCss";
-import { colorSchemeAtom, paletteAtom } from "./ui";
+import { colorSchemeAtom, paintedPaletteAtom, paletteAtom } from "./ui";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 /** The paint saved for the next launch, which `public/theme-boot.js` applies before first paint. */
@@ -79,6 +79,7 @@ export const themeStateAtom = mailRuntime
 
 let paletteSheet: CSSStyleSheet | null = null;
 let shownCss = "";
+let paintedRule = "";
 let cssSuspended = false;
 let gateScreens = 0;
 
@@ -153,6 +154,13 @@ function backgroundUrl(paint: SavedPaint): string | null {
   });
 }
 
+function paletteValues(sheet: CSSStyleSheet): Readonly<Record<string, string>> {
+  const rule = sheet.cssRules[0];
+  if (!(rule instanceof CSSStyleRule)) return {};
+  const names = Array.from(rule.style);
+  return Object.fromEntries(names.map((name) => [name, rule.style.getPropertyValue(name).trim()]));
+}
+
 /** Paints the window: every token, and the tone the page and mail follow. */
 function applyPaint(paint: SavedPaint) {
   if (paletteSheet === null) {
@@ -173,6 +181,10 @@ function applyPaint(paint: SavedPaint) {
   applyShownCss();
   if (appAtomRegistry.get(colorSchemeAtom) !== paint.tone) {
     appAtomRegistry.set(colorSchemeAtom, paint.tone);
+  }
+  if (paintedRule !== paint.rule) {
+    paintedRule = paint.rule;
+    appAtomRegistry.set(paintedPaletteAtom, paletteValues(paletteSheet));
   }
 }
 
