@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
+import * as MailStoreWatcher from "../store/MailStoreWatcher.ts";
 import { type SettleEntry, SettleEntry as SettleEntrySchema, Settles } from "./Settles.ts";
 
 const REAL_FILE_NAME = "settled.json";
@@ -39,8 +40,9 @@ function bookOutcomes(input: MessageActionInput, result: MessageActionResult) {
   if (action !== "archive" && action !== "trash" && action !== "move") return [];
   return result.outcomes.flatMap((outcome) => {
     if (outcome._tag !== "applied") return [];
-    const stayed = outcome.message !== null && outcome.message.mailboxId === outcome.ref.mailboxId;
-    return action === "move" && stayed ? [] : [outcome];
+    const toWhereItWas =
+      input.action._tag === "move" && input.action.mailboxId === outcome.ref.mailboxId;
+    return toWhereItWas ? [] : [outcome];
   });
 }
 
@@ -90,6 +92,7 @@ function hasTimes(entries: ReadonlyArray<SettleEntry>): boolean {
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
+  const watcher = yield* MailStoreWatcher.MailStoreWatcher;
   const fileSystem = yield* FileSystem.FileSystem;
   const home = yield* Config.String("HOME");
   const directory = `${home}/Library/Application Support/Maildust`;
@@ -151,6 +154,7 @@ const make = Effect.gen(function* () {
         }
         if (next === entries) return;
         yield* Ref.set(book, next);
+        yield* watcher.announce(bookOutcomes(input, result).map((outcome) => outcome.ref.key));
         if (writable) yield* save(next);
       },
       (effect) =>
