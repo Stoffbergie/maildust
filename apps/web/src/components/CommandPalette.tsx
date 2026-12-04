@@ -39,7 +39,8 @@ function useMoveItems(): ReadonlyArray<PaletteItem> {
   const allMailboxes = useAtomValue(visibleMailboxesAtom).value ?? [];
   const everyAccount = useAtomValue(accounts.atom).value ?? [];
   const names = useAtomValue(accountNamesAtom);
-  const accountIds = new Set(targetRows().map((row) => row.latest.accountId));
+  const aimedRows = useAtomValue(paletteAtom).rows ?? undefined;
+  const accountIds = new Set((aimedRows ?? targetRows()).map((row) => row.latest.accountId));
   return everyAccount
     .filter((account) => accountIds.has(account.id))
     .flatMap((account) =>
@@ -48,7 +49,7 @@ function useMoveItems(): ReadonlyArray<PaletteItem> {
         title: mailboxName(mailbox),
         detail: names.get(account.id) ?? account.name,
         section: "Move to",
-        run: () => actOnRows({ _tag: "move", mailboxId: mailbox.id }),
+        run: () => actOnRows({ _tag: "move", mailboxId: mailbox.id }, aimedRows),
       })),
     );
 }

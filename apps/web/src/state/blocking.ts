@@ -124,11 +124,11 @@ async function blockableAmong(
 }
 
 /**
- * Asks how to delete the picked conversations or the open one: delete, or delete and block the
- * sender when there is exactly one sender who is not the owner.
+ * Asks how to delete the picked conversations or the open one, or the conversations given:
+ * delete, or delete and block the sender when there is exactly one sender who is not the owner.
  */
-export async function askToDelete() {
-  const rows = targetRows();
+export async function askToDelete(explicitRows?: ReadonlyArray<ConversationSummary>) {
+  const rows = explicitRows ?? targetRows();
   if (rows.length === 0) return;
   const target = questionTarget();
   const scopeKey = appAtomRegistry.get(currentScopeAtom);

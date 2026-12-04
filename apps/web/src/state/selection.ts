@@ -433,10 +433,11 @@ export function stepPastRows(
   openNextAs: OpenReason = "user",
   startAfter: ConversationId | null = null,
 ) {
-  const { rows: listRows, listKey } = readResolved();
+  const { rows: listRows, listKey, picked } = readResolved();
   const open = appAtomRegistry.get(openConversationAtom);
   const openLeaves = open === null || removedIds.has(open.row.conversationId);
-  if (openNextAs === "user") clearPicked();
+  const pickedLeave = [...removedIds].some((id) => picked.has(id));
+  if (openNextAs === "user" && pickedLeave) clearPicked();
   if (!openLeaves) return;
   const next = nextAfterRemoval(listRows, removedIds, startAfter);
   if (next === null) {

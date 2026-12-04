@@ -1,9 +1,12 @@
+import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 
 import { cn } from "~/lib/utils";
 
 const Menu = MenuPrimitive.Root;
 const MenuTrigger = MenuPrimitive.Trigger;
+const ContextMenu = ContextMenuPrimitive.Root;
+const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
 
 function MenuPopup({
   className,
@@ -54,4 +57,4 @@ function MenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props) {
   );
 }
 
-export { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger };
+export { ContextMenu, ContextMenuTrigger, Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger };

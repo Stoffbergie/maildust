@@ -1,6 +1,7 @@
 import {
   MAIL_METHODS,
   describeUnsubscribeOutcome,
+  type ConversationSummary,
   type MessageDetail,
   type UnsubscribeOutcome,
 } from "@maildust/contracts";
@@ -138,12 +139,16 @@ export function askToUnsubscribe(): Promise<void> {
 }
 
 async function askAbout(detail: MessageDetail) {
-  if (detail.unsubscribe === undefined) return;
   const open = appAtomRegistry.get(openConversationAtom);
   const [row] = targetRows();
   if (open === null || row === undefined || row.conversationId !== detail.summary.conversationId) {
     return;
   }
+  await askToUnsubscribeFrom(row, detail);
+}
+
+export async function askToUnsubscribeFrom(row: ConversationSummary, detail: MessageDetail) {
+  if (detail.unsubscribe === undefined) return;
   const target = questionTarget();
   const memberIds = new Set<string>(row.members.map((member) => member.id));
   const found = (await findSenderMail(refOf(detail.summary))) ?? [];

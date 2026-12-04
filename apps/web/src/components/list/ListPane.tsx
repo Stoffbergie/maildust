@@ -37,6 +37,7 @@ import { ICON } from "../ui/icons";
 import { IconButton } from "../ui/icon-button";
 import { ConversationRow, ROW_SLOT_HEIGHT } from "./ConversationRow";
 import { ListBanners } from "./ListBanners";
+import { CLOSED_ROW_MENU, RowMenu } from "./RowMenu";
 
 function usePlaceTitle(): { readonly title: string; readonly detail: string | null } {
   const scopeKey = useAtomValue(currentScopeAtom);
@@ -313,6 +314,8 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
     return index > 6 ? (index - 3) * ROW_SLOT_HEIGHT : 0;
   });
   const [atTop, setAtTop] = useState(initialOffset <= 4);
+  const [rowMenu, setRowMenu] = useState(CLOSED_ROW_MENU);
+  const menuIds = new Set(rowMenu.open ? rowMenu.rows.map((row) => row.conversationId) : []);
 
   if (list.rows.length === 0) {
     if (list.status === "loading") return <SkeletonRows />;
@@ -335,7 +338,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
     return null;
   }
 
-  return (
+  const listbox = (
     <div
       className="relative min-h-0 flex-1"
       role="listbox"
@@ -381,7 +384,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
         }}
         onEndReached={() => void loadMore(listKey)}
         onEndReachedThreshold={2}
-        extraData={[openId, focusedId, picked, withDrafts]}
+        extraData={[openId, focusedId, picked, withDrafts, rowMenu]}
         renderItem={({ item }) => {
           if (isSeenLine(item)) return <SeenLine />;
           if (isGroupLine(item)) return <GroupLine />;
@@ -392,11 +395,18 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
               focused={showFocus && item.conversationId === focusedId}
               picked={picked?.has(item.conversationId) ?? false}
               hasDraft={withDrafts.has(item.conversationId)}
+              menuTarget={menuIds.has(item.conversationId)}
             />
           );
         }}
       />
     </div>
+  );
+
+  return (
+    <RowMenu listRows={list.rows} picked={picked} target={rowMenu} onTargetChange={setRowMenu}>
+      {listbox}
+    </RowMenu>
   );
 }
 
