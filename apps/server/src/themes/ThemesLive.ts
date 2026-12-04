@@ -16,6 +16,7 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -31,6 +32,13 @@ const THEME_FILE_SUFFIX = ".json";
 const MAX_THEME_FILES = 32;
 const MAX_THEME_FILE_BYTES = 6 * THEME_CSS_MAX_LENGTH + 16 * 1024;
 const FOLDER_SETTLE = "150 millis";
+const MAX_BACKGROUND_BYTES = 16 * 1024 * 1024;
+const BACKGROUND_TYPES = [
+  { extension: "webp", contentType: "image/webp" },
+  { extension: "png", contentType: "image/png" },
+  { extension: "jpg", contentType: "image/jpeg" },
+  { extension: "jpeg", contentType: "image/jpeg" },
+] as const;
 const REWATCH_DELAY = "5 seconds";
 
 const DEFAULT_CHOICE: ThemeChoice = {
@@ -107,6 +115,18 @@ const make = Effect.gen(function* () {
   });
   const writes = yield* Semaphore.make(1);
 
+  const findBackground = Effect.fn("Themes.findBackground")(function* (themeId: string) {
+    for (const type of BACKGROUND_TYPES) {
+      const path = `${themesDirectory}/${themeId}.${type.extension}`;
+      const info = yield* fileSystem.lstat(path).pipe(Effect.option);
+      if (Option.isNone(info) || info.value.type !== "File") continue;
+      if (Number(info.value.size) > MAX_BACKGROUND_BYTES) continue;
+      const changed = Option.getOrUndefined(info.value.mtime)?.getTime() ?? 0;
+      return Option.some({ ...type, path, revision: `${changed}-${info.value.size}` });
+    }
+    return Option.none();
+  });
+
   const readFolderTheme = Effect.fn("Themes.readFolderTheme")(function* (name: string) {
     const themeId = name.slice(0, -THEME_FILE_SUFFIX.length);
     const skip = (reason: string) =>
@@ -127,7 +147,13 @@ const make = Effect.gen(function* () {
       return yield* skip("It is not a theme file in T3 Code's format.");
     const problem = themeFileProblem(decoded.success);
     if (problem !== null) return yield* skip(`It ${problem}`);
-    const entry: ThemeEntry = { id: themeId, source: "folder", file: decoded.success };
+    const background = yield* findBackground(themeId);
+    const entry: ThemeEntry = {
+      id: themeId,
+      source: "folder",
+      file: decoded.success,
+      ...(Option.isSome(background) ? { background: background.value.revision } : {}),
+    };
     return entry;
   });
 
@@ -257,6 +283,18 @@ const make = Effect.gen(function* () {
         ),
       );
       return yield* writes.withPermits(1)(Effect.uninterruptible(write));
+    }),
+    background: Effect.fn("Themes.background")(function* (themeId) {
+      const state = yield* SubscriptionRef.get(current);
+      const listed = state.themes.some((theme) => theme.id === themeId && theme.background);
+      if (!listed) return Option.none();
+      const found = yield* findBackground(themeId);
+      if (Option.isNone(found)) return Option.none();
+      const bytes = yield* fileSystem.readFile(found.value.path).pipe(Effect.option);
+      if (Option.isNone(bytes) || bytes.value.byteLength > MAX_BACKGROUND_BYTES) {
+        return Option.none();
+      }
+      return Option.some({ bytes: bytes.value, contentType: found.value.contentType });
     }),
     setAppearance: Effect.fn("Themes.setAppearance")(function* (input) {
       return yield* choose((state) =>

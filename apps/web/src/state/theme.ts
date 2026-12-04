@@ -1,5 +1,8 @@
 import {
   MAIL_METHODS,
+  THEME_BACKGROUND_PATH,
+  THEME_BACKGROUND_REVISION_PARAM,
+  THEME_BACKGROUND_THEME_PARAM,
   type ThemeAppearance,
   type ThemeEntry,
   type ThemeMode,
@@ -21,6 +24,7 @@ import { showToast } from "../lib/toasts";
 import { readUiState, writeUiState } from "../lib/uiState";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
+import { resolveServerUrl } from "../rpc/connection";
 import { mailRuntime, runMail } from "../rpc/runtime";
 import { failureOf } from "./loadable";
 import { applyThemeCss } from "./themeCss";
@@ -30,6 +34,7 @@ const DARK_QUERY = "(prefers-color-scheme: dark)";
 /** The paint saved for the next launch, which `public/theme-boot.js` applies before first paint. */
 const PAINT_KEY = "theme.paint";
 const RESUBSCRIBE = Schedule.spaced("1 second");
+const BACKGROUND_VARIABLE = "--theme-background-image";
 
 /** One appearance's paint as it is saved for the next launch. */
 interface SavedPaint {
@@ -40,6 +45,8 @@ interface SavedPaint {
   readonly rule: string;
   /** The theme's own CSS, applied by the app once it runs, before it draws anything. */
   readonly css?: string;
+  /** Which version of the image beside the theme file to show, when there is one. */
+  readonly background?: string;
 }
 
 interface SavedPaints {
@@ -120,6 +127,7 @@ function resolvePaint(
       window: windowColor(chosen.id, painted),
       rule: paletteRule(painted),
       ...(chosen.file.css === undefined ? {} : { css: chosen.file.css }),
+      ...(chosen.background === undefined ? {} : { background: chosen.background }),
     };
   }
   const fallback = BUILT_IN_ENTRIES.find((theme) => theme.id === DEFAULT_THEME_ID);
@@ -136,6 +144,15 @@ function shownAppearance(mode: ThemeMode): ThemeAppearance {
   return mode === "system" ? systemAppearance() : mode;
 }
 
+/** The address of the image beside the theme file, which theme CSS shows as `--theme-background-image`. */
+function backgroundUrl(paint: SavedPaint): string | null {
+  if (paint.background === undefined) return null;
+  return resolveServerUrl(THEME_BACKGROUND_PATH, {
+    [THEME_BACKGROUND_THEME_PARAM]: paint.themeId,
+    [THEME_BACKGROUND_REVISION_PARAM]: paint.background,
+  });
+}
+
 /** Paints the window: every token, and the tone the page and mail follow. */
 function applyPaint(paint: SavedPaint) {
   if (paletteSheet === null) {
@@ -149,6 +166,9 @@ function applyPaint(paint: SavedPaint) {
   root.dataset.theme = paint.themeId;
   root.dataset.appearance = paint.tone;
   root.classList.toggle("dark", paint.tone === "dark");
+  const background = backgroundUrl(paint);
+  if (background === null) root.style.removeProperty(BACKGROUND_VARIABLE);
+  else root.style.setProperty(BACKGROUND_VARIABLE, `url("${background}")`);
   shownCss = paint.css ?? "";
   applyShownCss();
   if (appAtomRegistry.get(colorSchemeAtom) !== paint.tone) {

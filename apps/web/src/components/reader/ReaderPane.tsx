@@ -487,6 +487,7 @@ export function ReaderPane() {
       aria-label="Message"
       className="reader-ground relative flex h-full min-w-0 flex-1 flex-col"
       data-reader={empty ? "empty" : "open"}
+      data-workspace-area="conversation"
     >
       {empty ? (
         <div className="app-drag h-topline shrink-0" data-reader-actions="" />

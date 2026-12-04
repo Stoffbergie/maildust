@@ -19,6 +19,7 @@ function DialogPopup({ className, children, ...props }: DialogPrimitive.Popup.Pr
           "app-no-drag fixed top-composer-top left-1/2 z-50 flex max-h-[calc(100vh-var(--spacing-composer-top)-40px)] w-[min(var(--spacing-composer),calc(100vw-32px))] -translate-x-1/2 flex-col overflow-clip rounded-composer border border-composer-border bg-composer text-fg shadow-composer outline-none transition-[opacity,translate] duration-150 ease-(--ease-out-quick) data-ending-style:translate-y-1 data-ending-style:opacity-0 data-starting-style:translate-y-1 data-starting-style:opacity-0",
           className,
         )}
+        data-slot="dialog-popup"
         {...props}
       >
         {children}
