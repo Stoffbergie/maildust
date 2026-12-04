@@ -15,14 +15,14 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { inboxSortTime, isHeldBack, markOf } from "@maildust/shared/threadStatus";
+import { inboxSortTime, isBack, isHeldBack, markOf } from "@maildust/shared/threadStatus";
 
 import { settledPage } from "../settle/settledPage.ts";
 import { Settles } from "../settle/Settles.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { type ResolvedEntry, resolveEntries } from "./snoozeRows.ts";
 import { InboxStart } from "../inboxStart/InboxStart.ts";
-import { Snoozes, afterMail, hasNewMail } from "./Snoozes.ts";
+import { type SnoozeEntry, Snoozes, afterMail, hasNewMail } from "./Snoozes.ts";
 
 interface SnoozedConversations {
   readonly conversations: ReadonlyArray<ConversationSummary>;
@@ -70,6 +70,21 @@ function newestFirst(left: ConversationSummary, right: ConversationSummary): num
   return inboxSortTime(right) - inboxSortTime(left);
 }
 
+/**
+ * The entry as a read shows it, once what the row's mail did is applied. A thread already back
+ * keeps its saved time until reconcile saves a late reply's lift, so no read sorts it later than
+ * the record will.
+ */
+function asRead(
+  entry: SnoozeEntry,
+  row: ConversationSummary,
+  startsAt: string | null,
+  nowIso: string,
+): SnoozeEntry | null {
+  const at = isBack(entry.state) ? entry.wakeAt : nowIso;
+  return afterMail(entry, [row], startsAt, at);
+}
+
 interface Sorted {
   /** Conversations held back under Snoozed. */
   readonly hidden: ReadonlySet<ConversationId>;
@@ -91,7 +106,7 @@ function sortEntries(
   const returned: Array<ConversationSummary> = [];
   for (const { entry, rows } of resolved) {
     for (const row of rows) {
-      const held = afterMail(entry, [row], startsAt, nowIso);
+      const held = asRead(entry, row, startsAt, nowIso);
       if (held === null) continue;
       if (isHeldBack(held.state)) hidden.add(row.conversationId);
       else returned.push({ ...row, snooze: markOf(held) });
@@ -112,7 +127,7 @@ function marksOf(
   const marks = new Map<ConversationId, SnoozeMark>();
   for (const { entry, rows } of resolved) {
     for (const row of rows) {
-      const held = afterMail(entry, [row], startsAt, nowIso);
+      const held = asRead(entry, row, startsAt, nowIso);
       if (held === null || marks.has(row.conversationId)) continue;
       marks.set(row.conversationId, markOf(held));
     }
@@ -323,7 +338,7 @@ const make = Effect.gen(function* () {
       let nextWake = Infinity;
       for (const { entry, rows } of resolved) {
         for (const row of rows) {
-          const held = afterMail(entry, [row], since, nowIso);
+          const held = asRead(entry, row, since, nowIso);
           if (held === null) continue;
           if (!isHeldBack(held.state)) {
             returned.add(row.conversationId);

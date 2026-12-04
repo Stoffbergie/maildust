@@ -172,10 +172,7 @@ function heldAfter(
     case "newMailBelowStart": {
       if (current === null) return null;
       const keys = firstKeys([...event.keys, ...current.keys]);
-      if (isHeldBack(current.state)) {
-        return { ...settledHold(current), state, wakeAt: event.at, keys };
-      }
-      return { ...settledHold(current), state, keys };
+      return { ...settledHold(current), state, wakeAt: event.at, keys };
     }
     case "undoneByOwner":
     case "openedByOwner":
