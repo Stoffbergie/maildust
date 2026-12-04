@@ -22,6 +22,7 @@ import * as MailEngine from "../engine/MailEngine.ts";
 import * as Triage from "../snooze/Triage.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { makeLocalCursors } from "./localCursors.ts";
+import { makeLocalDrafting } from "./localDrafting.ts";
 import { makeLocalOrganise } from "./localOrganise.ts";
 import { makeLocalReading } from "./localReading.ts";
 import { LocalHandles, mailboxEntry } from "./LocalHandles.ts";
@@ -91,6 +92,7 @@ export const layer = LocalRpcGroup.toLayer(
     const handles = yield* LocalHandles;
     const reading = yield* makeLocalReading;
     const organise = yield* makeLocalOrganise;
+    const drafting = yield* makeLocalDrafting;
     const services = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.provideService(LocalHandles, handles),
@@ -352,6 +354,7 @@ export const layer = LocalRpcGroup.toLayer(
       unsubscribe: (input) => organise.unsubscribe(input).pipe(Effect.mapError(localAccessError)),
       block: (input) => organise.block(input).pipe(Effect.mapError(localAccessError)),
       undo: (input) => organise.undo(input).pipe(Effect.mapError(localAccessError)),
+      draft: (input) => drafting.draft(input).pipe(Effect.mapError(localAccessError)),
     });
   }),
 );

@@ -480,13 +480,13 @@ function sendingAccountFor(detail: MessageDetail): SenderChoice | null {
 }
 
 /**
- * Opens the composer on a reply, reply all or forward, threaded with the message's headers. A
- * reply already being written to that conversation is picked up instead.
+ * Opens the composer on a reply, reply all or forward, threaded with the message's headers, and
+ * returns its id. A reply already being written to that conversation is shown instead.
  */
 export function startReply(
   kind: ReplyKind,
   detail: MessageDetail,
-  row: ConversationSummary,
+  row: ConversationSummary | null,
   options: {
     /** Text selected in the message, to quote instead of all of it. */
     readonly selection?: string | null;
@@ -498,12 +498,12 @@ export function startReply(
      */
     readonly inboxAtReply?: ReadonlyArray<MessageKey> | null;
   } = {},
-) {
+): { readonly draftId: string; readonly alreadyWriting: boolean } {
   const { summary } = detail;
   const existing = replyDraftFor(appAtomRegistry.get(draftsAtom), summary.conversationId);
   if (existing !== undefined) {
     showInComposer(existing.id);
-    return;
+    return { draftId: existing.id, alreadyWriting: true };
   }
   const sender = sendingAccountFor(detail);
   const own = ownAddresses();
@@ -553,6 +553,7 @@ export function startReply(
   };
   openDraft(draft);
   if (kind === "forward") void attachOriginalFiles(draft.id, detail);
+  return { draftId: draft.id, alreadyWriting: false };
 }
 
 function readConversationInbox(

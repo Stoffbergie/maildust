@@ -42,6 +42,8 @@ import {
   LocalConnectionNotFoundError,
   LocalConnections,
   LocalConnectionsNotSavedError,
+  LocalDraftReport,
+  LocalDraftRequest,
   RevokeLocalConnectionInput,
   UpdateLocalConnectionInput,
 } from "./localAccess.ts";
@@ -126,6 +128,8 @@ export const MAIL_METHODS = {
   localAccessCreate: "localAccess.create",
   localAccessUpdate: "localAccess.update",
   localAccessRevoke: "localAccess.revoke",
+  localAccessDrafts: "localAccess.drafts",
+  localAccessDraftReport: "localAccess.draftReport",
 } as const;
 
 export const EngineGetStatusRpc = Rpc.make(MAIL_METHODS.engineGetStatus, {
@@ -480,6 +484,19 @@ export const LocalAccessRevokeRpc = Rpc.make(MAIL_METHODS.localAccessRevoke, {
   error: LocalConnectionsNotSavedError,
 });
 
+/** Drafts local connections ask the app's window to open, while the window listens. */
+export const LocalAccessDraftsRpc = Rpc.make(MAIL_METHODS.localAccessDrafts, {
+  payload: Schema.Struct({}),
+  success: LocalDraftRequest,
+  stream: true,
+});
+
+/** What the window did with a draft it was asked to open. */
+export const LocalAccessDraftReportRpc = Rpc.make(MAIL_METHODS.localAccessDraftReport, {
+  payload: LocalDraftReport,
+  success: Schema.Void,
+});
+
 export const MailRpcGroup = RpcGroup.make(
   EngineGetStatusRpc,
   EngineSubscribeStatusRpc,
@@ -525,4 +542,6 @@ export const MailRpcGroup = RpcGroup.make(
   LocalAccessCreateRpc,
   LocalAccessUpdateRpc,
   LocalAccessRevokeRpc,
+  LocalAccessDraftsRpc,
+  LocalAccessDraftReportRpc,
 );

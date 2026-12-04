@@ -2,14 +2,25 @@ import * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 
-import { AccountId, IsoDateTime, NonEmptyString } from "./baseSchemas.ts";
+import {
+  AccountId,
+  Address,
+  EmailAddress,
+  IsoDateTime,
+  MessageKey,
+  NonEmptyString,
+} from "./baseSchemas.ts";
+import { ConversationSummary } from "./listing.ts";
+import { MessageDetail } from "./mail.ts";
+import { DraftAttachment } from "./send.ts";
 
 /**
  * What a connection may do. `read` lists and reads mail, `organise` changes it without sending,
- * and `send` sends. Nothing outside `send` can cause a message to go out. Each operation names
- * its group in `localOperations.ts`; a new group is added here and there.
+ * `draft` opens a draft in the app for the owner to send, and `send` sends. Nothing outside
+ * `send` can cause a message to go out. Each operation names its group in `localOperations.ts`;
+ * a new group is added here and there.
  */
-export const ActionGroup = Schema.Literals(["read", "organise", "send"]);
+export const ActionGroup = Schema.Literals(["read", "organise", "draft", "send"]);
 export type ActionGroup = typeof ActionGroup.Type;
 
 export const LocalConnectionId = NonEmptyString.pipe(Schema.brand("LocalConnectionId"));
@@ -134,3 +145,46 @@ export class LocalOperation extends Context.Service<
     readonly idempotent: boolean;
   }
 >()("@maildust/contracts/localAccess/LocalOperation") {}
+
+/** A new message, or a reply, reply all or forward of one already received. */
+export const LocalDraftKind = Schema.Literals(["new", "reply", "replyAll", "forward"]);
+export type LocalDraftKind = typeof LocalDraftKind.Type;
+
+/** The message a drafted reply or forward answers, as the app's own reply starts from it. */
+export const LocalDraftAnswering = Schema.Struct({
+  detail: MessageDetail,
+  /** Its conversation's inbox row, so sending the reply settles it; null when not in the inbox. */
+  row: Schema.NullOr(ConversationSummary),
+  inboxAtReply: Schema.Array(MessageKey),
+});
+export type LocalDraftAnswering = typeof LocalDraftAnswering.Type;
+
+/** A draft the app's window is asked to open in its composer. Nothing is sent. */
+export const LocalDraftRequest = Schema.Struct({
+  id: NonEmptyString,
+  /** The window opens nothing after this: by then the caller has been told nothing opened. */
+  openBy: IsoDateTime,
+  kind: LocalDraftKind,
+  answering: Schema.NullOr(LocalDraftAnswering),
+  sender: Schema.NullOr(Schema.Struct({ accountId: AccountId, fromAddress: EmailAddress })),
+  to: Schema.Array(Address),
+  cc: Schema.Array(Address),
+  bcc: Schema.Array(Address),
+  subject: Schema.String,
+  body: Schema.String,
+  attachments: Schema.Array(DraftAttachment),
+});
+export type LocalDraftRequest = typeof LocalDraftRequest.Type;
+
+/**
+ * `opened`: the composer shows the new draft. `ownerWriting`: the owner already has a reply going
+ * in that conversation, so it was shown as it is and nothing was added.
+ */
+export const LocalDraftOutcome = Schema.Literals(["opened", "ownerWriting"]);
+export type LocalDraftOutcome = typeof LocalDraftOutcome.Type;
+
+export const LocalDraftReport = Schema.Struct({
+  id: NonEmptyString,
+  outcome: LocalDraftOutcome,
+});
+export type LocalDraftReport = typeof LocalDraftReport.Type;
