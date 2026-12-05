@@ -71,7 +71,7 @@ Measured: about half a second per send, sixteen of sixteen delivered intact from
 
 ## Safety rules while developing
 
-These protect the real mailbox on the machine you are working on.
+Development happens on a Linux machine with no Apple Mail, so run the app there with `pnpm dev:fake`. The live and read-only modes need a Mac with Mail; the owner checks those on the installed app. The rules below protect the real mailbox whenever you are on a machine that has one.
 
 - **Never send email.** Do not run the send pipeline, `redirect`, `send`, or `import Mail mailbox` against the real Mail app. Build it, type-check it, and exercise it against a fake Mail controller. The project owner runs the live send check.
 - **Never change real mail.** Do not mark, flag, move or delete real messages. No Apple events to Mail at all from development or verification runs.
@@ -97,5 +97,5 @@ The owner's standard for the interface is high, and generic generated-looking UI
 - Inferred types over annotations. No `any`.
 - Do not add unit or integration test files unless asked. Prove behaviour by running the real workflow and reporting what you observed.
 - Conventional commit messages in plain language, describing the change only.
-- Work in a git worktree, never in the main checkout. Create it next to the main checkout as `../maildust-<topic>` on a branch named `<topic>`, branched from `main`, and leave it in place when you finish.
+- Work in a git worktree, never in the main checkout. Create it in the workspace's `worktrees/` folder as `maildust-<topic>` on a branch named `<topic>`, branched from `main`, and leave it in place when you finish.
 - Do not commit plans, notes or scratch files.
