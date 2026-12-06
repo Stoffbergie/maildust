@@ -19,11 +19,13 @@
     "fmt": "vp fmt",
     "fmt:check": "vp fmt --check",
     "probe:server": "node apps/server/scripts/probe.ts",
-    "probe:server:readonly": "node apps/server/scripts/probe.ts --readonly"
+    "probe:server:readonly": "node apps/server/scripts/probe.ts --readonly",
+    "test": "vp test run"
   },
   "devDependencies": {
     "@effect/tsgo": "0.74.1",
     "@types/node": "catalog:",
+    "fast-check": "catalog:",
     "vite-plus": "catalog:"
   },
   "engines": {
