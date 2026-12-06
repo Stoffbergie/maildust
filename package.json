@@ -22,7 +22,7 @@
     "probe:server:readonly": "node apps/server/scripts/probe.ts --readonly"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.67.1",
+    "@effect/tsgo": "0.74.1",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
   },
