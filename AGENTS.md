@@ -11,7 +11,7 @@ Maildust is a fast desktop mail client for macOS that has no accounts of its own
 
 ## Architecture
 
-The layout, tooling and patterns deliberately mirror T3 Code. A read-only copy of it lives at `.repos/t3code`. Before writing code in an area, read how T3 Code does it and follow the same pattern. Start with its `AGENTS.md`, then `docs/internals/01_architecture.md`, `02_effect-services.md`, `09_connection-runtime.md`, `10_web-ui.md` and `16_performance-regressions.md`. Never edit `.repos`.
+The layout, tooling and patterns deliberately mirror T3 Code. A read-only copy of it lives at `.repos/t3code`. Before writing code in an area, read how T3 Code does it and follow the same pattern. Start with its `AGENTS.md`, then `docs/internals/01_architecture.md`, `02_effect-services.md`, `09_connection-runtime.md`, `10_web-ui.md` and `16_performance-regressions.md`. Never edit or import from `.repos`.
 
 - `packages/contracts` holds Effect Schema wire contracts and the RPC definitions. No runtime logic.
 - `packages/shared` holds small runtime helpers shared by server and clients, with subpath exports and no barrel.
@@ -30,7 +30,7 @@ Everything here was measured on macOS 27.2.1 on 2026-11-30. `spike/` holds the s
 ### Reading
 
 - The index is the SQLite database `~/Library/Mail/V10/MailData/Envelope Index`. Open it read-only. It is in WAL mode and Mail writes to it constantly. The `V10` directory name changes between macOS releases, so resolve it at runtime and check the schema on open.
-- The tables and columns read are listed in `apps/server/src/store/mailStoreSchema.ts`, which checks them on open. `addresses.comment` holds the display name.
+- `apps/server/src/store/mailStoreSchema.ts` is the schema check run on open: the tables and columns the store needs. `addresses.comment` holds the display name.
 - A mailbox URL looks like `imap://<account-uuid>/INBOX`, `ews://<account-uuid>/Inbox` or `local://<uuid>/Outbox`, with percent-encoded path segments.
 - Gmail keeps every message in `[Gmail]/All Mail` and expresses Inbox, Sent and the rest as rows in `labels`. A Gmail inbox query must go through `labels`.
 - The stored subject has its `Re:` or `Fwd:` prefix split off into `subject_prefix`.
