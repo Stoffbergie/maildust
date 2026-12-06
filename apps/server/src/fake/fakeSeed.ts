@@ -925,6 +925,8 @@ const FEATURED: ReadonlyArray<FeaturedConversation> = [
           "I attached the draft so you can read it before Friday. If it looks right to you, sign the last page and send it back and I will take it from there.",
           "Lena",
         ],
+        extraHtml:
+          '<p>Questions about the deposit go to <a href="mailto:deposits+lease@fastpost.example">deposits+lease@fastpost.example</a>.</p>',
       },
     ],
   },
