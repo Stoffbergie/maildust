@@ -202,7 +202,12 @@ function EarlierMessage({
       data-message-card="earlier"
     >
       <SenderAvatar address={summary.from} size={28} />
-      <span className={cn("shrink-0", summary.isRead ? "text-fg-read" : "font-medium text-fg")}>
+      <span
+        className={cn(
+          "max-w-1/2 min-w-0 truncate",
+          summary.isRead ? "text-fg-read" : "font-medium text-fg",
+        )}
+      >
         {senderName(summary.from, own)}
       </span>
       <span className="min-w-0 flex-1 truncate text-secondary">
