@@ -6,6 +6,7 @@ import {
   type ReplyHeaders,
 } from "@maildust/contracts";
 import { decodeEncodedWords } from "@maildust/shared/encodedWords";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -31,6 +32,12 @@ import { htmlToPlainText, sanitizeMessageHtml, type InlineImages } from "./messa
 
 const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
 const OMITTED_PART_HEADER = "x-apple-content-length";
+/**
+ * The longest a message may take to parse. Real mail parses in well under a second; a few
+ * malformed messages leave the parser waiting forever, and would hold the reader and stall the
+ * search index behind them.
+ */
+const MAX_PARSE_TIME = Duration.seconds(10);
 
 export class MessageParseError extends Schema.TaggedError<MessageParseError>()(
   "MessageParseError",
@@ -120,7 +127,12 @@ export const parseMessageBytes = Effect.fn("emlx.parseMessageBytes")(function* (
         skipImageLinks: true,
       }),
     catch: (cause) => new MessageParseError({ cause }),
-  });
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: MAX_PARSE_TIME,
+      orElse: () => Effect.fail(new MessageParseError({ cause: "parsing did not finish" })),
+    }),
+  );
 });
 
 function headerText(attachment: Attachment, name: string): string | null {
