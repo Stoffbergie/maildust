@@ -48,7 +48,7 @@ const FORWARD_WORDS = [
   "전달",
 ];
 
-const GATEWAY_TAG = /^\[(ext|external|external email|extern|externe?|caution)\]\s*/i;
+const GATEWAY_TAG = /^(?:\[(?:ext|external|external email|extern|externe?|caution)\]\s*)+/i;
 const COUNT = "\\s*(?:(?:\\[\\d+\\]|\\(\\d+\\)|\\^\\d+)\\s*)?";
 const PREFIX = new RegExp(
   `^(?:${[...REPLY_WORDS, ...FORWARD_WORDS].join("|")})${COUNT}[:：]\\s*`,
