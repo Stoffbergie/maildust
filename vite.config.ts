@@ -30,6 +30,20 @@ export default defineConfig({
     },
     rules: {
       "oxc/no-accumulating-spread": "error",
+      "eslint/no-nested-ternary": "error",
+      "typescript/no-explicit-any": "error",
+      "eslint/no-inline-comments": "error",
+      "eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/.repos/**"],
+              message: "Read T3 Code in .repos for patterns; never import from it.",
+            },
+          ],
+        },
+      ],
       "eslint/no-control-regex": "off",
       "typescript/no-this-alias": "off",
       "unicorn/prefer-add-event-listener": "off",

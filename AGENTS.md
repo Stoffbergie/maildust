@@ -11,7 +11,7 @@ Maildust is a fast desktop mail client for macOS that has no accounts of its own
 
 ## Architecture
 
-The layout, tooling and patterns deliberately mirror T3 Code. A read-only copy of it lives at `.repos/t3code`. Before writing code in an area, read how T3 Code does it and follow the same pattern. Start with its `AGENTS.md`, then `docs/internals/01_architecture.md`, `02_effect-services.md`, `09_connection-runtime.md`, `10_web-ui.md` and `16_performance-regressions.md`. Never edit or import from `.repos`.
+The layout, tooling and patterns deliberately mirror T3 Code. A read-only copy of it lives at `.repos/t3code`. Before writing code in an area, read how T3 Code does it and follow the same pattern. Start with its `AGENTS.md`, then `docs/internals/01_architecture.md`, `02_effect-services.md`, `09_connection-runtime.md`, `10_web-ui.md` and `16_performance-regressions.md`. Never edit `.repos`.
 
 - `packages/contracts` holds Effect Schema wire contracts and the RPC definitions. No runtime logic.
 - `packages/shared` holds small runtime helpers shared by server and clients, with subpath exports and no barrel.
@@ -19,7 +19,7 @@ The layout, tooling and patterns deliberately mirror T3 Code. A read-only copy o
 - `apps/web` is the React and Vite UI. It stays dumb: it renders state and sends commands.
 - `apps/desktop` is the Electron shell that bundles and starts the server and hosts the web UI.
 
-Use the same versions as T3 Code's `pnpm-workspace.yaml` catalog wherever a dependency overlaps: pnpm workspaces with a catalog, Vite+ (`vp`), Node 26, TypeScript checked with `effect-tsgo`, oxlint, Effect 4, React 19, TanStack Router, `@effect/atom-react`, Tailwind 4, Base UI and `@legendapp/list`.
+Use the same tools as T3 Code: pnpm workspaces with a catalog, Vite+ (`vp`), Node 26, TypeScript checked with `effect-tsgo`, oxlint, Effect 4, React 19, TanStack Router, `@effect/atom-react`, Tailwind 4, Base UI and `@legendapp/list`.
 
 Complexity belongs at the adapter boundary. Everything that knows about Apple Mail's file layout, database schema or scripting lives in the server behind service interfaces. Nothing outside those adapters may mention a table name, a file path inside `~/Library/Mail`, or AppleScript.
 
@@ -30,7 +30,7 @@ Everything here was measured on macOS 27.2.1 on 2026-11-30. `spike/` holds the s
 ### Reading
 
 - The index is the SQLite database `~/Library/Mail/V10/MailData/Envelope Index`. Open it read-only. It is in WAL mode and Mail writes to it constantly. The `V10` directory name changes between macOS releases, so resolve it at runtime and check the schema on open.
-- Tables used so far: `messages` (`ROWID`, `subject`, `subject_prefix`, `sender`, `mailbox`, `date_received`, `date_sent`, `read`, `flagged`, `deleted`, `conversation_id`), `subjects`, `addresses` (`address`, `comment` holding the display name), `mailboxes` (`url`), and `labels` (`message_id`, `mailbox_id`).
+- The tables and columns read are listed in `apps/server/src/store/mailStoreSchema.ts`, which checks them on open. `addresses.comment` holds the display name.
 - A mailbox URL looks like `imap://<account-uuid>/INBOX`, `ews://<account-uuid>/Inbox` or `local://<uuid>/Outbox`, with percent-encoded path segments.
 - Gmail keeps every message in `[Gmail]/All Mail` and expresses Inbox, Sent and the rest as rows in `labels`. A Gmail inbox query must go through `labels`.
 - The stored subject has its `Re:` or `Fwd:` prefix split off into `subject_prefix`.
@@ -57,7 +57,7 @@ Sending through Mail's own compose path is unusable: every scripted route wraps 
 3. Run `redirect <that message> without opening window`, add the `to`, `cc` and `bcc` recipients, set `sender` to the address of the account to send from, and `send`.
 4. Delete the imported message. The emptied folder stays behind and cannot be removed without showing Mail's window, so leave it.
 
-The store hides Mail's `Import` folders from every list, so the send pipeline finds the imported message through the store's dedicated import lookup. The copy in the account's Sent mailbox keeps the `Message-ID` we built, which is how a send is confirmed; on Gmail that copy took about 34 seconds to sync back, while Mail accepted the message within a third of a second.
+The copy in the account's Sent mailbox keeps the `Message-ID` we built, which is how a send is confirmed; on Gmail that copy took about 34 seconds to sync back, while Mail accepted the message within a third of a second.
 
 Measured: about half a second per send, sixteen of sixteen delivered intact from a Gmail account and one from an Exchange account. Formatting, attachments up to 3 MB, non-ASCII subjects and file names, cc, bcc and reply threading all survived. Recipients come only from what is added to the redirect, never from the headers of the built message, so the headers and the added recipients must be kept in agreement. Mail re-encodes the message, so it is not byte-identical, and adds `Resent-From` and `Resent-To` headers.
 
@@ -92,9 +92,9 @@ The owner's standard for the interface is high, and generic generated-looking UI
 
 ## Conventions
 
-- Readability over brevity: clear names, explicit control flow, named options. No nested ternaries, dense expressions or premature abstractions.
+- Readability over brevity: clear names, explicit control flow, named options. No dense expressions or premature abstractions.
 - No inline or block comments. JSDoc only on critical public APIs.
-- Inferred types over annotations. No `any`.
+- Inferred types over annotations.
 - Do not add unit or integration test files unless asked. Prove behaviour by running the real workflow and reporting what you observed.
 - Conventional commit messages in plain language, describing the change only.
 - Work in a git worktree, never in the main checkout. Create it in the workspace's `worktrees/` folder as `maildust-<topic>` on a branch named `<topic>`, branched from `main`, and leave it in place when you finish.

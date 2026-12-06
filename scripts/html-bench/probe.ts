@@ -230,12 +230,10 @@ export function installProbe() {
       const preparedLayer = document
         .querySelector(`[data-reader-scroll] [data-conversation="${CSS.escape(conversationId)}"]`)
         ?.closest("[data-reader-scroll]");
-      const preparedAtAsk =
-        preparedLayer === null || preparedLayer === undefined
-          ? "none"
-          : preparedLayer.hasAttribute("data-settled")
-            ? "settled"
-            : "preparing";
+      let preparedAtAsk = "none";
+      if (preparedLayer !== null && preparedLayer !== undefined) {
+        preparedAtAsk = preparedLayer.hasAttribute("data-settled") ? "settled" : "preparing";
+      }
       holder.armed = {
         conversationId,
         askAt: null,
