@@ -10,9 +10,10 @@ export interface MailtoPrefill {
   readonly body: string;
 }
 
+/** RFC 6068 percent-decoding. A `+` stays a plus: it is common in addresses. */
 function decodePart(value: string): string {
   try {
-    return decodeURIComponent(value.replace(/\+/g, "%20"));
+    return decodeURIComponent(value);
   } catch {
     return value;
   }
