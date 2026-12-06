@@ -11,7 +11,7 @@
     "@maildust/shared": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
-    "playwright-core": "1.65.1",
+    "playwright-core": "1.65.2",
     "vite-plus": "catalog:"
   }
 }
