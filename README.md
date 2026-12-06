@@ -89,7 +89,7 @@ You need a Mac with Apple silicon and Apple Mail set up with your accounts. Mail
 
 ## Build from source
 
-You need Node 26.13.1 and pnpm 12.
+You need Node 26.14.0 and pnpm 12.
 
 ```sh
 pnpm install
