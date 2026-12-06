@@ -95,7 +95,7 @@ The owner's standard for the interface is high, and generic generated-looking UI
 - Readability over brevity: clear names, explicit control flow, named options. No dense expressions or premature abstractions.
 - No inline or block comments. JSDoc only on critical public APIs.
 - Inferred types over annotations.
-- Do not add unit or integration test files unless asked. Prove behaviour by running the real workflow and reporting what you observed.
+- Property tests cover pure logic only: `*.test.ts` beside the code, fast-check for inputs, run by `pnpm test`. Add other unit or integration tests only when asked. Prove behaviour by running the real workflow and reporting what you observed.
 - Conventional commit messages in plain language, describing the change only.
 - Work in a git worktree, never in the main checkout. Create it in the workspace's `worktrees/` folder as `maildust-<topic>` on a branch named `<topic>`, branched from `main`, and leave it in place when you finish.
 - Do not commit plans, notes or scratch files.
