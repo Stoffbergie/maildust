@@ -21,6 +21,7 @@ import { CommandPalette } from "./CommandPalette";
 import { LocalConnectionDialogs } from "./LocalConnectionDialogs";
 import { Composer } from "./compose/Composer";
 import { EngineGate } from "./EngineGate";
+import { ExactTimeTooltip } from "./ExactTime";
 import { ListPane } from "./list/ListPane";
 import { QuestionDialog } from "./QuestionDialog";
 import { ReaderPane } from "./reader/ReaderPane";
@@ -91,6 +92,7 @@ export function AppShell() {
           <ShortcutsDialog />
           <WindowDrop />
           <ImageViewer />
+          <ExactTimeTooltip />
         </EngineGate>
       </Toaster>
     </TooltipProvider>

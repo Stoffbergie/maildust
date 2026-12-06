@@ -1,8 +1,24 @@
+import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import type * as React from "react";
 
 import { formatLongDate } from "~/lib/utils";
 
-import { Tooltip } from "./ui/tooltip";
+import { TooltipBubble } from "./ui/tooltip";
+
+const exactTimeTooltip = TooltipPrimitive.createHandle<string>();
+
+/** The one tooltip every exact time shares, so a long list mounts no tooltip per row. */
+export function ExactTimeTooltip() {
+  return (
+    <TooltipPrimitive.Root handle={exactTimeTooltip}>
+      {({ payload }) => (
+        <TooltipBubble side="bottom">
+          {payload === undefined ? null : formatLongDate(payload)}
+        </TooltipBubble>
+      )}
+    </TooltipPrimitive.Root>
+  );
+}
 
 /** A short or relative time that shows the exact date and time when hovered. */
 export function ExactTime({
@@ -15,10 +31,14 @@ export function ExactTime({
   readonly children: React.ReactNode;
 }) {
   return (
-    <Tooltip label={formatLongDate(iso)}>
-      <time dateTime={iso} className={className}>
-        {children}
-      </time>
-    </Tooltip>
+    <TooltipPrimitive.Trigger
+      handle={exactTimeTooltip}
+      payload={iso}
+      render={
+        <time dateTime={iso} className={className}>
+          {children}
+        </time>
+      }
+    />
   );
 }
