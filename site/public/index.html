@@ -48,8 +48,8 @@
       rel="preload"
       as="image"
       href="/images/main-1440.webp"
-      imagesrcset="/images/main-1440.webp 1440w, /images/main.webp 2880w"
-      imagesizes="(max-width: 1200px) 100vw, 1160px"
+      imagesrcset="/images/main-720.webp 720w, /images/main-1440.webp 1440w, /images/main.webp 2880w"
+      imagesizes="(max-width: 640px) calc(100vw - 32px), (max-width: 1208px) calc(100vw - 48px), 1160px"
       fetchpriority="high"
     />
     <script type="application/ld+json">
@@ -945,8 +945,12 @@
             <div class="shot-glow" aria-hidden="true"></div>
             <img
               src="/images/main-1440.webp"
-              srcset="/images/main-1440.webp 1440w, /images/main.webp 2880w"
-              sizes="(max-width: 1200px) 100vw, 1160px"
+              srcset="
+                /images/main-720.webp   720w,
+                /images/main-1440.webp 1440w,
+                /images/main.webp      2880w
+              "
+              sizes="(max-width: 640px) calc(100vw - 32px), (max-width: 1208px) calc(100vw - 48px), 1160px"
               width="1440"
               height="900"
               alt="The Maildust inbox: places and accounts in the sidebar, a list of conversations, and an open message about a lease renewal."
