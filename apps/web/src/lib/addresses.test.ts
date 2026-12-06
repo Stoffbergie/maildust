@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatAddress, shortName } from "./addresses";
+import { formatAddress, formatAddressList, parseAddressList, shortName } from "./addresses";
 
 const letters = fc
   .string({ unit: fc.constantFrom(..."abcdefghijklmnopqrstuvwxyzéøß"), minLength: 1, maxLength: 8 })
@@ -48,7 +48,17 @@ const personName = fc.oneof(
   letters.map((company) => `${company}, Inc.`),
 );
 
+const namedAddress = fc.record({ name: personName, address: mailAddress });
+
 describe("addresses", () => {
+  it("reads back every address it writes, names with commas included", () => {
+    fc.assert(
+      fc.property(fc.array(namedAddress, { minLength: 1, maxLength: 4 }), (addresses) => {
+        expect(parseAddressList(formatAddressList(addresses))).toEqual(addresses);
+      }),
+    );
+  });
+
   it("finds the first name of a name written Last, First, with combining marks too", () => {
     fc.assert(
       fc.property(givenName, letters, mailAddress, (first, last, address) => {

@@ -59,14 +59,19 @@ export function hasAddress(address: Address): boolean {
   return address.address.includes("@");
 }
 
+/** A comma or semicolon in a name would read as the end of the address, so such a name is quoted. */
+const ADDRESS_SEPARATOR = /[,;]/;
+
 /**
  * An address as written, `Name <address>`, with the name decoded but not cleaned for display: it
- * goes into what is sent, such as a forward's From line or a reply's attribution.
+ * goes into what is sent, such as a forward's From line or a reply's attribution. A name holding
+ * a comma or semicolon, such as `Smith, John`, is quoted so the address reads back as one.
  */
 export function formatAddress(address: Address): string {
   const name = address.name?.trim() ?? "";
   if (!hasAddress(address)) return name === "" ? UNKNOWN_SENDER : name;
   if (name === "") return address.address;
+  if (ADDRESS_SEPARATOR.test(name)) return `"${address.name}" <${address.address}>`;
   return `${address.name} <${address.address}>`;
 }
 
