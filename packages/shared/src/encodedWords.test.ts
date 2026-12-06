@@ -3,7 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { decodeEncodedWords, headerDisplayText } from "./encodedWords.ts";
 
-const HIDDEN_OR_SPACE = /[\u0000- \u007f-\u009f؜‎‏‪-‮⁦-⁩]/u;
+const HIDDEN_OR_SPACE = new RegExp(
+  "[\\u0000-\\u0020\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]",
+  "u",
+);
 
 const shownText = fc
   .string({ unit: "grapheme", minLength: 1, maxLength: 40 })
@@ -88,7 +91,9 @@ describe("headerDisplayText", () => {
     fc.assert(
       fc.property(
         shownText,
-        fc.constantFrom("‮", "⁦", "‏", "\u0007"),
+        fc.constantFrom(
+          ...[0x202e, 0x2066, 0x200f, 0x0007].map((code) => String.fromCodePoint(code)),
+        ),
         fc.nat(40),
         (text, control, at) => {
           const position = at % (text.length + 1);

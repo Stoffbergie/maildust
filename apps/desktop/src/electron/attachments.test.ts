@@ -29,7 +29,7 @@ describe("safeFileName", () => {
       fc.property(stem, extension, fc.integer({ min: 0, max: 20 }), (name, ending, reserved) => {
         const saved = safeFileName(`${name}${ending}`, reserved);
         expect(byteLength(saved)).toBeLessThanOrEqual(MAX_FILE_NAME_BYTES - reserved);
-        expect(saved).not.toMatch(/[/:\u0000-\u001f‪-‮⁦-⁩]/);
+        expect(saved).not.toMatch(new RegExp("[/:\\u0000-\\u001f\\u202a-\\u202e\\u2066-\\u2069]"));
         expect(saved).not.toMatch(/^[\s.]/);
         expect(saved.endsWith(ending)).toBe(true);
       }),

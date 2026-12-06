@@ -70,10 +70,14 @@ describe("addresses", () => {
 
   it("forwards a sender with no address by the name as written", () => {
     fc.assert(
-      fc.property(personName, fc.constantFrom("", "‮", "=?utf-8?q?x?="), (name, extra) => {
-        const written = `${name}${extra}`;
-        expect(formatAddress({ name: written, address: "" })).toBe(written);
-      }),
+      fc.property(
+        personName,
+        fc.constantFrom("", String.fromCodePoint(0x202e), "=?utf-8?q?x?="),
+        (name, extra) => {
+          const written = `${name}${extra}`;
+          expect(formatAddress({ name: written, address: "" })).toBe(written);
+        },
+      ),
     );
   });
 });
