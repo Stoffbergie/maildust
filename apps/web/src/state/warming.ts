@@ -12,7 +12,8 @@ const ROWS_BEFORE = 6;
 const ROWS_AFTER = 24;
 /** Conversations warmed at once, so the list and the network stay calm. */
 const AT_ONCE = 3;
-const IDLE_TIMEOUT_MILLIS = 300;
+/** How long the list sits still before the rows it shows are warmed, so rows flown past are not. */
+const STILL_MILLIS = 150;
 /**
  * The most message text kept warm, counted in characters of the messages' bodies. The oldest
  * warmed conversation is let go once it is over, so warming never grows with scrolling.
@@ -110,14 +111,6 @@ async function warmOne(row: ConversationSummary, startedIn: number) {
   );
 }
 
-function whenIdle(work: () => void) {
-  if (typeof window.requestIdleCallback === "function") {
-    window.requestIdleCallback(work, { timeout: IDLE_TIMEOUT_MILLIS });
-    return;
-  }
-  setTimeout(work, 0);
-}
-
 function start(row: ConversationSummary) {
   const key = warmKey(row);
   running.add(key);
@@ -203,11 +196,11 @@ function rowUnderPointer(event: PointerEvent): ConversationSummary | null {
 }
 
 /**
- * Keeps warm the conversations around the keyboard's row and the rows the list has drawn on
- * screen, a few at a time in idle moments, and warms a row first the moment the pointer goes
- * down on it. Asking for a message's pictures tells its sender, so only conversations in or near
- * view are warmed, never the whole mailbox. Warm data is held under a fixed size and let go
- * oldest first; leaving a place or a search drops what was waiting for it.
+ * Keeps warm the conversations around the keyboard's row and the rows the list shows once it
+ * sits still, a few at a time, and warms a row first the moment the pointer goes down on it.
+ * Asking for a message's pictures tells its sender, so only conversations in or near view are
+ * warmed, never the whole mailbox. Warm data is held under a fixed size and let go oldest first;
+ * leaving a place or a search drops what was waiting for it.
  */
 export function startWarming(): () => void {
   isRunning = true;
@@ -220,34 +213,37 @@ export function startWarming(): () => void {
     pump();
   };
   window.addEventListener("pointerdown", onPointerDown, true);
+  let stillTimer: ReturnType<typeof setTimeout> | undefined;
+  const refreshOnceStill = () => {
+    clearTimeout(stillTimer);
+    stillTimer = setTimeout(refreshQueue, STILL_MILLIS);
+  };
+  let focusedId: string | null | undefined;
   const stopWatching = appAtomRegistry.subscribe(
     resolvedSelectionAtom,
     (resolved) => {
-      if (resolved.listKey !== listKey) {
+      const nextFocusedId = resolved.focus?.conversationId ?? null;
+      const listChanged = resolved.listKey !== listKey;
+      const focusMoved = nextFocusedId !== focusedId;
+      focusedId = nextFocusedId;
+      if (listChanged) {
         listKey = resolved.listKey;
         generation += 1;
         queue = [];
         urgent = null;
       }
-      refreshQueue();
+      if (listChanged || focusMoved) refreshQueue();
+      else refreshOnceStill();
     },
     { immediate: true },
   );
-  let refreshPending = false;
-  const refreshSoon = () => {
-    if (refreshPending) return;
-    refreshPending = true;
-    whenIdle(() => {
-      refreshPending = false;
-      refreshQueue();
-    });
-  };
-  const drawnChanged = new MutationObserver(refreshSoon);
+  const drawnChanged = new MutationObserver(refreshOnceStill);
   drawnChanged.observe(document.body, { subtree: true, childList: true });
-  window.addEventListener("scroll", refreshSoon, true);
+  window.addEventListener("scroll", refreshOnceStill, true);
   return () => {
     window.removeEventListener("pointerdown", onPointerDown, true);
-    window.removeEventListener("scroll", refreshSoon, true);
+    window.removeEventListener("scroll", refreshOnceStill, true);
+    clearTimeout(stillTimer);
     stopWatching();
     drawnChanged.disconnect();
     isRunning = false;
