@@ -14,11 +14,11 @@
     "@maildust/contracts": "workspace:*",
     "@maildust/shared": "workspace:*",
     "effect": "catalog:",
-    "electron": "44.10.1"
+    "electron": "45.6.1"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "electron-builder": "26.16.1",
+    "electron-builder": "26.18.0",
     "vite-plus": "catalog:"
   },
   "productName": "Maildust"
