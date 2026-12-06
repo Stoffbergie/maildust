@@ -11,6 +11,10 @@ const MAX_PAGE_WIDTH = 980;
 
 type PdfModule = typeof import("./pdfDocument");
 
+function loadPdfModule() {
+  return import("./pdfDocument");
+}
+
 type PdfState =
   | { readonly _tag: "loading" }
   | { readonly _tag: "failed" }
@@ -121,7 +125,7 @@ export function PdfPages({
     const controller = new AbortController();
     let destroy: (() => void) | null = null;
     const load = async () => {
-      const module = await import("./pdfDocument");
+      const module = await loadPdfModule();
       const response = await fetch(url, { signal: controller.signal });
       if (!response.ok || response.status === 204) throw new Error("No PDF");
       const bytes = new Uint8Array(await response.arrayBuffer());
