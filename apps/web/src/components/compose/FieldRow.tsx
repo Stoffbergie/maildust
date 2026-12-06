@@ -13,13 +13,17 @@ export function FieldRow({
   return (
     <div
       className={cn(
-        "relative flex min-h-field shrink-0 items-center gap-3 border-b border-composer-divider px-5",
-        wraps && "py-2.25",
+        "relative flex min-h-field shrink-0 gap-3 border-b border-composer-divider px-5",
+        wraps ? "items-start pt-2.5 pb-2.25" : "items-center",
         className,
       )}
       {...props}
     >
-      <span className="w-field-label shrink-0 text-secondary">{label}</span>
+      <span
+        className={cn("w-field-label shrink-0 text-secondary", wraps && "flex h-chip items-center")}
+      >
+        {label}
+      </span>
       {children}
     </div>
   );

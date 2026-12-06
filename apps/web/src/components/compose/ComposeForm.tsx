@@ -407,7 +407,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           />
         }
         trailing={
-          <span className="flex shrink-0 items-center gap-3 self-center">
+          <span className="flex h-chip shrink-0 items-center gap-3">
             {showCc ? null : (
               <button
                 type="button"
