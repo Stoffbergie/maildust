@@ -25,7 +25,7 @@ catalog:
   "@tiptap/react": 3.35.1
   "@tiptap/starter-kit": 3.35.1
   "@types/mailparser": 3.9.0
-  "@types/node": 24.12.4
+  "@types/node": 24.19.4
   "@types/react": ~19.3.0
   "@types/react-dom": ~19.3.0
   "@types/sanitize-html": 2.16.2

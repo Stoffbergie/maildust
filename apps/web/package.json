@@ -28,7 +28,7 @@
     "@tiptap/starter-kit": "catalog:",
     "class-variance-authority": "^0.7.1",
     "effect": "catalog:",
-    "lucide-react": "^0.564.0",
+    "lucide-react": "^1.88.0",
     "pdfjs-dist": "6.5.438",
     "react": "catalog:",
     "react-dom": "catalog:",
