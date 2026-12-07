@@ -32,6 +32,7 @@ export type MailScriptIntent =
     }
   | { readonly _tag: "importMailbox"; readonly packagePath: string }
   | { readonly _tag: "keepMailInvisible" }
+  | { readonly _tag: "checkForNewMail" }
   | {
       readonly _tag: "redirectAndSend";
       readonly importedPath: ReadonlyArray<string>;

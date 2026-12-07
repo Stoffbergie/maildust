@@ -67,6 +67,7 @@ const layerHandlers = MailRpcGroup.toLayer(
         engine.ensureMailRunning.pipe(Effect.andThen(engine.status)),
       [MAIL_METHODS.engineShowMail]: () => engine.showMail.pipe(Effect.andThen(engine.status)),
       [MAIL_METHODS.engineHideMail]: () => engine.hideMail.pipe(Effect.andThen(engine.status)),
+      [MAIL_METHODS.engineCheckMail]: () => engine.checkMail,
       [MAIL_METHODS.accountsList]: () => store.listAccounts,
       [MAIL_METHODS.mailboxesList]: () => store.listMailboxes,
       [MAIL_METHODS.messagesList]: (input) => store.listMessages(input),
