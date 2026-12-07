@@ -36,6 +36,7 @@ import { MailScripting, type MailScriptError } from "../engine/MailScripting.ts"
 import { FAILED_BEFORE_SEND_ERROR, SENDER_REJECTED_ERROR } from "../engine/scripts/sendScripts.ts";
 import * as MailScriptingLayer from "../engine/MailScriptingLayer.ts";
 import {
+  deleteAutosavedDraftsScript,
   deleteImportedScript,
   importMailboxScript,
   redirectAndSendScript,
@@ -49,6 +50,7 @@ const ADDRESS_PATTERN = /^[^\s@<>",;]+@[^\s@<>",;]+$/;
 const IMPORT_POLL_INTERVAL = "100 millis";
 const DELIVERY_POLL_INTERVAL = "500 millis";
 const SEND_SCRIPT_TIMEOUT_MILLIS = 60_000;
+const AUTOSAVED_DRAFT_WAIT_MILLIS = 10_000;
 
 /**
  * A step that ended the send, with the reason the client sees and whether the message may have
@@ -334,6 +336,24 @@ const make = Effect.gen(function* () {
     return messageIdKey(messageId);
   });
 
+  /** Deletes the draft Mail autosaved from the redirect, which an Exchange account keeps. */
+  const deleteAutosavedDrafts = Effect.fn("SendPipelineReal.deleteAutosavedDrafts")(function* (
+    accountId: AccountId,
+    messageKey: MessageKey,
+  ) {
+    const mailboxes = yield* store.listMailboxes;
+    const drafts = mailboxes.find(
+      (mailbox) => mailbox.accountId === accountId && mailbox.role === "drafts",
+    );
+    if (drafts === undefined) return;
+    const script = deleteAutosavedDraftsScript({
+      drafts: { accountId, path: drafts.path, isLocal: false },
+      messageId: messageKey,
+    });
+    const deleted = yield* scripting.run(script, { timeoutMillis: SEND_SCRIPT_TIMEOUT_MILLIS });
+    yield* Effect.logInfo(`Deleted ${deleted} draft(s) Mail autosaved from the sent message.`);
+  });
+
   /** Waits, outside the send lock, for the accepted message's copy in the account's Sent mail. */
   const confirmDelivery = Effect.fn("SendPipelineReal.confirmDelivery")(function* (
     input: SendMessageInput,
@@ -353,10 +373,19 @@ const make = Effect.gen(function* () {
         `Mail accepted a message but its Sent copy did not appear in ${waited} ms.`,
       );
       yield* setState({ _tag: "unconfirmed", acceptedAt });
-      return;
+    } else {
+      yield* Effect.logInfo(`The sent copy appeared ${waited} ms after Mail accepted the message.`);
+      yield* setState({ _tag: "delivered", deliveredAt: DateTime.formatIso(yield* DateTime.now) });
     }
-    yield* Effect.logInfo(`The sent copy appeared ${waited} ms after Mail accepted the message.`);
-    yield* setState({ _tag: "delivered", deliveredAt: DateTime.formatIso(yield* DateTime.now) });
+    const sinceAccepted = (yield* Clock.currentTimeMillis) - startedWaiting;
+    if (sinceAccepted < AUTOSAVED_DRAFT_WAIT_MILLIS) {
+      yield* Effect.sleep(AUTOSAVED_DRAFT_WAIT_MILLIS - sinceAccepted);
+    }
+    yield* deleteAutosavedDrafts(input.draft.accountId, messageKey).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning(`Could not delete Mail's autosaved draft: ${error.message}.`),
+      ),
+    );
   });
 
   const runSend = (

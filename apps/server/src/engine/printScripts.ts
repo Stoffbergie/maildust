@@ -4,6 +4,7 @@ import { AccountId, type MessageAction } from "@maildust/contracts";
 import type { MailScript, ScriptMailbox } from "./MailScripting.ts";
 import { messageActionScript } from "./scripts/messageActionScripts.ts";
 import {
+  deleteAutosavedDraftsScript,
   deleteImportedScript,
   importMailboxScript,
   keepMailInvisibleScript,
@@ -94,3 +95,10 @@ print(
   "3. proven route; the sender read-back guard and the pre-send error wrapper are new",
 );
 print(deleteImportedScript(SAMPLE_IMPORTED_PATH), "4. described in AGENTS.md, not in the spike");
+print(
+  deleteAutosavedDraftsScript({
+    drafts: { accountId, path: ["Drafts"], isLocal: false },
+    messageId: "<00000000-0000-4000-8000-000000000000@example.com>",
+  }),
+  "5. after the Sent copy is waited for; NOT YET RUN against Mail",
+);
