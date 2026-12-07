@@ -27,6 +27,7 @@ import {
 } from "@maildust/shared/placement";
 import { inboxSortTime, isBack, markOf } from "@maildust/shared/threadStatus";
 
+import { ActionsInFlight } from "../settle/ActionsInFlight.ts";
 import { settledPage } from "../settle/settledPage.ts";
 import { Settles } from "../settle/Settles.ts";
 import * as MailStore from "../store/MailStore.ts";
@@ -265,6 +266,7 @@ const make = Effect.gen(function* () {
   const snoozes = yield* Snoozes;
   const inboxStart = yield* InboxStart;
   const settles = yield* Settles;
+  const inFlight = yield* ActionsInFlight;
   const startsAt = Effect.map(inboxStart.state, (state) => state.startsAt);
   const withStore = Effect.provideService(MailStore.MailStore, store);
 
@@ -560,6 +562,43 @@ const make = Effect.gen(function* () {
   );
 
   /**
+   * Leaves out the conversations whose unread inbox mail actions still on their way to Mail all
+   * take away. A flagged conversation stays until Mail is done, as its flag can keep it unread.
+   */
+  const withoutActionsInFlight = Effect.fn("Triage.withoutActionsInFlight")(
+    function* (scope: InboxScope, unread: ReadonlyArray<MailStore.UnreadInInbox>) {
+      const actions = yield* inFlight.running;
+      if (actions.length === 0) return unread;
+      const touched = [...new Set(unread.map((found) => found.conversationId))].filter(
+        (conversationId) => actions.some((action) => action.conversationIds.has(conversationId)),
+      );
+      if (touched.length === 0) return unread;
+      const flagged = new Set(yield* flaggedIn(scope));
+      const unflagged = touched.filter((conversationId) => !flagged.has(conversationId));
+      if (unflagged.length === 0) return unread;
+      const rows = yield* store.conversationsByIds(scope, unflagged);
+      const gone = new Set<ConversationId>();
+      for (const row of rows) {
+        const unreadMembers = row.members.filter((member) => !member.isRead);
+        if (unreadMembers.length < row.unreadCount) continue;
+        const allActedOn = unreadMembers.every((member) =>
+          actions.some((action) => action.messageIds.has(member.id)),
+        );
+        if (allActedOn) gone.add(row.conversationId);
+      }
+      return unread.filter((found) => !gone.has(found.conversationId));
+    },
+    (effect, _scope, unread) =>
+      effect.pipe(
+        Effect.catchTags({
+          AccountNotFoundError: () => Effect.succeed(unread),
+          MailboxNotFoundError: () => Effect.succeed(unread),
+          InvalidCursorError: () => Effect.succeed(unread),
+        }),
+      ),
+  );
+
+  /**
    * The unread conversations an inbox shows, once per account whose mail makes one unread: unread
    * inbox mail, or a flagged row's unread mail elsewhere.
    */
@@ -580,7 +619,7 @@ const make = Effect.gen(function* () {
     const shown = inInbox.filter(
       (unread) => !hidden.has(unread.conversationId) && isOfInbox(scope, unread),
     );
-    return [...shown, ...flaggedElsewhere];
+    return [...(yield* withoutActionsInFlight(scope, shown)), ...flaggedElsewhere];
   });
 
   /** How many conversations an inbox shows, each once, without walking it. */
