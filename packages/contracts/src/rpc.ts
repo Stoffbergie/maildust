@@ -90,6 +90,7 @@ export const MAIL_METHODS = {
   engineStartMail: "engine.startMail",
   engineShowMail: "engine.showMail",
   engineHideMail: "engine.hideMail",
+  engineCheckMail: "engine.checkMail",
   accountsList: "accounts.list",
   mailboxesList: "mailboxes.list",
   messagesList: "messages.list",
@@ -171,6 +172,12 @@ export const EngineShowMailRpc = Rpc.make(MAIL_METHODS.engineShowMail, {
 export const EngineHideMailRpc = Rpc.make(MAIL_METHODS.engineHideMail, {
   payload: Schema.Struct({}),
   success: EngineStatus,
+  error: MailControllerUnavailableError,
+});
+
+/** Asks a running Mail to check every account for new mail now. Never starts or shows Mail. */
+export const EngineCheckMailRpc = Rpc.make(MAIL_METHODS.engineCheckMail, {
+  payload: Schema.Struct({}),
   error: MailControllerUnavailableError,
 });
 
@@ -511,6 +518,7 @@ export const MailRpcGroup = RpcGroup.make(
   EngineStartMailRpc,
   EngineShowMailRpc,
   EngineHideMailRpc,
+  EngineCheckMailRpc,
   AccountsListRpc,
   MailboxesListRpc,
   MessagesListRpc,

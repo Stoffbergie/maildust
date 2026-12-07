@@ -551,6 +551,8 @@ const make = Effect.gen(function* () {
         return yield* importPackage(intent.packagePath);
       case "keepMailInvisible":
         return yield* keepMailInvisible;
+      case "checkForNewMail":
+        return "";
       case "redirectAndSend":
         return yield* redirectAndSend(script, intent);
       case "deleteImported": {

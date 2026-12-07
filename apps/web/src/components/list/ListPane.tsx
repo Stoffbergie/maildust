@@ -11,6 +11,7 @@ import { registerListReveal } from "~/lib/listReveal";
 import { mailboxName } from "~/lib/mailboxOrder";
 import { longWakeTime } from "~/lib/snoozeWords";
 import { cn } from "~/lib/utils";
+import { useCheckingForMail } from "~/state/checkMail";
 import { startNewMessage } from "~/state/compose";
 import { conversationsWithDraftsAtom } from "~/state/draftMarkers";
 import { loadMore, refreshList, visibleListFamily } from "~/state/lists";
@@ -257,12 +258,21 @@ function listItems(
   return [...top, GROUP_LINE, ...restItems];
 }
 
-/** The inbox when nothing needs the owner: one line, and when anything is snoozed, its next return. */
+/**
+ * The inbox when nothing needs the owner: one line, while Mail is being asked for new mail a line
+ * saying so, and when anything is snoozed, its next return.
+ */
 function InboxZero() {
   const nextWakeAt = useAtomValue(triageCountsAtom).nextWakeAt;
+  const checking = useCheckingForMail();
   return (
     <div className="flex flex-col px-6 pt-3" data-inbox-zero="">
       <p className="text-ui font-semibold text-fg">Nothing needs you</p>
+      {checking ? (
+        <p className="text-meta text-secondary" role="status">
+          Checking for new mail…
+        </p>
+      ) : null}
       {nextWakeAt === null ? null : (
         <p className="text-meta text-secondary">Next back {longWakeTime(new Date(nextWakeAt))}</p>
       )}

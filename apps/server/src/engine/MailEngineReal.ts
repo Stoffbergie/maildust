@@ -10,6 +10,7 @@ import * as MailEngine from "./MailEngine.ts";
 import { makeConversationOrderReader } from "./mailPreferences.ts";
 import * as MailScripting from "./MailScripting.ts";
 import * as MailScriptingLayer from "./MailScriptingLayer.ts";
+import { checkForNewMailScript } from "./scripts/checkMailScripts.ts";
 
 const POLL_INTERVAL = "2 seconds";
 const LAUNCH_POLL_INTERVAL = "100 millis";
@@ -102,12 +103,21 @@ const make = Effect.gen(function* () {
     Effect.withSpan("MailEngineReal.hideMail"),
   );
 
+  const checkMail = scripting
+    .run(checkForNewMailScript())
+    .pipe(
+      Effect.mapError(MailScripting.toControllerUnavailable),
+      Effect.asVoid,
+      Effect.withSpan("MailEngineReal.checkMail"),
+    );
+
   return MailEngine.MailEngine.of({
     status: refresh,
     statusChanges: SubscriptionRef.changes(current),
     ensureMailRunning,
     showMail,
     hideMail,
+    checkMail,
   });
 });
 
