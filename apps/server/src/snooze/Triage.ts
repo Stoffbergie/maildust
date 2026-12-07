@@ -27,6 +27,7 @@ import {
 } from "@maildust/shared/placement";
 import { inboxSortTime, isBack, markOf } from "@maildust/shared/threadStatus";
 
+import { ActionsInFlight } from "../settle/ActionsInFlight.ts";
 import { settledPage } from "../settle/settledPage.ts";
 import { Settles } from "../settle/Settles.ts";
 import * as MailStore from "../store/MailStore.ts";
@@ -265,6 +266,7 @@ const make = Effect.gen(function* () {
   const snoozes = yield* Snoozes;
   const inboxStart = yield* InboxStart;
   const settles = yield* Settles;
+  const inFlight = yield* ActionsInFlight;
   const startsAt = Effect.map(inboxStart.state, (state) => state.startsAt);
   const withStore = Effect.provideService(MailStore.MailStore, store);
 
@@ -577,10 +579,13 @@ const make = Effect.gen(function* () {
       const visible = yield* visibleSince(scope, since, snoozed);
       inInbox = yield* store.inboxUnreadAmong([...visible]);
     }
+    const noLongerUnread = yield* inFlight.noLongerUnread;
     const shown = inInbox.filter(
       (unread) => !hidden.has(unread.conversationId) && isOfInbox(scope, unread),
     );
-    return [...shown, ...flaggedElsewhere];
+    return [...shown, ...flaggedElsewhere].filter(
+      (unread) => !noLongerUnread.has(unread.conversationId),
+    );
   });
 
   /** How many conversations an inbox shows, each once, without walking it. */
