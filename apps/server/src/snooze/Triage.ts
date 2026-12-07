@@ -569,14 +569,14 @@ const make = Effect.gen(function* () {
     function* (scope: InboxScope, unread: ReadonlyArray<MailStore.UnreadInInbox>) {
       const actions = yield* inFlight.running;
       if (actions.length === 0) return unread;
-      const flagged = new Set(yield* flaggedIn(scope));
       const touched = [...new Set(unread.map((found) => found.conversationId))].filter(
-        (conversationId) =>
-          !flagged.has(conversationId) &&
-          actions.some((action) => action.conversationIds.has(conversationId)),
+        (conversationId) => actions.some((action) => action.conversationIds.has(conversationId)),
       );
       if (touched.length === 0) return unread;
-      const rows = yield* store.conversationsByIds(scope, touched);
+      const flagged = new Set(yield* flaggedIn(scope));
+      const unflagged = touched.filter((conversationId) => !flagged.has(conversationId));
+      if (unflagged.length === 0) return unread;
+      const rows = yield* store.conversationsByIds(scope, unflagged);
       const gone = new Set<ConversationId>();
       for (const row of rows) {
         const unreadMembers = row.members.filter((member) => !member.isRead);
