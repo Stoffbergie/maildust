@@ -17,8 +17,6 @@ import * as MailStoreWatcher from "../store/MailStoreWatcher.ts";
 export interface ActionInFlight {
   readonly messageIds: ReadonlySet<MessageId>;
   readonly conversationIds: ReadonlySet<ConversationId>;
-  /** Whether it moves the mail out of the inbox, rather than marking it read. */
-  readonly movesOut: boolean;
 }
 
 /**
@@ -38,9 +36,8 @@ export class ActionsInFlight extends Context.Service<
   }
 >()("@maildust/server/settle/ActionsInFlight") {}
 
+/** Mail moves mail only within one account, so a move reaches only the destination's. */
 interface Reach {
-  readonly movesOut: boolean;
-  /** Mail moves mail only within one account, so a move reaches only the destination's. */
   readonly accountId: AccountId | null;
 }
 
@@ -51,19 +48,15 @@ const make = Effect.gen(function* () {
   let nextId = 0;
 
   const reachOf = Effect.fn("ActionsInFlight.reachOf")(function* (action: MessageAction) {
-    if (action._tag === "markRead") {
-      const reach: Reach = { movesOut: false, accountId: null };
-      return reach;
-    }
-    if (action._tag === "archive" || action._tag === "trash") {
-      const reach: Reach = { movesOut: true, accountId: null };
+    if (action._tag === "markRead" || action._tag === "archive" || action._tag === "trash") {
+      const reach: Reach = { accountId: null };
       return reach;
     }
     if (action._tag !== "move") return null;
     const mailboxes = yield* store.listMailboxes.pipe(Effect.orElseSucceed(() => []));
     const destination = mailboxes.find((mailbox) => mailbox.id === action.mailboxId);
     if (destination === undefined || destination.role === "inbox") return null;
-    const reach: Reach = { movesOut: true, accountId: destination.accountId };
+    const reach: Reach = { accountId: destination.accountId };
     return reach;
   });
 
@@ -82,7 +75,6 @@ const make = Effect.gen(function* () {
     const inFlight: ActionInFlight = {
       messageIds: new Set(reached.map((message) => message.id)),
       conversationIds: new Set(reached.map((message) => message.conversationId)),
-      movesOut: reach.movesOut,
     };
     return inFlight;
   });

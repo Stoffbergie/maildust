@@ -563,29 +563,28 @@ const make = Effect.gen(function* () {
 
   /**
    * Leaves out the conversations whose unread inbox mail actions still on their way to Mail all
-   * take away. A flagged conversation moved out of the inbox stays, as the inbox keeps it.
+   * take away. A flagged conversation stays until Mail is done, as its flag can keep it unread.
    */
   const withoutActionsInFlight = Effect.fn("Triage.withoutActionsInFlight")(
     function* (scope: InboxScope, unread: ReadonlyArray<MailStore.UnreadInInbox>) {
       const actions = yield* inFlight.running;
       if (actions.length === 0) return unread;
+      const flagged = new Set(yield* flaggedIn(scope));
       const touched = [...new Set(unread.map((found) => found.conversationId))].filter(
-        (conversationId) => actions.some((action) => action.conversationIds.has(conversationId)),
+        (conversationId) =>
+          !flagged.has(conversationId) &&
+          actions.some((action) => action.conversationIds.has(conversationId)),
       );
       if (touched.length === 0) return unread;
       const rows = yield* store.conversationsByIds(scope, touched);
-      const flagged = new Set(yield* flaggedIn(scope));
       const gone = new Set<ConversationId>();
       for (const row of rows) {
         const unreadMembers = row.members.filter((member) => !member.isRead);
         if (unreadMembers.length < row.unreadCount) continue;
-        const covering = unreadMembers.map((member) =>
-          actions.filter((action) => action.messageIds.has(member.id)),
+        const allActedOn = unreadMembers.every((member) =>
+          actions.some((action) => action.messageIds.has(member.id)),
         );
-        if (covering.some((found) => found.length === 0)) continue;
-        const movedOut = covering.flat().some((action) => action.movesOut);
-        if (movedOut && flagged.has(row.conversationId)) continue;
-        gone.add(row.conversationId);
+        if (allActedOn) gone.add(row.conversationId);
       }
       return unread.filter((found) => !gone.has(found.conversationId));
     },
