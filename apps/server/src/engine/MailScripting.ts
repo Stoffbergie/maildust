@@ -42,7 +42,12 @@ export type MailScriptIntent =
       readonly cc: ReadonlyArray<string>;
       readonly bcc: ReadonlyArray<string>;
     }
-  | { readonly _tag: "deleteImported"; readonly importedPath: ReadonlyArray<string> };
+  | { readonly _tag: "deleteImported"; readonly importedPath: ReadonlyArray<string> }
+  | {
+      readonly _tag: "deleteAutosavedDrafts";
+      readonly drafts: ScriptMailbox;
+      readonly messageId: string;
+    };
 
 /** One AppleScript program for Mail, with a name for logs and the intent it carries out. */
 export interface MailScript {

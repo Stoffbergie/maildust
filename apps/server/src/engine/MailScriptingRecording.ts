@@ -560,6 +560,8 @@ const make = Effect.gen(function* () {
         if (reply !== "") return yield* scriptFailure(script, "scriptFailed", Number(reply));
         return reply;
       }
+      case "deleteAutosavedDrafts":
+        return "0";
     }
   });
 

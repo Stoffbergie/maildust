@@ -1,7 +1,7 @@
 import type { AccountId } from "@maildust/contracts";
 
-import type { MailScript } from "../MailScripting.ts";
-import { indent, lines, mailboxPathText, quoteText } from "./appleScriptText.ts";
+import type { MailScript, ScriptMailbox } from "../MailScripting.ts";
+import { indent, lines, mailboxPathText, mailboxSpecifier, quoteText } from "./appleScriptText.ts";
 
 /** The custom error number the send script raises when Mail would not use the draft's sender. */
 export const SENDER_REJECTED_ERROR = 1001;
@@ -125,5 +125,37 @@ export function deleteImportedScript(importedPath: ReadonlyArray<string>): MailS
       "end tell",
     ),
     intent: { _tag: "deleteImported", importedPath },
+  };
+}
+
+/**
+ * Seen on macOS 27.2.1 with an Exchange account: Mail autosaves the redirect to the account's
+ * Drafts, as a draft that carries the sent Message-ID in `Resent-Message-ID`, and never removes
+ * it. Deletes every such draft. Returns how many it deleted. Not yet run against Mail.
+ */
+export function deleteAutosavedDraftsScript(options: {
+  readonly drafts: ScriptMailbox;
+  readonly messageId: string;
+}): MailScript {
+  const marker = quoteText(`Resent-Message-ID: ${options.messageId}`);
+  return {
+    name: "deleteAutosavedDrafts",
+    source: lines(
+      'tell application "Mail"',
+      indent(1, [
+        "set strays to {}",
+        `repeat with candidate in (messages of ${mailboxSpecifier(options.drafts)})`,
+        ...indent(1, [
+          `if (all headers of candidate) contains ${marker} then set end of strays to contents of candidate`,
+        ]),
+        "end repeat",
+        "repeat with stray in strays",
+        ...indent(1, ["delete stray"]),
+        "end repeat",
+        "return (count of strays) as text",
+      ]),
+      "end tell",
+    ),
+    intent: { _tag: "deleteAutosavedDrafts", drafts: options.drafts, messageId: options.messageId },
   };
 }

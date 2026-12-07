@@ -56,6 +56,7 @@ Sending through Mail's own compose path is unusable: every scripted route wraps 
 2. Write it into a one-message mbox file at `<Name>.mbox/mbox` and run `import Mail mailbox at (POSIX file "<Name>.mbox")`. Mail imports it into a new local folder `Import/<Name>`, or `Import-<N>/<Name>` when `Import` already exists. Find the real path from the index, never by guessing.
 3. Run `redirect <that message> without opening window`, add the `to`, `cc` and `bcc` recipients, set `sender` to the address of the account to send from, and `send`.
 4. Delete the imported message. The emptied folder stays behind and cannot be removed without showing Mail's window, so leave it.
+5. Once the Sent copy appeared, or the wait for it ended, delete any message in the account's Drafts whose `Resent-Message-ID` is the Message-ID we built. Measured on 2026-12-07: on an Exchange account Mail autosaves the redirect to Drafts about two seconds after the send, as a draft (`X-Apple-Auto-Saved: 1`) with a Message-ID of its own, and never removes it. Both Exchange sends checked left one; none of 36 sends from IMAP accounts had a copy in Drafts.
 
 The copy in the account's Sent mailbox keeps the `Message-ID` we built, which is how a send is confirmed; on Gmail that copy took about 34 seconds to sync back, while Mail accepted the message within a third of a second.
 
