@@ -32,7 +32,9 @@ export function useCheckingForMail(): boolean {
   useEffect(() => {
     let repeat: ReturnType<typeof setInterval> | undefined;
     let finish: ReturnType<typeof setTimeout> | undefined;
+    let burst = 0;
     const stop = () => {
+      burst += 1;
       clearInterval(repeat);
       clearTimeout(finish);
       setChecking(false);
@@ -40,11 +42,12 @@ export function useCheckingForMail(): boolean {
     const checkMail = async () => {
       if (checkOnItsWay) return;
       checkOnItsWay = true;
+      const askedIn = burst;
       const exit = await runMail(
         MailClient.MailClient.use((client) => client[MAIL_METHODS.engineCheckMail]({})),
       );
       checkOnItsWay = false;
-      if (Exit.isFailure(exit)) stop();
+      if (Exit.isFailure(exit) && askedIn === burst) stop();
     };
     const start = () => {
       stop();
