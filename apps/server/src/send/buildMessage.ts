@@ -1,7 +1,6 @@
 import type { Address, Draft, DraftAttachment } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import MailComposer from "nodemailer/lib/mail-composer";
 
 export class MessageBuildError extends Schema.TaggedError<MessageBuildError>()(
   "MessageBuildError",
@@ -100,6 +99,10 @@ export const buildMessage = Effect.fn("buildMessage")(function* (options: {
   const { draft } = options;
   const recipients = draftRecipients(draft);
   const threading = references(draft);
+  const { default: MailComposer } = yield* Effect.tryPromise({
+    try: () => import("nodemailer/lib/mail-composer"),
+    catch: (cause) => new MessageBuildError({ cause }),
+  });
   const composer = new MailComposer({
     from: headerAddress({ name: options.fromName, address: draft.fromAddress }),
     to: recipients.to.map(headerAddress),

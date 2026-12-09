@@ -9,16 +9,12 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 
-import {
-  messageDataDirectory,
-  parseMessageBytes,
-  plainTextOf,
-  readMessageFile,
-} from "./emlxMessage.ts";
+import { messageDataDirectory, readMessageFile } from "./emlxMessage.ts";
 import { readCatalog } from "./mailboxCatalog.ts";
 import * as MailStoreDatabase from "./MailStoreDatabase.ts";
 import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import { idsParameter, makeSnippet, numberColumn, type SqlRow } from "./messageRows.ts";
+import { extractSearchableText } from "./mimeText.ts";
 
 const BATCH_SIZE = 25;
 const MAX_INDEXED_CHARACTERS = 100_000;
@@ -196,26 +192,14 @@ const make = Effect.gen(function* () {
       };
       return missingFile;
     }
-    return yield* parseMessageBytes(file.raw).pipe(
-      Effect.map((mail): IndexedDocument => {
-        const text = plainTextOf(mail).slice(0, MAX_INDEXED_CHARACTERS);
-        return {
-          globalId: message.globalId,
-          state: DocumentState.indexed,
-          snippet: makeSnippet(text),
-          body: text,
-        };
-      }),
-      Effect.catchTags({
-        MessageParseError: () =>
-          Effect.succeed<IndexedDocument>({
-            globalId: message.globalId,
-            state: DocumentState.unparseable,
-            snippet: "",
-            body: null,
-          }),
-      }),
-    );
+    const text = extractSearchableText(file.raw).slice(0, MAX_INDEXED_CHARACTERS);
+    const indexed: IndexedDocument = {
+      globalId: message.globalId,
+      state: DocumentState.indexed,
+      snippet: makeSnippet(text),
+      body: text,
+    };
+    return indexed;
   });
 
   const writeDocuments = (documents: ReadonlyArray<IndexedDocument>) =>

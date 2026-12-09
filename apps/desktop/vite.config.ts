@@ -20,6 +20,7 @@ export default defineConfig({
       outDir: "dist-electron",
       outExtensions: () => ({ js: ".cjs" }),
       dts: false,
+      minify: true,
       sourcemap: true,
       clean: true,
       outputOptions: { codeSplitting: false },
@@ -36,6 +37,7 @@ export default defineConfig({
       outDir: "dist-electron",
       outExtensions: () => ({ js: ".cjs" }),
       dts: false,
+      minify: true,
       sourcemap: true,
       clean: false,
       deps: {

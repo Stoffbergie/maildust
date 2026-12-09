@@ -6,6 +6,7 @@ export default defineConfig({
     outDir: "dist",
     format: "esm",
     platform: "node",
+    minify: true,
     sourcemap: true,
     clean: true,
     deps: {

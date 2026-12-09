@@ -49,7 +49,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { Marked } from "marked";
 
 import * as IdentityHistory from "../identity/IdentityHistory.ts";
 import * as SendPipeline from "../send/SendPipeline.ts";
@@ -171,21 +170,26 @@ function withAdded(
   return [...current, ...extra.map((address) => ({ name: null, address }))];
 }
 
-const markdown = new Marked({
-  gfm: true,
-  breaks: true,
-  renderer: { html: (token) => escapeHtml(token.text) },
-});
+async function renderMarkdown(body: string): Promise<string> {
+  const { Marked } = await import("marked");
+  const markdown = new Marked({
+    gfm: true,
+    breaks: true,
+    renderer: { html: (token) => escapeHtml(token.text) },
+  });
+  return markdown.parse(body, { async: false });
+}
 
 /** The writer's words as sent: Markdown rendered with any raw HTML shown as text, or plain text. */
-function ownBody(
+const ownBody = Effect.fn("LocalAccess.ownBody")(function* (
   body: string,
   format: "plain" | "markdown",
-): { readonly html: string; readonly text: string } {
+): Effect.fn.Return<{ readonly html: string; readonly text: string }> {
   if (body === "") return { html: "", text: "" };
   if (format === "plain") return { html: textToHtml(body), text: body };
-  return { html: markdown.parse(body, { async: false }), text: body };
-}
+  const html = yield* Effect.promise(() => renderMarkdown(body));
+  return { html, text: body };
+});
 
 /**
  * Sends for local connections with the `send` group, built the way the app builds the owner's
@@ -392,11 +396,8 @@ export const makeLocalSending = Effect.gen(function* () {
       );
     }
     const loaded = yield* signatures.list;
-    const bodies = sentBodies(
-      ownBody(input.body ?? "", input.format ?? "plain"),
-      signatureOf(loaded, sender.accountId),
-      quote,
-    );
+    const written = yield* ownBody(input.body ?? "", input.format ?? "plain");
+    const bodies = sentBodies(written, signatureOf(loaded, sender.accountId), quote);
     const draft: Draft = {
       accountId: sender.accountId,
       fromAddress: sender.fromAddress,

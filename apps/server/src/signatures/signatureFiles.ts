@@ -5,7 +5,6 @@ import * as NodePath from "node:path";
 import type { AccountSignatures, MailSignature } from "@maildust/contracts";
 import { AccountId } from "@maildust/contracts";
 import { parseBuffer } from "bplist-parser";
-import { simpleParser } from "mailparser";
 
 import { htmlToPlainText, sanitizeMessageHtml } from "../store/messageHtml.ts";
 
@@ -190,6 +189,7 @@ async function readSignatureBody(path: string): Promise<{ html: string; text: st
   } catch {
     return null;
   }
+  const { simpleParser } = await import("mailparser");
   const parsed = await simpleParser(raw, { skipTextToHtml: true, skipTextLinks: true });
   const images = new Map<string, string>();
   for (const attachment of parsed.attachments) {
