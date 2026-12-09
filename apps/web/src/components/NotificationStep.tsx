@@ -1,20 +1,25 @@
-import { useAtomValue } from "@effect/atom-react";
+import { ArrowUpRight } from "lucide-react";
 import { useEffect } from "react";
-import type * as React from "react";
 
 import {
   allowNotifications,
   confirmMailNotificationsOff,
   finishNotificationStep,
   giveUpWaitingForAnswer,
-  needsNotificationStep,
-  notificationStepAtom,
   openMailNotificationSettings,
   refreshNotificationSetup,
   type NotificationStepState,
 } from "~/state/notifications";
 
-import { GateScreen } from "./GateScreen";
+import {
+  AppleMailAppIcon,
+  GatePlate,
+  GateRow,
+  GateScreen,
+  GateStatusCircle,
+  MaildustAppIcon,
+  type GateProgress,
+} from "./GateScreen";
 import { Button } from "./ui/button";
 
 const RECHECK_MILLIS = 1500;
@@ -40,85 +45,80 @@ function mailState(step: NotificationStepState): MailState {
   return "unknown";
 }
 
-function StepItem({
-  number,
-  text,
-  children,
-}: {
-  readonly number: number;
-  readonly text: string;
-  readonly children: React.ReactNode;
-}) {
-  return (
-    <li className="flex gap-3">
-      <span className="tabular w-4 shrink-0 text-secondary">{number}</span>
-      <div className="flex flex-col items-start gap-2.5">
-        <span className="text-fg-read">{text}</span>
-        {children}
-      </div>
-    </li>
-  );
-}
-
-function Outcome({ children }: { readonly children: React.ReactNode }) {
-  return (
-    <p className="text-pretty text-label text-secondary" data-step-outcome="">
-      {children}
-    </p>
-  );
-}
-
-function PermissionAction({ state }: { readonly state: PermissionState }) {
-  switch (state) {
-    case "ask":
-      return (
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={allowNotifications}>Allow notifications</Button>
-          <Button tone="plain" onClick={() => finishNotificationStep("skipped")} data-skip="">
-            Skip
-          </Button>
-        </div>
-      );
+function outcomeNote(permission: PermissionState): string | null {
+  switch (permission) {
     case "waiting":
-      return <Outcome>Choose Allow when macOS asks.</Outcome>;
+      return "Choose Allow when macOS asks.";
     case "unconfirmed":
-      return <Outcome>macOS didn't confirm the answer. If you chose Allow, you're set.</Outcome>;
-    case "allowed":
-      return <Outcome>Allowed.</Outcome>;
+      return "macOS didn't confirm the answer. If you chose Allow, you're set.";
     case "declined":
-      return (
-        <Outcome>
-          Not allowed. You can turn them on later in System Settings, under Notifications.
-        </Outcome>
-      );
+      return "Not allowed. You can turn them on later in System Settings, under Notifications.";
+    default:
+      return null;
   }
 }
 
-function MailAction({
-  state,
-  settingsOpened,
+function NotificationActions({
+  permission,
+  mail,
+  mailSettingsOpened,
 }: {
-  readonly state: MailState;
-  readonly settingsOpened: boolean;
+  readonly permission: PermissionState;
+  readonly mail: MailState;
+  readonly mailSettingsOpened: boolean;
 }) {
-  if (state === "off") return <Outcome>Off.</Outcome>;
+  if (permission === "ask" || permission === "waiting") {
+    return (
+      <>
+        <Button tone="main" disabled={permission === "waiting"} onClick={allowNotifications}>
+          Allow notifications
+        </Button>
+        <Button tone="plain" onClick={() => finishNotificationStep("skipped")} data-skip="">
+          Skip
+        </Button>
+      </>
+    );
+  }
+  const maildustDone = permission === "allowed" || permission === "unconfirmed";
+  if (maildustDone && mail !== "off") {
+    return (
+      <>
+        <Button tone="main" onClick={openMailNotificationSettings}>
+          <span>Open Mail settings</span>
+          <ArrowUpRight size={14} strokeWidth={2.2} aria-hidden="true" />
+        </Button>
+        {mail === "unknown" && mailSettingsOpened ? (
+          <Button tone="soft" onClick={confirmMailNotificationsOff}>
+            I've turned them off
+          </Button>
+        ) : null}
+        <Button tone="plain" onClick={() => finishNotificationStep("done")} data-continue="">
+          Continue
+        </Button>
+      </>
+    );
+  }
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button tone={settingsOpened ? "plain" : "soft"} onClick={openMailNotificationSettings}>
-        Open Mail's notification settings
-      </Button>
-      {state === "unknown" && settingsOpened ? (
-        <Button onClick={confirmMailNotificationsOff}>I've turned them off</Button>
-      ) : null}
-    </div>
+    <Button tone="main" onClick={() => finishNotificationStep("done")} data-continue="">
+      Continue
+    </Button>
   );
 }
 
-function NotificationSetupScreen({ step }: { readonly step: NotificationStepState }) {
+/** First-run step that enables Maildust notifications and turns off Apple Mail's, holding until Continue. */
+export function NotificationStep({
+  step,
+  progress = null,
+}: {
+  readonly step: NotificationStepState;
+  readonly progress?: GateProgress | null;
+}) {
   const permission = permissionState(step);
   const mail = mailState(step);
-  const showsMailStep = permission === "allowed" || permission === "unconfirmed";
+  const maildustDone = permission === "allowed" || permission === "unconfirmed";
+  const mailDone = mail === "off";
   const isWaiting = permission === "waiting";
+  const note = outcomeNote(permission);
 
   useEffect(() => {
     refreshNotificationSetup();
@@ -137,44 +137,58 @@ function NotificationSetupScreen({ step }: { readonly step: NotificationStepStat
   }, [isWaiting]);
 
   return (
-    <GateScreen title="Notifications for new mail">
-      <p className="text-pretty text-body text-secondary">
-        Maildust can tell you when new mail arrives. Clicking a notification opens that email here.
-      </p>
-      <ol className="flex flex-col gap-5 py-1">
-        <StepItem number={1} text="Let Maildust send notifications.">
-          <PermissionAction state={permission} />
-        </StepItem>
-        {showsMailStep ? (
-          <StepItem
-            number={2}
-            text="Turn off Allow notifications for Apple Mail, so each email reaches you once."
-          >
-            <MailAction state={mail} settingsOpened={step.mailSettingsOpened} />
-          </StepItem>
-        ) : null}
-      </ol>
-      {permission === "ask" || isWaiting ? null : (
-        <Button onClick={() => finishNotificationStep("done")} data-continue="">
-          Continue
-        </Button>
+    <GateScreen
+      title="Notifications for new mail"
+      lead="Turn on notifications for Maildust and turn them off for Apple Mail so each email notifies once."
+      progress={progress}
+    >
+      <GatePlate>
+        <GateRow>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <MaildustAppIcon />
+            <div className="flex min-w-0 flex-col">
+              <span className="text-ui font-medium leading-[18px] text-fg">Maildust</span>
+              <span className="mt-0.5 text-row-meta text-muted">Allow notifications</span>
+            </div>
+          </div>
+          <GateStatusCircle
+            done={maildustDone}
+            label={
+              maildustDone
+                ? "Maildust notifications allowed"
+                : "Maildust notifications not yet allowed"
+            }
+          />
+        </GateRow>
+
+        <GateRow>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <AppleMailAppIcon />
+            <div className="flex min-w-0 flex-col">
+              <span className="text-ui font-medium leading-[18px] text-fg">Apple Mail</span>
+              <span className="mt-0.5 text-row-meta text-muted">Turn off notifications</span>
+            </div>
+          </div>
+          <GateStatusCircle
+            done={mailDone}
+            label={mailDone ? "Apple Mail notifications off" : "Apple Mail notifications still on"}
+          />
+        </GateRow>
+      </GatePlate>
+
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        <NotificationActions
+          permission={permission}
+          mail={mail}
+          mailSettingsOpened={step.mailSettingsOpened}
+        />
+      </div>
+
+      {note === null ? null : (
+        <p className="mt-3 text-pretty text-label text-secondary" data-step-outcome="">
+          {note}
+        </p>
       )}
     </GateScreen>
   );
-}
-
-/**
- * Shows the notification step once, before the app, until it is finished or skipped, and only
- * once Mail's store is known to be readable.
- */
-export function NotificationStep({
-  storeReadable,
-  children,
-}: {
-  readonly storeReadable: boolean;
-  readonly children: React.ReactNode;
-}) {
-  const step = useAtomValue(notificationStepAtom);
-  if (!storeReadable || !needsNotificationStep(step)) return children;
-  return <NotificationSetupScreen step={step} />;
 }

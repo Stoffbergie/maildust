@@ -13,10 +13,6 @@ import { failureOf } from "./loadable";
 import { inboxStart, inboxUnread, scopeCounts } from "./mailData";
 import { type ListSource, locationOf } from "./scopes";
 
-/** How many days a fresh start keeps in the inbox. */
-export const FRESH_START_DAYS = 7;
-const DAY_MILLIS = 86_400_000;
-
 export { inboxStart };
 
 function showsSettled(source: ListSource): boolean {
@@ -25,9 +21,9 @@ function showsSettled(source: ListSource): boolean {
   return location._tag === "place" && location.place === "archive";
 }
 
-/** Seven days before now, as the server stores it. */
+/** Right now, as the server stores it, so only new mail from now on lands in the inbox. */
 export function freshStartTime(): string {
-  return DateTime.formatIso(DateTime.makeUnsafe(Date.now() - FRESH_START_DAYS * DAY_MILLIS));
+  return DateTime.formatIso(DateTime.makeUnsafe(Date.now()));
 }
 
 /**
