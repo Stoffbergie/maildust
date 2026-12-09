@@ -11,6 +11,7 @@ import * as AttachmentRenders from "./attachmentPreview/AttachmentRenders.ts";
 import * as AttachmentRoutes from "./attachmentPreview/attachmentRoutes.ts";
 import * as BlockingLayer from "./blocking/BlockingLayer.ts";
 import * as ServerConfig from "./config.ts";
+import * as ServerActivity from "./serverActivity.ts";
 import * as ControllerLayer from "./controller/ControllerLayer.ts";
 import * as EngineLayer from "./engine/EngineLayer.ts";
 import { layerHealth } from "./http.ts";
@@ -91,9 +92,13 @@ const layerRoutes = HttpRouter.serve(
   { disableLogger: true },
 );
 
-export const layer = (bootstrap: ServerBootstrap | undefined) =>
+export const layer = (
+  bootstrap: ServerBootstrap | undefined,
+  options?: ServerConfig.ServerRuntimeOptions,
+) =>
   layerRoutes.pipe(
     Layer.provide(layerFeatureServices),
     Layer.provide(layerHttpServer),
-    Layer.provide(ServerConfig.layer(bootstrap)),
+    Layer.provideMerge(ServerActivity.layer),
+    Layer.provideMerge(ServerConfig.layer(bootstrap, options)),
   );

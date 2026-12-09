@@ -32,6 +32,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
 import * as ServerConfig from "../config.ts";
+import { ServerActivity } from "../serverActivity.ts";
 import { LocalActivity } from "./LocalActivity.ts";
 import { LocalConnections } from "./LocalConnections.ts";
 import * as LocalHandlers from "./localHandlers.ts";
@@ -185,6 +186,8 @@ const publishEndpoint = Effect.gen(function* () {
   const path = `${directory}/${fileName}`;
   const text = yield* encodeEndpoint({
     url: `http://${config.host}:${config.port}${LOCAL_ACCESS_PATH}`,
+    pid: process.pid,
+    owner: config.owner,
   });
   yield* Effect.acquireRelease(
     Effect.gen(function* () {
@@ -219,6 +222,7 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const connections = yield* LocalConnections;
     const activity = yield* LocalActivity;
+    const serverActivity = yield* ServerActivity;
     const handlers = yield* LocalHandlers.makeHandlers;
     const logActivity = makeActivityLogger(activity);
     const authorize = makeAuthorizer(logActivity);
@@ -239,119 +243,127 @@ export const layer = Layer.unwrap(
     const rpcRoute = HttpRouter.add(
       "POST",
       LOCAL_ACCESS_PATH,
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        if (request.headers["origin"] !== undefined) {
-          return HttpServerResponse.empty({ status: 403 });
-        }
-        return yield* httpEffect;
-      }),
+      serverActivity.track(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          if (request.headers["origin"] !== undefined) {
+            return HttpServerResponse.empty({ status: 403 });
+          }
+          return yield* httpEffect;
+        }),
+      ),
     );
     const groupsRoute = HttpRouter.add(
       "GET",
       LOCAL_GROUPS_PATH,
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        if (request.headers["origin"] !== undefined) {
-          return HttpServerResponse.empty({ status: 403 });
-        }
-        const connection = yield* authenticateRequest(request);
-        if (connection === undefined) {
-          return HttpServerResponse.empty({ status: 401 });
-        }
-        const response: LocalGroupsResponse = { groups: connection.groups };
-        return HttpServerResponse.jsonUnsafe(response);
-      }),
+      serverActivity.track(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          if (request.headers["origin"] !== undefined) {
+            return HttpServerResponse.empty({ status: 403 });
+          }
+          const connection = yield* authenticateRequest(request);
+          if (connection === undefined) {
+            return HttpServerResponse.empty({ status: 401 });
+          }
+          const response: LocalGroupsResponse = { groups: connection.groups };
+          return HttpServerResponse.jsonUnsafe(response);
+        }),
+      ),
     );
     const mcpRoute = HttpRouter.add(
       "POST",
       LOCAL_MCP_PATH,
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        if (request.headers["origin"] !== undefined) {
-          return HttpServerResponse.empty({ status: 403 });
-        }
-        const connection = yield* authenticateRequest(request);
-        if (connection === undefined) {
-          return HttpServerResponse.empty({ status: 401 });
-        }
-        const parsed = yield* Effect.result(request.json);
-        if (parsed._tag === "Failure") {
-          return HttpServerResponse.jsonUnsafe({
-            jsonrpc: "2.0",
-            id: null,
-            error: { code: -32700, message: "Parse error" },
+      serverActivity.track(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          if (request.headers["origin"] !== undefined) {
+            return HttpServerResponse.empty({ status: 403 });
+          }
+          const connection = yield* authenticateRequest(request);
+          if (connection === undefined) {
+            return HttpServerResponse.empty({ status: 401 });
+          }
+          const parsed = yield* Effect.result(request.json);
+          if (parsed._tag === "Failure") {
+            return HttpServerResponse.jsonUnsafe({
+              jsonrpc: "2.0",
+              id: null,
+              error: { code: -32700, message: "Parse error" },
+            });
+          }
+          const result = yield* handleMcpMessage({
+            connection,
+            body: parsed.success,
+            handlers: handlers as LocalHandlerMap,
+            authorize,
+            logActivity,
+            outcomeOf,
           });
-        }
-        const result = yield* handleMcpMessage({
-          connection,
-          body: parsed.success,
-          handlers: handlers as LocalHandlerMap,
-          authorize,
-          logActivity,
-          outcomeOf,
-        });
-        const headers = { [LOCAL_MCP_GROUPS_HEADER]: connection.groups.join(",") };
-        if (result.status === 202) return HttpServerResponse.empty({ status: 202, headers });
-        return HttpServerResponse.jsonUnsafe(result.body, { headers });
-      }),
+          const headers = { [LOCAL_MCP_GROUPS_HEADER]: connection.groups.join(",") };
+          if (result.status === 202) return HttpServerResponse.empty({ status: 202, headers });
+          return HttpServerResponse.jsonUnsafe(result.body, { headers });
+        }),
+      ),
     );
     const callRoute = HttpRouter.add(
       "POST",
       LOCAL_CALL_PATH,
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        if (request.headers["origin"] !== undefined) {
-          return HttpServerResponse.empty({ status: 403 });
-        }
-        const connection = yield* authenticateRequest(request);
-        if (connection === undefined) {
-          return HttpServerResponse.empty({ status: 401 });
-        }
-        const parsed = yield* Effect.result(request.json);
-        if (
-          parsed._tag === "Failure" ||
-          typeof parsed.success !== "object" ||
-          parsed.success === null ||
-          Array.isArray(parsed.success)
-        ) {
-          return HttpServerResponse.jsonUnsafe(
-            {
-              ok: false,
-              error: {
-                code: "invalid",
-                detail: "The request body must be a JSON object.",
-                next: "Check the request format and try again.",
+      serverActivity.track(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          if (request.headers["origin"] !== undefined) {
+            return HttpServerResponse.empty({ status: 403 });
+          }
+          const connection = yield* authenticateRequest(request);
+          if (connection === undefined) {
+            return HttpServerResponse.empty({ status: 401 });
+          }
+          const parsed = yield* Effect.result(request.json);
+          if (
+            parsed._tag === "Failure" ||
+            typeof parsed.success !== "object" ||
+            parsed.success === null ||
+            Array.isArray(parsed.success)
+          ) {
+            return HttpServerResponse.jsonUnsafe(
+              {
+                ok: false,
+                error: {
+                  code: "invalid",
+                  detail: "The request body must be a JSON object.",
+                  next: "Check the request format and try again.",
+                },
               },
-            },
-            { status: 400 },
-          );
-        }
-        const body = parsed.success as Record<string, unknown>;
-        const name = typeof body["operation"] === "string" ? body["operation"] : "";
-        const toKebab = (tag: string) =>
-          tag.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-        const outcome = yield* executeLocalOperation({
-          connection,
-          name,
-          rawArgs: body["payload"] === undefined ? {} : body["payload"],
-          handlers: handlers as LocalHandlerMap,
-          authorize,
-          logActivity,
-          outcomeOf,
-          unknownOperation: (opName) => ({
-            detail: `There is no operation named ${opName}.`,
-            next: "Run maildust schema to list them.",
-          }),
-          invalidNext: (rpcTag) =>
-            `Run maildust ${toKebab(rpcTag)} --help, or maildust schema ${toKebab(rpcTag)}.`,
-        });
-        if (!outcome.ok) {
-          const { code, detail, next } = outcome.error;
-          return HttpServerResponse.jsonUnsafe({ ok: false, error: { code, detail, next } });
-        }
-        return HttpServerResponse.jsonUnsafe({ ok: true, value: outcome.value });
-      }),
+              { status: 400 },
+            );
+          }
+          const body = parsed.success as Record<string, unknown>;
+          const name = typeof body["operation"] === "string" ? body["operation"] : "";
+          const toKebab = (tag: string) =>
+            tag.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+          const outcome = yield* executeLocalOperation({
+            connection,
+            name,
+            rawArgs: body["payload"] === undefined ? {} : body["payload"],
+            handlers: handlers as LocalHandlerMap,
+            authorize,
+            logActivity,
+            outcomeOf,
+            unknownOperation: (opName) => ({
+              detail: `There is no operation named ${opName}.`,
+              next: "Run maildust schema to list them.",
+            }),
+            invalidNext: (rpcTag) =>
+              `Run maildust ${toKebab(rpcTag)} --help, or maildust schema ${toKebab(rpcTag)}.`,
+          });
+          if (!outcome.ok) {
+            const { code, detail, next } = outcome.error;
+            return HttpServerResponse.jsonUnsafe({ ok: false, error: { code, detail, next } });
+          }
+          return HttpServerResponse.jsonUnsafe({ ok: true, value: outcome.value });
+        }),
+      ),
     );
     return Layer.mergeAll(rpcRoute, groupsRoute, mcpRoute, callRoute);
   }),

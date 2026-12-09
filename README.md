@@ -56,9 +56,15 @@ Requires a Mac with Apple silicon and Apple Mail set up with your accounts (buil
 
 ## CLI and MCP
 
-Install the CLI from `⌘K → Install command line tool`, then create a scoped token via `⌘K → Connect an agent` (pick accounts and capability groups: `read`, `organise`, `draft`, `send`, or `appearance`).
+Use `maildust` with the desktop app or completely standalone without Electron:
+
+- **With `Maildust.app`:** run `⌘K → Install command line tool`, then create a scoped token via `⌘K → Connect an agent`.
+- **Standalone CLI / MCP only (no desktop app):** download `maildust-cli-arm64.tar.gz` from the [latest release](https://github.com/Stoffbergie/maildust/releases/latest) (`2.7 MB`, looks for Node.js `22.13+` in `/opt/homebrew/bin/node`, `/usr/local/bin/node`, or `/opt/local/bin/node`), run `./install.sh` to install `Maildust Helper.app` and symlink `~/.local/bin/maildust`, grant **Full Disk Access** to `Maildust Helper.app`, then run `maildust init` in your terminal.
+- **Seamless migration:** `Maildust Helper.app` starts on demand (`~38 MB` server, no Electron/GPU/renderer) and exits cleanly to `0 MB` after 5 minutes idle. If you later open `Maildust.app`, it takes over the local endpoint automatically with the same tokens and handles; quitting `Maildust.app` falls back to `Maildust Helper.app` transparently.
 
 ```sh
+maildust init          # create, update, or revoke your local token interactively
+maildust status        # check installed bundles, running server owner, and runtime
 maildust overview
 maildust list --unread
 maildust search 'lease renewal'
@@ -72,14 +78,13 @@ For MCP clients (`3.6 MB` peak native Rust binary, `5 ms` CLI startup):
   "mcpServers": {
     "maildust": {
       "command": "/Users/you/.local/bin/maildust",
-      "args": ["mcp"],
-      "env": { "MAILDUST_ACCESS_TOKEN": "mdc_..." }
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-Run `maildust guide` for the full reference.
+The token is read automatically from `~/.config/maildust/token` (`0600`) or `MAILDUST_ACCESS_TOKEN`. Run `maildust guide` for the full agent reference.
 
 ## How it works
 
@@ -108,6 +113,7 @@ pnpm install
 pnpm dev:desktop:fake   # sample mail, no permissions needed
 pnpm dev:desktop        # against your real Apple Mail
 pnpm build:desktop      # release/mac-arm64/Maildust.app
+pnpm build:helper       # release/mac-arm64/Maildust Helper.app (standalone CLI/MCP)
 ```
 
 ## Privacy & license

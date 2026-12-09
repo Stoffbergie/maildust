@@ -129,9 +129,15 @@ export const LocalGroupsResponse = Schema.Struct({
 });
 export type LocalGroupsResponse = typeof LocalGroupsResponse.Type;
 
+/** Which process currently owns the published local endpoint: the full desktop app or the UI-less helper. */
+export const LocalEndpointOwner = Schema.Literals(["app", "helper"]);
+export type LocalEndpointOwner = typeof LocalEndpointOwner.Type;
+
 /** Where the running app's local server listens. Holds no token. */
 export const LocalEndpoint = Schema.Struct({
   url: Schema.String,
+  pid: Schema.optionalKey(Schema.Int),
+  owner: Schema.optionalKey(LocalEndpointOwner),
 });
 export type LocalEndpoint = typeof LocalEndpoint.Type;
 

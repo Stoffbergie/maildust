@@ -4,6 +4,17 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[[bin]]
+name = "maildust-mcp"
+path = "src/main.rs"
+
+[[bin]]
+name = "maildust-helper"
+path = "src/helper.rs"
+
+[features]
+test-overrides = []
+
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 

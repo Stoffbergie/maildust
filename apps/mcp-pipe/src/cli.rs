@@ -265,6 +265,14 @@ fn print_root_help(manifest: &Manifest) {
         out.push_str(&format!("\n  {:<20} {}", op.command, op.description));
     }
     out.push_str(&format!(
+        "\n  {:<20} Create, update, or revoke a local connection token (owner interactive terminal only).",
+        "init"
+    ));
+    out.push_str(&format!(
+        "\n  {:<20} Show installed Maildust bundles, running server owner, token health and runtime.",
+        "status"
+    ));
+    out.push_str(&format!(
         "\n  {:<20} Print each operation's group, effects, and input and output JSON Schemas, as JSON.",
         "schema"
     ));
@@ -865,6 +873,12 @@ pub fn run_cli(args: &[String]) -> i32 {
         }
         let _ = write_stdout_line(&manifest.guide);
         return 0;
+    }
+    if cmd == "init" {
+        return crate::init::run_init(rest, &write_stdout_line, &print_error);
+    }
+    if cmd == "status" {
+        return crate::init::run_status(rest, &write_stdout_line, &print_error);
     }
     if cmd == "schema" {
         return run_schema(&manifest, rest);
