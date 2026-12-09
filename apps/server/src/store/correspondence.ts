@@ -1,6 +1,7 @@
 import type { AccountId, CorrespondentHistory, IdentityUsage } from "@maildust/contracts";
 
 import {
+  IdBitset,
   foldCompanions,
   foldGreetings,
   makePeopleIndex,
@@ -44,8 +45,9 @@ export interface CorrespondenceIndex {
   readonly unsentMailboxRowIds: ReadonlyArray<number>;
   readonly addresses: Map<number, AddressRow>;
   readonly correspondents: Map<string, Correspondent>;
-  /** `global id|person row|identity row|direction`, so a copy in a second mailbox counts once. */
-  readonly seen: Set<string>;
+  /** Global message ids already folded per direction, so copies in other mailboxes count once. */
+  readonly seenSent: IdBitset;
+  readonly seenReceived: IdBitset;
   /** Who appears together and how the user greets people. */
   readonly people: PeopleIndex;
 }
@@ -183,11 +185,10 @@ function usageFor(correspondent: Correspondent, identity: string): Usage {
   return created;
 }
 
-/** Folds one exchange in. `sent` means the user sent it from `identityRow` to `personRow`. */
-function record(
+/** Folds one validated `(person, identity)` exchange into correspondent counts. */
+function recordPair(
   index: CorrespondenceIndex,
   direction: "sent" | "received",
-  globalId: number,
   personRow: number,
   identityRow: number,
   date: number,
@@ -196,9 +197,6 @@ function record(
   const identity = index.addresses.get(identityRow);
   if (person === undefined || identity === undefined) return;
   if (index.own.has(person.address) || !index.own.has(identity.address)) return;
-  const key = `${globalId}|${personRow}|${identityRow}|${direction}`;
-  if (index.seen.has(key)) return;
-  index.seen.add(key);
   const correspondent = correspondentFor(index, person.address);
   const usage = usageFor(correspondent, identity.address);
   if (direction === "sent") {
@@ -212,6 +210,30 @@ function record(
   if (name !== "" && name.toLowerCase() !== person.address) {
     correspondent.names.set(name, (correspondent.names.get(name) ?? 0) + 1);
   }
+}
+
+/**
+ * Folds a batch of exchanges for one direction. Within a batch, duplicate `(global, person,
+ * identity)` rows from multiple mailbox copies count once, then each global id is recorded in the
+ * bitset so later batches skip it.
+ */
+function foldExchanges(
+  index: CorrespondenceIndex,
+  direction: "sent" | "received",
+  rows: ReadonlyArray<
+    readonly [globalId: number, personRow: number, identityRow: number, date: number]
+  >,
+) {
+  const seen = direction === "sent" ? index.seenSent : index.seenReceived;
+  const countedPairs = new Set<string>();
+  for (const [globalId, personRow, identityRow, date] of rows) {
+    if (seen.has(globalId)) continue;
+    const pairKey = `${globalId}|${personRow}|${identityRow}`;
+    if (countedPairs.has(pairKey)) continue;
+    countedPairs.add(pairKey);
+    recordPair(index, direction, personRow, identityRow, date);
+  }
+  for (const [globalId] of rows) seen.add(globalId);
 }
 
 /** Reads every exchange the store holds. About 125 ms on a store of 116,000 messages. */
@@ -235,7 +257,8 @@ export function buildCorrespondenceIndex(
     unsentMailboxRowIds,
     addresses,
     correspondents: new Map(),
-    seen: new Set(),
+    seenSent: new IdBitset(),
+    seenReceived: new IdBitset(),
     people: makePeopleIndex(),
   };
   const ownParameter = idsParameter(ownRowIds);
@@ -247,16 +270,18 @@ export function buildCorrespondenceIndex(
     unsentParameter,
     unsentParameter,
   );
-  for (const [globalId, sender, recipient, date] of sentRows) {
-    record(index, "sent", globalId, recipient, sender, date ?? 0);
-  }
-  for (const [globalId, sender, recipient, date] of rowsAsArrays<ExchangeRow>(
-    store,
-    RECEIVED_ROWS_SQL,
-    ownParameter,
-  )) {
-    record(index, "received", globalId, sender, recipient, date ?? 0);
-  }
+  foldExchanges(
+    index,
+    "sent",
+    sentRows.map(([globalId, sender, recipient, date]) => [globalId, recipient, sender, date ?? 0]),
+  );
+  foldExchanges(
+    index,
+    "received",
+    rowsAsArrays<ExchangeRow>(store, RECEIVED_ROWS_SQL, ownParameter).map(
+      ([globalId, sender, recipient, date]) => [globalId, sender, recipient, date ?? 0],
+    ),
+  );
   foldCompanions(index.people, index, sentRows);
   foldCompanions(
     index.people,
@@ -297,14 +322,18 @@ export function addChangedMessages(
     referenced.add(row[2]);
   }
   addMissingAddresses(store, index, referenced);
+  const sentBatch: Array<readonly [number, number, number, number]> = [];
+  const receivedBatch: Array<readonly [number, number, number, number]> = [];
   for (const [globalId, sender, recipient, sentAt, receivedAt] of rows) {
     const senderAddress = index.addresses.get(sender)?.address;
     if (senderAddress !== undefined && index.own.has(senderAddress)) {
-      record(index, "sent", globalId, recipient, sender, sentAt ?? 0);
+      sentBatch.push([globalId, recipient, sender, sentAt ?? 0]);
     } else {
-      record(index, "received", globalId, sender, recipient, receivedAt ?? 0);
+      receivedBatch.push([globalId, sender, recipient, receivedAt ?? 0]);
     }
   }
+  foldExchanges(index, "sent", sentBatch);
+  foldExchanges(index, "received", receivedBatch);
   const participantRows: Array<ParticipantRow> = rows.map(
     ([globalId, sender, recipient, sentAt, , type]) => [globalId, sender, recipient, sentAt, type],
   );

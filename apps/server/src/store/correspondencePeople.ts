@@ -9,6 +9,40 @@ const RECENT_GREETINGS = 5;
 const DAY_SECONDS = 24 * 60 * 60;
 const RECENCY_HALF_LIFE_DAYS = 90;
 const RECIPIENT_TO = 0;
+const INITIAL_BITSET_BYTES = 1_024;
+const MAX_BITSET_ID = 16_000_000;
+
+/** Compact membership set for non-negative integer message ids, falling back to a Set past the cap. */
+export class IdBitset {
+  private bytes = new Uint8Array(INITIAL_BITSET_BYTES);
+  private overflow: Set<number> | null = null;
+
+  has(id: number): boolean {
+    if (!Number.isInteger(id) || id < 0 || id > MAX_BITSET_ID) {
+      return this.overflow?.has(id) ?? false;
+    }
+    const byteIndex = id >>> 3;
+    if (byteIndex >= this.bytes.length) return false;
+    return ((this.bytes[byteIndex] ?? 0) & (1 << (id & 7))) !== 0;
+  }
+
+  add(id: number): void {
+    if (!Number.isInteger(id) || id < 0 || id > MAX_BITSET_ID) {
+      this.overflow ??= new Set();
+      this.overflow.add(id);
+      return;
+    }
+    const byteIndex = id >>> 3;
+    if (byteIndex >= this.bytes.length) {
+      let nextLength = this.bytes.length;
+      while (nextLength <= byteIndex) nextLength *= 2;
+      const grown = new Uint8Array(nextLength);
+      grown.set(this.bytes);
+      this.bytes = grown;
+    }
+    this.bytes[byteIndex] = (this.bytes[byteIndex] ?? 0) | (1 << (id & 7));
+  }
+}
 
 interface Together {
   count: number;
@@ -25,10 +59,10 @@ interface GreetingUse {
 /** Who appears on messages together, and how the user greets people, folded from the store. */
 export interface PeopleIndex {
   readonly companions: Map<string, Map<string, Together>>;
-  readonly companionMessages: Set<number>;
+  readonly companionMessages: IdBitset;
   /** Keyed by one address, or by several sorted and joined with spaces for a group. */
   readonly greetings: Map<string, Array<GreetingUse>>;
-  readonly greetingMessages: Set<number>;
+  readonly greetingMessages: IdBitset;
 }
 
 /** What the people index needs from the correspondence index. */
@@ -58,9 +92,9 @@ export interface PersonSummary {
 export function makePeopleIndex(): PeopleIndex {
   return {
     companions: new Map(),
-    companionMessages: new Set(),
+    companionMessages: new IdBitset(),
     greetings: new Map(),
-    greetingMessages: new Set(),
+    greetingMessages: new IdBitset(),
   };
 }
 

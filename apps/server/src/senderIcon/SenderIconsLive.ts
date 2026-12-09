@@ -35,8 +35,8 @@ const CONTACTS_FRESH_MILLIS = 10 * 60 * 1000;
 const LOOKUP_TIMEOUT = "12 seconds";
 const MAX_CONCURRENT_LOOKUPS = 6;
 const MAX_ICON_REDIRECTS = 5;
-const MEMORY_CAPACITY = 5_000;
-const MEMORY_LIFETIME = "1 hour";
+const MEMORY_CAPACITY = 256;
+const MEMORY_LIFETIME = "15 minutes";
 /** How long an unanswered lookup is kept before the sender is looked up again. */
 const UNANSWERED_LIFETIME = "2 minutes";
 const UNANSWERED_NOTHING: SenderIcons.IconAnswer = { image: Option.none(), outcome: "unanswered" };
