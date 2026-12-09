@@ -308,9 +308,17 @@ interface CachedParsedMessage {
 
 function estimateParsedBytes(parsed: ParsedMessage): number {
   let bytes = 4096;
-  if (typeof parsed.mail.html === "string") bytes += parsed.mail.html.length * 2;
-  if (typeof parsed.mail.text === "string") bytes += parsed.mail.text.length * 2;
-  for (const part of parsed.mail.attachments) bytes += part.content.byteLength;
+  if (parsed.mail.html !== null) bytes += parsed.mail.html.length * 2;
+  if (parsed.mail.text !== null) bytes += parsed.mail.text.length * 2;
+  const seenBuffers = new Set<ArrayBufferLike>();
+  for (const part of parsed.attachments) {
+    if (part.source === null || part.source.content._tag !== "raw") continue;
+    const retained = part.source.content.body;
+    if (!seenBuffers.has(retained.buffer)) {
+      seenBuffers.add(retained.buffer);
+      bytes += retained.buffer.byteLength;
+    }
+  }
   return bytes;
 }
 
