@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -36,6 +37,7 @@ const DEFAULT_TIMEOUT_MILLIS = 30_000;
 const MAIL_BUNDLE_ID = MAIL_TARGET.bundleId;
 const AUTOMATION_RECHECK_MILLIS = 15_000;
 const AUTOMATION_CHECK_TIMEOUT = "5 seconds";
+const IDLE_WORKER_TIMEOUT = Duration.minutes(15);
 const NO_ERROR = 0;
 
 /**
@@ -181,6 +183,8 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
   const layerScope = yield* Effect.scope;
   const lock = yield* Semaphore.make(1);
   const current = yield* Ref.make(Option.none<Worker>());
+  const lastUsedAt = yield* Ref.make(0);
+  const workerStarted = yield* Queue.sliding<void>(1);
   const nextRequestId = yield* Ref.make(0);
 
   const startWorker = Effect.gen(function* () {
@@ -229,6 +233,7 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     }
     const started = yield* startWorker;
     yield* Ref.set(current, Option.some(started));
+    yield* Queue.offer(workerStarted, undefined);
     return started;
   });
 
@@ -266,12 +271,15 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     const worker = yield* liveWorker.pipe(
       Effect.mapError(() => failure(script, "workerFailed", null)),
     );
+    yield* Ref.set(lastUsedAt, yield* Clock.currentTimeMillis);
     if (when !== undefined && !(yield* when)) return yield* failure(script, "skipped", null);
     const requestId = yield* Ref.updateAndGet(nextRequestId, (value) => value + 1);
     const startedAt = yield* Clock.currentTimeMillis;
     yield* Queue.offer(worker.requests, toAsciiJsonLine({ id: requestId, source: script.source }));
     const outcome = yield* awaitReply(worker, requestId).pipe(Effect.timeoutOption(timeoutMillis));
-    const elapsed = (yield* Clock.currentTimeMillis) - startedAt;
+    const finishedAt = yield* Clock.currentTimeMillis;
+    yield* Ref.set(lastUsedAt, finishedAt);
+    const elapsed = finishedAt - startedAt;
     if (Option.isNone(outcome)) {
       yield* Effect.logWarning(`Mail script ${script.name} timed out after ${elapsed} ms.`);
       yield* stopWorker(worker);
@@ -292,6 +300,32 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     }
     return yield* failure(script, reasonForErrorNumber(reply.number), reply.number);
   });
+
+  const retireIdleWorker = Effect.gen(function* () {
+    const existing = yield* Ref.get(current);
+    if (Option.isNone(existing)) {
+      yield* Queue.take(workerStarted);
+      return;
+    }
+    const now = yield* Clock.currentTimeMillis;
+    const remaining = Duration.toMillis(IDLE_WORKER_TIMEOUT) - (now - (yield* Ref.get(lastUsedAt)));
+    if (remaining > 0) {
+      yield* Effect.sleep(Duration.millis(remaining));
+      return;
+    }
+    yield* lock.withPermits(1)(
+      Effect.gen(function* () {
+        const active = yield* Ref.get(current);
+        if (Option.isNone(active)) return;
+        const checkedAt = yield* Clock.currentTimeMillis;
+        if (checkedAt - (yield* Ref.get(lastUsedAt)) < Duration.toMillis(IDLE_WORKER_TIMEOUT)) {
+          return;
+        }
+        yield* stopWorker(active.value);
+      }),
+    );
+  }).pipe(Effect.forever);
+  yield* Effect.forkScoped(retireIdleWorker);
 
   const run = (
     script: MailScript,

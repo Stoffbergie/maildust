@@ -136,9 +136,6 @@ const make = Effect.gen(function* () {
     ),
   );
   yield* Effect.forkScoped(followChanges);
-  yield* Effect.forkScoped(
-    current.pipe(Effect.catchTags({ MailStoreUnavailableError: () => Effect.void })),
-  );
 
   return IdentityHistory.IdentityHistory.of({
     history: Effect.fn("IdentityHistoryReal.history")(function* (input: IdentityHistoryInput) {
