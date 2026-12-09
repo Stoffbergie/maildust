@@ -27,7 +27,8 @@ export class MailClient extends Context.Service<MailClient, MailRpcClient>()(
 ) {}
 
 /** A server that stops answering for this long is treated as gone and the socket is reopened. */
-const PING_TIMEOUT = "15 seconds";
+const PING_TIMEOUT = "30 seconds";
+const PING_INTERVAL = "30 seconds";
 
 const layerConnectionHooks = Layer.succeed(RpcClient.ConnectionHooks)({
   onConnect: Effect.sync(() => appAtomRegistry.set(socketStateAtom, "connected")),
@@ -40,7 +41,11 @@ const layerProtocol = Layer.unwrap(
     if (socketUrl === null) return yield* new MissingConnectionError();
     return Layer.effect(
       RpcClient.Protocol,
-      RpcClient.makeProtocolSocket({ retryTransientErrors: true, pingTimeout: PING_TIMEOUT }),
+      RpcClient.makeProtocolSocket({
+        retryTransientErrors: true,
+        pingInterval: PING_INTERVAL,
+        pingTimeout: PING_TIMEOUT,
+      }),
     ).pipe(
       Layer.provide(
         Layer.mergeAll(
