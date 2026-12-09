@@ -2,7 +2,9 @@ import type { ConversationSummary } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 
+import { getWindowActivity, subscribeWindowActivity } from "../lib/windowActivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { clearMessageResourceCaches } from "./messageResources";
 import { conversationFamily, conversationViewKey, detailAtomFor, newestMessage } from "./reader";
 import { resolvedSelectionAtom } from "./selection";
 
@@ -39,6 +41,8 @@ let urgent: ConversationSummary | null = null;
 let generation = 0;
 /** Whether warming is running; work queued before it stopped does nothing. */
 let isRunning = false;
+/** True while the window is unfocused or hidden; suppresses new background warming until return. */
+let isBackgrounded = false;
 
 function warmKey(row: ConversationSummary): string {
   return `${row.conversationId}|${row.latest.id}`;
@@ -141,7 +145,7 @@ function nextRow(): ConversationSummary | undefined {
 }
 
 function pump() {
-  if (!isRunning) return;
+  if (!isRunning || isBackgrounded) return;
   while (running.size < AT_ONCE) {
     const row = nextRow();
     if (row === undefined) return;
@@ -176,7 +180,7 @@ function drawnRows(): ReadonlyArray<ConversationSummary> {
  * and one already warm is kept a little longer.
  */
 function refreshQueue() {
-  if (!isRunning) return;
+  if (!isRunning || isBackgrounded) return;
   const eligible = [...rowsAroundFocus(), ...drawnRows()];
   for (const row of eligible) touch(warmKey(row));
   const seen = new Set<string>();
@@ -218,6 +222,7 @@ export function startWarming(): () => void {
   let stillTimer: ReturnType<typeof setTimeout> | undefined;
   let trimTimer: ReturnType<typeof setTimeout> | undefined;
   const refreshOnceStill = () => {
+    if (isBackgrounded) return;
     clearTimeout(stillTimer);
     stillTimer = setTimeout(refreshQueue, STILL_MILLIS);
   };
@@ -226,20 +231,29 @@ export function startWarming(): () => void {
     queue = [];
     urgent = null;
     for (const key of Array.from(held.keys())) letGo(key);
+    clearMessageResourceCaches();
   };
   const scheduleBackgroundTrim = () => {
-    clearTimeout(trimTimer);
-    trimTimer = setTimeout(trimWarmData, BACKGROUND_TRIM_MILLIS);
+    isBackgrounded = true;
+    clearTimeout(stillTimer);
+    if (trimTimer !== undefined) return;
+    trimTimer = setTimeout(() => {
+      trimTimer = undefined;
+      trimWarmData();
+    }, BACKGROUND_TRIM_MILLIS);
   };
   const cancelBackgroundTrim = () => {
+    isBackgrounded = false;
     clearTimeout(trimTimer);
     trimTimer = undefined;
     refreshOnceStill();
   };
-  const onVisibilityChange = () => {
-    if (document.hidden) scheduleBackgroundTrim();
+  const initialActivity = getWindowActivity();
+  if (!initialActivity.focused || initialActivity.hidden) scheduleBackgroundTrim();
+  const stopActivity = subscribeWindowActivity((activity) => {
+    if (!activity.focused || activity.hidden) scheduleBackgroundTrim();
     else cancelBackgroundTrim();
-  };
+  });
   let focusedId: string | null | undefined;
   const stopWatching = appAtomRegistry.subscribe(
     resolvedSelectionAtom,
@@ -260,19 +274,15 @@ export function startWarming(): () => void {
     { immediate: true },
   );
   window.addEventListener("scroll", refreshOnceStill, true);
-  window.addEventListener("blur", scheduleBackgroundTrim);
-  window.addEventListener("focus", cancelBackgroundTrim);
-  document.addEventListener("visibilitychange", onVisibilityChange);
   return () => {
     window.removeEventListener("pointerdown", onPointerDown, true);
     window.removeEventListener("scroll", refreshOnceStill, true);
-    window.removeEventListener("blur", scheduleBackgroundTrim);
-    window.removeEventListener("focus", cancelBackgroundTrim);
-    document.removeEventListener("visibilitychange", onVisibilityChange);
+    stopActivity();
     clearTimeout(stillTimer);
     clearTimeout(trimTimer);
     stopWatching();
     isRunning = false;
+    isBackgrounded = false;
     trimWarmData();
   };
 }

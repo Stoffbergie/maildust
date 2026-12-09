@@ -21,3 +21,4 @@ export const START_ATTACHMENT_DRAG_CHANNEL = "maildust:start-attachment-drag";
 export const OPEN_FILES_CHANNEL = "maildust:open-files";
 export const SAVE_ATTACHMENTS_CHANNEL = "maildust:save-attachments";
 export const SHOW_SAVED_ATTACHMENT_CHANNEL = "maildust:show-saved-attachment";
+export const WINDOW_ACTIVITY_CHANNEL = "maildust:window-activity";

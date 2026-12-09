@@ -18,6 +18,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
+import { isWindowHidden, subscribeWindowActivity } from "../lib/windowActivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
@@ -83,10 +84,40 @@ interface ListController {
   missesChange: boolean;
   backgroundTimer: ReturnType<typeof setTimeout> | null;
   pendingTailChange: Extract<MailChange, { _tag: "changed" }> | null;
+  deferredWhileHidden: boolean;
 }
 
 const controllers = new Map<ListKey, ListController>();
 let activeListKey: ListKey | null = null;
+let visibilitySubscribed = false;
+
+function scheduleBackgroundRefresh(listKey: ListKey, controller: ListController) {
+  cancelBackgroundRefresh(controller);
+  controller.backgroundTimer = setTimeout(() => {
+    flushListRefresh(listKey, controller);
+  }, BACKGROUND_REFRESH_DELAY_MILLIS);
+}
+
+function flushHiddenLists() {
+  if (activeListKey !== null) {
+    const active = controllers.get(activeListKey);
+    if (active !== undefined && active.deferredWhileHidden) {
+      flushListRefresh(activeListKey, active);
+    }
+  }
+  for (const [listKey, controller] of Array.from(controllers.entries())) {
+    if (listKey === activeListKey || !controller.deferredWhileHidden) continue;
+    scheduleBackgroundRefresh(listKey, controller);
+  }
+}
+
+function ensureVisibilitySubscribed() {
+  if (visibilitySubscribed) return;
+  visibilitySubscribed = true;
+  subscribeWindowActivity((activity) => {
+    if (!activity.hidden) flushHiddenLists();
+  });
+}
 
 function cancelBackgroundRefresh(controller: ListController) {
   if (controller.backgroundTimer === null) return;
@@ -96,6 +127,7 @@ function cancelBackgroundRefresh(controller: ListController) {
 
 function flushListRefresh(listKey: ListKey, controller: ListController) {
   cancelBackgroundRefresh(controller);
+  controller.deferredWhileHidden = false;
   const tailChange = controller.pendingTailChange;
   controller.pendingTailChange = null;
   void refreshList(listKey);
@@ -106,7 +138,13 @@ function flushListRefresh(listKey: ListKey, controller: ListController) {
 export function setActiveListKey(listKey: ListKey) {
   activeListKey = listKey;
   const controller = controllers.get(listKey);
-  if (controller === undefined || controller.backgroundTimer === null) return;
+  if (controller === undefined) return;
+  if (
+    controller.backgroundTimer === null &&
+    (!controller.deferredWhileHidden || isWindowHidden())
+  ) {
+    return;
+  }
   flushListRefresh(listKey, controller);
 }
 
@@ -148,7 +186,9 @@ export const listStateFamily = Atom.family((listKey: ListKey) => {
         missesChange: false,
         backgroundTimer: null,
         pendingTailChange: null,
+        deferredWhileHidden: false,
       };
+      ensureVisibilitySubscribed();
       controllers.set(listKey, controller);
       get.addFinalizer(() => {
         cancelBackgroundRefresh(controller);
@@ -874,6 +914,11 @@ function applyListChange(
   if (change === null) {
     cancelBackgroundRefresh(controller);
     controller.pendingTailChange = null;
+    if (isWindowHidden()) {
+      controller.deferredWhileHidden = true;
+      return;
+    }
+    controller.deferredWhileHidden = false;
     void refreshList(listKey);
     return;
   }
@@ -884,14 +929,16 @@ function applyListChange(
   controller.pendingTailChange = rereadsWholeRange
     ? null
     : mergeTailChanges(controller.pendingTailChange, change);
+  if (isWindowHidden()) {
+    cancelBackgroundRefresh(controller);
+    controller.deferredWhileHidden = true;
+    return;
+  }
   if (listKey === activeListKey) {
     flushListRefresh(listKey, controller);
     return;
   }
-  cancelBackgroundRefresh(controller);
-  controller.backgroundTimer = setTimeout(() => {
-    flushListRefresh(listKey, controller);
-  }, BACKGROUND_REFRESH_DELAY_MILLIS);
+  scheduleBackgroundRefresh(listKey, controller);
 }
 
 /** Refreshes every live list a change touched; `null` means anything may have changed. */

@@ -58,6 +58,34 @@ const LABELS_BY_IDS_SQL =
   "SELECT message_id, group_concat(mailbox_id) FROM labels WHERE message_id IN (SELECT value FROM json_each(?)) GROUP BY message_id";
 
 const ABSENT = -1;
+const NO_LABELS = 0;
+
+interface LabelTable {
+  readonly codeFor: (raw: string) => number;
+  readonly idsFor: (code: number) => ReadonlyArray<number>;
+}
+
+function createLabelTable(): LabelTable {
+  const byRaw = new Map<string, number>();
+  const parsedByCode: Array<ReadonlyArray<number>> = [[]];
+  return {
+    codeFor(raw: string): number {
+      if (raw === "") return NO_LABELS;
+      const existing = byRaw.get(raw);
+      if (existing !== undefined) return existing;
+      const code = parsedByCode.length;
+      if (code > 0xffff) {
+        throw new Error("Label combination count exceeded 16-bit table capacity.");
+      }
+      byRaw.set(raw, code);
+      parsedByCode.push(raw.split(",").map(Number));
+      return code;
+    },
+    idsFor(code: number): ReadonlyArray<number> {
+      return parsedByCode[code] ?? [];
+    },
+  };
+}
 
 interface MailboxCounter {
   readonly total: number;
@@ -76,7 +104,7 @@ interface ParsedFingerprint {
 interface RowUpdate {
   readonly state: number;
   readonly globalId: number;
-  readonly labels: string | undefined;
+  readonly labelCode: number;
 }
 
 interface Snapshot {
@@ -89,7 +117,7 @@ interface Snapshot {
   /** Indexed by row id: `mailbox × 8 + read, flagged and deleted bits`, or -1 for no row. */
   states: Int32Array;
   globalIds: Int32Array;
-  labels: Map<number, string>;
+  labelCodes: Uint16Array;
   flaggedRowIds: Set<number>;
   unreadByMailbox: Map<number, Set<number>>;
   incrementalChecks: number;
@@ -174,6 +202,11 @@ function stateAt(states: Int32Array, rowId: number): number {
   return states[rowId] ?? ABSENT;
 }
 
+function labelCodeAt(labelCodes: Uint16Array, rowId: number): number {
+  if (rowId >= labelCodes.length) return NO_LABELS;
+  return labelCodes[rowId] ?? NO_LABELS;
+}
+
 function isPresent(state: number): boolean {
   return state !== ABSENT && (state & DELETED_BIT) === 0;
 }
@@ -220,21 +253,21 @@ function labelsNeedRescan(
   return false;
 }
 
-function internLabel(pool: Map<string, string>, value: string): string {
-  const existing = pool.get(value);
-  if (existing !== undefined) return existing;
-  pool.set(value, value);
-  return value;
-}
-
-function readLabels(store: OpenMailStore, pool: Map<string, string>): Map<number, string> {
-  const labels = new Map<number, string>();
+function readLabelCodes(
+  store: OpenMailStore,
+  capacity: number,
+  maxRowId: number,
+  labelTable: LabelTable,
+): Uint16Array {
+  const labelCodes = new Uint16Array(capacity);
   const statement = store.statement(LABELS_SQL);
   statement.setReturnArrays(true);
   for (const row of statement.all() as unknown as ReadonlyArray<readonly [number, string]>) {
-    labels.set(row[0], internLabel(pool, row[1]));
+    const rowId = row[0];
+    if (rowId > maxRowId) continue;
+    labelCodes[rowId] = labelTable.codeFor(row[1]);
   }
-  return labels;
+  return labelCodes;
 }
 
 /** Reads every message's state for an already-fetched fingerprint. Run inside one read transaction. */
@@ -242,7 +275,7 @@ function readFullSnapshot(
   store: OpenMailStore,
   previous: Snapshot | null,
   fingerprint: ParsedFingerprint,
-  labelPool: Map<string, string>,
+  labelTable: LabelTable,
 ): Snapshot {
   const capacity = fingerprint.maxRowId + 1 + ARRAY_GROWTH_HEADROOM;
   const states = new Int32Array(capacity).fill(ABSENT);
@@ -266,10 +299,10 @@ function readFullSnapshot(
   for (const [rowId, mailbox] of readCatalog(store).byRowId) {
     if (mailbox.sourceRowId !== null) labelMailboxIds.add(rowId);
   }
-  const labels =
+  const labelCodes =
     previous !== null && !labelsNeedRescan(previous, fingerprint, labelMailboxIds)
-      ? previous.labels
-      : readLabels(store, labelPool);
+      ? previous.labelCodes
+      : readLabelCodes(store, capacity, fingerprint.maxRowId, labelTable);
   return {
     fingerprint: fingerprint.raw,
     maxRowId: fingerprint.maxRowId,
@@ -279,7 +312,7 @@ function readFullSnapshot(
     labelMailboxIds,
     states,
     globalIds,
-    labels,
+    labelCodes,
     flaggedRowIds,
     unreadByMailbox,
     incrementalChecks: 0,
@@ -296,17 +329,17 @@ function queryRows(
   return statement.all(...params) as unknown as ReadonlyArray<readonly [number, number, number]>;
 }
 
-function queryLabelMap(
+function queryLabelCodes(
   store: OpenMailStore,
   sql: string,
   param: string | number,
-  labelPool: Map<string, string>,
-): Map<number, string> {
-  const result = new Map<number, string>();
+  labelTable: LabelTable,
+): Map<number, number> {
+  const result = new Map<number, number>();
   const statement = store.statement(sql);
   statement.setReturnArrays(true);
   for (const row of statement.all(param) as unknown as ReadonlyArray<readonly [number, string]>) {
-    result.set(row[0], internLabel(labelPool, row[1]));
+    result.set(row[0], labelTable.codeFor(row[1]));
   }
   return result;
 }
@@ -360,7 +393,8 @@ function addMailboxDelta(
 function applyRowContribution(
   deltas: Map<number, MailboxDelta>,
   state: number,
-  labels: string | undefined,
+  labelCode: number,
+  labelTable: LabelTable,
   sign: 1 | -1,
 ) {
   if (state === ABSENT) return;
@@ -369,7 +403,7 @@ function applyRowContribution(
   const deletedDelta = deleted ? sign : 0;
   const unread = !deleted && (state & READ_BIT) === 0 ? sign : 0;
   addMailboxDelta(deltas, mailboxOf(state), present, deletedDelta, unread);
-  for (const labelId of labelIds(labels)) {
+  for (const labelId of labelTable.idsFor(labelCode)) {
     addMailboxDelta(deltas, labelId, present, deletedDelta, unread);
   }
 }
@@ -378,14 +412,15 @@ function verifyIncrementalConservation(
   previous: Snapshot,
   next: ParsedFingerprint,
   updates: ReadonlyMap<number, RowUpdate>,
+  labelTable: LabelTable,
 ): boolean {
   let flaggedCountDelta = 0;
   let flaggedSumDelta = 0;
   const mailboxDeltas = new Map<number, MailboxDelta>();
   for (const [rowId, update] of updates) {
     const beforeState = stateAt(previous.states, rowId);
-    const beforeLabels = previous.labels.get(rowId);
-    if (beforeState === update.state && beforeLabels === update.labels) continue;
+    const beforeLabelCode = labelCodeAt(previous.labelCodes, rowId);
+    if (beforeState === update.state && beforeLabelCode === update.labelCode) continue;
     if (isFlaggedState(beforeState)) {
       flaggedCountDelta -= 1;
       flaggedSumDelta -= rowId;
@@ -394,8 +429,8 @@ function verifyIncrementalConservation(
       flaggedCountDelta += 1;
       flaggedSumDelta += rowId;
     }
-    applyRowContribution(mailboxDeltas, beforeState, beforeLabels, -1);
-    applyRowContribution(mailboxDeltas, update.state, update.labels, 1);
+    applyRowContribution(mailboxDeltas, beforeState, beforeLabelCode, labelTable, -1);
+    applyRowContribution(mailboxDeltas, update.state, update.labelCode, labelTable, 1);
   }
   if (
     previous.flaggedCount + flaggedCountDelta !== next.flaggedCount ||
@@ -420,30 +455,34 @@ function verifyIncrementalConservation(
 }
 
 function ensureCapacity(snapshot: Snapshot, maxRowId: number) {
-  if (maxRowId < snapshot.states.length) return;
-  const nextLength = Math.max(maxRowId + 1 + ARRAY_GROWTH_HEADROOM, snapshot.states.length * 2);
+  if (maxRowId < snapshot.states.length && maxRowId < snapshot.labelCodes.length) return;
+  const currentLength = Math.max(snapshot.states.length, snapshot.labelCodes.length);
+  const nextLength = Math.max(maxRowId + 1 + ARRAY_GROWTH_HEADROOM, currentLength * 2);
   const nextStates = new Int32Array(nextLength).fill(ABSENT);
   nextStates.set(snapshot.states);
   const nextGlobalIds = new Int32Array(nextLength);
   nextGlobalIds.set(snapshot.globalIds);
+  const nextLabelCodes = new Uint16Array(nextLength);
+  nextLabelCodes.set(snapshot.labelCodes);
   snapshot.states = nextStates;
   snapshot.globalIds = nextGlobalIds;
+  snapshot.labelCodes = nextLabelCodes;
 }
 
 function collectNewRowUpdates(
   store: OpenMailStore,
   snapshot: Snapshot,
   nextMaxRowId: number,
-  labelPool: Map<string, string>,
+  labelTable: LabelTable,
   updates: Map<number, RowUpdate>,
 ) {
   if (nextMaxRowId <= snapshot.maxRowId) return;
   const newRows = queryRows(store, NEW_MESSAGES_SQL, snapshot.maxRowId);
-  const newLabels = queryLabelMap(store, NEW_LABELS_SQL, snapshot.maxRowId, labelPool);
+  const newLabels = queryLabelCodes(store, NEW_LABELS_SQL, snapshot.maxRowId, labelTable);
   const newGlobals = new Set<number>();
   for (const [rowId, state, globalId] of newRows) {
     if (rowId > nextMaxRowId) continue;
-    updates.set(rowId, { state, globalId, labels: newLabels.get(rowId) });
+    updates.set(rowId, { state, globalId, labelCode: newLabels.get(rowId) ?? NO_LABELS });
     if (globalId !== 0) newGlobals.add(globalId);
   }
   const siblings = findPresentSiblings(snapshot, newGlobals);
@@ -453,16 +492,16 @@ function collectNewRowUpdates(
   for (const [rowId, state, globalId] of queryRows(store, MESSAGES_BY_IDS_SQL, siblingParam)) {
     siblingRows.set(rowId, [state, globalId]);
   }
-  const siblingLabels = queryLabelMap(store, LABELS_BY_IDS_SQL, siblingParam, labelPool);
+  const siblingLabels = queryLabelCodes(store, LABELS_BY_IDS_SQL, siblingParam, labelTable);
   for (const rowId of siblings) {
     const found = siblingRows.get(rowId);
     if (found === undefined) {
-      updates.set(rowId, { state: ABSENT, globalId: 0, labels: undefined });
+      updates.set(rowId, { state: ABSENT, globalId: 0, labelCode: NO_LABELS });
     } else {
       updates.set(rowId, {
         state: found[0],
         globalId: found[1],
-        labels: siblingLabels.get(rowId),
+        labelCode: siblingLabels.get(rowId) ?? NO_LABELS,
       });
     }
   }
@@ -483,7 +522,11 @@ function collectFlaggedUpdates(
     currentFlagged.add(rowId);
     if (updates.has(rowId)) continue;
     if (!snapshot.flaggedRowIds.has(rowId) || stateAt(snapshot.states, rowId) !== state) {
-      updates.set(rowId, { state, globalId, labels: snapshot.labels.get(rowId) });
+      updates.set(rowId, {
+        state,
+        globalId,
+        labelCode: labelCodeAt(snapshot.labelCodes, rowId),
+      });
     }
   }
   for (const rowId of snapshot.flaggedRowIds) {
@@ -537,7 +580,11 @@ function collectUnreadUpdates(
       !snapshot.unreadByMailbox.get(mailboxId)?.has(rowId) ||
       stateAt(snapshot.states, rowId) !== state
     ) {
-      updates.set(rowId, { state, globalId, labels: snapshot.labels.get(rowId) });
+      updates.set(rowId, {
+        state,
+        globalId,
+        labelCode: labelCodeAt(snapshot.labelCodes, rowId),
+      });
     }
   }
   for (const mailboxId of unreadMailboxesToCheck) {
@@ -568,12 +615,12 @@ function recheckRows(
   for (const rowId of recheckRowIds) {
     const found = rechecked.get(rowId);
     if (found === undefined) {
-      updates.set(rowId, { state: ABSENT, globalId: 0, labels: undefined });
+      updates.set(rowId, { state: ABSENT, globalId: 0, labelCode: NO_LABELS });
     } else {
       updates.set(rowId, {
         state: found[0],
         globalId: found[1],
-        labels: snapshot.labels.get(rowId),
+        labelCode: labelCodeAt(snapshot.labelCodes, rowId),
       });
     }
   }
@@ -587,7 +634,7 @@ function tryIncrementalDiff(
   store: OpenMailStore,
   snapshot: Snapshot,
   next: ParsedFingerprint,
-  labelPool: Map<string, string>,
+  labelTable: LabelTable,
 ): Diff | null {
   if (snapshot.incrementalChecks >= FULL_AUDIT_EVERY_CHECKS) return null;
   if (next.maxRowId < snapshot.maxRowId) return null;
@@ -599,14 +646,14 @@ function tryIncrementalDiff(
   const updates = new Map<number, RowUpdate>();
   const recheckRowIds = new Set<number>();
 
-  collectNewRowUpdates(store, snapshot, next.maxRowId, labelPool, updates);
+  collectNewRowUpdates(store, snapshot, next.maxRowId, labelTable, updates);
   collectFlaggedUpdates(store, snapshot, next, updates, recheckRowIds);
   collectUnreadUpdates(store, snapshot, next, updates, recheckRowIds);
   recheckRows(store, snapshot, recheckRowIds, updates);
 
-  if (!verifyIncrementalConservation(snapshot, next, updates)) return null;
+  if (!verifyIncrementalConservation(snapshot, next, updates, labelTable)) return null;
 
-  const builder = createDiffBuilder();
+  const builder = createDiffBuilder(labelTable);
   const sortedRowIds = [...updates.keys()].toSorted((left, right) => left - right);
   for (const rowId of sortedRowIds) {
     const update = updates.get(rowId);
@@ -615,8 +662,8 @@ function tryIncrementalDiff(
       rowId,
       stateAt(snapshot.states, rowId),
       update.state,
-      snapshot.labels.get(rowId),
-      update.labels,
+      labelCodeAt(snapshot.labelCodes, rowId),
+      update.labelCode,
       snapshot.globalIds[rowId],
       update.globalId,
     );
@@ -636,8 +683,7 @@ function tryIncrementalDiff(
     }
     snapshot.states[rowId] = update.state;
     snapshot.globalIds[rowId] = update.globalId;
-    if (update.labels === undefined) snapshot.labels.delete(rowId);
-    else snapshot.labels.set(rowId, update.labels);
+    snapshot.labelCodes[rowId] = update.labelCode;
   }
 
   snapshot.fingerprint = next.raw;
@@ -650,19 +696,14 @@ function tryIncrementalDiff(
   return diff;
 }
 
-function labelIds(labels: string | undefined): ReadonlyArray<number> {
-  if (labels === undefined || labels === "") return [];
-  return labels.split(",").map(Number);
-}
-
-function createDiffBuilder() {
+function createDiffBuilder(labelTable: LabelTable) {
   const mailboxIds = new Set<number>();
   const messageIds: Array<number> = [];
   const removedMessageIds: Array<number> = [];
   const globalIdsForKeys = new Set<number>();
-  const touch = (state: number, labels: string | undefined, globalId: number | undefined) => {
+  const touch = (state: number, labelCode: number, globalId: number | undefined) => {
     mailboxIds.add(mailboxOf(state));
-    for (const labelId of labelIds(labels)) mailboxIds.add(labelId);
+    for (const labelId of labelTable.idsFor(labelCode)) mailboxIds.add(labelId);
     if (globalId !== undefined) globalIdsForKeys.add(globalId);
   };
 
@@ -671,22 +712,22 @@ function createDiffBuilder() {
       rowId: number,
       before: number,
       after: number,
-      beforeLabels: string | undefined,
-      afterLabels: string | undefined,
+      beforeLabelCode: number,
+      afterLabelCode: number,
       beforeGlobal: number | undefined,
       afterGlobal: number | undefined,
     ) {
-      if (before === after && beforeLabels === afterLabels) return;
+      if (before === after && beforeLabelCode === afterLabelCode) return;
       const wasPresent = isPresent(before);
       const nowPresent = isPresent(after);
       if (!wasPresent && !nowPresent) return;
       if (nowPresent) {
         messageIds.push(rowId);
-        touch(after, afterLabels, afterGlobal);
+        touch(after, afterLabelCode, afterGlobal);
       } else {
         removedMessageIds.push(rowId);
       }
-      if (wasPresent) touch(before, beforeLabels, beforeGlobal);
+      if (wasPresent) touch(before, beforeLabelCode, beforeGlobal);
     },
     finish(
       store: OpenMailStore,
@@ -709,22 +750,27 @@ function createDiffBuilder() {
   };
 }
 
-function diffSnapshots(store: OpenMailStore, previous: Snapshot, next: Snapshot): Diff {
-  const builder = createDiffBuilder();
-  const labelsMayDiffer = previous.labels !== next.labels;
+function diffSnapshots(
+  store: OpenMailStore,
+  previous: Snapshot,
+  next: Snapshot,
+  labelTable: LabelTable,
+): Diff {
+  const builder = createDiffBuilder(labelTable);
+  const labelsMayDiffer = previous.labelCodes !== next.labelCodes;
   const length = Math.max(previous.maxRowId, next.maxRowId) + 1;
   for (let rowId = 0; rowId < length; rowId += 1) {
     const before = stateAt(previous.states, rowId);
     const after = stateAt(next.states, rowId);
-    const labelsBefore = labelsMayDiffer ? previous.labels.get(rowId) : undefined;
-    const labelsAfter = labelsMayDiffer ? next.labels.get(rowId) : undefined;
-    if (before === after && labelsBefore === labelsAfter) continue;
+    const beforeCode = labelsMayDiffer ? labelCodeAt(previous.labelCodes, rowId) : NO_LABELS;
+    const afterCode = labelsMayDiffer ? labelCodeAt(next.labelCodes, rowId) : NO_LABELS;
+    if (before === after && beforeCode === afterCode) continue;
     builder.recordRow(
       rowId,
       before,
       after,
-      labelsMayDiffer ? labelsBefore : previous.labels.get(rowId),
-      labelsMayDiffer ? labelsAfter : next.labels.get(rowId),
+      labelsMayDiffer ? beforeCode : labelCodeAt(previous.labelCodes, rowId),
+      labelsMayDiffer ? afterCode : labelCodeAt(next.labelCodes, rowId),
       previous.globalIds[rowId],
       next.globalIds[rowId],
     );
@@ -756,13 +802,16 @@ function describeArrivedBodies(
   store: OpenMailStore,
   snapshot: Snapshot,
   rowIds: ReadonlyArray<number>,
+  labelTable: LabelTable,
 ): Diff {
   const present = rowIds.filter((rowId) => isPresent(stateAt(snapshot.states, rowId)));
   const mailboxIds = new Set<number>();
   const globalIds: Array<number> = [];
   for (const rowId of present) {
-    mailboxIds.add(Math.floor(stateAt(snapshot.states, rowId) / STATE_BITS));
-    for (const labelId of labelIds(snapshot.labels.get(rowId))) mailboxIds.add(labelId);
+    mailboxIds.add(mailboxOf(stateAt(snapshot.states, rowId)));
+    for (const labelId of labelTable.idsFor(labelCodeAt(snapshot.labelCodes, rowId))) {
+      mailboxIds.add(labelId);
+    }
     const globalId = snapshot.globalIds[rowId];
     if (globalId !== undefined) globalIds.push(globalId);
   }
@@ -782,7 +831,7 @@ const make = Effect.gen(function* () {
   const published = yield* PubSub.unbounded<MailChange>();
   const sequence = yield* Ref.make(0);
   let current: Snapshot | null = null;
-  const labelPool = new Map<string, string>();
+  const labelTable = createLabelTable();
   const awaitingBody = new Map<number, number>();
   const triggers = yield* Queue.sliding<void>(1);
   const bodyWaitStarted = yield* Queue.sliding<void>(1);
@@ -796,13 +845,13 @@ const make = Effect.gen(function* () {
         return { _tag: "unchanged" };
       }
       if (previous !== null) {
-        const incremental = tryIncrementalDiff(store, previous, fingerprint, labelPool);
+        const incremental = tryIncrementalDiff(store, previous, fingerprint, labelTable);
         if (incremental !== null) return { _tag: "changed", diff: incremental };
       }
-      const next = readFullSnapshot(store, previous, fingerprint, labelPool);
+      const next = readFullSnapshot(store, previous, fingerprint, labelTable);
       current = next;
       if (previous === null) return { _tag: "baseline" };
-      return { _tag: "changed", diff: diffSnapshots(store, previous, next) };
+      return { _tag: "changed", diff: diffSnapshots(store, previous, next, labelTable) };
     }),
   );
 
@@ -849,7 +898,9 @@ const make = Effect.gen(function* () {
     for (const rowId of arrived) awaitingBody.delete(rowId);
     const snapshot = current;
     if (arrived.length === 0 || snapshot === null) return;
-    const diff = yield* database.use((store) => describeArrivedBodies(store, snapshot, arrived));
+    const diff = yield* database.use((store) =>
+      describeArrivedBodies(store, snapshot, arrived, labelTable),
+    );
     if (diff.messageIds.length > 0) yield* publishChanged(diff);
   }).pipe(Effect.catchTags({ MailStoreUnavailableError: () => Effect.void }));
 

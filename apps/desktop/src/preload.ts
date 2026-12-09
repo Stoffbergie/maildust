@@ -14,6 +14,7 @@ import type {
   DesktopServerConnection,
   DesktopSettingsPane,
   DesktopUnsubscribe,
+  DesktopWindowActivity,
   MessageRef,
 } from "@maildust/contracts";
 import { contextBridge, ipcRenderer } from "electron";
@@ -42,6 +43,7 @@ import {
   START_ATTACHMENT_DRAG_CHANNEL,
   SAVE_ATTACHMENTS_CHANNEL,
   SHOW_SAVED_ATTACHMENT_CHANNEL,
+  WINDOW_ACTIVITY_CHANNEL,
   WRITE_UI_STATE_CHANNEL,
 } from "./ipc/channels.ts";
 import { makeNotificationBridge } from "./notifications/notificationBridge.ts";
@@ -116,6 +118,14 @@ const bridge: DesktopBridge = {
 
   onOpenFiles: (listener) =>
     listenInbound<ReadonlyArray<DesktopOpenedFile>>(OPEN_FILES_CHANNEL, listener),
+  onWindowActivity: (listener) => {
+    const handle = (_event: Electron.IpcRendererEvent, activity: DesktopWindowActivity) =>
+      listener(activity);
+    ipcRenderer.on(WINDOW_ACTIVITY_CHANNEL, handle);
+    return () => {
+      ipcRenderer.removeListener(WINDOW_ACTIVITY_CHANNEL, handle);
+    };
+  },
   ...unsubscribePageBridge,
   ...makeNotificationBridge(listenInbound),
 };

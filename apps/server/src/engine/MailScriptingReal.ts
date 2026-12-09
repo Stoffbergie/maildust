@@ -37,7 +37,7 @@ const DEFAULT_TIMEOUT_MILLIS = 30_000;
 const MAIL_BUNDLE_ID = MAIL_TARGET.bundleId;
 const AUTOMATION_RECHECK_MILLIS = 15_000;
 const AUTOMATION_CHECK_TIMEOUT = "5 seconds";
-const IDLE_WORKER_TIMEOUT = Duration.minutes(15);
+const IDLE_WORKER_TIMEOUT = Duration.minutes(2);
 const NO_ERROR = 0;
 
 /**

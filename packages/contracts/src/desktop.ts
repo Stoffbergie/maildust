@@ -111,6 +111,12 @@ export interface DesktopNotificationSetup {
 /** Stops a listener added with one of the bridge's `on...` calls. */
 export type DesktopUnsubscribe = () => void;
 
+/** Whether the main desktop window currently has focus or is hidden/minimised. */
+export interface DesktopWindowActivity {
+  readonly focused: boolean;
+  readonly hidden: boolean;
+}
+
 /** Exposed to the renderer as `window.maildustDesktop` by the desktop preload. */
 /** The `maildust` command line tool that ships inside the app. */
 export interface DesktopCommandLineTool {
@@ -222,4 +228,8 @@ export interface DesktopBridge {
   readonly reportOpenConversation: (conversationId: ConversationId | null) => void;
   /** A notification for several new emails was clicked. Clicks before the first listener are held. */
   readonly onOpenInbox: (listener: () => void) => DesktopUnsubscribe;
+  /** Emits when the main desktop window gains/loses focus or is hidden/shown. */
+  readonly onWindowActivity: (
+    listener: (activity: DesktopWindowActivity) => void,
+  ) => DesktopUnsubscribe;
 }
