@@ -850,6 +850,7 @@ function conversationPage(
   plan: Plan,
   selection: MemberSelection,
   page: PageRequest,
+  unreadOnly = false,
 ): ConversationPage {
   const seen = new Set<number>();
   const members = new Map<number, ReadonlyArray<SqlRow>>();
@@ -876,6 +877,9 @@ function conversationPage(
       const memberRows = members.get(conversationId) ?? [];
       const newest = memberRows[0];
       if (newest !== undefined && numberColumn(newest, "rowId") !== rowId) continue;
+      if (unreadOnly && !memberRows.some((member) => numberColumn(member, "isRead") === 0)) {
+        continue;
+      }
       picked.push({ rowId, receivedAt, memberRows });
       if (picked.length > page.limit) break;
     }
@@ -940,6 +944,8 @@ function recipientsByMessage(
  */
 export interface ListOptions {
   readonly receivedSince?: number;
+  readonly receivedBefore?: number;
+  readonly unreadOnly?: boolean;
   readonly settledBefore?: number;
   /** Conversations an archive place leaves out because the inbox or Snoozed shows them. */
   readonly settledExcluding?: ReadonlyArray<number>;
@@ -1026,6 +1032,16 @@ function walkOnlyFilters(scope: ListScope, options: ListOptions): ReadonlyArray<
   if (options.receivedSince !== undefined) {
     filters.push({ sql: "m.date_received >= ?", params: [options.receivedSince] });
   }
+  if (options.receivedBefore !== undefined) {
+    filters.push({ sql: "m.date_received < ?", params: [options.receivedBefore] });
+  }
+  if (options.unreadOnly === true) {
+    filters.push({
+      sql: `EXISTS (SELECT 1 FROM messages u INDEXED BY messages_conversation_id_index
+        WHERE u.conversation_id = m.conversation_id AND u.deleted = 0 AND u.read = 0)`,
+      params: [],
+    });
+  }
   const excluding = options.settledExcluding ?? [];
   const isSettled = scope._tag === "place" && scope.role === "archive";
   if (isSettled && excluding.length > 0) {
@@ -1082,6 +1098,7 @@ export function listConversationPage(
     walk,
     { filters: plan.filters, matches: () => true },
     page,
+    options.unreadOnly === true,
   );
   if (!showsOwnMail(catalog, scope)) return result;
   const recipients = recipientsByMessage(

@@ -31,6 +31,12 @@ export const EXAMPLES: Readonly<Record<string, ReadonlyArray<Example>>> = {
       description: "Only the newest message, quotes included",
     },
   ],
+  conversations: [
+    {
+      command: "maildust conversations c7k2mzq4wde c3pfvbfdtq4 --latest-only",
+      description: "Read several conversations in one call",
+    },
+  ],
   message: [
     { command: "maildust message m4tq2xzn7ab --offset 8000", description: "Read on after a cut" },
     {

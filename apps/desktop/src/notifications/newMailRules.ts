@@ -11,7 +11,7 @@ import type {
 import { headerDisplayText } from "@maildust/shared/encodedWords";
 import { rowSubject } from "@maildust/shared/rowSubject";
 
-import { createMessageLink } from "../electron/messageLinkFormat.ts";
+import { createMessageLink } from "@maildust/shared/messageLinkFormat";
 import type { MailNotification } from "./notifier.ts";
 
 /** Mail received longer ago than this when it first shows up came in late: a backlog. */

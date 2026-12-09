@@ -10,7 +10,7 @@ import * as Electron from "electron";
 import { COPY_MESSAGE_LINK_CHANNEL, MESSAGE_LINK_CHANNEL } from "../ipc/channels.ts";
 import { isHiddenVerification } from "./hiddenVerification.ts";
 import { deliverInbound } from "./inbound.ts";
-import { linkForTarget, parseMessageLink } from "./messageLinkFormat.ts";
+import { linkForTarget, parseMessageLink } from "@maildust/shared/messageLinkFormat";
 
 const MAX_TITLE_LENGTH = 500;
 

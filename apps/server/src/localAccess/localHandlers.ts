@@ -167,6 +167,7 @@ export const layer = LocalRpcGroup.toLayer(
       readonly limit: number | undefined;
       readonly after: number | undefined;
       readonly before: number | undefined;
+      readonly unreadOnly?: boolean;
       /** Newest first after any pinned rows, so a page ending before `after` ends the list. */
       readonly newestFirst: boolean;
       /** Rows placed ahead of the rest, such as flagged ones at the top of the inbox. */
@@ -196,6 +197,7 @@ export const layer = LocalRpcGroup.toLayer(
         for (const read of page.conversations) {
           const row = yield* scopedRow(read, allowed, accountOf);
           if (row === undefined) continue;
+          if (options.unreadOnly === true && row.unreadCount === 0) continue;
           const receivedAt = Date.parse(row.latest.receivedAt);
           if (options.after !== undefined && receivedAt < options.after) continue;
           if (options.before !== undefined && receivedAt >= options.before) continue;
@@ -224,9 +226,9 @@ export const layer = LocalRpcGroup.toLayer(
       };
     });
 
-    const listPage = (request: ListConversationsInput) =>
+    const listPage = (request: ListConversationsInput, options?: MailStore.InboxStartOptions) =>
       triage
-        .listConversations(request)
+        .listConversations(request, options)
         .pipe(Effect.flatMap((page) => blockedMail.hideFromInbox(request, page)));
 
     const scopeOf = Effect.fn("LocalAccess.scopeOf")(function* (input: {
@@ -304,16 +306,23 @@ export const layer = LocalRpcGroup.toLayer(
         const scope = yield* scopeOf(input);
         const after = yield* timeInput("after", input.after);
         const before = yield* timeInput("before", input.before);
+        const unreadOnly = input.unread === true;
+        const listOptions: MailStore.InboxStartOptions = {
+          ...(input.after === undefined ? {} : { receivedSince: input.after }),
+          ...(input.before === undefined ? {} : { receivedBefore: input.before }),
+          ...(unreadOnly ? { unreadOnly: true } : {}),
+        };
         const inbox =
           scope._tag === "unifiedInbox" || (scope._tag === "place" && scope.role === "inbox");
         return yield* fillPage({
           request: { ...input, cursor: undefined, limit: undefined },
           read: (cursor, limit) =>
-            listPage({ scope, limit, ...(cursor === undefined ? {} : { cursor }) }),
+            listPage({ scope, limit, ...(cursor === undefined ? {} : { cursor }) }, listOptions),
           cursor: input.cursor,
           limit: input.limit,
           after,
           before,
+          unreadOnly,
           newestFirst: scope._tag !== "snoozed",
           pinned: (row) => inbox && inboxPlacementOf(row) !== "recent",
         });
@@ -351,6 +360,8 @@ export const layer = LocalRpcGroup.toLayer(
         });
       }, Effect.mapError(localAccessError)),
       conversation: (input) => reading.conversation(input).pipe(Effect.mapError(localAccessError)),
+      conversations: (input) =>
+        reading.conversations(input).pipe(Effect.mapError(localAccessError)),
       message: (input) => reading.message(input).pipe(Effect.mapError(localAccessError)),
       attachment: (input) =>
         reading.attachment(input.attachment).pipe(Effect.mapError(localAccessError)),

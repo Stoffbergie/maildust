@@ -156,6 +156,7 @@ export const LocalActivityEntry = Schema.Struct({
   targets: NonNegativeInt,
   dryRun: Schema.Boolean,
   outcome: LocalActivityOutcome,
+  durationMillis: Schema.optionalKey(NonNegativeInt),
 });
 export type LocalActivityEntry = typeof LocalActivityEntry.Type;
 

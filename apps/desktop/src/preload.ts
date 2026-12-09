@@ -18,7 +18,7 @@ import type {
 } from "@maildust/contracts";
 import { contextBridge, ipcRenderer } from "electron";
 
-import { linkForTarget } from "./electron/messageLinkFormat.ts";
+import { linkForTarget } from "@maildust/shared/messageLinkFormat";
 import {
   COMPOSE_LINK_CHANNEL,
   COPY_MESSAGE_LINK_CHANNEL,

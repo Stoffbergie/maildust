@@ -7,7 +7,9 @@ import {
   LocalAccessError,
   MAX_PEOPLE_RESULTS,
   type LocalAttachment,
+  type LocalConversation,
   type LocalConversationInput,
+  type LocalConversationsInput,
   type LocalInsights,
   type LocalMailContent,
   type LocalMessage,
@@ -214,6 +216,37 @@ export const makeLocalReading = Effect.gen(function* () {
     };
   });
 
+  const conversations = Effect.fn("LocalAccess.conversations")(function* (
+    input: LocalConversationsInput,
+  ) {
+    const results = yield* Effect.forEach(
+      input.conversations,
+      (target) =>
+        conversation({
+          conversation: target,
+          ...(input.latestOnly === undefined ? {} : { latestOnly: input.latestOnly }),
+          ...(input.unreadOnly === undefined ? {} : { unreadOnly: input.unreadOnly }),
+          ...(input.quotes === undefined ? {} : { quotes: input.quotes }),
+          ...(input.maxChars === undefined ? {} : { maxChars: input.maxChars }),
+        }).pipe(
+          Effect.map((found) => ({ _tag: "found" as const, conversation: found })),
+          Effect.catchTag("LocalAccessError", (error) =>
+            error.code === "notFound"
+              ? Effect.succeed({ _tag: "missing" as const, target })
+              : Effect.fail(error),
+          ),
+        ),
+      { concurrency: 4 },
+    );
+    const found: Array<LocalConversation> = [];
+    const missing: Array<string> = [];
+    for (const result of results) {
+      if (result._tag === "found") found.push(result.conversation);
+      else missing.push(result.target);
+    }
+    return { conversations: found, missing };
+  });
+
   const message = Effect.fn("LocalAccess.message")(function* (input: LocalMessageInput) {
     const summary = yield* services(resolveMessage(input.message));
     return yield* messageOf(summary, {
@@ -299,5 +332,5 @@ export const makeLocalReading = Effect.gen(function* () {
     return { people: people.slice(0, input.limit ?? DEFAULT_PEOPLE) };
   });
 
-  return { conversation, message, attachment, people };
+  return { conversation, conversations, message, attachment, people };
 }).pipe(Effect.provide(NodeServices.layer));

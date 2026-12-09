@@ -474,6 +474,10 @@ const make = Effect.gen(function* () {
         ...(options.receivedSince === undefined
           ? {}
           : { receivedSince: unixSecondsOf(options.receivedSince) }),
+        ...(options.receivedBefore === undefined
+          ? {}
+          : { receivedBefore: unixSecondsOf(options.receivedBefore) }),
+        ...(options.unreadOnly === true ? { unreadOnly: true } : {}),
         ...(options.settledBefore === undefined
           ? {}
           : { settledBefore: unixSecondsOf(options.settledBefore) }),

@@ -44,11 +44,29 @@ import type * as Option from "effect/Option";
  */
 export interface InboxStartOptions {
   readonly receivedSince?: IsoDateTime;
+  readonly receivedBefore?: IsoDateTime;
+  readonly unreadOnly?: boolean;
   readonly settledBefore?: IsoDateTime;
   /** Conversations Settled leaves out because the inbox or Snoozed shows them. */
   readonly settledExcluding?: ReadonlyArray<ConversationId>;
   /** Whether Settled leaves out every conversation with mail in an inbox, as the inbox shows it. */
   readonly settledWithoutInbox?: boolean;
+}
+
+/** Whether a conversation row matches the optional time-window and unread filters of a list call. */
+export function matchesListFilter(
+  row: ConversationSummary,
+  options: Pick<InboxStartOptions, "receivedSince" | "receivedBefore" | "unreadOnly">,
+): boolean {
+  if (options.unreadOnly === true && row.unreadCount === 0) return false;
+  const receivedAt = Date.parse(row.latest.receivedAt);
+  if (options.receivedSince !== undefined && receivedAt < Date.parse(options.receivedSince)) {
+    return false;
+  }
+  if (options.receivedBefore !== undefined && receivedAt >= Date.parse(options.receivedBefore)) {
+    return false;
+  }
+  return true;
 }
 
 /** A conversation with an unread message in an inbox of this account. */
