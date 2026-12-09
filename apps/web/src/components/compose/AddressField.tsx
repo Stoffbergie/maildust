@@ -9,6 +9,7 @@ import { cn } from "~/lib/utils";
 import { usePeopleSuggestions } from "~/state/peopleSuggestions";
 
 import { SenderAvatar } from "../SenderAvatar";
+import { Tooltip } from "../ui/tooltip";
 import { FieldRow } from "./FieldRow";
 
 const COMMIT_KEYS = new Set(["Enter", ",", ";"]);
@@ -28,32 +29,36 @@ function RecipientChip({
 }) {
   const valid = isValidAddress(address.address);
   return (
-    <span
-      className="group/chip inline-flex h-chip max-w-full items-center gap-2 rounded-full bg-chip pr-2.5 pl-1"
-      data-address-token={valid ? "valid" : "invalid"}
-      title={valid ? formatAddress(address) : `${address.address} is not a valid address`}
+    <Tooltip
+      label={valid ? formatAddress(address) : `${address.address} is not a valid address`}
+      side="top"
     >
-      <span className="relative flex size-5 shrink-0">
-        <SenderAvatar address={address} size={20} className="group-hover/chip:invisible" />
+      <span
+        className="group/chip inline-flex h-chip max-w-full items-center gap-2 rounded-full bg-chip pr-2.5 pl-1"
+        data-address-token={valid ? "valid" : "invalid"}
+      >
+        <span className="relative flex size-5 shrink-0">
+          <SenderAvatar address={address} size={20} className="group-hover/chip:invisible" />
+          <button
+            type="button"
+            aria-label={`Remove ${displayName(address)}`}
+            tabIndex={-1}
+            onClick={onRemove}
+            className="invisible absolute inset-0 flex items-center justify-center rounded-full bg-send text-fg transition-[scale] duration-120 ease-(--ease-out-quick) before:absolute before:-inset-1.5 before:content-[''] group-hover/chip:visible active:[scale:var(--motion-press-icon-scale)]"
+          >
+            <XIcon size={12} strokeWidth={2.6} />
+          </button>
+        </span>
         <button
           type="button"
-          aria-label={`Remove ${displayName(address)}`}
           tabIndex={-1}
-          onClick={onRemove}
-          className="invisible absolute inset-0 flex items-center justify-center rounded-full bg-send text-fg group-hover/chip:visible"
+          onClick={onEdit}
+          className={cn("truncate text-left", valid ? "text-fg" : "text-danger")}
         >
-          <XIcon size={12} strokeWidth={2.6} />
+          {displayName(address)}
         </button>
       </span>
-      <button
-        type="button"
-        tabIndex={-1}
-        onClick={onEdit}
-        className={cn("truncate text-left", valid ? "text-fg" : "text-danger")}
-      >
-        {displayName(address)}
-      </button>
-    </span>
+    </Tooltip>
   );
 }
 
@@ -202,7 +207,7 @@ export function AddressField({
                     add([suggestion]);
                   }}
                   className={cn(
-                    "flex h-option w-full shrink-0 items-center gap-2 rounded-button pr-2.5 pl-3 text-left",
+                    "flex h-option w-full shrink-0 items-center gap-2 rounded-clip pr-2.5 pl-3 text-left",
                     suggestion === highlighted && "bg-popover-chosen",
                   )}
                 >

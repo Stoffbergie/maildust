@@ -69,10 +69,10 @@ function CreatedDialog() {
         {shown === null ? null : (
           <>
             <div className="flex flex-col gap-2">
-              <DialogTitle className="wrap-anywhere text-body font-semibold text-fg">
+              <DialogTitle className="text-balance wrap-anywhere text-body font-semibold text-fg">
                 {shown.connection.name} is connected
               </DialogTitle>
-              <DialogDescription className="text-ui text-fg-read">
+              <DialogDescription className="text-pretty text-ui text-fg-read">
                 Copy its setup now: the token is shown only this once. It may read mail in no
                 account yet, so choose its accounts next.
               </DialogDescription>

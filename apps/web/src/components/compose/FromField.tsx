@@ -11,6 +11,7 @@ import { accounts } from "~/state/mailData";
 import { accountNamesAtom } from "~/state/places";
 import { fromPickerAtom, setFromPicker } from "~/state/ui";
 
+import { Tooltip } from "../ui/tooltip";
 import { FieldRow } from "./FieldRow";
 
 interface IdentityOption {
@@ -82,20 +83,21 @@ function SenderWarning({
   );
   if (usual === undefined) return null;
   return (
-    <span
-      className="ml-auto flex min-w-0 items-center gap-3 pl-3 text-label"
-      title={warning.message}
-      data-sender-warning=""
-    >
-      <span className="min-w-0 truncate text-secondary">Usually from {usual.address}</span>
-      <button
-        type="button"
-        onClick={() => onUse(usual)}
-        className="shrink-0 rounded-button px-2 py-1 font-medium text-fg outline-none hover:bg-chip focus-visible:bg-chip"
+    <Tooltip label={warning.message} side="top">
+      <span
+        className="ml-auto flex min-w-0 items-center gap-3 pl-3 text-label"
+        data-sender-warning=""
       >
-        Use it
-      </button>
-    </span>
+        <span className="min-w-0 truncate text-secondary">Usually from {usual.address}</span>
+        <button
+          type="button"
+          onClick={() => onUse(usual)}
+          className="shrink-0 rounded-button px-2 py-1 font-medium text-fg transition-[scale,background-color] duration-120 ease-(--ease-out-quick) hover:bg-chip focus-visible:bg-chip active:[scale:var(--motion-press-scale)]"
+        >
+          Use it
+        </button>
+      </span>
+    </Tooltip>
   );
 }
 
@@ -157,7 +159,7 @@ export function FromField({
     <FieldRow label="From" data-from-field="">
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger
-          className="flex h-8 min-w-0 items-center gap-3 rounded-button text-left outline-none"
+          className="flex h-8 min-w-0 items-center gap-3 rounded-button text-left"
           data-from-picker=""
         >
           <span ref={anchor} className="flex min-w-0 items-center gap-3">
@@ -223,11 +225,12 @@ export function FromField({
                     aria-current={option.id === currentId || undefined}
                     data-from-option={option.address}
                     onPointerMove={() => {
+                      keyboardNav.current = false;
                       if (index !== active) setHighlight(index);
                     }}
                     onClick={() => choose(option)}
                     className={cn(
-                      "flex h-option shrink-0 items-center gap-2 rounded-button pr-2.5 pl-3",
+                      "flex h-option shrink-0 items-center gap-2 rounded-clip pr-2.5 pl-3",
                       index === active && "bg-popover-chosen",
                     )}
                   >

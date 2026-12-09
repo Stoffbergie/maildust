@@ -50,7 +50,7 @@ function AttachControl({
       <Tooltip label="Attach" side="top">
         <MenuTrigger
           aria-label="Attach"
-          className="app-no-drag flex size-icon-button shrink-0 items-center justify-center rounded-button text-icon outline-none hover:bg-soft focus-visible:bg-soft data-popup-open:bg-soft"
+          className="app-no-drag flex size-icon-button shrink-0 items-center justify-center rounded-button text-icon outline-none transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) hover:bg-soft focus-visible:bg-soft active:[scale:var(--motion-press-icon-scale)] data-popup-open:bg-soft"
           data-attach-menu=""
         >
           <PaperclipIcon {...ICON} />
@@ -183,14 +183,11 @@ export function ComposerToolbar({
       />
       <span className="flex min-w-0 flex-1 justify-end px-3">
         {shownProblem === null ? null : (
-          <span
-            role="alert"
-            className="truncate text-label text-danger"
-            title={shownProblem}
-            data-compose-problem=""
-          >
-            {shownProblem}
-          </span>
+          <Tooltip label={shownProblem} side="top">
+            <span role="alert" className="truncate text-label text-danger" data-compose-problem="">
+              {shownProblem}
+            </span>
+          </Tooltip>
         )}
       </span>
       <IconButton label="Discard draft" tooltipSide="top" onClick={() => discardDraft(draft.id)}>

@@ -218,7 +218,7 @@ function EarlierMessage({
       type="button"
       onClick={onOpen}
       className={cn(
-        "flex w-full items-center gap-3 pt-5 pb-4 text-left outline-none",
+        "flex w-full items-center gap-3 rounded-row pt-5 pb-4 text-left",
         lastInRun && "border-b border-hairline",
       )}
       data-message-card="earlier"

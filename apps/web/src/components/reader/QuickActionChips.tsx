@@ -8,7 +8,7 @@ import { ICON } from "../ui/icons";
 import { StableLabel } from "../ui/stable-label";
 
 const CHIP_CLASS =
-  "flex h-attachment min-w-0 max-w-[min(20rem,100%)] items-center gap-2.5 rounded-row bg-soft pr-3.5 pl-2.75 text-left outline-none hover:bg-chip focus-visible:bg-chip";
+  "flex h-attachment min-w-0 max-w-[min(20rem,100%)] items-center gap-2.5 rounded-row bg-soft pr-3.5 pl-2.75 text-left transition-[scale,background-color] duration-120 ease-(--ease-out-quick) hover:bg-chip focus-visible:bg-chip active:[scale:var(--motion-press-scale)]";
 
 function hostOf(url: string): string {
   try {

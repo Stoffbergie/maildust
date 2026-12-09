@@ -173,7 +173,7 @@ export function LinkCard({
                   event.preventDefault();
                   apply();
                 }}
-                className="h-option min-w-0 flex-1 select-text truncate rounded-button bg-transparent px-3 text-fg outline-none"
+                className="h-option min-w-0 flex-1 select-text truncate rounded-clip bg-transparent px-3 text-fg outline-none"
               />
               {target.href === null ? null : (
                 <IconButton label="Remove link" tooltipSide="top" onClick={removeLink}>

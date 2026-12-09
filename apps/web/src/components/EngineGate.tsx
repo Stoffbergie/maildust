@@ -22,7 +22,7 @@ function FullDiskAccessSteps() {
   ];
   return (
     <GateScreen title="Maildust needs Full Disk Access">
-      <p className="text-body text-secondary">
+      <p className="text-pretty text-body text-secondary">
         Maildust reads the mail Apple Mail already keeps on this Mac. macOS protects that folder, so
         it needs your permission once. Nothing is uploaded and you never sign in.
       </p>
@@ -45,7 +45,7 @@ function FullDiskAccessSteps() {
         ) : null}
       </div>
       {desktop ? (
-        <p className="text-label text-secondary">
+        <p className="text-pretty text-label text-secondary">
           If macOS says Maildust must quit before the change applies, or nothing happens a few
           seconds after you turn it on, quit and reopen it with the button above.
         </p>
@@ -82,7 +82,7 @@ export function EngineGate({ children }: { readonly children: React.ReactNode })
     const error = Cause.squash(status.cause);
     return (
       <GateScreen title="Maildust can't start">
-        <p className="text-body text-secondary">
+        <p className="text-pretty text-body text-secondary">
           {error instanceof Error ? error.message : "The local mail engine did not answer."}
         </p>
       </GateScreen>
@@ -94,7 +94,7 @@ export function EngineGate({ children }: { readonly children: React.ReactNode })
     const problem = STORE_PROBLEMS[reason];
     return (
       <GateScreen title={problem.title}>
-        <p className="text-body text-secondary">{problem.body}</p>
+        <p className="text-pretty text-body text-secondary">{problem.body}</p>
       </GateScreen>
     );
   }

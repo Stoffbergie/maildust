@@ -22,7 +22,7 @@ export function Button({
     <button
       type="button"
       className={cn(
-        "app-no-drag inline-flex h-icon-button shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-button px-3.5 font-medium text-ui outline-none disabled:pointer-events-none disabled:opacity-45",
+        "app-no-drag inline-flex h-icon-button shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-button px-3.5 font-medium text-ui transition-[scale,background-color,opacity,filter] duration-120 ease-(--ease-out-quick) active:[scale:var(--motion-press-scale)] disabled:pointer-events-none disabled:opacity-45",
         TONES[tone],
         className,
       )}

@@ -32,13 +32,15 @@
   --preview-ground: #ebebeb;
   --scrim: color-mix(in srgb, var(--ground) 68%, transparent);
   --grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
-  --shadow-composer-value: 0 28px 70px rgb(23 23 23 / 16%);
-  --shadow-popover-value: 0 16px 40px rgb(23 23 23 / 14%);
+  --shadow-composer-value: 0 4px 12px rgb(23 23 23 / 6%), 0 28px 70px rgb(23 23 23 / 16%);
+  --shadow-popover-value: 0 2px 6px rgb(23 23 23 / 6%), 0 16px 40px rgb(23 23 23 / 14%);
   --scrollbar-thumb: rgb(23 23 23 / 16%);
   --scrollbar-thumb-hover: rgb(23 23 23 / 28%);
   --motion-modal-scale: 0.98;
   --motion-viewer-scale: 0.97;
   --motion-popover-scale: 0.97;
+  --motion-press-scale: 0.97;
+  --motion-press-icon-scale: 0.95;
   --motion-dialog-y: 4px;
   --motion-toast-y: 100%;
 }
@@ -72,8 +74,8 @@
     --pill-border: #2a2a2a;
     --paper: #fafafa;
     --preview-ground: #090909;
-    --shadow-composer-value: 0 28px 70px rgb(0 0 0 / 55%);
-    --shadow-popover-value: 0 16px 40px rgb(0 0 0 / 50%);
+    --shadow-composer-value: 0 4px 14px rgb(0 0 0 / 35%), 0 28px 70px rgb(0 0 0 / 55%);
+    --shadow-popover-value: 0 2px 8px rgb(0 0 0 / 35%), 0 16px 40px rgb(0 0 0 / 50%);
     --scrollbar-thumb: rgb(238 238 238 / 14%);
     --scrollbar-thumb-hover: rgb(238 238 238 / 26%);
   }
@@ -388,6 +390,8 @@
     --motion-modal-scale: 1;
     --motion-viewer-scale: 1;
     --motion-popover-scale: 1;
+    --motion-press-scale: 1;
+    --motion-press-icon-scale: 1;
     --motion-dialog-y: 0px;
     --motion-toast-y: 0%;
   }

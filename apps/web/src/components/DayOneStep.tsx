@@ -46,13 +46,13 @@ export function DayOneStep({
   };
   return (
     <GateScreen title="Start from zero">
-      <p className="text-body text-secondary" data-day-one="">
+      <p className="text-pretty text-body text-secondary" data-day-one="">
         {start.conversations === null
           ? null
           : `Your inboxes hold ${pluralize(start.conversations, "conversation")}. `}
         Maildust keeps the last {FRESH_START_DAYS} days in the inbox and treats the rest as settled.
       </p>
-      <p className="text-body text-secondary">
+      <p className="text-pretty text-body text-secondary">
         Nothing moves in your mail accounts, and nothing is deleted. Older mail stays in Settled and
         in search.
       </p>

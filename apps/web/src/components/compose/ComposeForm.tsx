@@ -71,7 +71,7 @@ function ConcernsStrip({ concerns }: { readonly concerns: ReadonlyArray<string> 
       data-compose-concerns=""
     >
       {concerns.map((concern) => (
-        <p key={concern} className="text-label text-fg-read">
+        <p key={concern} className="text-pretty text-label text-fg-read">
           {concern}
         </p>
       ))}
@@ -148,7 +148,7 @@ function QuotedFold({ draft }: { readonly draft: ComposeDraft }) {
           aria-expanded={open}
           aria-label={open ? "Hide the included message" : "Show the included message"}
           onClick={() => setOpen(!open)}
-          className="flex h-5 w-8.5 shrink-0 items-center justify-center rounded-full border border-pill-border text-icon outline-none hover:text-fg"
+          className="relative flex h-5 w-8.5 shrink-0 items-center justify-center rounded-full border border-pill-border text-icon transition-[scale,color] duration-120 ease-(--ease-out-quick) before:absolute before:-inset-x-1 before:-inset-y-2 before:content-[''] hover:text-fg active:[scale:var(--motion-press-icon-scale)]"
         >
           <EllipsisIcon size={14} strokeWidth={2.2} />
         </button>
@@ -180,7 +180,7 @@ function ComposeAttachments({ draft }: { readonly draft: ComposeDraft }) {
               type="button"
               aria-label={`Remove ${attachment.fileName}`}
               onClick={() => removeAttachment(draft.id, attachment.id)}
-              className="invisible absolute -right-1.5 flex size-7 items-center justify-center rounded-button text-icon hover:bg-send hover:text-fg focus-visible:visible group-hover/file:visible"
+              className="invisible absolute -right-1.5 flex size-7 items-center justify-center rounded-button text-icon transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) before:absolute before:-inset-1 before:content-[''] hover:bg-send hover:text-fg focus-visible:visible group-hover/file:visible active:[scale:var(--motion-press-icon-scale)]"
             >
               <XIcon size={14} strokeWidth={2.2} />
             </button>
@@ -417,7 +417,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
                   setShowCc(true);
                   updateDraft(draft.id, { showCcBcc: true });
                 }}
-                className="text-secondary outline-none hover:text-fg"
+                className="-mx-1.5 rounded-button px-1.5 py-1 text-secondary transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) hover:bg-soft hover:text-fg active:[scale:var(--motion-press-scale)]"
               >
                 Cc
               </button>
@@ -426,7 +426,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
               <button
                 type="button"
                 onClick={() => setShowBcc(true)}
-                className="text-secondary outline-none hover:text-fg"
+                className="-mx-1.5 rounded-button px-1.5 py-1 text-secondary transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) hover:bg-soft hover:text-fg active:[scale:var(--motion-press-scale)]"
               >
                 Bcc
               </button>
@@ -517,7 +517,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
       <div
         aria-hidden={!dragging}
         className={cn(
-          "pointer-events-none absolute inset-2 flex items-center justify-center rounded-row border-2 border-hairline-strong border-dashed bg-composer/90 text-secondary transition-opacity duration-150 ease-(--ease-out-quick)",
+          "pointer-events-none absolute inset-2 flex items-center justify-center rounded-clip border-2 border-hairline-strong border-dashed bg-composer/90 text-secondary transition-opacity duration-150 ease-(--ease-out-quick)",
           dragging ? "opacity-100" : "opacity-0",
         )}
       >

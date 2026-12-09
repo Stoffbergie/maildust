@@ -30,7 +30,7 @@ function PlaceRow({ entry, active }: { readonly entry: PlaceEntry; readonly acti
       onPointerEnter={() => prefetchPlace(entry.place)}
       onFocus={() => prefetchPlace(entry.place)}
       className={cn(
-        "flex h-place w-full shrink-0 items-center gap-2 rounded-row px-3 text-left text-ui outline-none",
+        "flex h-place w-full shrink-0 items-center gap-2 rounded-row px-3 text-left text-ui",
         active ? "bg-soft font-medium text-fg" : "text-icon hover:bg-faint",
       )}
       data-place={entry.place}
@@ -112,7 +112,7 @@ function AccountRow({
       onClick={() => chooseAccount(entry.accountId)}
       onPointerEnter={() => prefetchAccount(entry.accountId)}
       className={cn(
-        "flex h-account w-full shrink-0 items-center gap-2 rounded-row px-3 text-left text-ui outline-none",
+        "flex h-account w-full shrink-0 items-center gap-2 rounded-row px-3 text-left text-ui",
         active ? "bg-soft font-medium text-fg" : "text-secondary hover:bg-faint",
       )}
       data-account={entry.accountId}
@@ -186,7 +186,7 @@ function Accounts() {
             type="button"
             aria-expanded={expanded}
             onClick={toggleAccountsExpanded}
-            className="tabular flex h-account w-fit shrink-0 items-center gap-1 px-3 text-label text-muted outline-none hover:text-fg"
+            className="tabular flex h-account w-fit shrink-0 items-center gap-1 rounded-row px-3 text-label text-muted hover:text-fg"
             data-more-accounts=""
           >
             {expanded ? "Fewer" : `${hidden} more`}

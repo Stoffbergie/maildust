@@ -62,7 +62,7 @@ function StepItem({
 
 function Outcome({ children }: { readonly children: React.ReactNode }) {
   return (
-    <p className="text-label text-secondary" data-step-outcome="">
+    <p className="text-pretty text-label text-secondary" data-step-outcome="">
       {children}
     </p>
   );
@@ -138,7 +138,7 @@ function NotificationSetupScreen({ step }: { readonly step: NotificationStepStat
 
   return (
     <GateScreen title="Notifications for new mail">
-      <p className="text-body text-secondary">
+      <p className="text-pretty text-body text-secondary">
         Maildust can tell you when new mail arrives. Clicking a notification opens that email here.
       </p>
       <ol className="flex flex-col gap-5 py-1">

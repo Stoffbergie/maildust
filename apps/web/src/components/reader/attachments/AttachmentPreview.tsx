@@ -90,8 +90,8 @@ function Notice({
       className="flex size-full flex-col items-center justify-center gap-2 bg-ground px-reader text-center outline-none"
       data-preview-content="notice"
     >
-      <p className="text-ui font-medium text-fg">{title}</p>
-      <p className="max-w-[46ch] text-label text-secondary">{body}</p>
+      <p className="text-balance text-ui font-medium text-fg">{title}</p>
+      <p className="max-w-[46ch] text-pretty text-label text-secondary">{body}</p>
       {children === undefined ? null : (
         <div className="flex flex-wrap items-center justify-center gap-2 pt-3">{children}</div>
       )}
@@ -110,7 +110,7 @@ function TextButton({
     <button
       type="button"
       onClick={onClick}
-      className="flex h-8 items-center rounded-button bg-soft px-3 text-label font-medium text-fg-body outline-none hover:bg-chip focus-visible:bg-chip"
+      className="flex h-8 items-center rounded-button bg-soft px-3 text-label font-medium text-fg-body transition-[scale,background-color] duration-120 ease-(--ease-out-quick) hover:bg-chip focus-visible:bg-chip active:[scale:var(--motion-press-scale)]"
     >
       {children}
     </button>
@@ -221,7 +221,7 @@ function StripTile({
       aria-label={displayFileName(attachment.fileName)}
       aria-current={current ? "true" : undefined}
       className={cn(
-        "flex h-strip-tile-tall w-strip-tile shrink-0 items-center justify-center overflow-hidden rounded-button border-2 bg-soft outline-none focus-visible:outline-2",
+        "flex h-strip-tile-tall w-strip-tile shrink-0 items-center justify-center overflow-hidden rounded-button border-2 bg-soft outline-none transition-[scale,border-color] duration-120 ease-(--ease-out-quick) focus-visible:outline-2 active:[scale:var(--motion-press-scale)]",
         current ? "border-fg" : "border-transparent hover:border-hairline-strong",
       )}
       data-strip-tile={attachment.id}
