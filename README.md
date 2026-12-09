@@ -39,13 +39,13 @@
 
 Maildust has no accounts or servers of its own. Apple Mail stays signed in and syncs quietly in the background; Maildust reads Mail's local store directly in milliseconds and hands every write back through Mail. Press `⌘K` inside the app for commands, themes, and the shortcuts reference.
 
-| Metric (116,000 messages, Apple silicon) | Measured         |
-| ---------------------------------------- | ---------------- |
-| Background memory / open                 | **144 / 210 MB** |
-| Server idle CPU (12 s window)            | **3.6 ms**       |
-| Read and parse a message                 | **0.05 ms**      |
-| Unified inbox (100 threads)              | **9.0 ms**       |
-| Native Rust MCP pipe                     | **1.4 MB**       |
+| Metric (116,000 messages, Apple silicon) | Measured            |
+| ---------------------------------------- | ------------------- |
+| Background memory / open                 | **99 / 243 MB**     |
+| Foreground idle CPU & wakeups (10 s)     | **0.0% / 0**        |
+| Native Rust CLI & MCP (`maildust`)       | **5.1 ms / 3.6 MB** |
+| Open 10 MB PDF email (lazy MIME)         | **9.5 ms**          |
+| Unified inbox (100 threads)              | **9.0 ms**          |
 
 ## Install
 
@@ -66,7 +66,7 @@ maildust search 'lease renewal'
 maildust update <handle> --action settle --dry-run
 ```
 
-For MCP clients (`1.4 MB` native Rust stdio pipe, `15 ms` cold start):
+For MCP clients (`3.6 MB` peak native Rust binary, `5 ms` CLI startup):
 
 ```json
 {
@@ -96,8 +96,8 @@ flowchart LR
 - `apps/server`: Effect Node server (read-only SQLite/emlx reader, watcher, local API/MCP, AppleScript worker)
 - `apps/web`: React UI
 - `apps/desktop`: Electron shell
-- `apps/cli`: `maildust` CLI
-- `apps/mcp-pipe`: Rust stdio MCP bridge
+- `apps/cli`: `maildust` CLI manifest generator and Node fallback
+- `apps/mcp-pipe`: Unified native Rust CLI and stdio MCP binary
 - `packages/contracts`, `packages/shared`: RPC schemas, themes, shared helpers
 
 ## Build from source

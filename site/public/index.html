@@ -128,7 +128,7 @@
                 "name": "How do the CLI and MCP server work?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Install the command line tool from Maildust's command palette, then create a scoped connection picking which accounts and permissions (read, organise, draft, send, appearance) an agent gets. Maildust runs a local loopback endpoint and a 1.4 MB Rust stdio MCP pipe with full activity logging."
+                  "text": "Install the command line tool from Maildust's command palette, then create a scoped connection picking which accounts and permissions (read, organise, draft, send, appearance) an agent gets. Maildust runs a local loopback endpoint and a unified native Rust CLI and stdio MCP binary with full activity logging."
                 }
               },
               {
@@ -1295,28 +1295,28 @@
                     <small>Hidden windows tear down automatically</small>
                   </div>
                   <div class="ledger-val">
-                    144 MB
-                    <small>210 MB while open</small>
+                    99 MB
+                    <small>243 MB while open</small>
                   </div>
                 </li>
                 <li class="ledger-row">
                   <div class="ledger-name">
-                    Server idle CPU (12 s window)
-                    <small>Near-zero wakeups while open in the background</small>
+                    Idle CPU &amp; wakeups (10 s)
+                    <small>Zero wakeups across all five processes</small>
                   </div>
                   <div class="ledger-val">
-                    3.6 ms
-                    <small>~0.03% CPU</small>
+                    0.0%
+                    <small>0 idle wakeups</small>
                   </div>
                 </li>
                 <li class="ledger-row">
                   <div class="ledger-name">
-                    Native Rust MCP pipe
-                    <small>Zero Node runtime overhead per local session</small>
+                    Native Rust CLI &amp; MCP
+                    <small>Zero Node runtime overhead per invocation</small>
                   </div>
                   <div class="ledger-val">
-                    1.4 MB
-                    <small>15 ms cold ready</small>
+                    5.1 ms
+                    <small>3.6 MB peak footprint</small>
                   </div>
                 </li>
                 <li class="ledger-row">
@@ -1504,11 +1504,12 @@
                 </p>
               </li>
               <li>
-                <strong>1.4 MB native Rust MCP pipe</strong>
+                <strong>5 ms native Rust CLI &amp; MCP binary</strong>
                 <p>
-                  <code>maildust mcp</code> speaks MCP over stdio with a 15 ms cold start. It lists
-                  only the tools your connection allows, starts Maildust quietly if closed, and logs
-                  every call in the in-app activity feed.
+                  <code>maildust</code> and <code>maildust mcp</code> run from a single 653 KB
+                  native arm64 binary with 3.6 MB peak footprint. It lists only the tools your
+                  connection allows, starts Maildust quietly if closed, and logs every call in the
+                  in-app activity feed.
                 </p>
               </li>
               <li>
