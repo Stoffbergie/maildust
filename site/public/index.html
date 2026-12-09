@@ -460,11 +460,10 @@
         padding: 64px 0 0;
       }
       .hero-head {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 20px;
-        max-width: 760px;
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+        gap: 24px 56px;
+        align-items: start;
       }
       h1 {
         margin: 0;
@@ -475,20 +474,20 @@
         color: var(--text);
         text-wrap: balance;
       }
+      .hero-pitch {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 20px;
+        padding-top: 8px;
+      }
       .lede {
         margin: 0;
-        max-width: 52ch;
-        font-size: 18px;
+        max-width: 44ch;
+        font-size: 17px;
         line-height: 1.55;
         color: var(--secondary);
         text-wrap: pretty;
-      }
-      .hero-bar {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 12px 20px;
-        margin-top: 6px;
       }
       .actions {
         display: flex;
@@ -1054,6 +1053,7 @@
       }
 
       @media (max-width: 960px) {
+        .hero-head,
         .section-head,
         .ledger-grid,
         .split,
@@ -1066,6 +1066,7 @@
         .split.flip .split-text {
           order: 0;
         }
+        .hero-pitch,
         .section-head .section-lede {
           padding-top: 0;
         }
@@ -1204,11 +1205,11 @@
         <div class="wrap">
           <div class="hero-head">
             <h1>Mail at the speed of a&nbsp;keypress.</h1>
-            <p class="lede">
-              Built on the mail Apple Mail already keeps on your Mac. Instant lists, light on
-              battery, nothing to sign in to.
-            </p>
-            <div class="hero-bar">
+            <div class="hero-pitch">
+              <p class="lede">
+                Built on the mail Apple Mail already keeps on your Mac. Instant lists, light on
+                battery, nothing to sign in to.
+              </p>
               <div class="actions">
                 <a class="button primary" href="/download" data-download>
                   <svg width="15" height="17" viewBox="0 0 814 1000" aria-hidden="true">
