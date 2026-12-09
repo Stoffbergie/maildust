@@ -110,6 +110,111 @@ export type AuthorizeLocalOperation = (
   payload: unknown,
 ) => Effect.Effect<void, LocalAccessError>;
 
+export type LocalCallOutcome =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly error: LocalAccessError };
+
+/** Validates, authorizes, runs, logs, and encodes a single local operation. */
+export const executeLocalOperation = Effect.fn("LocalAccess.executeLocalOperation")(
+  function* (options: {
+    readonly connection: LocalConnection;
+    readonly name: string;
+    readonly rawArgs: unknown;
+    readonly handlers: LocalHandlerMap;
+    readonly authorize: AuthorizeLocalOperation;
+    readonly logActivity: LogLocalActivity;
+    readonly outcomeOf: (exit: Exit.Exit<unknown, unknown>) => LocalActivityOutcome;
+    readonly unknownOperation: (name: string) => {
+      readonly detail: string;
+      readonly next: string;
+    };
+    readonly invalidNext: (rpcTag: string) => string;
+  }): Effect.fn.Return<LocalCallOutcome> {
+    const {
+      connection,
+      name,
+      rawArgs,
+      handlers,
+      authorize,
+      logActivity,
+      outcomeOf,
+      unknownOperation,
+      invalidNext,
+    } = options;
+    const rpc = LocalRpcGroup.requests.get(name);
+    const handler = Object.hasOwn(handlers, name) ? handlers[name] : undefined;
+    if (rpc === undefined || handler === undefined) {
+      const unknown = unknownOperation(name);
+      return {
+        ok: false,
+        error: new LocalAccessError({
+          code: "invalid",
+          detail: unknown.detail,
+          next: unknown.next,
+        }),
+      };
+    }
+    const authorized = yield* Effect.result(authorize(connection, rpc, rawArgs));
+    if (authorized._tag === "Failure") {
+      return { ok: false, error: authorized.failure };
+    }
+    const decoded = yield* Effect.result(Schema.decodeUnknownEffect(rpc.payloadSchema)(rawArgs));
+    if (decoded._tag === "Failure") {
+      return {
+        ok: false,
+        error: new LocalAccessError({
+          code: "invalid",
+          detail: `The input is not valid: ${decoded.failure.message.replaceAll(/\s*\n\s*/g, " ")}`,
+          next: invalidNext(rpc._tag),
+        }),
+      };
+    }
+    const startedAt = yield* Clock.currentTimeMillis;
+    const exit = yield* Effect.exit(
+      handler(decoded.success as never).pipe(
+        Effect.provideService(LocalCaller, connection),
+        Effect.onExit((callExit) =>
+          Clock.currentTimeMillis.pipe(
+            Effect.flatMap((finishedAt) =>
+              logActivity(
+                connection,
+                rpc._tag,
+                decoded.success,
+                outcomeOf(callExit),
+                Math.max(0, Math.round(finishedAt - startedAt)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (Exit.isFailure(exit)) {
+      const err = Cause.findErrorOption(exit.cause);
+      const accessError =
+        Option.isSome(err) && Schema.is(LocalAccessError)(err.value)
+          ? err.value
+          : new LocalAccessError({
+              code: "failed",
+              detail: "The call failed unexpectedly.",
+              next: "Try again in a moment.",
+            });
+      return { ok: false, error: accessError };
+    }
+    const encoded = yield* Effect.result(Schema.encodeUnknownEffect(rpc.successSchema)(exit.value));
+    if (encoded._tag === "Failure") {
+      return {
+        ok: false,
+        error: new LocalAccessError({
+          code: "failed",
+          detail: "The operation result could not be encoded.",
+          next: "Try again in a moment.",
+        }),
+      };
+    }
+    return { ok: true, value: encoded.success };
+  },
+);
+
 /** Handles one MCP JSON-RPC message over HTTP for an already-authenticated connection. */
 export const handleMcpMessage = Effect.fn("LocalAccess.handleMcpMessage")(function* (options: {
   readonly connection: LocalConnection;
@@ -156,101 +261,29 @@ export const handleMcpMessage = Effect.fn("LocalAccess.handleMcpMessage")(functi
     }
     case "tools/call": {
       const name = typeof params["name"] === "string" ? params["name"] : "";
-      const rpc = LocalRpcGroup.requests.get(name);
-      const handler = Object.hasOwn(handlers, name) ? handlers[name] : undefined;
-      if (rpc === undefined || handler === undefined) {
-        return {
-          status: 200 as const,
-          body: jsonRpcOk(
-            id,
-            toolErrorResult(
-              new LocalAccessError({
-                code: "invalid",
-                detail: `There is no tool named ${name}.`,
-                next: "Call tools/list to see the available tools.",
-              }),
-            ),
-          ),
-        };
-      }
-      const rawArgs = params["arguments"] === undefined ? {} : params["arguments"];
-      const authorized = yield* Effect.result(authorize(connection, rpc, rawArgs));
-      if (authorized._tag === "Failure") {
-        return {
-          status: 200 as const,
-          body: jsonRpcOk(id, toolErrorResult(authorized.failure)),
-        };
-      }
-      const decoded = yield* Effect.result(Schema.decodeUnknownEffect(rpc.payloadSchema)(rawArgs));
-      if (decoded._tag === "Failure") {
-        return {
-          status: 200 as const,
-          body: jsonRpcOk(
-            id,
-            toolErrorResult(
-              new LocalAccessError({
-                code: "invalid",
-                detail: `The input is not valid: ${decoded.failure.message.replaceAll(/\s*\n\s*/g, " ")}`,
-                next: `Check the input against the ${rpc._tag} tool's schema, then try again.`,
-              }),
-            ),
-          ),
-        };
-      }
-      const startedAt = yield* Clock.currentTimeMillis;
-      const exit = yield* Effect.exit(
-        handler(decoded.success as never).pipe(
-          Effect.provideService(LocalCaller, connection),
-          Effect.onExit((callExit) =>
-            Clock.currentTimeMillis.pipe(
-              Effect.flatMap((finishedAt) =>
-                logActivity(
-                  connection,
-                  rpc._tag,
-                  decoded.success,
-                  outcomeOf(callExit),
-                  Math.max(0, Math.round(finishedAt - startedAt)),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      if (Exit.isFailure(exit)) {
-        const err = Cause.findErrorOption(exit.cause);
-        const accessError =
-          Option.isSome(err) && Schema.is(LocalAccessError)(err.value)
-            ? err.value
-            : new LocalAccessError({
-                code: "failed",
-                detail: "The call failed unexpectedly.",
-                next: "Try again in a moment.",
-              });
-        return { status: 200 as const, body: jsonRpcOk(id, toolErrorResult(accessError)) };
-      }
-      const encoded = yield* Effect.result(
-        Schema.encodeUnknownEffect(rpc.successSchema)(exit.value),
-      );
-      if (encoded._tag === "Failure") {
-        return {
-          status: 200 as const,
-          body: jsonRpcOk(
-            id,
-            toolErrorResult(
-              new LocalAccessError({
-                code: "failed",
-                detail: "The tool result could not be encoded.",
-                next: "Try again in a moment.",
-              }),
-            ),
-          ),
-        };
+      const outcome = yield* executeLocalOperation({
+        connection,
+        name,
+        rawArgs: params["arguments"] === undefined ? {} : params["arguments"],
+        handlers,
+        authorize,
+        logActivity,
+        outcomeOf,
+        unknownOperation: (toolName) => ({
+          detail: `There is no tool named ${toolName}.`,
+          next: "Call tools/list to see the available tools.",
+        }),
+        invalidNext: (rpcTag) =>
+          `Check the input against the ${rpcTag} tool's schema, then try again.`,
+      });
+      if (!outcome.ok) {
+        return { status: 200 as const, body: jsonRpcOk(id, toolErrorResult(outcome.error)) };
       }
       return {
         status: 200 as const,
         body: jsonRpcOk(id, {
-          content: [{ type: "text", text: encodeJsonString(encoded.success) }],
-          structuredContent: encoded.success,
+          content: [{ type: "text", text: encodeJsonString(outcome.value) }],
+          structuredContent: outcome.value,
         }),
       };
     }

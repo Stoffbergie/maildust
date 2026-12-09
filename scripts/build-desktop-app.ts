@@ -28,17 +28,6 @@ const repoRoot = NodePath.join(import.meta.dirname, "..");
 const desktopDirectory = NodePath.join(repoRoot, "apps/desktop");
 const releaseDirectory = NodePath.join(repoRoot, "release");
 const stageDirectory = NodePath.join(releaseDirectory, "stage");
-/**
- * Runs the bundled CLI on the app's own Electron as Node, from wherever it is linked on PATH, so
- * the CLI needs no Node of its own.
- */
-const CLI_LAUNCHER_SOURCE = `#!/bin/sh
-cli="$(dirname "$(realpath "$0")")"
-if [ "$#" -eq 1 ] && [ "$1" = "mcp" ] && [ -x "$cli/maildust-mcp" ]; then
-  MAILDUST_APP_BUNDLE="$(cd "$cli/../../.." && pwd)" exec "$cli/maildust-mcp"
-fi
-NODE_COMPILE_CACHE="\${NODE_COMPILE_CACHE:-$HOME/Library/Caches/Maildust/compile-cache}" ELECTRON_RUN_AS_NODE=1 exec "$cli/../../MacOS/${PRODUCT_NAME}" "$cli/maildust.mjs" "$@"
-`;
 const stageResources = NodePath.join(stageDirectory, "resources");
 const electronDirectory = NodePath.join(desktopDirectory, "node_modules/electron");
 
@@ -111,15 +100,16 @@ function signWithLocalIdentity(appPath: string): void {
  * signing refuses a bundle that carries them.
  */
 function main(): void {
+  run("generate CLI manifest", "pnpm", ["run", "generate:cli-manifest"]);
   run("build server, web and desktop", "pnpm", ["run", "build"]);
-  const mcpPipeManifest = NodePath.join(repoRoot, "apps/mcp-pipe/Cargo.toml");
-  const mcpPipeBinary = NodePath.join(repoRoot, "apps/mcp-pipe/target/release/maildust-mcp");
-  run("build native MCP pipe", "cargo", [
+  const cliManifest = NodePath.join(repoRoot, "apps/mcp-pipe/Cargo.toml");
+  const cliBinary = NodePath.join(repoRoot, "apps/mcp-pipe/target/release/maildust-mcp");
+  run("build native CLI and MCP binary", "cargo", [
     "build",
     "--release",
     "--locked",
     "--manifest-path",
-    mcpPipeManifest,
+    cliManifest,
   ]);
   if (!NodeFS.existsSync(NodePath.join(electronDirectory, "dist"))) {
     run("fetch the Electron runtime", "pnpm", ["run", "ensure:electron"], desktopDirectory);
@@ -145,8 +135,6 @@ function main(): void {
   const icon = NodePath.join(stageResources, "icon.icns");
   buildIcns(NodePath.join(desktopDirectory, "resources/icon.png"), icon);
   const packDirectory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "maildust-pack-"));
-  const cliLauncherPath = NodePath.join(stageDirectory, "maildust");
-  NodeFS.writeFileSync(cliLauncherPath, CLI_LAUNCHER_SOURCE, { mode: 0o755 });
   const afterPackPath = NodePath.join(stageDirectory, "after-pack.cjs");
   NodeFS.writeFileSync(afterPackPath, AFTER_PACK_SOURCE);
   const configPath = NodePath.join(stageDirectory, "electron-builder.json");
@@ -163,9 +151,7 @@ function main(): void {
         to: "server",
         filter: ["**/*.mjs"],
       },
-      { from: NodePath.join(repoRoot, "apps/cli/dist"), to: "cli", filter: ["maildust.mjs"] },
-      { from: mcpPipeBinary, to: "cli/maildust-mcp" },
-      { from: cliLauncherPath, to: "cli/maildust" },
+      { from: cliBinary, to: "cli/maildust" },
       { from: NodePath.join(repoRoot, "apps/web/dist"), to: "web", filter: ["**/*", "!**/*.map"] },
       { from: NodePath.join(repoRoot, "LICENSE"), to: "LICENSE" },
       { from: NodePath.join(electronDirectory, "dist/LICENSE"), to: "LICENSE.electron" },

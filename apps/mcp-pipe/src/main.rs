@@ -1,3 +1,6 @@
+mod cli;
+mod render;
+
 use serde_json::{Value, json};
 use std::env;
 use std::fs::{self, OpenOptions};
@@ -18,7 +21,7 @@ const GROUPS_HEADER: &str = "x-maildust-groups";
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const START_POLL_INTERVAL: Duration = Duration::from_millis(150);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
-const READ_TIMEOUT: Duration = Duration::from_secs(180);
+pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(180);
 const OTHERS_MAY_READ: u32 = 0o077;
 
 const INSTRUCTIONS: &str = "Maildust gives you the owner's email through the Maildust app on this Mac, limited to the accounts and actions the owner allowed this connection.
@@ -53,20 +56,20 @@ fn fallback_overview_tool() -> Value {
 }
 
 #[derive(Clone, Debug)]
-struct Endpoint {
-    host: String,
-    port: u16,
+pub(crate) struct Endpoint {
+    pub(crate) host: String,
+    pub(crate) port: u16,
 }
 
-enum HttpError {
+pub(crate) enum HttpError {
     ConnectRefused,
     Transport,
 }
 
-struct HttpResponse {
-    status: u16,
-    body: String,
-    groups: Option<String>,
+pub(crate) struct HttpResponse {
+    pub(crate) status: u16,
+    pub(crate) body: String,
+    pub(crate) groups: Option<String>,
 }
 
 struct McpReply {
@@ -74,7 +77,7 @@ struct McpReply {
     groups: Option<String>,
 }
 
-type ToolError = (String, String, String);
+pub(crate) type ToolError = (String, String, String);
 
 fn home_dir() -> Option<PathBuf> {
     env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from)
@@ -84,14 +87,14 @@ fn is_fake_mode() -> bool {
     env::var("MAILDUST_MODE").map(|v| v == "fake").unwrap_or(false)
 }
 
-fn env_url_override() -> Option<String> {
+pub(crate) fn env_url_override() -> Option<String> {
     env::var("MAILDUST_URL")
         .ok()
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
 }
 
-fn read_token() -> Result<String, ToolError> {
+pub(crate) fn read_token() -> Result<String, ToolError> {
     if let Ok(token) = env::var("MAILDUST_ACCESS_TOKEN") {
         let trimmed = token.trim();
         if !trimmed.is_empty() {
@@ -168,7 +171,7 @@ fn parse_loopback_endpoint(raw: &str) -> Option<Endpoint> {
     })
 }
 
-fn read_endpoint() -> Option<Endpoint> {
+pub(crate) fn read_endpoint() -> Option<Endpoint> {
     if let Some(url) = env_url_override() {
         return parse_loopback_endpoint(&url);
     }
@@ -198,7 +201,8 @@ fn app_bundle_path() -> Option<PathBuf> {
         }
     }
     let exe = env::current_exe().ok()?;
-    for ancestor in exe.ancestors() {
+    let canonical = fs::canonicalize(&exe).unwrap_or(exe);
+    for ancestor in canonical.ancestors() {
         if ancestor.extension().and_then(|s| s.to_str()) == Some("app") {
             return Some(ancestor.to_path_buf());
         }
@@ -206,7 +210,7 @@ fn app_bundle_path() -> Option<PathBuf> {
     None
 }
 
-fn http_request(
+pub(crate) fn http_request(
     endpoint: &Endpoint,
     method: &str,
     path: &str,
@@ -386,7 +390,7 @@ fn app_holds_folder(home: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn ensure_app_running() -> Result<Endpoint, ToolError> {
+pub(crate) fn ensure_app_running() -> Result<Endpoint, ToolError> {
     if let Some(ep) = read_endpoint() {
         if check_health(&ep) {
             return Ok(ep);
@@ -708,6 +712,20 @@ impl SharedPipe {
 }
 
 fn main() {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let invoked_as_mcp = env::args()
+        .next()
+        .and_then(|s| Path::new(&s).file_name().map(|f| f.to_string_lossy().into_owned()))
+        .map(|name| name == "maildust-mcp")
+        .unwrap_or(false);
+    if (args.is_empty() && invoked_as_mcp) || (args.len() == 1 && args[0] == "mcp") {
+        run_mcp();
+        return;
+    }
+    std::process::exit(cli::run_cli(&args));
+}
+
+fn run_mcp() {
     let stdin = io::stdin();
     let stdout = Arc::new(Mutex::new(io::stdout()));
     let pipe = Arc::new(SharedPipe::new());

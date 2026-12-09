@@ -10,10 +10,10 @@ import { Argument, CliConfig, CliError, CliOutput, Command, GlobalFlag } from "e
 import { TOKEN_VARIABLE, URL_VARIABLE } from "./connection.ts";
 import { GUIDE } from "./guide.ts";
 import { makeLayerMcp } from "./mcp.ts";
-import { ExitWith, makeOperationCommands, makeOperationInfos } from "./operations.ts";
+import { CLI_VERSION, ExitWith, makeOperationCommands, makeOperationInfos } from "./operations.ts";
 import { renderJson, renderJsonLine } from "./render.ts";
 
-const VERSION = "0.1.0";
+const VERSION = CLI_VERSION;
 
 const guideCommand = Command.make("guide").pipe(
   Command.withDescription(

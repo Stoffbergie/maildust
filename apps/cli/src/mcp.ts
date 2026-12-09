@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
 
 import { callOperation, fetchGroupsIfRunning } from "./client.ts";
+import { CLI_VERSION } from "./operations.ts";
 
 const REFRESH_EVERY = Duration.seconds(30);
 /** While Maildust is closed, a tool call may start it; its tools are listed soon after. */
@@ -171,7 +172,7 @@ export function makeLayerMcp() {
   );
   return McpServer.layerStdio({
     name: "maildust",
-    version: "0.1.0",
+    version: CLI_VERSION,
     instructions: LOCAL_MCP_INSTRUCTIONS,
     protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18],
     registrations: Layer.mergeAll(toolkitRegistrations, layerGroups),
