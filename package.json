@@ -20,6 +20,8 @@
     "lint": "vp lint --report-unused-disable-directives",
     "fmt": "vp fmt",
     "fmt:check": "vp fmt --check",
+    "perf:check": "node scripts/perf/check.ts",
+    "perf:update": "node scripts/perf/check.ts --update-baseline",
     "probe:server": "node apps/server/scripts/probe.ts",
     "probe:server:readonly": "node apps/server/scripts/probe.ts --readonly",
     "test": "vp test run"

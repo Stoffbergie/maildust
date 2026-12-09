@@ -1,0 +1,131 @@
+{
+  "updatedAt": "2026-12-10",
+  "metrics": {
+    "bundles.webInitialJsKb": {
+      "baseline": 645.6,
+      "max": 725,
+      "unit": "KB",
+      "description": "Initial JS loaded on startup; catches accidental eager imports of Composer, PDF viewer, or fonts."
+    },
+    "bundles.webInitialCssKb": {
+      "baseline": 50.9,
+      "max": 65,
+      "unit": "KB",
+      "description": "Initial CSS bundle size."
+    },
+    "bundles.serverEntryKb": {
+      "baseline": 1254.8,
+      "max": 1450,
+      "unit": "KB",
+      "description": "Server entry bundle size; catches re-introducing heavy deps like mailparser or sanitize-html."
+    },
+    "bundles.desktopMainKb": {
+      "baseline": 327.4,
+      "max": 390,
+      "unit": "KB",
+      "description": "Electron main-process bundle size."
+    },
+    "bundles.desktopPreloadKb": {
+      "baseline": 3.8,
+      "max": 10,
+      "unit": "KB",
+      "description": "Electron preload script size."
+    },
+    "store.unifiedInbox100Ms": {
+      "baseline": 9.09,
+      "max": 30,
+      "unit": "ms",
+      "description": "Unified inbox first page (100 threads) over 116,000 messages."
+    },
+    "store.settledPage100Ms": {
+      "baseline": 8.08,
+      "max": 30,
+      "unit": "ms",
+      "description": "Settled/archive first page (100 threads) over 116,000 messages."
+    },
+    "store.sentPage100Ms": {
+      "baseline": 8.17,
+      "max": 30,
+      "unit": "ms",
+      "description": "Sent first page (100 threads) over 116,000 messages."
+    },
+    "store.subjectSearchMs": {
+      "baseline": 6.1,
+      "max": 25,
+      "unit": "ms",
+      "description": "Subject search across all 116,000 messages."
+    },
+    "store.readSmallEmlxMs": {
+      "baseline": 0.08,
+      "max": 1,
+      "unit": "ms",
+      "description": "Parse a standard multipart HTML+text .emlx message."
+    },
+    "store.lazyMime10MbPdfMs": {
+      "baseline": 6.33,
+      "max": 35,
+      "unit": "ms",
+      "description": "Lazy MIME parse of a 10 MB base64 PDF email without upfront attachment decoding."
+    },
+    "store.sanitize40KbHtmlMs": {
+      "baseline": 7.93,
+      "max": 35,
+      "unit": "ms",
+      "description": "Single-pass parse5 HTML sanitisation of a 40 KB newsletter."
+    },
+    "nav.hold33Iframes": {
+      "baseline": 2,
+      "max": 3,
+      "unit": "count",
+      "description": "Iframes created while holding ArrowDown (35 repeats at 33 ms); prevents reader mount storms."
+    },
+    "nav.hold33DomParses": {
+      "baseline": 1,
+      "max": 3,
+      "unit": "count",
+      "description": "DOMParser runs while holding ArrowDown at 33 ms; catches eager body preparation on skipped rows."
+    },
+    "nav.hold33MarkRead": {
+      "baseline": 0,
+      "max": 0,
+      "unit": "count",
+      "description": "markRead mutations sent while holding ArrowDown; skipped rows must never be marked read."
+    },
+    "nav.hold33WsSends": {
+      "baseline": 11,
+      "max": 25,
+      "unit": "count",
+      "description": "Total WebSocket RPCs sent while holding ArrowDown; prevents prefetch/refetch storms."
+    },
+    "nav.hold33P95RafMs": {
+      "baseline": 16.8,
+      "max": 55,
+      "unit": "ms",
+      "description": "p95 main-thread frame time while holding ArrowDown; keeps scrolling smooth."
+    },
+    "nav.hold33FramesOver100Ms": {
+      "baseline": 0,
+      "max": 2,
+      "unit": "count",
+      "description": "Long main-thread stalls (>100 ms) while holding ArrowDown."
+    },
+    "nav.hold120Iframes": {
+      "baseline": 2,
+      "max": 3,
+      "unit": "count",
+      "description": "Iframes created during a slower macOS key-repeat hold (120 ms spacing)."
+    },
+    "nav.hold120MarkRead": {
+      "baseline": 0,
+      "max": 0,
+      "unit": "count",
+      "description": "markRead mutations sent during a slower macOS key-repeat hold (120 ms spacing)."
+    },
+    "nav.serverIdleCpu2sMs": {
+      "baseline": 0,
+      "max": 50,
+      "unit": "ms",
+      "description": "Server CPU consumed over a 2 s quiet idle window; catches polling/timer regressions."
+    }
+  }
+}
