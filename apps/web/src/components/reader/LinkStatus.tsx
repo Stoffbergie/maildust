@@ -33,12 +33,12 @@ export function LinkAddressBar({
   return (
     <div
       className={cn(
-        "pointer-events-none absolute z-10 truncate rounded-button border border-popover-border bg-popover px-2 py-1 text-label text-secondary shadow-popover",
+        "pointer-events-none absolute z-10 truncate rounded-button border border-popover-border bg-popover px-2 py-1 text-label text-secondary shadow-popover transition-opacity duration-100 ease-(--ease-out-quick) starting:opacity-0",
         className,
       )}
       data-link-status=""
     >
-      {address}
+      {readable(address)}
     </div>
   );
 }
@@ -52,7 +52,7 @@ export function LinkStatus() {
   if (href === null) return null;
   return (
     <LinkAddressBar
-      address={readable(href)}
+      address={href}
       className="bottom-3 left-reader max-w-[min(36rem,calc(100%-88px))]"
     />
   );

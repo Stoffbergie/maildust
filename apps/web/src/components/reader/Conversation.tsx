@@ -30,6 +30,7 @@ import { openConversationAtom } from "~/state/selection";
 
 import { ExactTime } from "../ExactTime";
 import { SenderAvatar } from "../SenderAvatar";
+import { Tooltip } from "../ui/tooltip";
 import { MessageAttachments } from "./attachments/MessageAttachments";
 import { useOpenAtFirstUnread } from "./firstUnread";
 import { FrameSettlementContext } from "./frameSettlement";
@@ -159,14 +160,17 @@ function OpenMessage({
               {senderName(summary.from, own)}
             </span>
           ) : (
-            <button
-              type="button"
-              dir="auto"
-              onClick={onCollapse}
-              className="w-fit max-w-full truncate text-left font-medium text-fg"
-            >
-              {senderName(summary.from, own)}
-            </button>
+            <Tooltip label="Collapse message" side="top">
+              <button
+                type="button"
+                dir="auto"
+                aria-expanded={true}
+                onClick={onCollapse}
+                className="-mx-1.5 w-fit max-w-full truncate rounded-clip px-1.5 text-left font-medium text-fg transition-colors duration-120 ease-(--ease-out-quick) hover:bg-soft focus-visible:bg-soft"
+              >
+                {senderName(summary.from, own)}
+              </button>
+            </Tooltip>
           )}
           {loaded === null ? (
             <span className="h-4.5" />
@@ -217,32 +221,32 @@ function EarlierMessage({
 }) {
   const own = useAtomValue(ownAddressesAtom);
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className={cn(
-        "flex w-full items-center gap-3 rounded-row pt-5 pb-4 text-left",
-        lastInRun && "border-b border-hairline",
-      )}
-      data-message-card="earlier"
-    >
-      <SenderAvatar address={summary.from} size={28} />
-      <span
-        dir="auto"
-        className={cn(
-          "max-w-1/2 min-w-0 truncate",
-          summary.isRead ? "text-fg-read" : "font-medium text-fg",
-        )}
+    <div className={cn(lastInRun && "border-b border-hairline")}>
+      <button
+        type="button"
+        aria-expanded={false}
+        onClick={onOpen}
+        className="-mx-3 my-1 flex w-[calc(100%+1.5rem)] items-center gap-3 rounded-row px-3 py-3 text-left transition-colors duration-120 ease-(--ease-out-quick) hover:bg-faint focus-visible:bg-faint"
+        data-message-card="earlier"
       >
-        {senderName(summary.from, own)}
-      </span>
-      <span dir="auto" className="min-w-0 flex-1 truncate text-secondary">
-        {summary.snippet === "" ? "No text" : summary.snippet}
-      </span>
-      <ExactTime iso={summary.receivedAt} className="tabular shrink-0 text-meta text-secondary">
-        {formatShortDay(summary.receivedAt)}
-      </ExactTime>
-    </button>
+        <SenderAvatar address={summary.from} size={28} />
+        <span
+          dir="auto"
+          className={cn(
+            "max-w-1/2 min-w-0 truncate",
+            summary.isRead ? "text-fg-read" : "font-medium text-fg",
+          )}
+        >
+          {senderName(summary.from, own)}
+        </span>
+        <span dir="auto" className="min-w-0 flex-1 truncate text-secondary">
+          {summary.snippet === "" ? "No text" : summary.snippet}
+        </span>
+        <ExactTime iso={summary.receivedAt} className="tabular shrink-0 text-meta text-secondary">
+          {formatShortDay(summary.receivedAt)}
+        </ExactTime>
+      </button>
+    </div>
   );
 }
 

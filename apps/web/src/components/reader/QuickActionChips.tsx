@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { MessageDetail } from "@maildust/contracts";
 import { ArrowUpRightIcon, CheckIcon, CopyIcon } from "lucide-react";
 
+import { cn } from "~/lib/utils";
 import { copiedCodeAtom, copyCode, openMainAction } from "~/state/quickActions";
 
 import { ICON } from "../ui/icons";
@@ -38,11 +39,22 @@ export function QuickActionChips({ detail }: { readonly detail: MessageDetail })
           className={CHIP_CLASS}
           data-quick-code={code.value}
         >
-          {copied ? (
-            <CheckIcon {...ICON} className="shrink-0 text-icon" aria-hidden="true" />
-          ) : (
-            <CopyIcon {...ICON} className="shrink-0 text-icon" aria-hidden="true" />
-          )}
+          <span className="relative grid size-4 shrink-0 place-items-center" aria-hidden="true">
+            <CopyIcon
+              {...ICON}
+              className={cn(
+                "col-start-1 row-start-1 text-icon transition-[opacity,scale] duration-150 ease-(--ease-out-quick) motion-reduce:scale-100",
+                copied ? "scale-75 opacity-0" : "scale-100 opacity-100",
+              )}
+            />
+            <CheckIcon
+              {...ICON}
+              className={cn(
+                "col-start-1 row-start-1 text-fg transition-[opacity,scale] duration-150 ease-(--ease-out-quick) motion-reduce:scale-100",
+                copied ? "scale-100 opacity-100" : "scale-75 opacity-0",
+              )}
+            />
+          </span>
           <span className="tabular min-w-0 truncate font-medium text-fg tracking-wide">
             {code.shown}
           </span>

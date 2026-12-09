@@ -26,6 +26,7 @@ import { ICON } from "../ui/icons";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
+import { claimComposerEscape } from "./composerEscape";
 
 /**
  * Attaching: files from the Mac, and on the desktop the newest screenshot or download in one step.
@@ -45,7 +46,11 @@ function AttachControl({
     );
   }
   return (
-    <Menu>
+    <Menu
+      onOpenChange={(open, details) => {
+        if (!open && details.reason === "escape-key") claimComposerEscape(details.event);
+      }}
+    >
       <Tooltip label="Attach" side="top">
         <MenuTrigger
           aria-label="Attach"

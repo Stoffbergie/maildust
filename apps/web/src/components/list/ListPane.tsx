@@ -3,7 +3,7 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { ConversationSummary } from "@maildust/contracts";
 import { inboxSortTime } from "@maildust/shared/threadStatus";
 import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { SEARCH_FIELD_ID, blurActiveElement } from "~/lib/focus";
@@ -126,7 +126,7 @@ function ListHeader() {
           <SearchIcon {...ICON} />
         </IconButton>
       )}
-      <IconButton label="New message" size="header" primary onClick={startNewMessage}>
+      <IconButton label="New message" size="header" primary onClick={() => startNewMessage()}>
         <SquarePenIcon {...ICON} />
       </IconButton>
     </header>
@@ -136,9 +136,38 @@ function ListHeader() {
 /** Narrowing for search results, applied and removed by click or by the 1 to 9 keys. */
 function SearchChips() {
   const chips = useAtomValue(searchChipsAtom);
-  if (chips.length === 0) return null;
+  const stripRef = useRef<HTMLDivElement>(null);
+  const prevActive = useRef<ReadonlySet<string>>(new Set());
+  const hasChips = chips.length > 0;
+
+  useEffect(() => {
+    const activeIds = new Set(chips.filter((chip) => chip.active).map((chip) => chip.id));
+    const newlyActive = [...activeIds].find((id) => !prevActive.current.has(id));
+    prevActive.current = activeIds;
+    if (newlyActive === undefined) return;
+    stripRef.current
+      ?.querySelector<HTMLElement>(`[data-search-chip="${CSS.escape(newlyActive)}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [chips]);
+
+  useEffect(() => {
+    if (!hasChips) return;
+    const el = stripRef.current;
+    if (el === null) return;
+    const onWheel = (event: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      el.scrollLeft += event.deltaY;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [hasChips]);
+
+  if (!hasChips) return null;
   return (
     <div
+      ref={stripRef}
       className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-6 pt-1 pb-2"
       role="group"
       aria-label="Narrow the search"

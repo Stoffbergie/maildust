@@ -4,7 +4,7 @@ import type { SnoozeReason } from "@maildust/contracts";
 import { MAX_SNOOZE_INPUT, parseSnoozeTime, snoozeChoices } from "@maildust/shared/snoozeTimes";
 import { daysBetween } from "@maildust/shared/timeWords";
 import { ClockIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { blurActiveElement } from "~/lib/focus";
 import { longDay, shortWakeTime } from "~/lib/snoozeWords";
@@ -112,9 +112,13 @@ export function SnoozeMenu({
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [wasOpen, setWasOpen] = useState(open);
+  const [mounted, setMounted] = useState(open);
+  const listboxRef = useRef<HTMLDivElement>(null);
+  const keyboardNav = useRef(false);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
+      setMounted(true);
       setQuery("");
       setHighlight(0);
     }
@@ -125,8 +129,19 @@ export function SnoozeMenu({
     onlyTarget !== undefined && detail?.summary.conversationId === onlyTarget.conversationId;
   const dueOn = deadlineIsTargets ? (detail.deadline?.dueOn ?? null) : null;
   const options =
-    menu.openedAt === 0 ? [] : optionsFor(query, openedAt, dueOn, areSnoozed(targets));
+    (open || mounted) && menu.openedAt !== 0
+      ? optionsFor(query, openedAt, dueOn, areSnoozed(targets))
+      : [];
   const active = Math.min(highlight, Math.max(0, options.length - 1));
+  const activeId = options[active]?.id ?? null;
+
+  useEffect(() => {
+    if (!open || activeId === null || !keyboardNav.current) return;
+    keyboardNav.current = false;
+    listboxRef.current
+      ?.querySelector<HTMLElement>(`[data-snooze-option="${CSS.escape(activeId)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [open, activeId]);
 
   function setOpen(next: boolean) {
     setSnoozeMenuOpen(next);
@@ -140,7 +155,13 @@ export function SnoozeMenu({
   }
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root
+      open={open}
+      onOpenChange={setOpen}
+      onOpenChangeComplete={(isOpen) => {
+        if (!isOpen) setMounted(false);
+      }}
+    >
       <Tooltip label="Snooze">
         <Popover.Trigger
           disabled={disabled || refused}
@@ -178,15 +199,18 @@ export function SnoozeMenu({
               aria-label="Snooze until"
               className="h-option w-full select-text border-b border-hairline-strong bg-transparent px-3 text-ui text-fg outline-none placeholder:text-secondary"
               onChange={(event) => {
+                keyboardNav.current = true;
                 setQuery(event.target.value);
                 setHighlight(0);
               }}
               onKeyDown={(event) => {
                 if (event.key === "ArrowDown") {
                   event.preventDefault();
+                  keyboardNav.current = true;
                   setHighlight(Math.min(options.length - 1, active + 1));
                 } else if (event.key === "ArrowUp") {
                   event.preventDefault();
+                  keyboardNav.current = true;
                   setHighlight(Math.max(0, active - 1));
                 } else if (event.key === "Enter") {
                   event.preventDefault();
@@ -196,13 +220,19 @@ export function SnoozeMenu({
               data-snooze-field=""
             />
             {options.length === 0 ? null : (
-              <div role="listbox" aria-label="Snooze until" className="flex flex-col gap-0.5 pt-1">
+              <div
+                ref={listboxRef}
+                role="listbox"
+                aria-label="Snooze until"
+                className="flex max-h-[min(20rem,calc(var(--available-height,320px)-48px))] flex-col gap-0.5 overflow-y-auto overscroll-contain pt-1"
+              >
                 {options.map((option, index) => (
                   <div
                     key={option.id}
                     role="option"
                     aria-selected={index === active}
                     onPointerMove={() => {
+                      keyboardNav.current = false;
                       if (index !== active) setHighlight(index);
                     }}
                     onClick={() => choose(option)}
