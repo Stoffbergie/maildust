@@ -12,6 +12,7 @@ import { accountNamesAtom } from "~/state/places";
 import { fromPickerAtom, setFromPicker } from "~/state/ui";
 
 import { Tooltip } from "../ui/tooltip";
+import { claimComposerEscape } from "./composerEscape";
 import { FieldRow } from "./FieldRow";
 
 interface IdentityOption {
@@ -117,21 +118,38 @@ export function FromField({
   const open = useAtomValue(fromPickerAtom) === draft.id;
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
+  const [wasOpen, setWasOpen] = useState(open);
   const anchor = useRef<HTMLSpanElement>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
   const keyboardNav = useRef(false);
+  const wasOpenRef = useRef(false);
   const options = identityOptions(everyAccount, names);
   const currentId =
     draft.accountId === null || draft.fromAddress === null
       ? null
       : `${draft.accountId}:${draft.fromAddress}`;
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setQuery("");
+      setHighlight(
+        Math.max(
+          0,
+          options.findIndex((option) => option.id === currentId),
+        ),
+      );
+    }
+  }
   const current = options.find((option) => option.id === currentId);
   const shown = options.filter((option) => matches(option, query));
   const active = Math.min(highlight, Math.max(0, shown.length - 1));
-  const activeOption = shown[active]?.address ?? null;
+  const activeOption = shown[active]?.id ?? null;
 
   useEffect(() => {
-    if (!open || activeOption === null || !keyboardNav.current) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!open || activeOption === null) return;
+    if (!justOpened && !keyboardNav.current) return;
     keyboardNav.current = false;
     listboxRef.current
       ?.querySelector<HTMLElement>(`[data-from-option="${CSS.escape(activeOption)}"]`)
@@ -139,13 +157,6 @@ export function FromField({
   }, [open, activeOption]);
 
   function setOpen(next: boolean) {
-    setQuery("");
-    setHighlight(
-      Math.max(
-        0,
-        options.findIndex((option) => option.id === currentId),
-      ),
-    );
     setFromPicker(next ? draft.id : null);
   }
 
@@ -157,7 +168,13 @@ export function FromField({
 
   return (
     <FieldRow label="From" data-from-field="">
-      <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Root
+        open={open}
+        onOpenChange={(next, details) => {
+          if (!next && details.reason === "escape-key") claimComposerEscape(details.event);
+          setOpen(next);
+        }}
+      >
         <Popover.Trigger
           className="flex h-8 min-w-0 items-center gap-3 rounded-button text-left"
           data-from-picker=""
@@ -223,7 +240,7 @@ export function FromField({
                     role="option"
                     aria-selected={index === active}
                     aria-current={option.id === currentId || undefined}
-                    data-from-option={option.address}
+                    data-from-option={option.id}
                     onPointerMove={() => {
                       keyboardNav.current = false;
                       if (index !== active) setHighlight(index);

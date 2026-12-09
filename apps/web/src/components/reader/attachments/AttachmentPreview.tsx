@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { isEditableTarget, overlayOpen } from "~/keyboard";
 import {
   attachmentFileUrl,
   attachmentPictureUrl,
@@ -280,6 +281,12 @@ function PreviewLayer({
   }, [currentId]);
 
   useEffect(() => {
+    layer.current
+      ?.querySelector<HTMLElement>(`[data-strip-tile="${CSS.escape(currentId)}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [currentId]);
+
+  useEffect(() => {
     const pane = layer.current?.parentElement;
     if (pane === null || pane === undefined) return;
     pane.setAttribute("data-previewing", "");
@@ -298,6 +305,7 @@ function PreviewLayer({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (overlayOpen() || isEditableTarget(event.target)) return;
       if (event.key === "Escape" || event.key === " ") {
         event.preventDefault();
         event.stopPropagation();

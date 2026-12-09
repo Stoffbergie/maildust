@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { ICON } from "../ui/icons";
 import { IconButton } from "../ui/icon-button";
+import { claimComposerEscape } from "./composerEscape";
 import { linkAddressFrom } from "./linkAddress";
 
 interface Range {
@@ -135,8 +136,12 @@ export function LinkCard({
       modal={false}
       onOpenChange={(open, details) => {
         if (open) return;
-        if (details.reason === "escape-key") returnToText(editor, target, onClose);
-        else onClose();
+        if (details.reason === "escape-key") {
+          claimComposerEscape(details.event);
+          returnToText(editor, target, onClose);
+        } else {
+          onClose();
+        }
       }}
     >
       <Popover.Portal>

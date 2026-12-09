@@ -3,6 +3,7 @@ import { revealListRow } from "./lib/listReveal";
 import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { openDraftIdAtom } from "./state/compose";
+import { enlargedImageAtom } from "./state/messageView";
 import { isQuestionOpen } from "./state/questions";
 import { GO_KEYS, goToPlace } from "./state/places";
 import { searchAtom } from "./state/search";
@@ -14,6 +15,7 @@ import {
   openRowId,
   resolvedSelectionAtom,
 } from "./state/selection";
+import { snoozeMenuAtom } from "./state/snooze";
 import {
   addToTypeAhead,
   beginTypeAhead,
@@ -35,12 +37,14 @@ function panelOpen(): boolean {
   return (
     appAtomRegistry.get(paletteAtom).open ||
     appAtomRegistry.get(shortcutsOpenAtom) ||
+    appAtomRegistry.get(snoozeMenuAtom).open ||
+    appAtomRegistry.get(enlargedImageAtom) !== null ||
     isQuestionOpen() ||
     document.querySelector("[role=menu]") !== null
   );
 }
 
-function overlayOpen(): boolean {
+export function overlayOpen(): boolean {
   return panelOpen() || appAtomRegistry.get(openDraftIdAtom) !== null;
 }
 
@@ -189,7 +193,7 @@ function handleTypeToReply(event: KeyboardEvent): boolean {
   if (hasPicked() || !hasConversationTarget()) return false;
   event.preventDefault();
   beginTypeAhead(event.key);
-  replyToFocused("reply");
+  replyToFocused("reply", "thoughtful", { instant: true });
   return true;
 }
 

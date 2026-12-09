@@ -23,7 +23,12 @@ import { displayName } from "~/lib/addresses";
 import { isDesktop } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { isWindowHidden, subscribeWindowActivity } from "~/lib/windowActivity";
-import { openMessageShownAsSent, plainReadingAtom, switchedLookAtom } from "~/state/messageView";
+import {
+  openMessageShownAsSent,
+  plainReadingAtom,
+  setHoveredLink,
+  switchedLookAtom,
+} from "~/state/messageView";
 import { conversationDetailAtom, openLatestDetailAtom } from "~/state/openMessage";
 import { visibleListFamily } from "~/state/lists";
 import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
@@ -475,6 +480,7 @@ export function ReaderPane() {
   }
 
   useEffect(() => {
+    setHoveredLink(null);
     if (requestedId === null) return;
     const overdue = setTimeout(() => setOverdueId(requestedId), SETTLE_LIMIT_MILLIS);
     const dim = setTimeout(() => setDimmedId(requestedId), OUTGOING_DIM_MILLIS);

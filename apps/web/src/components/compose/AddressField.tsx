@@ -1,7 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import type { Address } from "@maildust/contracts";
 import { XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { displayName, formatAddress, isValidAddress, parseAddressList } from "~/lib/addresses";
@@ -10,6 +10,7 @@ import { usePeopleSuggestions } from "~/state/peopleSuggestions";
 
 import { SenderAvatar } from "../SenderAvatar";
 import { Tooltip } from "../ui/tooltip";
+import { claimComposerEscape } from "./composerEscape";
 import { FieldRow } from "./FieldRow";
 
 const COMMIT_KEYS = new Set(["Enter", ",", ";"]);
@@ -84,9 +85,22 @@ export function AddressField({
   const [text, setText] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [focused, setFocused] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
   const suggestions = usePeopleSuggestions(text, addresses, focused);
+  const suggestionsOpen = suggestions.length > 0 && !dismissed;
   const anchor = useRef<HTMLDivElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
+  const keyboardNav = useRef(false);
   const highlighted = suggestions[Math.min(highlight, suggestions.length - 1)];
+  const activeAddress = highlighted?.address ?? null;
+
+  useEffect(() => {
+    if (!suggestionsOpen || activeAddress === null || !keyboardNav.current) return;
+    keyboardNav.current = false;
+    listboxRef.current
+      ?.querySelector<HTMLElement>(`[data-address-suggestion="${CSS.escape(activeAddress)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [suggestionsOpen, activeAddress]);
 
   function add(next: ReadonlyArray<Address>) {
     if (next.length === 0) return;
@@ -95,6 +109,7 @@ export function AddressField({
     onChange([...addresses, ...fresh]);
     setText("");
     setHighlight(0);
+    setDismissed(false);
   }
 
   function commitText() {
@@ -102,13 +117,22 @@ export function AddressField({
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "ArrowDown" && suggestions.length > 0) {
+    if (event.key === "Escape" && suggestionsOpen) {
       event.preventDefault();
+      event.stopPropagation();
+      claimComposerEscape(event.nativeEvent);
+      setDismissed(true);
+      return;
+    }
+    if (event.key === "ArrowDown" && suggestionsOpen) {
+      event.preventDefault();
+      keyboardNav.current = true;
       setHighlight((current) => Math.min(suggestions.length - 1, current + 1));
       return;
     }
-    if (event.key === "ArrowUp" && suggestions.length > 0) {
+    if (event.key === "ArrowUp" && suggestionsOpen) {
       event.preventDefault();
+      keyboardNav.current = true;
       setHighlight((current) => Math.max(0, current - 1));
       return;
     }
@@ -128,8 +152,11 @@ export function AddressField({
       return;
     }
     event.preventDefault();
-    if (highlighted !== undefined && event.key !== "," && event.key !== ";") add([highlighted]);
-    else commitText();
+    if (suggestionsOpen && highlighted !== undefined && event.key !== "," && event.key !== ";") {
+      add([highlighted]);
+    } else {
+      commitText();
+    }
   }
 
   return (
@@ -146,6 +173,8 @@ export function AddressField({
             onEdit={() => {
               onChange(addresses.filter((_, position) => position !== index));
               setText(formatAddress(address));
+              setDismissed(false);
+              anchor.current?.querySelector("input")?.focus();
             }}
           />
         ))}
@@ -159,6 +188,7 @@ export function AddressField({
           onChange={(event) => {
             setText(event.target.value);
             setHighlight(0);
+            setDismissed(false);
           }}
           onKeyDown={onKeyDown}
           onPaste={(event) => {
@@ -167,7 +197,10 @@ export function AddressField({
             event.preventDefault();
             add(parseAddressList(`${text}${pasted}`));
           }}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true);
+            setDismissed(false);
+          }}
           onBlur={() => {
             setFocused(false);
             commitText();
@@ -177,7 +210,13 @@ export function AddressField({
         {extra}
       </div>
       {trailing}
-      <Popover.Root open={suggestions.length > 0} modal={false}>
+      <Popover.Root
+        open={suggestionsOpen}
+        modal={false}
+        onOpenChange={(next) => {
+          if (!next) setDismissed(true);
+        }}
+      >
         <Popover.Portal>
           <Popover.Positioner
             anchor={anchor}
@@ -187,10 +226,11 @@ export function AddressField({
             className="z-[130]"
           >
             <Popover.Popup
+              ref={listboxRef}
               initialFocus={false}
               finalFocus={false}
               role="listbox"
-              className="app-no-drag flex max-h-80 w-[min(20rem,calc(100vw-32px))] origin-(--transform-origin) flex-col gap-0.5 overflow-y-auto overscroll-contain rounded-popover border border-popover-border bg-popover p-1 shadow-popover outline-none transition-[opacity,scale] duration-100 ease-(--ease-out-quick) data-starting-style:[scale:var(--motion-popover-scale)] data-starting-style:opacity-0 data-ending-style:[scale:var(--motion-popover-scale)] data-ending-style:opacity-0 data-ending-style:pointer-events-none"
+              className="app-no-drag flex max-h-[min(20rem,var(--available-height,20rem))] w-[min(20rem,calc(100vw-32px))] origin-(--transform-origin) flex-col gap-0.5 overflow-y-auto overscroll-contain rounded-popover border border-popover-border bg-popover p-1 shadow-popover outline-none transition-[opacity,scale] duration-100 ease-(--ease-out-quick) data-starting-style:[scale:var(--motion-popover-scale)] data-starting-style:opacity-0 data-ending-style:[scale:var(--motion-popover-scale)] data-ending-style:opacity-0 data-ending-style:pointer-events-none"
               data-address-suggestions={label}
             >
               {suggestions.map((suggestion, index) => (
@@ -199,7 +239,9 @@ export function AddressField({
                   type="button"
                   role="option"
                   aria-selected={suggestion === highlighted}
+                  data-address-suggestion={suggestion.address}
                   onPointerMove={() => {
+                    keyboardNav.current = false;
                     if (index !== highlight) setHighlight(index);
                   }}
                   onPointerDown={(event) => {

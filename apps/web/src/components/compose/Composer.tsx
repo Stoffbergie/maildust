@@ -1,11 +1,19 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 
-import { type ComposeDraft, closeCompose, draftsAtom, openDraftIdAtom } from "~/state/compose";
+import { blurActiveElement } from "~/lib/focus";
+import {
+  type ComposeDraft,
+  closeCompose,
+  composeInstantAtom,
+  draftsAtom,
+  openDraftIdAtom,
+} from "~/state/compose";
 import { localDraftsAtom } from "~/state/localDrafts";
 
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { ComposeForm } from "./ComposeForm";
+import { isComposerEscapeClaimed } from "./composerEscape";
 
 const TITLES: Record<ComposeDraft["kind"], string> = {
   new: "New message",
@@ -22,6 +30,7 @@ const TITLES: Record<ComposeDraft["kind"], string> = {
 export function Composer() {
   useAtomMount(localDraftsAtom);
   const openId = useAtomValue(openDraftIdAtom);
+  const instant = useAtomValue(composeInstantAtom);
   const drafts = useAtomValue(draftsAtom);
   const requested = openId === null ? undefined : drafts.find((draft) => draft.id === openId);
   const [lastShown, setLastShown] = useState<ComposeDraft | undefined>(requested);
@@ -30,11 +39,22 @@ export function Composer() {
   return (
     <Dialog
       open={requested !== undefined}
-      onOpenChange={(open) => {
-        if (!open) closeCompose();
+      onOpenChange={(open, details) => {
+        if (!open && details.reason === "escape-key" && isComposerEscapeClaimed(details.event)) {
+          details.cancel();
+          return;
+        }
+        if (!open) {
+          blurActiveElement();
+          closeCompose();
+        }
       }}
     >
-      <DialogPopup data-composer={requested === undefined ? "closed" : "open"}>
+      <DialogPopup
+        instant={instant}
+        inert={requested === undefined}
+        data-composer={requested === undefined ? "closed" : "open"}
+      >
         {shown === undefined ? null : (
           <>
             <DialogTitle className="sr-only">{TITLES[shown.kind]}</DialogTitle>

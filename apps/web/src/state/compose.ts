@@ -126,6 +126,7 @@ export interface ComposeDraft {
 
 export const draftsAtom = Atom.make<ReadonlyArray<ComposeDraft>>([]).pipe(Atom.keepAlive);
 export const openDraftIdAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive);
+export const composeInstantAtom = Atom.make(false).pipe(Atom.keepAlive);
 
 const isDraftInvalid = Schema.is(DraftInvalidError);
 const isControllerUnavailable = Schema.is(MailControllerUnavailableError);
@@ -259,9 +260,9 @@ function blankDraft(): ComposeDraft {
   };
 }
 
-function openDraft(draft: ComposeDraft) {
+function openDraft(draft: ComposeDraft, instant = false) {
   appAtomRegistry.update(draftsAtom, (current) => [...current, draft]);
-  showInComposer(draft.id);
+  showInComposer(draft.id, instant);
 }
 
 /**
@@ -273,7 +274,8 @@ export const composerFocusAtom = Atom.make<{ readonly draftId: string; readonly 
   serial: 0,
 }).pipe(Atom.keepAlive);
 
-function showInComposer(draftId: string) {
+function showInComposer(draftId: string, instant = false) {
+  appAtomRegistry.set(composeInstantAtom, instant);
   appAtomRegistry.set(openDraftIdAtom, draftId);
   appAtomRegistry.update(composerFocusAtom, (current) => ({ draftId, serial: current.serial + 1 }));
 }
@@ -331,15 +333,15 @@ export function startMessageFromLink(href: string) {
   startMessageWith(prefill);
 }
 
-export function startNewMessage() {
+export function startNewMessage(instant = false) {
   const unsent = appAtomRegistry
     .get(draftsAtom)
     .find((draft) => draft.kind === "new" && draft.status._tag === "editing" && isEmpty(draft));
   if (unsent !== undefined) {
-    appAtomRegistry.set(openDraftIdAtom, unsent.id);
+    showInComposer(unsent.id, instant);
     return;
   }
-  openDraft(blankDraft());
+  openDraft(blankDraft(), instant);
 }
 
 /** Shows a draft in the composer. One waiting in its undo window is taken back out first. */
@@ -431,12 +433,14 @@ export function startReply(
      * null when the page had none loaded; sending then settles nothing.
      */
     readonly inboxAtReply?: ReadonlyArray<MessageKey> | null;
+    readonly instant?: boolean;
   } = {},
 ): { readonly draftId: string; readonly alreadyWriting: boolean } {
   const { summary } = detail;
+  const instant = options.instant === true;
   const existing = replyDraftFor(appAtomRegistry.get(draftsAtom), summary.conversationId);
   if (existing !== undefined) {
-    showInComposer(existing.id);
+    showInComposer(existing.id, instant);
     return { draftId: existing.id, alreadyWriting: true };
   }
   const sender = replySender(detail, allAccounts());
@@ -459,7 +463,7 @@ export function startReply(
       ? {}
       : { inboxAtReply: options.inboxAtReply }),
   };
-  openDraft(draft);
+  openDraft(draft, instant);
   if (kind === "forward") void attachOriginalFiles(draft.id, detail);
   return { draftId: draft.id, alreadyWriting: false };
 }

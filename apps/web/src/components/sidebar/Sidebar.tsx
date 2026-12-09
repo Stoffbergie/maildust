@@ -1,7 +1,7 @@
 import type { AccountId } from "@maildust/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
-import { type MouseEvent, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 
 import { cn, formatCount } from "~/lib/utils";
 import {
@@ -93,15 +93,19 @@ function AccountNameField({
   );
 }
 
+const ACTIVE_CLICK_DELAY_MILLIS = 200;
+
 function AccountRow({
   entry,
   active,
   renaming,
+  onClick,
   onRenameEnd,
 }: {
   readonly entry: AccountEntry;
   readonly active: boolean;
   readonly renaming: boolean;
+  readonly onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   readonly onRenameEnd: () => void;
 }) {
   if (renaming) return <AccountNameField entry={entry} active={active} onDone={onRenameEnd} />;
@@ -109,7 +113,7 @@ function AccountRow({
     <button
       type="button"
       aria-pressed={active}
-      onClick={() => chooseAccount(entry.accountId)}
+      onClick={onClick}
       onPointerEnter={() => prefetchAccount(entry.accountId)}
       className={cn(
         "flex h-account w-full shrink-0 items-center gap-2 rounded-row px-3 text-left text-ui",
@@ -134,12 +138,33 @@ function Accounts() {
   const activeAccount = location._tag === "place" ? location.accountId : null;
   const [renamingAccount, setRenamingAccount] = useState<AccountId | null>(null);
   const firstClickAccount = useRef<AccountId | null>(null);
+  const pendingToggle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(pendingToggle.current), []);
   if (entries.length < 2) return null;
   const activeIndex = entries.findIndex((entry) => entry.accountId === activeAccount);
   const keepsActiveInView = activeIndex >= ACCOUNTS_SHOWN;
   const shown = expanded ? entries : entries.slice(0, ACCOUNTS_SHOWN);
   const hidden = entries.length - ACCOUNTS_SHOWN;
   const activeOutside = !expanded && keepsActiveInView ? entries[activeIndex] : undefined;
+
+  function onAccountClick(
+    accountId: AccountId,
+    active: boolean,
+    event: MouseEvent<HTMLButtonElement>,
+  ) {
+    clearTimeout(pendingToggle.current);
+    pendingToggle.current = undefined;
+    if (!active || event.detail === 0) {
+      chooseAccount(accountId);
+      return;
+    }
+    if (event.detail === 1) {
+      pendingToggle.current = setTimeout(() => {
+        pendingToggle.current = undefined;
+        chooseAccount(accountId);
+      }, ACTIVE_CLICK_DELAY_MILLIS);
+    }
+  }
 
   function renameOnSecondClick(event: MouseEvent<HTMLDivElement>) {
     if (!(event.target instanceof Element) || event.target.closest("input") !== null) return;
@@ -151,6 +176,8 @@ function Accounts() {
     }
     const accountId = firstClickAccount.current;
     if (event.detail !== 2 || accountId === null) return;
+    clearTimeout(pendingToggle.current);
+    pendingToggle.current = undefined;
     event.stopPropagation();
     firstClickAccount.current = null;
     if (accountId !== activeAccount) chooseAccount(accountId);
@@ -164,20 +191,25 @@ function Accounts() {
         className="no-scrollbar flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain"
         onClickCapture={renameOnSecondClick}
       >
-        {shown.map((entry) => (
-          <AccountRow
-            key={entry.accountId}
-            entry={entry}
-            active={entry.accountId === activeAccount}
-            renaming={entry.accountId === renamingAccount}
-            onRenameEnd={() => setRenamingAccount(null)}
-          />
-        ))}
+        {shown.map((entry) => {
+          const isActive = entry.accountId === activeAccount;
+          return (
+            <AccountRow
+              key={entry.accountId}
+              entry={entry}
+              active={isActive}
+              renaming={entry.accountId === renamingAccount}
+              onClick={(event) => onAccountClick(entry.accountId, isActive, event)}
+              onRenameEnd={() => setRenamingAccount(null)}
+            />
+          );
+        })}
         {activeOutside === undefined ? null : (
           <AccountRow
             entry={activeOutside}
             active
             renaming={activeOutside.accountId === renamingAccount}
+            onClick={(event) => onAccountClick(activeOutside.accountId, true, event)}
             onRenameEnd={() => setRenamingAccount(null)}
           />
         )}

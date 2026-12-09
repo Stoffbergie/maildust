@@ -231,6 +231,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
   const [dragging, setDragging] = useState(false);
   const [showCc, setShowCc] = useState(draft.cc.length > 0 || draft.showCcBcc);
   const [showBcc, setShowBcc] = useState(draft.bcc.length > 0);
+  const [focusField, setFocusField] = useState<"cc" | "bcc" | null>(null);
   const [linkCard, setLinkCard] = useState<LinkCardRequest | null>(null);
   const [hoveredLink, setHoveredLink] = useState<string | null>(null);
   const [concerns, setConcerns] = useState<ShownConcerns | null>(null);
@@ -354,6 +355,12 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
     wasPickerOpen.current = pickerOpen;
   }, [pickerOpen, editor]);
 
+  useEffect(() => {
+    const clearAlt = () => setAltHeld(false);
+    window.addEventListener("blur", clearAlt);
+    return () => window.removeEventListener("blur", clearAlt);
+  }, []);
+
   return (
     <div
       className="relative flex min-h-0 flex-1 flex-col"
@@ -380,7 +387,9 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
       onKeyUp={(event) => {
         if (event.key === "Alt") setAltHeld(false);
       }}
-      onBlur={() => setAltHeld(false)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setAltHeld(false);
+      }}
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
@@ -415,6 +424,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
                 type="button"
                 onClick={() => {
                   setShowCc(true);
+                  setFocusField("cc");
                   updateDraft(draft.id, { showCcBcc: true });
                 }}
                 className="-mx-1.5 rounded-button px-1.5 py-1 text-secondary transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) hover:bg-soft hover:text-fg active:[scale:var(--motion-press-scale)]"
@@ -425,7 +435,10 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
             {showBcc ? null : (
               <button
                 type="button"
-                onClick={() => setShowBcc(true)}
+                onClick={() => {
+                  setShowBcc(true);
+                  setFocusField("bcc");
+                }}
                 className="-mx-1.5 rounded-button px-1.5 py-1 text-secondary transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) hover:bg-soft hover:text-fg active:[scale:var(--motion-press-scale)]"
               >
                 Bcc
@@ -438,6 +451,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         <AddressField
           label="Cc"
           addresses={draft.cc}
+          autoFocus={focusField === "cc"}
           onChange={(cc) => updateDraft(draft.id, { cc })}
         />
       ) : null}
@@ -445,6 +459,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         <AddressField
           label="Bcc"
           addresses={draft.bcc}
+          autoFocus={focusField === "bcc"}
           onChange={(bcc) => updateDraft(draft.id, { bcc })}
         />
       ) : null}

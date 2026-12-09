@@ -187,7 +187,11 @@ let pendingReply: { readonly target: string; readonly drop: () => void } | null 
  * to everyone who was on the message; `asAsked` keeps a reply to the sender alone, for the Reply
  * button. Text selected in one of its messages is quoted alone, as a reply to that message.
  */
-export function replyToFocused(kind: ReplyKind, how: "thoughtful" | "asAsked" = "thoughtful") {
+export function replyToFocused(
+  kind: ReplyKind,
+  how: "thoughtful" | "asAsked" = "thoughtful",
+  options: { readonly instant?: boolean } = {},
+) {
   const row = singleTarget();
   if (row === null) {
     takeTypeAhead();
@@ -250,6 +254,7 @@ export function replyToFocused(kind: ReplyKind, how: "thoughtful" | "asAsked" = 
       selection: quote === null ? null : quote.text,
       scopeKey,
       inboxAtReply: loadedInboxKeys(row),
+      instant: options.instant === true,
     });
   });
 }
@@ -528,7 +533,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     title: "New message",
     group: "Write",
     keys: [["C"], [MOD, "N"]],
-    run: startNewMessage,
+    run: () => startNewMessage(true),
   },
   {
     id: "reply",
@@ -536,7 +541,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     group: "Write",
     keys: [["R"]],
     needsConversation: true,
-    run: () => replyToFocused("reply"),
+    run: () => replyToFocused("reply", "thoughtful", { instant: true }),
   },
   {
     id: "reply-all",
@@ -544,7 +549,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     group: "Write",
     keys: [["A"], ["↩"]],
     needsConversation: true,
-    run: () => replyToFocused("replyAll"),
+    run: () => replyToFocused("replyAll", "thoughtful", { instant: true }),
   },
   {
     id: "forward",
@@ -552,7 +557,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     group: "Write",
     keys: [["F"]],
     needsConversation: true,
-    run: () => replyToFocused("forward"),
+    run: () => replyToFocused("forward", "thoughtful", { instant: true }),
   },
   {
     id: "go-inbox",

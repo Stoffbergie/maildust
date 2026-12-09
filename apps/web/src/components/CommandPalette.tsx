@@ -223,10 +223,14 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
   useEffect(() => {
     if (activeId === null || !keyboardNav.current) return;
     keyboardNav.current = false;
+    if (active === 0) {
+      if (listboxRef.current !== null) listboxRef.current.scrollTop = 0;
+      return;
+    }
     listboxRef.current
       ?.querySelector<HTMLElement>(`[data-palette-item="${CSS.escape(activeId)}"]`)
       ?.scrollIntoView({ block: "nearest" });
-  }, [activeId]);
+  }, [active, activeId]);
 
   function choose(item: PaletteItem | undefined) {
     if (item === undefined) return;
