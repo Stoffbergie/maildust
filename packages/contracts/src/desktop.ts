@@ -228,4 +228,6 @@ export interface DesktopBridge {
   readonly onWindowActivity: (
     listener: (activity: DesktopWindowActivity) => void,
   ) => DesktopUnsubscribe;
+  /** Tells the desktop shell when transient UI work (compose, in-flight send/action, prompt) must keep a hidden window alive. */
+  readonly reportKeepWindowAlive: (keepAlive: boolean) => void;
 }

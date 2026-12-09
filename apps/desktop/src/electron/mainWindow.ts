@@ -18,6 +18,7 @@ const WINDOW_BUTTONS_LEFT = 18;
 const DEFAULT_SIZE = { width: 1280, height: 820 };
 const MINIMUM_SIZE = { width: 880, height: 520 };
 const BACKGROUND_PRESSURE_DELAY_MILLIS = 60_000;
+const HIDDEN_TEARDOWN_DELAY_MILLIS = 5 * 60_000;
 
 /** Permissions the app itself uses. Everything else a page could ask for is refused. */
 const ALLOWED_PERMISSIONS = new Set(["clipboard-sanitized-write"]);
@@ -27,11 +28,18 @@ export interface MainWindowOptions {
   readonly preloadPath: string;
   /** Handles a link the app opens itself, such as a mail link clicked in a message. */
   readonly routeAppLink: (url: string) => boolean;
+  /** Runs once just before the first window is created, so quiet starts avoid spawning a spare renderer. */
+  readonly prepareSession: () => void;
+  /** Extra main-process guard checked before releasing a hidden window (for example active unsubscribe pages). */
+  readonly canTearDownWhenHidden: () => boolean;
 }
 
 let options: MainWindowOptions | null = null;
 let current: Electron.BrowserWindow | null = null;
 let maximizeWhenShown = false;
+let sessionPrepared = false;
+let rendererKeepAlive = false;
+let reopenOnBecomeActive = false;
 const createdListeners: Array<(window: Electron.BrowserWindow) => void> = [];
 
 /**
@@ -141,8 +149,13 @@ async function triggerBackgroundMemoryPressure(contents: Electron.WebContents): 
   }
 }
 
-function trackWindowActivity(window: Electron.BrowserWindow): void {
+function trackWindowActivity(
+  window: Electron.BrowserWindow,
+  windowOptions: MainWindowOptions,
+): void {
   let pressureTimer: ReturnType<typeof setTimeout> | undefined;
+  let teardownTimer: ReturnType<typeof setTimeout> | undefined;
+  let hasLoaded = false;
   const currentActivity = (): DesktopWindowActivity => ({
     focused: window.isFocused(),
     hidden: !window.isVisible() || window.isMinimized(),
@@ -152,6 +165,40 @@ function trackWindowActivity(window: Electron.BrowserWindow): void {
     if (pressureTimer === undefined) return;
     clearTimeout(pressureTimer);
     pressureTimer = undefined;
+  };
+  const cancelTeardown = () => {
+    if (teardownTimer === undefined) return;
+    clearTimeout(teardownTimer);
+    teardownTimer = undefined;
+  };
+  const isHiddenForTeardown = () =>
+    !isHiddenVerification &&
+    !window.isDestroyed() &&
+    hasLoaded &&
+    !window.isVisible() &&
+    !window.isMinimized() &&
+    !window.isFullScreen();
+  const hasTransientWork = () =>
+    rendererKeepAlive ||
+    window.webContents.isDevToolsOpened() ||
+    !windowOptions.canTearDownWhenHidden();
+  const scheduleTeardown = () => {
+    if (teardownTimer !== undefined) return;
+    // @effect-diagnostics-next-line globalTimers:off -- Runs on Electron window events outside an Effect runtime.
+    teardownTimer = setTimeout(() => {
+      teardownTimer = undefined;
+      if (!isHiddenForTeardown()) return;
+      if (hasTransientWork()) {
+        scheduleTeardown();
+        return;
+      }
+      reopenOnBecomeActive = true;
+      window.close();
+    }, HIDDEN_TEARDOWN_DELAY_MILLIS);
+  };
+  const syncTeardown = () => {
+    if (isHiddenForTeardown()) scheduleTeardown();
+    else cancelTeardown();
   };
   const schedulePressure = () => {
     cancelPressure();
@@ -170,6 +217,7 @@ function trackWindowActivity(window: Electron.BrowserWindow): void {
     const activity = currentActivity();
     if (!activity.focused || activity.hidden) schedulePressure();
     else cancelPressure();
+    syncTeardown();
     if (!window.webContents.isDestroyed()) {
       window.webContents.send(WINDOW_ACTIVITY_CHANNEL, activity);
     }
@@ -182,11 +230,22 @@ function trackWindowActivity(window: Electron.BrowserWindow): void {
   window.on("restore", emit);
   window.on("enter-full-screen", emit);
   window.on("leave-full-screen", emit);
-  window.webContents.on("did-finish-load", emit);
-  window.on("closed", cancelPressure);
+  window.webContents.on("did-finish-load", () => {
+    hasLoaded = true;
+    emit();
+  });
+  window.on("closed", () => {
+    cancelPressure();
+    cancelTeardown();
+    rendererKeepAlive = false;
+  });
 }
 
 function createMainWindow(windowOptions: MainWindowOptions, show: boolean): Electron.BrowserWindow {
+  if (!sessionPrepared) {
+    sessionPrepared = true;
+    windowOptions.prepareSession();
+  }
   const restored = restoreWindowState(MINIMUM_SIZE);
   const window = new Electron.BrowserWindow({
     ...(restored.bounds ?? DEFAULT_SIZE),
@@ -212,7 +271,7 @@ function createMainWindow(windowOptions: MainWindowOptions, show: boolean): Elec
   maximizeWhenShown = restored.isMaximized;
   lockDown(window, windowOptions.routeAppLink);
   trackWindowState(window);
-  trackWindowActivity(window);
+  trackWindowActivity(window, windowOptions);
   window.on("closed", () => {
     if (current === window) current = null;
   });
@@ -220,6 +279,17 @@ function createMainWindow(windowOptions: MainWindowOptions, show: boolean): Elec
   for (const listener of createdListeners) listener(window);
   void window.loadURL(windowOptions.appUrl.toString()).catch(() => undefined);
   return window;
+}
+
+/** Updates whether transient UI work in the renderer prevents tearing down a hidden window. */
+export function setMainWindowKeepAlive(keepAlive: boolean): void {
+  rendererKeepAlive = keepAlive;
+}
+
+/** Reopens the main window on Cmd+Tab after an automatic hidden-window teardown. */
+export function reopenMainWindowIfTornDown(): void {
+  if (!reopenOnBecomeActive || getMainWindow() !== null) return;
+  presentMainWindow();
 }
 
 /**
@@ -233,6 +303,7 @@ export function openMainWindow(windowOptions: MainWindowOptions, show: boolean):
 
 /** Brings the window forward, making it again when it was closed. Does nothing before it exists. */
 export function presentMainWindow(): void {
+  reopenOnBecomeActive = false;
   if (options === null) return;
   const window = getMainWindow();
   if (window === null) {

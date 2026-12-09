@@ -22,3 +22,4 @@ export const OPEN_FILES_CHANNEL = "maildust:open-files";
 export const SAVE_ATTACHMENTS_CHANNEL = "maildust:save-attachments";
 export const SHOW_SAVED_ATTACHMENT_CHANNEL = "maildust:show-saved-attachment";
 export const WINDOW_ACTIVITY_CHANNEL = "maildust:window-activity";
+export const REPORT_KEEP_WINDOW_ALIVE_CHANNEL = "maildust:report-keep-window-alive";
