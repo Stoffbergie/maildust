@@ -23,7 +23,7 @@ function MenuPopup({
       <MenuPrimitive.Positioner align={align} side={side} sideOffset={4} className="z-[130]">
         <MenuPrimitive.Popup
           className={cn(
-            "app-no-drag flex min-w-52 max-w-[min(22rem,calc(100vw-24px))] flex-col gap-0.5 rounded-popover border border-popover-border bg-popover p-1 text-fg shadow-popover outline-none transition-opacity duration-100 data-ending-style:opacity-0 data-starting-style:opacity-0",
+            "app-no-drag flex min-w-52 max-w-[min(22rem,calc(100vw-24px))] origin-(--transform-origin) flex-col gap-0.5 rounded-popover border border-popover-border bg-popover p-1 text-fg shadow-popover outline-none transition-[opacity,scale] duration-150 ease-(--ease-out-quick) data-starting-style:[scale:var(--motion-popover-scale)] data-starting-style:opacity-0 data-ending-style:duration-100 data-ending-style:[scale:var(--motion-popover-scale)] data-ending-style:opacity-0 data-ending-style:pointer-events-none",
             className,
           )}
           {...props}

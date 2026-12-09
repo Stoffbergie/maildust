@@ -10,7 +10,19 @@ function ToastList() {
     <Toast.Root
       key={toast.id}
       toast={toast}
-      className="absolute right-0 bottom-0 left-0 mx-auto flex w-fit max-w-[min(32rem,calc(100vw-32px))] items-center gap-3 rounded-popover border border-popover-border bg-popover py-1.5 pr-1.5 pl-3.5 text-fg shadow-popover transition-[opacity,translate] duration-150 [translate:0_calc(var(--toast-index)*-8px)] data-ending-style:opacity-0 data-limited:opacity-0 data-starting-style:translate-y-2 data-starting-style:opacity-0"
+      swipeDirection="down"
+      className={cn(
+        "pointer-events-auto absolute right-0 bottom-0 left-0 mx-auto flex w-fit max-w-[min(32rem,calc(100vw-32px))] origin-bottom select-none touch-pan-x items-center gap-3 rounded-popover border border-popover-border bg-popover py-1.5 pr-1.5 pl-3.5 text-fg shadow-popover",
+        "[z-index:calc(1000-var(--toast-index))]",
+        "[transform:translateY(calc(var(--toast-index)*-8px+var(--toast-swipe-movement-y,0px)))_scale(calc(1-var(--toast-index)*0.05))]",
+        "data-expanded:[transform:translateY(calc(var(--toast-offset-y,0px)*-1+var(--toast-index)*-8px+var(--toast-swipe-movement-y,0px)))_scale(1)]",
+        "transition-[opacity,transform] duration-250 ease-(--ease-out-quick) motion-reduce:transition-opacity data-swiping:transition-none",
+        "data-starting-style:[transform:translateY(var(--motion-toast-y))] data-starting-style:opacity-0",
+        "data-ending-style:[transform:translateY(var(--motion-toast-y))] data-ending-style:opacity-0 data-ending-style:pointer-events-none",
+        "data-ending-style:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-movement-y,0px)+150%))]",
+        "data-limited:opacity-0 data-limited:pointer-events-none",
+        "after:absolute after:top-full after:left-0 after:h-[9px] after:w-full after:content-['']",
+      )}
       data-toast={toast.data?.tone ?? "neutral"}
     >
       <Toast.Content className="flex min-w-0 flex-col py-1">
@@ -35,7 +47,7 @@ export function Toaster({ children }: { readonly children: React.ReactNode }) {
     <Toast.Provider toastManager={toastManager} limit={3}>
       {children}
       <Toast.Portal>
-        <Toast.Viewport className="app-no-drag fixed right-4 bottom-6 left-4 z-[150] mx-auto h-0">
+        <Toast.Viewport className="app-no-drag pointer-events-none fixed right-4 bottom-6 left-4 z-[150] mx-auto h-0">
           <ToastList />
         </Toast.Viewport>
       </Toast.Portal>

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useState } from "react";
 
+import { cn } from "~/lib/utils";
 import { openDraftIdAtom } from "~/state/compose";
 import { startMessageWithFiles } from "~/state/composeFromMac";
 
@@ -15,6 +16,10 @@ export function WindowDrop() {
   useEffect(() => {
     if (composerOpen) return;
     let depth = 0;
+    const reset = () => {
+      depth = 0;
+      setDragging(false);
+    };
     const enter = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
       depth += 1;
@@ -25,12 +30,15 @@ export function WindowDrop() {
     };
     const leave = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
+      if (event.relatedTarget === null) {
+        reset();
+        return;
+      }
       depth = Math.max(0, depth - 1);
       if (depth === 0) setDragging(false);
     };
     const drop = (event: DragEvent) => {
-      depth = 0;
-      setDragging(false);
+      reset();
       if (event.defaultPrevented || !carriesFiles(event)) return;
       event.preventDefault();
       startMessageWithFiles([...(event.dataTransfer?.files ?? [])]);
@@ -39,19 +47,27 @@ export function WindowDrop() {
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", leave);
     window.addEventListener("drop", drop);
+    window.addEventListener("dragend", reset);
+    window.addEventListener("blur", reset);
     return () => {
       window.removeEventListener("dragenter", enter);
       window.removeEventListener("dragover", over);
       window.removeEventListener("dragleave", leave);
       window.removeEventListener("drop", drop);
+      window.removeEventListener("dragend", reset);
+      window.removeEventListener("blur", reset);
       setDragging(false);
     };
   }, [composerOpen]);
-  if (!dragging || composerOpen) return null;
+  const visible = dragging && !composerOpen;
   return (
     <div
-      className="pointer-events-none fixed inset-0 z-[120] flex items-center justify-center bg-scrim"
-      data-window-drop=""
+      aria-hidden={!visible}
+      className={cn(
+        "pointer-events-none fixed inset-0 z-[120] flex items-center justify-center bg-scrim transition-opacity duration-150 ease-(--ease-out-quick)",
+        visible ? "opacity-100" : "opacity-0",
+      )}
+      data-window-drop={visible ? "open" : undefined}
     >
       <p className="text-subject text-fg">Drop to start a message</p>
     </div>

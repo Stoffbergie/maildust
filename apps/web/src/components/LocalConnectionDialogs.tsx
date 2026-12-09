@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { CreatedLocalConnection } from "@maildust/contracts";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { showToast } from "~/lib/toasts";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -45,14 +45,20 @@ function closeCreated() {
 /** The new connection's token, shown once in the setup an MCP client takes. */
 function CreatedDialog() {
   const created = useAtomValue(createdConnectionAtom);
+  const [lastShown, setLastShown] = useState<CreatedLocalConnection | null>(created);
+  if (created !== null && created !== lastShown) setLastShown(created);
+  const shown = created ?? lastShown;
   const toolPath = useToolPath();
   const mainButton = useRef<HTMLButtonElement>(null);
-  const setup = created === null ? "" : mcpSetup(created, toolPath);
+  const setup = shown === null ? "" : mcpSetup(shown, toolPath);
   return (
     <Dialog
       open={created !== null}
       onOpenChange={(open) => {
         if (!open) closeCreated();
+      }}
+      onOpenChangeComplete={(open) => {
+        if (!open) setLastShown(null);
       }}
     >
       <QuestionPopup
@@ -60,11 +66,11 @@ function CreatedDialog() {
         className="w-[min(560px,calc(100vw-32px))]"
         data-connection-created=""
       >
-        {created === null ? null : (
+        {shown === null ? null : (
           <>
             <div className="flex flex-col gap-2">
               <DialogTitle className="wrap-anywhere text-body font-semibold text-fg">
-                {created.connection.name} is connected
+                {shown.connection.name} is connected
               </DialogTitle>
               <DialogDescription className="text-ui text-fg-read">
                 Copy its setup now: the token is shown only this once. It may read mail in no
@@ -75,7 +81,7 @@ function CreatedDialog() {
               {setup}
             </pre>
             <div className="flex flex-wrap justify-end gap-2 pt-5">
-              <Button tone="plain" onClick={() => void copy(created.token, "Token")}>
+              <Button tone="plain" onClick={() => void copy(shown.token, "Token")}>
                 Copy token
               </Button>
               <Button onClick={() => void copy(setup, "MCP setup")}>Copy MCP setup</Button>
@@ -84,7 +90,7 @@ function CreatedDialog() {
                 tone="main"
                 onClick={() => {
                   closeCreated();
-                  openConnection(created.connection.id);
+                  openConnection(shown.connection.id);
                 }}
               >
                 Choose accounts

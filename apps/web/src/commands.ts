@@ -399,7 +399,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     keys: [["H"]],
     needsConversation: true,
     available: canSnoozeTargets,
-    run: () => setSnoozeMenuOpen(true),
+    run: () => setSnoozeMenuOpen(true, true),
   },
   {
     id: "trash",
