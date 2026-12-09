@@ -8,8 +8,8 @@ import { ownAddressesAtom } from "~/state/places";
 import {
   type SenderIconSize,
   requestSenderIcon,
+  senderIconFamily,
   senderIconKey,
-  senderIconsAtom,
 } from "~/state/senderIcons";
 
 const SIZE_CLASSES: Record<SenderIconSize, string> = {
@@ -33,7 +33,7 @@ export function SenderAvatar({
   readonly className?: string;
 }) {
   const id = address.address.trim().toLowerCase();
-  const icon = useAtomValue(senderIconsAtom).get(senderIconKey(id, size)) ?? null;
+  const icon = useAtomValue(senderIconFamily(senderIconKey(id, size)));
   const own = useAtomValue(ownAddressesAtom).has(id);
   useEffect(() => {
     requestSenderIcon(id, size);

@@ -6,19 +6,21 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { conversationFamily, conversationViewKey, detailAtomFor, newestMessage } from "./reader";
 import { resolvedSelectionAtom } from "./selection";
 
-/** Rows above the keyboard's row that are warmed: the rest of the screen above it. */
-const ROWS_BEFORE = 6;
-/** Rows below it: the rest of the screen and about one screen beyond. */
-const ROWS_AFTER = 24;
+/** Rows above the keyboard's row that are warmed: the immediate neighbours above it. */
+const ROWS_BEFORE = 2;
+/** Rows below it: the next several rows in the direction of triage. */
+const ROWS_AFTER = 6;
 /** Conversations warmed at once, so the list and the network stay calm. */
 const AT_ONCE = 3;
 /** How long the list sits still before the rows it shows are warmed, so rows flown past are not. */
 const STILL_MILLIS = 150;
+/** How long the window sits unfocused before warm data is released to save memory. */
+const BACKGROUND_TRIM_MILLIS = 60_000;
 /**
  * The most message text kept warm, counted in characters of the messages' bodies. The oldest
  * warmed conversation is let go once it is over, so warming never grows with scrolling.
  */
-const MAX_WARM_CHARACTERS = 3_000_000;
+const MAX_WARM_CHARACTERS = 1_000_000;
 /** What one message in a conversation's list is counted as, beside the bodies. */
 const SUMMARY_CHARACTERS = 600;
 
@@ -214,9 +216,29 @@ export function startWarming(): () => void {
   };
   window.addEventListener("pointerdown", onPointerDown, true);
   let stillTimer: ReturnType<typeof setTimeout> | undefined;
+  let trimTimer: ReturnType<typeof setTimeout> | undefined;
   const refreshOnceStill = () => {
     clearTimeout(stillTimer);
     stillTimer = setTimeout(refreshQueue, STILL_MILLIS);
+  };
+  const trimWarmData = () => {
+    generation += 1;
+    queue = [];
+    urgent = null;
+    for (const key of Array.from(held.keys())) letGo(key);
+  };
+  const scheduleBackgroundTrim = () => {
+    clearTimeout(trimTimer);
+    trimTimer = setTimeout(trimWarmData, BACKGROUND_TRIM_MILLIS);
+  };
+  const cancelBackgroundTrim = () => {
+    clearTimeout(trimTimer);
+    trimTimer = undefined;
+    refreshOnceStill();
+  };
+  const onVisibilityChange = () => {
+    if (document.hidden) scheduleBackgroundTrim();
+    else cancelBackgroundTrim();
   };
   let focusedId: string | null | undefined;
   const stopWatching = appAtomRegistry.subscribe(
@@ -237,19 +259,20 @@ export function startWarming(): () => void {
     },
     { immediate: true },
   );
-  const drawnChanged = new MutationObserver(refreshOnceStill);
-  drawnChanged.observe(document.body, { subtree: true, childList: true });
   window.addEventListener("scroll", refreshOnceStill, true);
+  window.addEventListener("blur", scheduleBackgroundTrim);
+  window.addEventListener("focus", cancelBackgroundTrim);
+  document.addEventListener("visibilitychange", onVisibilityChange);
   return () => {
     window.removeEventListener("pointerdown", onPointerDown, true);
     window.removeEventListener("scroll", refreshOnceStill, true);
+    window.removeEventListener("blur", scheduleBackgroundTrim);
+    window.removeEventListener("focus", cancelBackgroundTrim);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
     clearTimeout(stillTimer);
+    clearTimeout(trimTimer);
     stopWatching();
-    drawnChanged.disconnect();
     isRunning = false;
-    generation += 1;
-    queue = [];
-    urgent = null;
-    for (const key of held.keys()) letGo(key);
+    trimWarmData();
   };
 }

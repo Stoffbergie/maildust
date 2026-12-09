@@ -26,6 +26,7 @@ import { failureOf } from "./loadable";
 import { inboxStart, mailboxes } from "./mailData";
 import { isInboxSource, orderInbox } from "./inboxOrder";
 import { applyPendingToRows, isBeingSettled, pendingActionsAtom } from "./pending";
+import { conversationViewKey, refreshConversationView } from "./reader";
 import { factsOfRow, factsWhereFound } from "./rowPlacement";
 import { applySnoozeOverrides, snoozeOverridesAtom } from "./snoozeOverrides";
 import {
@@ -42,6 +43,7 @@ const HEAD_PAGE_SIZE = 100;
 const MORE_PAGE_SIZE = 200;
 const SCOPE_IDLE_TTL = "10 minutes";
 const SEARCH_IDLE_TTL = "1 minute";
+const BACKGROUND_REFRESH_DELAY_MILLIS = 1_500;
 const HIDDEN_FROM_FLAGGED = new Set<MailboxRole>(["trash", "junk", "drafts"]);
 const HIDDEN_FROM_UNREAD = new Set<MailboxRole>(["trash", "junk", "sent", "drafts"]);
 
@@ -79,9 +81,34 @@ interface ListController {
   moreWanted: boolean;
   /** The last re-read of the loaded rows failed, so they may miss a change. */
   missesChange: boolean;
+  backgroundTimer: ReturnType<typeof setTimeout> | null;
+  pendingTailChange: Extract<MailChange, { _tag: "changed" }> | null;
 }
 
 const controllers = new Map<ListKey, ListController>();
+let activeListKey: ListKey | null = null;
+
+function cancelBackgroundRefresh(controller: ListController) {
+  if (controller.backgroundTimer === null) return;
+  clearTimeout(controller.backgroundTimer);
+  controller.backgroundTimer = null;
+}
+
+function flushListRefresh(listKey: ListKey, controller: ListController) {
+  cancelBackgroundRefresh(controller);
+  const tailChange = controller.pendingTailChange;
+  controller.pendingTailChange = null;
+  void refreshList(listKey);
+  if (tailChange !== null) void refreshTailRows(listKey, tailChange);
+}
+
+/** Marks the list on screen so mail changes refresh it first, flushing any deferred update. */
+export function setActiveListKey(listKey: ListKey) {
+  activeListKey = listKey;
+  const controller = controllers.get(listKey);
+  if (controller === undefined || controller.backgroundTimer === null) return;
+  flushListRefresh(listKey, controller);
+}
 
 function fetchPage(source: ListSource, cursor: MessageCursor | undefined, limit: number) {
   return MailClient.MailClient.use((client) => {
@@ -112,15 +139,21 @@ export const listStateFamily = Atom.family((listKey: ListKey) => {
   const source = listSourceFromKey(listKey);
   return Atom.writable(
     (get) => {
-      controllers.set(listKey, {
+      const controller: ListController = {
         headRunning: false,
         headAgain: false,
         generation: 0,
         replaceNext: false,
         moreWanted: false,
         missesChange: false,
+        backgroundTimer: null,
+        pendingTailChange: null,
+      };
+      controllers.set(listKey, controller);
+      get.addFinalizer(() => {
+        cancelBackgroundRefresh(controller);
+        controllers.delete(listKey);
       });
-      get.addFinalizer(() => controllers.delete(listKey));
       queueMicrotask(() => void refreshList(listKey));
       return INITIAL_STATE;
     },
@@ -412,6 +445,19 @@ export async function refreshList(listKey: ListKey): Promise<void> {
       error: null,
       requestedAt,
     });
+    const previousById = new Map(previous.rows.map((row) => [row.conversationId, row]));
+    if (previous.status === "ready") {
+      for (const row of exit.value.conversations) {
+        const prior = previousById.get(row.conversationId);
+        if (
+          prior === undefined ||
+          prior.latest.id !== row.latest.id ||
+          prior.messageCount !== row.messageCount
+        ) {
+          refreshConversationView(conversationViewKey(row.conversationId, listKey));
+        }
+      }
+    }
     if (isInbox && !replaces && !wholeRange) {
       const notSettling = previous.rows.filter((row) => !settlingIds.has(row.conversationId));
       void replaceDemoted(listKey, notSettling, exit.value);
@@ -488,11 +534,40 @@ export function hasMore(listKey: ListKey): boolean {
   return readState(listKey).nextCursor !== null;
 }
 
+function placeMatchesMailbox(
+  place: Extract<ReturnType<typeof locationOf>, { _tag: "place" }>["place"],
+  role: MailboxRole,
+): boolean {
+  switch (place) {
+    case "inbox":
+    case "flagged":
+      return !HIDDEN_FROM_FLAGGED.has(role);
+    case "unread":
+      return !HIDDEN_FROM_UNREAD.has(role);
+    case "archive":
+      return role === "archive" || role === "inbox";
+    case "snoozed":
+      return role === "inbox";
+    default:
+      return role === place;
+  }
+}
+
 function listIsAffected(source: ListSource, change: Extract<MailChange, { _tag: "changed" }>) {
+  if (change.accountsChanged || change.mailboxIds.length === 0) return true;
   if (source._tag === "search" || source.scopeKey === null) return true;
   const location = locationOf(source.scopeKey);
-  if (location._tag !== "mailbox") return true;
-  return change.mailboxIds.length === 0 || change.mailboxIds.includes(location.mailboxId);
+  if (location._tag === "mailbox") return change.mailboxIds.includes(location.mailboxId);
+  const allMailboxes = appAtomRegistry.get(mailboxes.atom).value ?? null;
+  if (allMailboxes === null) return true;
+  const knownIds = new Set(allMailboxes.map((mailbox) => mailbox.id));
+  if (change.mailboxIds.some((id) => !knownIds.has(id))) return true;
+  return allMailboxes.some(
+    (mailbox) =>
+      (location.accountId === null || mailbox.accountId === location.accountId) &&
+      placeMatchesMailbox(location.place, mailbox.role) &&
+      change.mailboxIds.includes(mailbox.id),
+  );
 }
 
 /** Whether a re-read message still belongs in the scope its list shows, as the server decides it. */
@@ -774,22 +849,60 @@ export function replaceLists(fromList: (source: ListSource) => boolean) {
   }
 }
 
+function mergeTailChanges(
+  left: Extract<MailChange, { _tag: "changed" }> | null,
+  right: Extract<MailChange, { _tag: "changed" }>,
+): Extract<MailChange, { _tag: "changed" }> {
+  if (left === null) return right;
+  return {
+    _tag: "changed",
+    sequence: right.sequence,
+    mailboxIds: Array.from(new Set([...left.mailboxIds, ...right.mailboxIds])),
+    messageIds: Array.from(new Set([...left.messageIds, ...right.messageIds])),
+    removedMessageIds: Array.from(new Set([...left.removedMessageIds, ...right.removedMessageIds])),
+    messageKeys: Array.from(new Set([...left.messageKeys, ...right.messageKeys])),
+    accountsChanged: left.accountsChanged || right.accountsChanged,
+  };
+}
+
+function applyListChange(
+  listKey: ListKey,
+  change: Extract<MailChange, { _tag: "changed" }> | null,
+) {
+  const controller = controllers.get(listKey);
+  if (controller === undefined) return;
+  if (change === null) {
+    cancelBackgroundRefresh(controller);
+    controller.pendingTailChange = null;
+    void refreshList(listKey);
+    return;
+  }
+  const source = listSourceFromKey(listKey);
+  if (!listIsAffected(source, change)) return;
+  const rereadsWholeRange = rereadsLoadedRange(source);
+  if (!rereadsWholeRange) dropRemoved(listKey, new Set(change.removedMessageIds));
+  controller.pendingTailChange = rereadsWholeRange
+    ? null
+    : mergeTailChanges(controller.pendingTailChange, change);
+  if (listKey === activeListKey) {
+    flushListRefresh(listKey, controller);
+    return;
+  }
+  cancelBackgroundRefresh(controller);
+  controller.backgroundTimer = setTimeout(() => {
+    flushListRefresh(listKey, controller);
+  }, BACKGROUND_REFRESH_DELAY_MILLIS);
+}
+
 /** Refreshes every live list a change touched; `null` means anything may have changed. */
 export function refreshListsForChange(change: Extract<MailChange, { _tag: "changed" }> | null) {
-  for (const listKey of Array.from(controllers.keys())) {
-    if (change === null) {
-      void refreshList(listKey);
-      continue;
-    }
-    const source = listSourceFromKey(listKey);
-    if (!listIsAffected(source, change)) continue;
-    if (rereadsLoadedRange(source)) {
-      void refreshList(listKey);
-      continue;
-    }
-    dropRemoved(listKey, new Set(change.removedMessageIds));
-    void refreshList(listKey);
-    void refreshTailRows(listKey, change);
+  const keys = Array.from(controllers.keys());
+  if (activeListKey !== null && controllers.has(activeListKey)) {
+    applyListChange(activeListKey, change);
+  }
+  for (const listKey of keys) {
+    if (listKey === activeListKey) continue;
+    applyListChange(listKey, change);
   }
 }
 
