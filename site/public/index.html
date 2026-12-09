@@ -169,8 +169,6 @@
 
       :root {
         --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-        --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-        --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
         --page: 1160px;
         --gutter: 24px;
         --radius-sm: 7px;
@@ -180,15 +178,12 @@
 
         --ground: #0a0a0a;
         --surface: #111111;
-        --faint: #121212;
-        --open: #151515;
         --fill: #171717;
         --chip: #1c1c1c;
         --hairline: #1c1c1c;
         --hairline-strong: #282828;
         --frame-ring: rgb(255 255 255 / 0.08);
         --nav-bg: rgb(10 10 10 / 0.82);
-        --scrim: rgb(10 10 10 / 0.72);
         --text: #eeeeee;
         --body: #d4d4d4;
         --read: #b6b6b6;
@@ -196,30 +191,23 @@
         --secondary: #8f8f8f;
         --muted: #858585;
         --flag: #f2a93b;
-        --danger: #e8806f;
-        --bar-fill: #e8e8e8;
-        --bar-track: #1a1a1a;
         --btn-primary-bg: #eeeeee;
         --btn-primary-fg: #0a0a0a;
         --btn-primary-hover: #ffffff;
         --selection-bg: rgb(238 238 238 / 0.18);
         --shadow-frame: 0 2px 10px rgb(0 0 0 / 0.35), 0 32px 84px -24px rgb(0 0 0 / 0.72);
-        --shadow-popover: 0 2px 8px rgb(0 0 0 / 0.35), 0 16px 40px rgb(0 0 0 / 0.55);
         color-scheme: dark;
       }
 
       :root[data-theme="light"] {
         --ground: #fcfcfc;
         --surface: #f5f5f5;
-        --faint: #f7f7f7;
-        --open: #f1f1f1;
         --fill: #efefef;
         --chip: #e8e8e8;
         --hairline: #e9e9e9;
         --hairline-strong: #d6d6d6;
         --frame-ring: rgb(0 0 0 / 0.08);
         --nav-bg: rgb(252 252 252 / 0.84);
-        --scrim: rgb(252 252 252 / 0.76);
         --text: #171717;
         --body: #2c2c2c;
         --read: #3d3d3d;
@@ -227,15 +215,11 @@
         --secondary: #5f5f5f;
         --muted: #666666;
         --flag: #b87406;
-        --danger: #c44736;
-        --bar-fill: #1c1c1c;
-        --bar-track: #eaeaea;
         --btn-primary-bg: #171717;
         --btn-primary-fg: #fcfcfc;
         --btn-primary-hover: #000000;
         --selection-bg: rgb(23 23 23 / 0.12);
         --shadow-frame: 0 1px 4px rgb(0 0 0 / 0.06), 0 24px 64px -24px rgb(0 0 0 / 0.14);
-        --shadow-popover: 0 2px 8px rgb(0 0 0 / 0.08), 0 16px 36px rgb(0 0 0 / 0.12);
         color-scheme: light;
       }
 
@@ -323,17 +307,6 @@
         z-index: 50;
       }
 
-      .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        padding: 0;
-        margin: -1px;
-        overflow: hidden;
-        clip: rect(0, 0, 0, 0);
-        white-space: nowrap;
-        border: 0;
-      }
       header.nav {
         position: sticky;
         top: 0;
@@ -392,6 +365,7 @@
         align-items: center;
         gap: 10px;
       }
+
       .button {
         display: inline-flex;
         align-items: center;
@@ -481,37 +455,40 @@
       :root[data-theme="light"] .theme-icon-moon {
         display: none;
       }
+
       .hero {
-        padding: 72px 0 0;
+        padding: 64px 0 0;
       }
       .hero-head {
-        display: grid;
-        grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-        gap: 28px 56px;
-        align-items: end;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 20px;
+        max-width: 760px;
       }
       h1 {
         margin: 0;
-        font-size: clamp(40px, 5.8vw, 72px);
-        line-height: 1.01;
+        font-size: clamp(40px, 5.6vw, 68px);
+        line-height: 1.02;
         letter-spacing: -0.035em;
         font-weight: 650;
         color: var(--text);
         text-wrap: balance;
       }
-      .hero-pitch {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 20px;
-      }
       .lede {
         margin: 0;
-        max-width: 48ch;
-        font-size: 17px;
-        line-height: 1.58;
+        max-width: 52ch;
+        font-size: 18px;
+        line-height: 1.55;
         color: var(--secondary);
         text-wrap: pretty;
+      }
+      .hero-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px 20px;
+        margin-top: 6px;
       }
       .actions {
         display: flex;
@@ -535,6 +512,7 @@
           text-decoration: underline;
         }
       }
+
       .hero-stage {
         margin-top: 52px;
       }
@@ -625,6 +603,7 @@
       :root[data-theme="light"] .appearance-thumb {
         transform: translateX(100%);
       }
+
       section {
         padding: 128px 0 0;
         scroll-margin-top: 72px;
@@ -633,7 +612,7 @@
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
         gap: 16px 48px;
-        align-items: end;
+        align-items: start;
       }
       h2 {
         margin: 0;
@@ -652,543 +631,7 @@
         color: var(--secondary);
         text-wrap: pretty;
       }
-      .demo-shell {
-        position: relative;
-        margin-top: 40px;
-        border-radius: var(--radius-lg);
-        border: 1px solid var(--hairline-strong);
-        background: var(--ground);
-        box-shadow: var(--shadow-frame);
-        overflow: hidden;
-      }
-      .demo-grid {
-        display: grid;
-        grid-template-columns: 340px minmax(0, 1fr);
-        min-height: 416px;
-      }
-      .demo-list-pane {
-        border-right: 1px solid var(--hairline);
-        display: flex;
-        flex-direction: column;
-        background: var(--ground);
-      }
-      .demo-list-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        height: 50px;
-        padding: 0 16px;
-        border-bottom: 1px solid var(--hairline);
-      }
-      .demo-list-title {
-        display: flex;
-        align-items: baseline;
-        gap: 8px;
-        font-size: 16px;
-        font-weight: 600;
-        color: var(--text);
-        letter-spacing: -0.01em;
-      }
-      .demo-count {
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--muted);
-        font-variant-numeric: tabular-nums;
-      }
-      .demo-reset {
-        height: 26px;
-        padding: 0 9px;
-        border-radius: 6px;
-        border: 1px solid var(--hairline-strong);
-        background: transparent;
-        font-size: 12px;
-        font-weight: 500;
-        color: var(--secondary);
-        cursor: pointer;
-        transition:
-          transform 150ms var(--ease-out),
-          background-color 140ms ease,
-          color 140ms ease;
-      }
-      .demo-reset:active {
-        transform: scale(0.96);
-      }
-      @media (hover: hover) and (pointer: fine) {
-        .demo-reset:hover {
-          background: var(--fill);
-          color: var(--text);
-        }
-      }
-      .demo-rows {
-        list-style: none;
-        margin: 0;
-        padding: 8px;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        flex: 1;
-      }
-      .demo-row {
-        display: grid;
-        grid-template-columns: 30px minmax(0, 1fr) auto;
-        align-items: center;
-        gap: 11px;
-        width: 100%;
-        padding: 10px 12px;
-        border: 0;
-        border-radius: 8px;
-        background: transparent;
-        text-align: left;
-        cursor: pointer;
-      }
-      .demo-row.is-open {
-        background: var(--fill);
-      }
-      @media (hover: hover) and (pointer: fine) {
-        .demo-row:not(.is-open):hover {
-          background: var(--faint);
-        }
-      }
-      .demo-avatar {
-        width: 30px;
-        height: 30px;
-        border-radius: 999px;
-        display: grid;
-        place-items: center;
-        font-size: 11px;
-        font-weight: 600;
-        flex-shrink: 0;
-        letter-spacing: 0.01em;
-      }
-      .demo-row-main {
-        display: block;
-        min-width: 0;
-      }
-      .demo-sender {
-        display: block;
-        font-size: 13.5px;
-        font-weight: 500;
-        color: var(--secondary);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        line-height: 1.3;
-      }
-      .demo-row.is-unread .demo-sender,
-      .demo-row.is-open .demo-sender {
-        color: var(--text);
-        font-weight: 600;
-      }
-      .demo-subject {
-        display: block;
-        font-size: 13px;
-        color: var(--muted);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        line-height: 1.35;
-      }
-      .demo-row.is-unread .demo-subject {
-        color: var(--read);
-      }
-      .demo-meta {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        font-size: 12px;
-        color: var(--muted);
-        font-variant-numeric: tabular-nums;
-        flex-shrink: 0;
-      }
-      .demo-flag {
-        color: var(--flag);
-        display: inline-flex;
-      }
-      .demo-empty {
-        padding: 56px 24px;
-        text-align: center;
-        color: var(--secondary);
-        font-size: 14px;
-        margin: auto 0;
-      }
-      .demo-empty strong {
-        display: block;
-        color: var(--text);
-        font-weight: 600;
-        margin-bottom: 4px;
-      }
 
-      .demo-reader {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        padding: 26px 32px 28px;
-        background: var(--ground);
-        min-height: 416px;
-      }
-      .demo-reader-subject {
-        margin: 0;
-        font-size: 21px;
-        line-height: 1.25;
-        font-weight: 600;
-        letter-spacing: -0.015em;
-        color: var(--text);
-      }
-      .demo-reader-meta {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        margin-top: 14px;
-        padding-bottom: 16px;
-        border-bottom: 1px solid var(--hairline);
-        font-size: 13.5px;
-      }
-      .demo-reader-from {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-width: 0;
-      }
-      .demo-reader-from strong {
-        color: var(--text);
-        font-weight: 600;
-      }
-      .demo-reader-from div span {
-        color: var(--muted);
-        display: block;
-        font-size: 12.5px;
-      }
-      .demo-reader-time {
-        color: var(--muted);
-        font-size: 12.5px;
-        font-variant-numeric: tabular-nums;
-        flex-shrink: 0;
-      }
-      .demo-reader-body {
-        margin-top: 18px;
-        font-size: 14.5px;
-        line-height: 1.65;
-        color: var(--body);
-        max-width: 60ch;
-      }
-      .demo-reader-body p {
-        margin: 0 0 12px;
-      }
-      .demo-reader-body p:last-child {
-        margin-bottom: 0;
-      }
-      .demo-code-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        margin-top: 4px;
-        padding: 7px 12px;
-        border-radius: 8px;
-        border: 1px solid var(--hairline-strong);
-        background: var(--surface);
-        font-family: var(--mono);
-        font-size: 16px;
-        font-weight: 600;
-        letter-spacing: 0.1em;
-        color: var(--text);
-        font-variant-numeric: tabular-nums;
-      }
-      .demo-code-pill small {
-        font-family: inherit;
-        font-size: 11.5px;
-        font-weight: 500;
-        letter-spacing: 0;
-        color: var(--muted);
-      }
-      .demo-popover {
-        position: absolute;
-        top: 20px;
-        right: 24px;
-        width: 224px;
-        padding: 6px;
-        border-radius: var(--radius-md);
-        border: 1px solid var(--hairline-strong);
-        background: var(--surface);
-        box-shadow: var(--shadow-popover);
-        transform-origin: top right;
-        opacity: 0;
-        transform: scale(0.95) translateY(-4px);
-        pointer-events: none;
-        transition:
-          opacity 160ms var(--ease-out),
-          transform 160ms var(--ease-out);
-        z-index: 12;
-      }
-      .demo-popover.is-open {
-        opacity: 1;
-        transform: scale(1) translateY(0);
-        pointer-events: auto;
-      }
-      .demo-popover-label {
-        padding: 6px 10px 4px;
-        font-size: 12px;
-        color: var(--muted);
-      }
-      .demo-popover button {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        width: 100%;
-        padding: 8px 10px;
-        border: 0;
-        border-radius: 7px;
-        background: transparent;
-        font-size: 13.5px;
-        color: var(--text);
-        cursor: pointer;
-        text-align: left;
-        transition:
-          background-color 120ms ease,
-          transform 140ms var(--ease-out);
-      }
-      .demo-popover button:active {
-        transform: scale(0.98);
-      }
-      .demo-popover button span {
-        color: var(--muted);
-        font-size: 12px;
-        font-variant-numeric: tabular-nums;
-      }
-      @media (hover: hover) and (pointer: fine) {
-        .demo-popover button:hover {
-          background: var(--fill);
-        }
-      }
-      .demo-modal-scrim {
-        position: absolute;
-        inset: 0;
-        display: grid;
-        place-items: center;
-        padding: 20px;
-        background: var(--scrim);
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 180ms var(--ease-out);
-        z-index: 15;
-      }
-      .demo-modal-scrim.is-open {
-        opacity: 1;
-        pointer-events: auto;
-      }
-      .demo-reply-box {
-        width: 100%;
-        max-width: 520px;
-        border-radius: var(--radius-lg);
-        border: 1px solid var(--hairline-strong);
-        background: var(--surface);
-        box-shadow: var(--shadow-popover);
-        overflow: hidden;
-        transform: scale(0.96);
-        transition: transform 200ms var(--ease-out);
-      }
-      .demo-modal-scrim.is-open .demo-reply-box {
-        transform: scale(1);
-      }
-      .demo-reply-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 12px 16px;
-        border-bottom: 1px solid var(--hairline);
-        font-size: 13px;
-        color: var(--secondary);
-      }
-      .demo-reply-head strong {
-        color: var(--text);
-        font-weight: 600;
-      }
-      .demo-reply-input {
-        width: 100%;
-        min-height: 112px;
-        padding: 14px 16px;
-        border: 0;
-        background: transparent;
-        color: var(--text);
-        font: inherit;
-        font-size: 14.5px;
-        line-height: 1.55;
-        resize: none;
-        outline: none;
-      }
-      .demo-reply-foot {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 10px 14px;
-        border-top: 1px solid var(--hairline);
-        font-size: 12.5px;
-        color: var(--muted);
-      }
-      .demo-palette-scrim {
-        position: absolute;
-        inset: 0;
-        display: none;
-        place-items: start center;
-        padding: 40px 20px 20px;
-        background: var(--scrim);
-        z-index: 18;
-      }
-      .demo-palette-scrim.is-open {
-        display: grid;
-      }
-      .demo-palette {
-        width: 100%;
-        max-width: 440px;
-        border-radius: var(--radius-lg);
-        border: 1px solid var(--hairline-strong);
-        background: var(--surface);
-        box-shadow: var(--shadow-popover);
-        overflow: hidden;
-      }
-      .demo-palette input {
-        width: 100%;
-        height: 46px;
-        padding: 0 16px;
-        border: 0;
-        border-bottom: 1px solid var(--hairline);
-        background: transparent;
-        color: var(--text);
-        font: inherit;
-        font-size: 14.5px;
-        outline: none;
-      }
-      .demo-palette-list {
-        list-style: none;
-        margin: 0;
-        padding: 6px;
-        max-height: 224px;
-        overflow-y: auto;
-      }
-      .demo-palette-list button {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        width: 100%;
-        padding: 9px 12px;
-        border: 0;
-        border-radius: 7px;
-        background: transparent;
-        font-size: 13.5px;
-        color: var(--text);
-        cursor: pointer;
-        text-align: left;
-      }
-      .demo-palette-list button.is-active,
-      .demo-palette-list button:hover {
-        background: var(--fill);
-      }
-      .demo-palette-list kbd {
-        font-family: inherit;
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--muted);
-      }
-      .demo-toast {
-        position: absolute;
-        left: 50%;
-        bottom: 18px;
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        padding: 9px 12px 9px 14px;
-        border-radius: 10px;
-        border: 1px solid var(--hairline-strong);
-        background: var(--surface);
-        box-shadow: var(--shadow-popover);
-        font-size: 13.5px;
-        color: var(--text);
-        white-space: nowrap;
-        opacity: 0;
-        transform: translate(-50%, calc(100% + 24px));
-        pointer-events: none;
-        transition:
-          transform 320ms var(--ease-out),
-          opacity 240ms ease;
-        z-index: 20;
-      }
-      .demo-toast.is-visible {
-        opacity: 1;
-        transform: translate(-50%, 0);
-        pointer-events: auto;
-      }
-      .demo-toast button {
-        height: 26px;
-        padding: 0 10px;
-        border-radius: 6px;
-        border: 1px solid var(--hairline-strong);
-        background: var(--fill);
-        color: var(--text);
-        font-size: 12.5px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: transform 150ms var(--ease-out);
-      }
-      .demo-toast button:active {
-        transform: scale(0.95);
-      }
-      .demo-keys {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
-        padding: 12px 16px;
-        border-top: 1px solid var(--hairline);
-        background: var(--surface);
-      }
-      .key-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        height: 32px;
-        padding: 0 11px 0 8px;
-        border-radius: 8px;
-        border: 1px solid var(--hairline-strong);
-        background: var(--ground);
-        font-size: 13px;
-        color: var(--read);
-        cursor: pointer;
-        transition:
-          transform 140ms var(--ease-out),
-          background-color 120ms ease,
-          border-color 120ms ease,
-          color 120ms ease;
-      }
-      .key-btn:active,
-      .key-btn.is-pressed {
-        transform: scale(0.96);
-        background: var(--fill);
-        color: var(--text);
-      }
-      @media (hover: hover) and (pointer: fine) {
-        .key-btn:hover {
-          background: var(--fill);
-          color: var(--text);
-        }
-      }
-      .key-btn kbd {
-        display: inline-grid;
-        place-items: center;
-        min-width: 20px;
-        height: 20px;
-        padding: 0 5px;
-        border-radius: 5px;
-        background: var(--chip);
-        font-family: inherit;
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--text);
-      }
-      .demo-keys-hint {
-        margin-left: auto;
-        font-size: 12.5px;
-        color: var(--muted);
-      }
       .ledger-grid {
         margin-top: 48px;
         display: grid;
@@ -1221,51 +664,38 @@
       }
       .ledger-row {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) 114px 160px;
-        align-items: center;
-        gap: 16px;
-        padding: 15px 0;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: baseline;
+        gap: 24px;
+        padding: 16px 0;
         border-bottom: 1px solid var(--hairline);
       }
       .ledger-name {
-        font-size: 14.5px;
+        font-size: 15px;
         color: var(--read);
-        line-height: 1.35;
+        line-height: 1.38;
       }
       .ledger-name small {
         display: block;
-        font-size: 12.5px;
+        margin-top: 2px;
+        font-size: 13px;
         color: var(--muted);
-      }
-      .ledger-bars {
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-      }
-      .bar-prev {
-        height: 6px;
-        border-radius: 3px;
-        background: var(--bar-track);
-        box-shadow: inset 0 0 0 1px var(--hairline-strong);
-      }
-      .bar-now {
-        height: 6px;
-        min-width: 4px;
-        border-radius: 3px;
-        background: var(--bar-fill);
       }
       .ledger-val {
         text-align: right;
-        font-size: 14.5px;
+        font-size: 17px;
         font-weight: 600;
+        letter-spacing: -0.015em;
         color: var(--text);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
       }
       .ledger-val small {
         display: block;
+        margin-top: 2px;
         font-weight: 400;
         font-size: 12.5px;
+        letter-spacing: 0;
         color: var(--muted);
       }
       .ledger-note {
@@ -1273,6 +703,7 @@
         font-size: 13.5px;
         color: var(--muted);
       }
+
       .split {
         display: grid;
         grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
@@ -1324,7 +755,8 @@
         color: var(--text);
         font-weight: 600;
       }
-      .feature-list kbd {
+      .feature-list kbd,
+      .agents-facts kbd {
         font-family: inherit;
         font-size: 12.5px;
         font-weight: 600;
@@ -1334,6 +766,7 @@
         border: 1px solid var(--hairline-strong);
         color: var(--text);
       }
+
       .agents-grid {
         margin-top: 44px;
         display: grid;
@@ -1363,7 +796,8 @@
         line-height: 1.58;
         color: var(--secondary);
       }
-      .agents-facts code {
+      .agents-facts code,
+      .guarantees code {
         font-family: var(--mono);
         font-size: 12.5px;
         padding: 1px 5px;
@@ -1469,6 +903,7 @@
       .tok-flag {
         color: var(--flag);
       }
+
       .arch-wrap {
         margin-top: 44px;
         padding: 28px 0 0;
@@ -1505,14 +940,7 @@
         line-height: 1.58;
         color: var(--secondary);
       }
-      .guarantees code {
-        font-family: var(--mono);
-        font-size: 12.5px;
-        padding: 1px 5px;
-        border-radius: 4px;
-        background: var(--fill);
-        color: var(--read);
-      }
+
       .faq-layout {
         display: grid;
         grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
@@ -1558,6 +986,7 @@
       .faq a {
         color: var(--read);
       }
+
       .closing {
         padding: 128px 0 0;
       }
@@ -1597,6 +1026,7 @@
         align-items: flex-end;
         gap: 10px;
       }
+
       footer {
         margin-top: 96px;
         border-top: 1px solid var(--hairline);
@@ -1638,7 +1068,6 @@
       }
 
       @media (max-width: 960px) {
-        .hero-head,
         .section-head,
         .ledger-grid,
         .split,
@@ -1650,16 +1079,6 @@
         }
         .split.flip .split-text {
           order: 0;
-        }
-        .demo-grid {
-          grid-template-columns: 1fr;
-        }
-        .demo-list-pane {
-          border-right: 0;
-          border-bottom: 1px solid var(--hairline);
-        }
-        .demo-reader {
-          min-height: 300px;
         }
         .closing-right {
           align-items: flex-start;
@@ -1695,18 +1114,6 @@
         .closing {
           padding-top: 88px;
         }
-        .demo-reader {
-          padding: 20px;
-        }
-        .demo-keys-hint {
-          display: none;
-        }
-        .ledger-row {
-          grid-template-columns: minmax(0, 1fr) auto;
-        }
-        .ledger-bars {
-          display: none;
-        }
         .arch-wrap {
           padding: 16px 0 0;
         }
@@ -1732,21 +1139,13 @@
         }
         .shot-img,
         .appearance-thumb,
-        .demo-popover,
-        .demo-reply-box,
-        .demo-toast,
         .button,
         .icon-btn,
-        .key-btn,
         .faq summary svg {
           transition-property: opacity, background-color, border-color, color;
           transition-duration: 140ms;
           transform: none !important;
           filter: none !important;
-        }
-        .demo-toast.is-visible,
-        .demo-toast:not(.is-visible) {
-          transform: translate(-50%, 0) !important;
         }
       }
     </style>
@@ -1761,7 +1160,6 @@
           Maildust
         </a>
         <nav class="nav-links" aria-label="Main">
-          <a href="#keyboard">Keyboard</a>
           <a href="#performance">Performance</a>
           <a href="#agents">CLI &amp; MCP</a>
           <a href="#how">How it works</a>
@@ -1817,12 +1215,11 @@
         <div class="wrap">
           <div class="hero-head">
             <h1>Mail at the speed of a&nbsp;keypress.</h1>
-            <div class="hero-pitch">
-              <p class="lede">
-                A keyboard-first macOS mail client built on the mail Apple Mail already keeps.
-                Nothing to sign in to, nothing uploaded, light on battery, and every list opens in
-                milliseconds.
-              </p>
+            <p class="lede">
+              Built on the mail Apple Mail already keeps on your Mac. Instant lists, light on
+              battery, nothing to sign in to.
+            </p>
+            <div class="hero-bar">
               <div class="actions">
                 <a class="button primary" href="/download" data-download>
                   <svg width="15" height="17" viewBox="0 0 814 1000" aria-hidden="true">
@@ -1854,25 +1251,32 @@
 
           <div class="hero-stage">
             <figure class="shot-frame" style="margin: 0">
-              <img
-                class="shot-img"
-                data-theme-img
-                src="/images/main-1440.webp"
-                srcset="
-                  /images/main-720.webp   720w,
-                  /images/main-1440.webp 1440w,
-                  /images/main.webp      2880w
-                "
-                data-dark-src="/images/main-1440.webp"
-                data-dark-srcset="/images/main-720.webp 720w, /images/main-1440.webp 1440w, /images/main.webp 2880w"
-                data-light-src="/images/main-light-1440.webp"
-                data-light-srcset="/images/main-light-720.webp 720w, /images/main-light-1440.webp 1440w, /images/main-light.webp 2880w"
-                sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1208px) calc(100vw - 48px), 1160px"
-                width="1440"
-                height="900"
-                alt="The Maildust inbox: unified sidebar of places and accounts, conversation list with flagged mail at the top, and an open calendar invite."
-                fetchpriority="high"
-              />
+              <picture data-theme-picture>
+                <source
+                  media="(prefers-color-scheme: light)"
+                  srcset="
+                    /images/main-light-720.webp   720w,
+                    /images/main-light-1440.webp 1440w,
+                    /images/main-light.webp      2880w
+                  "
+                  sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1208px) calc(100vw - 48px), 1160px"
+                />
+                <img
+                  class="shot-img"
+                  data-theme-img
+                  src="/images/main-1440.webp"
+                  srcset="
+                    /images/main-720.webp   720w,
+                    /images/main-1440.webp 1440w,
+                    /images/main.webp      2880w
+                  "
+                  sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1208px) calc(100vw - 48px), 1160px"
+                  width="1440"
+                  height="900"
+                  alt="The Maildust inbox: unified sidebar of places and accounts, conversation list with flagged mail at the top, and an open calendar invite."
+                  fetchpriority="high"
+                />
+              </picture>
             </figure>
             <div class="stage-bar">
               <span>Unified inbox across iCloud, Gmail, Exchange and IMAP.</span>
@@ -1885,127 +1289,6 @@
           </div>
         </div>
       </div>
-
-      <section id="keyboard" aria-labelledby="keyboard-title">
-        <div class="wrap">
-          <div class="section-head">
-            <h2 id="keyboard-title">Try the keyboard.</h2>
-            <p class="section-lede">
-              Every action is one key away, optimistic, and instant. No shortcuts are printed inside
-              the app, and ⌘K finds everything else. Try triaging the inbox below.
-            </p>
-          </div>
-
-          <div class="demo-shell" id="demo-shell" tabindex="0" aria-label="Interactive inbox demo">
-            <div class="demo-grid">
-              <div class="demo-list-pane">
-                <div class="demo-list-head">
-                  <div class="demo-list-title">
-                    Inbox <span class="demo-count" id="demo-count">5</span>
-                  </div>
-                  <button class="demo-reset" id="demo-reset" type="button">Reset</button>
-                </div>
-                <ul class="demo-rows" id="demo-rows" role="listbox" aria-label="Conversations"></ul>
-              </div>
-
-              <div class="demo-reader" id="demo-reader">
-                <div id="demo-reader-content"></div>
-
-                <aside class="demo-popover" id="demo-snooze" role="menu" aria-label="Snooze until">
-                  <div class="demo-popover-label">Snooze until</div>
-                  <button type="button" data-snooze="Later today">
-                    Later today <span>5:00 PM</span>
-                  </button>
-                  <button type="button" data-snooze="Tomorrow morning">
-                    Tomorrow <span>9:00 AM</span>
-                  </button>
-                  <button type="button" data-snooze="Next Monday">
-                    Next week <span>Mon 9:00 AM</span>
-                  </button>
-                </aside>
-
-                <output class="demo-toast" id="demo-toast" aria-live="polite">
-                  <span id="demo-toast-text"></span>
-                  <button type="button" id="demo-toast-undo" hidden>Undo (Z)</button>
-                </output>
-              </div>
-            </div>
-
-            <div class="demo-modal-scrim" id="demo-reply-scrim" aria-hidden="true">
-              <form
-                class="demo-reply-box"
-                role="dialog"
-                aria-label="Reply draft"
-                onsubmit="return false;"
-              >
-                <div class="demo-reply-head">
-                  <span>Reply to <strong id="demo-reply-to"></strong></span>
-                  <span id="demo-reply-from"></span>
-                </div>
-                <textarea
-                  class="demo-reply-input"
-                  id="demo-reply-input"
-                  placeholder="Write your reply…"
-                ></textarea>
-                <div class="demo-reply-foot">
-                  <span>Waits 5 s locally before reaching Mail</span>
-                  <div style="display: flex; gap: 8px">
-                    <button class="button secondary small" id="demo-reply-cancel" type="button">
-                      Cancel
-                    </button>
-                    <button class="button primary small" id="demo-reply-send" type="button">
-                      Send
-                    </button>
-                  </div>
-                </div>
-              </form>
-            </div>
-
-            <div class="demo-palette-scrim" id="demo-palette-scrim" aria-hidden="true">
-              <search class="demo-palette" role="dialog" aria-label="Command palette">
-                <input
-                  id="demo-palette-input"
-                  type="text"
-                  placeholder="Find a command, place or setting…"
-                  autocomplete="off"
-                />
-                <ul class="demo-palette-list" id="demo-palette-list"></ul>
-              </search>
-            </div>
-
-            <div class="demo-keys" id="demo-keys">
-              <button class="key-btn" type="button" data-cmd="next">
-                <kbd>J</kbd><span>Next</span>
-              </button>
-              <button class="key-btn" type="button" data-cmd="prev">
-                <kbd>K</kbd><span>Prev</span>
-              </button>
-              <button class="key-btn" type="button" data-cmd="settle">
-                <kbd>E</kbd><span>Settle</span>
-              </button>
-              <button class="key-btn" type="button" data-cmd="snooze">
-                <kbd>H</kbd><span>Snooze</span>
-              </button>
-              <button class="key-btn" type="button" data-cmd="flag">
-                <kbd>S</kbd><span>Flag</span>
-              </button>
-              <button class="key-btn" type="button" data-cmd="reply">
-                <kbd>R</kbd><span>Reply</span>
-              </button>
-              <button class="key-btn" type="button" data-cmd="code">
-                <kbd>Y</kbd><span>Copy code</span>
-              </button>
-              <button class="key-btn" type="button" data-cmd="undo">
-                <kbd>Z</kbd><span>Undo</span>
-              </button>
-              <button class="key-btn" type="button" data-cmd="palette">
-                <kbd>⌘K</kbd><span>Palette</span>
-              </button>
-              <span class="demo-keys-hint">Keys work directly while this section is on screen</span>
-            </div>
-          </div>
-        </div>
-      </section>
 
       <section id="performance" aria-labelledby="perf-title">
         <div class="wrap">
@@ -2027,41 +1310,29 @@
                     Background memory
                     <small>Hidden windows tear down automatically</small>
                   </div>
-                  <div class="ledger-bars" aria-hidden="true">
-                    <div class="bar-prev" style="width: 100%"></div>
-                    <div class="bar-now" style="width: 23.5%"></div>
-                  </div>
                   <div class="ledger-val">
                     144 MB
-                    <small>210 MB open · 4.3× less</small>
+                    <small>210 MB while open</small>
                   </div>
                 </li>
                 <li class="ledger-row">
                   <div class="ledger-name">
-                    Server idle CPU (12 s)
+                    Server idle CPU (12 s window)
                     <small>Near-zero wakeups while open in the background</small>
-                  </div>
-                  <div class="ledger-bars" aria-hidden="true">
-                    <div class="bar-prev" style="width: 100%"></div>
-                    <div class="bar-now" style="width: 3.4%"></div>
                   </div>
                   <div class="ledger-val">
                     3.6 ms
-                    <small>~0.03% CPU · 30× less</small>
+                    <small>~0.03% CPU</small>
                   </div>
                 </li>
                 <li class="ledger-row">
                   <div class="ledger-name">
                     Native Rust MCP pipe
-                    <small>Zero Node runtime overhead per agent session</small>
-                  </div>
-                  <div class="ledger-bars" aria-hidden="true">
-                    <div class="bar-prev" style="width: 100%"></div>
-                    <div class="bar-now" style="width: 2%"></div>
+                    <small>Zero Node runtime overhead per local session</small>
                   </div>
                   <div class="ledger-val">
                     1.4 MB
-                    <small>15 ms cold ready · 60× less</small>
+                    <small>15 ms cold ready</small>
                   </div>
                 </li>
                 <li class="ledger-row">
@@ -2069,13 +1340,9 @@
                     Watcher mark-read CPU
                     <small>Incremental SQLite diffs on Mail store updates</small>
                   </div>
-                  <div class="ledger-bars" aria-hidden="true">
-                    <div class="bar-prev" style="width: 100%"></div>
-                    <div class="bar-now" style="width: 4.1%"></div>
-                  </div>
                   <div class="ledger-val">
                     4.0 ms
-                    <small>24× faster</small>
+                    <small>per store update</small>
                   </div>
                 </li>
               </ul>
@@ -2089,10 +1356,6 @@
                     Read &amp; parse a message
                     <small>Direct read from Mail's local .emlx file</small>
                   </div>
-                  <div class="ledger-bars" aria-hidden="true">
-                    <div class="bar-prev" style="width: 35%"></div>
-                    <div class="bar-now" style="width: 2%"></div>
-                  </div>
                   <div class="ledger-val">
                     0.05 ms
                     <small>single-digit wire budget</small>
@@ -2103,13 +1366,9 @@
                     Unified inbox (100 threads)
                     <small>0.5 ms SQLite query for newest 50</small>
                   </div>
-                  <div class="ledger-bars" aria-hidden="true">
-                    <div class="bar-prev" style="width: 100%"></div>
-                    <div class="bar-now" style="width: 12%"></div>
-                  </div>
                   <div class="ledger-val">
                     9.0 ms
-                    <small>8.4× faster</small>
+                    <small>across every account</small>
                   </div>
                 </li>
                 <li class="ledger-row">
@@ -2117,23 +1376,15 @@
                     Settled &amp; Sent pages (100)
                     <small>Batched summaries and indexed lookups</small>
                   </div>
-                  <div class="ledger-bars" aria-hidden="true">
-                    <div class="bar-prev" style="width: 100%"></div>
-                    <div class="bar-now" style="width: 3.5%"></div>
-                  </div>
                   <div class="ledger-val">
                     6.7–13 ms
-                    <small>up to 178× faster</small>
+                    <small>100 threads per page</small>
                   </div>
                 </li>
                 <li class="ledger-row">
                   <div class="ledger-name">
                     Subject search &amp; HTML sanitise
                     <small>Single-pass parse5 sanitiser, cached bodies</small>
-                  </div>
-                  <div class="ledger-bars" aria-hidden="true">
-                    <div class="bar-prev" style="width: 100%"></div>
-                    <div class="bar-now" style="width: 38%"></div>
                   </div>
                   <div class="ledger-val">
                     6–8 ms
@@ -2145,8 +1396,7 @@
           </div>
 
           <p class="ledger-note">
-            Measured on an Apple silicon Mac against a real 116,000-message Apple Mail store; muted
-            bars show earlier v0.2 baselines from our ongoing performance pass.
+            Measured on an Apple silicon Mac against a real 116,000-message Apple Mail store.
           </p>
         </div>
       </section>
@@ -2178,21 +1428,24 @@
             </ul>
           </div>
           <div class="split-media is-reply">
-            <img
-              class="shot-img"
-              data-theme-img
-              src="/images/reply-900.webp"
-              srcset="/images/reply-900.webp 900w, /images/reply.webp 1800w"
-              data-dark-src="/images/reply-900.webp"
-              data-dark-srcset="/images/reply-900.webp 900w, /images/reply.webp 1800w"
-              data-light-src="/images/reply-light-900.webp"
-              data-light-srcset="/images/reply-light-900.webp 900w, /images/reply-light.webp 1800w"
-              sizes="(max-width: 960px) calc(100vw - 32px), 660px"
-              width="900"
-              height="670"
-              loading="lazy"
-              alt="Maildust composer replying to Priya Natarajan with auto-greeting, folded quote, and formatting bar."
-            />
+            <picture data-theme-picture>
+              <source
+                media="(prefers-color-scheme: light)"
+                srcset="/images/reply-light-900.webp 900w, /images/reply-light.webp 1800w"
+                sizes="(max-width: 960px) calc(100vw - 32px), 660px"
+              />
+              <img
+                class="shot-img"
+                data-theme-img
+                src="/images/reply-900.webp"
+                srcset="/images/reply-900.webp 900w, /images/reply.webp 1800w"
+                sizes="(max-width: 960px) calc(100vw - 32px), 660px"
+                width="900"
+                height="670"
+                loading="lazy"
+                alt="Maildust composer replying to Priya Natarajan with auto-greeting, folded quote, and formatting bar."
+              />
+            </picture>
           </div>
         </div>
       </section>
@@ -2223,21 +1476,24 @@
             </ul>
           </div>
           <div class="split-media is-palette">
-            <img
-              class="shot-img"
-              data-theme-img
-              src="/images/palette-900.webp"
-              srcset="/images/palette-900.webp 900w, /images/palette.webp 1800w"
-              data-dark-src="/images/palette-900.webp"
-              data-dark-srcset="/images/palette-900.webp 900w, /images/palette.webp 1800w"
-              data-light-src="/images/palette-light-900.webp"
-              data-light-srcset="/images/palette-light-900.webp 900w, /images/palette-light.webp 1800w"
-              sizes="(max-width: 960px) calc(100vw - 32px), 660px"
-              width="900"
-              height="600"
-              loading="lazy"
-              alt="Maildust command palette open over the inbox."
-            />
+            <picture data-theme-picture>
+              <source
+                media="(prefers-color-scheme: light)"
+                srcset="/images/palette-light-900.webp 900w, /images/palette-light.webp 1800w"
+                sizes="(max-width: 960px) calc(100vw - 32px), 660px"
+              />
+              <img
+                class="shot-img"
+                data-theme-img
+                src="/images/palette-900.webp"
+                srcset="/images/palette-900.webp 900w, /images/palette.webp 1800w"
+                sizes="(max-width: 960px) calc(100vw - 32px), 660px"
+                width="900"
+                height="600"
+                loading="lazy"
+                alt="Maildust command palette open over the inbox."
+              />
+            </picture>
           </div>
         </div>
       </section>
@@ -2416,6 +1672,7 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
                   />
                 </marker>
               </defs>
+
               <rect
                 x="4"
                 y="24"
@@ -2439,7 +1696,6 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
                 Stays signed in &amp; keeps syncing
               </text>
 
-              <!-- Arrow 1 -> 2 -->
               <line
                 x1="228"
                 y1="83"
@@ -2452,6 +1708,7 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
               <text x="258" y="72" text-anchor="middle" fill="var(--muted)" font-size="12">
                 keeps
               </text>
+
               <rect
                 x="294"
                 y="24"
@@ -2475,7 +1732,6 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
                 SQLite WAL + .emlx files
               </text>
 
-              <!-- Arrow 2 -> 3 -->
               <line
                 x1="518"
                 y1="83"
@@ -2498,6 +1754,7 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
               >
                 0.5 ms
               </text>
+
               <rect
                 x="590"
                 y="24"
@@ -2521,7 +1778,6 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
                 Local snooze &amp; 5 s undo send
               </text>
 
-              <!-- Arrow 3 <-> 4 -->
               <line
                 x1="800"
                 y1="83"
@@ -2535,6 +1791,7 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
               <text x="827" y="72" text-anchor="middle" fill="var(--muted)" font-size="12">
                 scoped
               </text>
+
               <rect
                 x="860"
                 y="24"
@@ -2559,7 +1816,6 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
                 Token &amp; group scoped
               </text>
 
-              <!-- Return write path: Maildust -> Apple Mail -->
               <path
                 d="M 695 142 V 196 Q 695 208 683 208 H 128 Q 116 208 116 196 V 148"
                 fill="none"
@@ -2822,20 +2078,23 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
         }
         markScrolled();
         window.addEventListener("scroll", markScrolled, { passive: true });
+
         var themeToggle = document.getElementById("theme-toggle");
         var themeButtons = Array.prototype.slice.call(
           document.querySelectorAll("[data-set-theme]"),
         );
-        var themeImages = Array.prototype.slice.call(document.querySelectorAll("[data-theme-img]"));
+        var themePictures = Array.prototype.slice.call(
+          document.querySelectorAll("[data-theme-picture]"),
+        );
 
         function syncThemeImages(next, animate) {
-          var srcAttr = next === "light" ? "data-light-src" : "data-dark-src";
-          var srcsetAttr = next === "light" ? "data-light-srcset" : "data-dark-srcset";
-          themeImages.forEach(function (img) {
-            var nextSrc = img.getAttribute(srcAttr);
-            var nextSrcset = img.getAttribute(srcsetAttr);
-            if (!nextSrc || img.getAttribute("src") === nextSrc) return;
-            if (animate) {
+          var nextMedia = next === "light" ? "all" : "not all";
+          themePictures.forEach(function (picture) {
+            var source = picture.querySelector("source");
+            var img = picture.querySelector("[data-theme-img]");
+            if (!source || !img) return;
+            var changed = source.media !== nextMedia;
+            if (animate && changed) {
               img.classList.add("is-swapping");
               var clearSwap = function () {
                 img.classList.remove("is-swapping");
@@ -2843,8 +2102,7 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
               img.addEventListener("load", clearSwap, { once: true });
               setTimeout(clearSwap, 260);
             }
-            img.setAttribute("src", nextSrc);
-            if (nextSrcset) img.setAttribute("srcset", nextSrcset);
+            source.media = nextMedia;
           });
         }
 
@@ -2870,526 +2128,7 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
             applyTheme(btn.getAttribute("data-set-theme"), true);
           });
         });
-        var SEED = [
-          {
-            id: "lena",
-            initials: "LF",
-            tint: "rgb(186 116 146 / 0.22)",
-            fg: "#d89ab4",
-            fgLight: "#8a3d5d",
-            sender: "Lena Fischer",
-            account: "Personal",
-            fromAddr: "alex@personal.example",
-            subject: "Lease renewal for March",
-            time: "11:26 PM",
-            unread: true,
-            flagged: true,
-            code: null,
-            body: [
-              "Hi Alex,",
-              "Good news. The landlord agreed to the same rent for another year, starting on the first of March. Nothing else in the contract changes, apart from the notice period.",
-              "If it looks right to you, reply before Friday and I will take it from there.",
-            ],
-          },
-          {
-            id: "priya",
-            initials: "PN",
-            tint: "rgb(142 132 198 / 0.22)",
-            fg: "#b4ace6",
-            fgLight: "#514596",
-            sender: "Priya Natarajan",
-            account: "Work",
-            fromAddr: "alex@work.example",
-            subject: "Beacon design sync",
-            time: "10:58 PM",
-            unread: true,
-            flagged: false,
-            code: null,
-            body: [
-              "Thursday, December 17 · 2:00 PM – 3:30 PM",
-              "A short weekly check-in on the Beacon designs while the prototype settles. Press R to reply from Work, or H to snooze until Thursday.",
-            ],
-          },
-          {
-            id: "auth",
-            initials: "NB",
-            tint: "rgb(104 158 178 / 0.22)",
-            fg: "#92c5d8",
-            fgLight: "#2a697f",
-            sender: "Northbank",
-            account: "Personal",
-            fromAddr: "alex@personal.example",
-            subject: "Your sign-in code is 842 917",
-            time: "9:14 PM",
-            unread: false,
-            flagged: false,
-            code: "842917",
-            body: [
-              "Use this one-time code to finish signing in on your Mac. Press Y to copy it without reaching for the mouse.",
-            ],
-          },
-          {
-            id: "marco",
-            initials: "MB",
-            tint: "rgb(182 152 104 / 0.22)",
-            fg: "#d8ba8a",
-            fgLight: "#7c5c26",
-            sender: "Marco Bianchi",
-            account: "Studio",
-            fromAddr: "alex@studio.example",
-            subject: "Invoice 2027-014",
-            time: "Yesterday",
-            unread: false,
-            flagged: true,
-            code: null,
-            body: [
-              "Hi Alex,",
-              "Attached is the invoice for February with the usual thirty-day terms. Let me know if you need a revised PO number.",
-            ],
-          },
-          {
-            id: "sam",
-            initials: "SO",
-            tint: "rgb(122 164 134 / 0.22)",
-            fg: "#9ac7a6",
-            fgLight: "#336943",
-            sender: "Sam Okafor",
-            account: "Personal",
-            fromAddr: "alex@personal.example",
-            subject: "Photos from the weekend",
-            time: "Mon",
-            unread: false,
-            flagged: false,
-            code: null,
-            body: [
-              "Finally went through the rolls from Saturday. Dropping the favourites here before they disappear into another folder.",
-            ],
-          },
-        ];
 
-        var items = SEED.map(function (m) {
-          return Object.assign({}, m);
-        });
-        var selectedIndex = 0;
-        var undoStack = [];
-        var toastTimer = null;
-
-        var rowsEl = document.getElementById("demo-rows");
-        var countEl = document.getElementById("demo-count");
-        var readerEl = document.getElementById("demo-reader-content");
-        var snoozeEl = document.getElementById("demo-snooze");
-        var replyScrim = document.getElementById("demo-reply-scrim");
-        var replyToEl = document.getElementById("demo-reply-to");
-        var replyFromEl = document.getElementById("demo-reply-from");
-        var replyInput = document.getElementById("demo-reply-input");
-        var paletteScrim = document.getElementById("demo-palette-scrim");
-        var paletteInput = document.getElementById("demo-palette-input");
-        var paletteList = document.getElementById("demo-palette-list");
-        var toastEl = document.getElementById("demo-toast");
-        var toastText = document.getElementById("demo-toast-text");
-        var toastUndo = document.getElementById("demo-toast-undo");
-        var demoShell = document.getElementById("demo-shell");
-
-        var PALETTE_COMMANDS = [
-          { id: "settle", title: "Settle conversation", key: "E" },
-          { id: "snooze", title: "Snooze…", key: "H" },
-          { id: "flag", title: "Flag or unflag", key: "S" },
-          { id: "reply", title: "Reply", key: "R" },
-          { id: "code", title: "Copy verification code", key: "Y" },
-          { id: "undo", title: "Undo last action", key: "Z" },
-          { id: "theme", title: "Toggle light / dark appearance", key: "" },
-          { id: "reset", title: "Reset demo inbox", key: "" },
-        ];
-        var paletteIndex = 0;
-
-        function isLight() {
-          return root.dataset.theme === "light";
-        }
-
-        function showToast(message, canUndo) {
-          toastText.textContent = message;
-          toastUndo.hidden = !canUndo;
-          toastEl.classList.add("is-visible");
-          clearTimeout(toastTimer);
-          toastTimer = setTimeout(function () {
-            toastEl.classList.remove("is-visible");
-          }, 3400);
-        }
-
-        function closeOverlays() {
-          snoozeEl.classList.remove("is-open");
-          replyScrim.classList.remove("is-open");
-          replyScrim.setAttribute("aria-hidden", "true");
-          paletteScrim.classList.remove("is-open");
-          paletteScrim.setAttribute("aria-hidden", "true");
-        }
-
-        function currentItem() {
-          if (items.length === 0) return null;
-          if (selectedIndex >= items.length) selectedIndex = items.length - 1;
-          if (selectedIndex < 0) selectedIndex = 0;
-          return items[selectedIndex];
-        }
-
-        function renderDemo() {
-          countEl.textContent = String(items.length);
-          rowsEl.innerHTML = "";
-          if (items.length === 0) {
-            rowsEl.innerHTML =
-              '<li class="demo-empty"><strong>Inbox settled.</strong>Press Z to undo, or Reset to try again.</li>';
-            readerEl.innerHTML =
-              '<div class="demo-empty" style="margin:auto"><strong>All clear.</strong>Nothing left waiting on you.</div>';
-            return;
-          }
-
-          var cur = currentItem();
-          items.forEach(function (item, idx) {
-            var li = document.createElement("li");
-            var btn = document.createElement("button");
-            btn.type = "button";
-            btn.className =
-              "demo-row" +
-              (idx === selectedIndex ? " is-open" : "") +
-              (item.unread ? " is-unread" : "");
-            btn.setAttribute("role", "option");
-            btn.setAttribute("aria-selected", String(idx === selectedIndex));
-            btn.innerHTML =
-              '<span class="demo-avatar" style="background:' +
-              item.tint +
-              ";color:" +
-              (isLight() ? item.fgLight : item.fg) +
-              '">' +
-              item.initials +
-              "</span>" +
-              '<span class="demo-row-main"><span class="demo-sender">' +
-              item.sender +
-              '</span><span class="demo-subject">' +
-              item.subject +
-              "</span></span>" +
-              '<span class="demo-meta">' +
-              (item.flagged
-                ? '<span class="demo-flag" aria-label="Flagged"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M5 3v18h2v-7h11l-2.5-4.5L18 5H7V3z"/></svg></span>'
-                : "") +
-              "<span>" +
-              item.time +
-              "</span></span>";
-            btn.addEventListener("click", function () {
-              closeOverlays();
-              selectedIndex = idx;
-              item.unread = false;
-              renderDemo();
-            });
-            li.appendChild(btn);
-            rowsEl.appendChild(li);
-          });
-
-          var bodyHtml = cur.body
-            .map(function (p) {
-              return "<p>" + p + "</p>";
-            })
-            .join("");
-          if (cur.code) {
-            bodyHtml +=
-              '<div class="demo-code-pill">' +
-              cur.code.slice(0, 3) +
-              " " +
-              cur.code.slice(3) +
-              "<small>Press Y to copy</small></div>";
-          }
-          readerEl.innerHTML =
-            '<h3 class="demo-reader-subject">' +
-            cur.subject +
-            "</h3>" +
-            '<div class="demo-reader-meta">' +
-            '<div class="demo-reader-from">' +
-            '<span class="demo-avatar" style="background:' +
-            cur.tint +
-            ";color:" +
-            (isLight() ? cur.fgLight : cur.fg) +
-            '">' +
-            cur.initials +
-            "</span>" +
-            "<div><strong>" +
-            cur.sender +
-            "</strong><span>to you, at " +
-            cur.account +
-            "</span></div>" +
-            "</div>" +
-            '<span class="demo-reader-time">' +
-            cur.time +
-            "</span>" +
-            "</div>" +
-            '<div class="demo-reader-body">' +
-            bodyHtml +
-            "</div>";
-        }
-
-        function flashKey(cmd) {
-          var el = document.querySelector('#demo-keys [data-cmd="' + cmd + '"]');
-          if (!el) return;
-          el.classList.add("is-pressed");
-          setTimeout(function () {
-            el.classList.remove("is-pressed");
-          }, 160);
-        }
-
-        function runCommand(cmd) {
-          flashKey(cmd);
-          if (cmd === "reset") {
-            closeOverlays();
-            items = SEED.map(function (m) {
-              return Object.assign({}, m);
-            });
-            selectedIndex = 0;
-            undoStack = [];
-            renderDemo();
-            showToast("Inbox reset", false);
-            return;
-          }
-          if (cmd === "theme") {
-            closeOverlays();
-            applyTheme(isLight() ? "dark" : "light", true);
-            return;
-          }
-          if (cmd === "palette") {
-            var opening = !paletteScrim.classList.contains("is-open");
-            closeOverlays();
-            if (opening) {
-              paletteScrim.classList.add("is-open");
-              paletteScrim.setAttribute("aria-hidden", "false");
-              paletteInput.value = "";
-              paletteIndex = 0;
-              renderPalette();
-              paletteInput.focus();
-            }
-            return;
-          }
-          if (cmd === "undo") {
-            closeOverlays();
-            var last = undoStack.pop();
-            if (!last) {
-              showToast("Nothing to undo", false);
-              return;
-            }
-            if (last.type === "remove") {
-              items.splice(last.index, 0, last.item);
-              selectedIndex = last.index;
-              renderDemo();
-              showToast("Restored " + last.item.subject, false);
-            } else if (last.type === "flag") {
-              last.item.flagged = !last.item.flagged;
-              renderDemo();
-              showToast(last.item.flagged ? "Flagged" : "Unflagged", false);
-            } else if (last.type === "send") {
-              showToast("Send cancelled before reaching Mail", false);
-            }
-            return;
-          }
-
-          var cur = currentItem();
-          if (!cur) return;
-
-          if (cmd === "next") {
-            closeOverlays();
-            if (selectedIndex < items.length - 1) {
-              selectedIndex += 1;
-              items[selectedIndex].unread = false;
-              renderDemo();
-            }
-          } else if (cmd === "prev") {
-            closeOverlays();
-            if (selectedIndex > 0) {
-              selectedIndex -= 1;
-              items[selectedIndex].unread = false;
-              renderDemo();
-            }
-          } else if (cmd === "settle") {
-            closeOverlays();
-            var removed = items.splice(selectedIndex, 1)[0];
-            undoStack.push({ type: "remove", index: selectedIndex, item: removed });
-            if (selectedIndex >= items.length) selectedIndex = Math.max(0, items.length - 1);
-            renderDemo();
-            showToast("Settled “" + removed.subject + "”", true);
-          } else if (cmd === "snooze") {
-            var open = snoozeEl.classList.contains("is-open");
-            closeOverlays();
-            if (!open) snoozeEl.classList.add("is-open");
-          } else if (cmd === "flag") {
-            closeOverlays();
-            cur.flagged = !cur.flagged;
-            undoStack.push({ type: "flag", item: cur });
-            renderDemo();
-            showToast(cur.flagged ? "Flagged" : "Removed flag", true);
-          } else if (cmd === "reply") {
-            closeOverlays();
-            replyToEl.textContent = cur.sender;
-            replyFromEl.textContent = "From " + cur.account + " (" + cur.fromAddr + ")";
-            replyInput.value = "Hi " + cur.sender.split(" ")[0] + ",\n\n";
-            replyScrim.classList.add("is-open");
-            replyScrim.setAttribute("aria-hidden", "false");
-            replyInput.focus();
-            replyInput.setSelectionRange(replyInput.value.length, replyInput.value.length);
-          } else if (cmd === "code") {
-            closeOverlays();
-            var target = cur.code
-              ? cur
-              : items.find(function (m) {
-                  return m.code;
-                });
-            if (!target) {
-              showToast("No one-time code in this inbox", false);
-              return;
-            }
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-              navigator.clipboard.writeText(target.code).catch(function () {});
-            }
-            showToast("Copied code " + target.code.slice(0, 3) + " " + target.code.slice(3), false);
-          }
-        }
-
-        function filteredPalette() {
-          var q = paletteInput.value.trim().toLowerCase();
-          return PALETTE_COMMANDS.filter(function (c) {
-            return !q || c.title.toLowerCase().indexOf(q) !== -1;
-          });
-        }
-
-        function renderPalette() {
-          var list = filteredPalette();
-          if (paletteIndex >= list.length) paletteIndex = Math.max(0, list.length - 1);
-          paletteList.innerHTML = "";
-          list.forEach(function (cmd, idx) {
-            var li = document.createElement("li");
-            var btn = document.createElement("button");
-            btn.type = "button";
-            if (idx === paletteIndex) btn.className = "is-active";
-            btn.innerHTML =
-              "<span>" + cmd.title + "</span>" + (cmd.key ? "<kbd>" + cmd.key + "</kbd>" : "");
-            btn.addEventListener("click", function () {
-              runCommand(cmd.id);
-            });
-            li.appendChild(btn);
-            paletteList.appendChild(li);
-          });
-        }
-
-        paletteInput.addEventListener("input", function () {
-          paletteIndex = 0;
-          renderPalette();
-        });
-        paletteInput.addEventListener("keydown", function (e) {
-          var list = filteredPalette();
-          if (e.key === "Escape") {
-            e.preventDefault();
-            closeOverlays();
-          } else if (e.key === "ArrowDown") {
-            e.preventDefault();
-            paletteIndex = Math.min(list.length - 1, paletteIndex + 1);
-            renderPalette();
-          } else if (e.key === "ArrowUp") {
-            e.preventDefault();
-            paletteIndex = Math.max(0, paletteIndex - 1);
-            renderPalette();
-          } else if (e.key === "Enter" && list[paletteIndex]) {
-            e.preventDefault();
-            runCommand(list[paletteIndex].id);
-          }
-        });
-        paletteScrim.addEventListener("click", function (e) {
-          if (e.target === paletteScrim) closeOverlays();
-        });
-
-        snoozeEl.querySelectorAll("[data-snooze]").forEach(function (btn) {
-          btn.addEventListener("click", function () {
-            var when = btn.getAttribute("data-snooze");
-            var removed = items.splice(selectedIndex, 1)[0];
-            if (!removed) return;
-            undoStack.push({ type: "remove", index: selectedIndex, item: removed });
-            if (selectedIndex >= items.length) selectedIndex = Math.max(0, items.length - 1);
-            closeOverlays();
-            renderDemo();
-            showToast("Snoozed until " + when, true);
-          });
-        });
-
-        document.getElementById("demo-reply-cancel").addEventListener("click", closeOverlays);
-        document.getElementById("demo-reply-send").addEventListener("click", function () {
-          closeOverlays();
-          undoStack.push({ type: "send" });
-          showToast("Sending in 5 s…", true);
-        });
-        replyScrim.addEventListener("click", function (e) {
-          if (e.target === replyScrim) closeOverlays();
-        });
-        replyInput.addEventListener("keydown", function (e) {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            closeOverlays();
-          } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-            e.preventDefault();
-            closeOverlays();
-            undoStack.push({ type: "send" });
-            showToast("Sending in 5 s…", true);
-          }
-        });
-
-        toastUndo.addEventListener("click", function () {
-          runCommand("undo");
-        });
-        document.getElementById("demo-reset").addEventListener("click", function () {
-          runCommand("reset");
-        });
-        document.querySelectorAll("#demo-keys [data-cmd]").forEach(function (btn) {
-          btn.addEventListener("click", function () {
-            runCommand(btn.getAttribute("data-cmd"));
-          });
-        });
-
-        var demoVisible = false;
-        if ("IntersectionObserver" in window) {
-          new IntersectionObserver(
-            function (entries) {
-              demoVisible = entries[0].isIntersecting;
-            },
-            { threshold: 0.35 },
-          ).observe(demoShell);
-        }
-
-        document.addEventListener("keydown", function (event) {
-          if (!demoVisible || event.altKey) return;
-          var target = event.target;
-          var inField =
-            target &&
-            (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-
-          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-            event.preventDefault();
-            runCommand("palette");
-            return;
-          }
-          if (inField || event.metaKey || event.ctrlKey) return;
-          if (event.key === "Escape") {
-            closeOverlays();
-            return;
-          }
-          var map = {
-            j: "next",
-            k: "prev",
-            e: "settle",
-            h: "snooze",
-            s: "flag",
-            r: "reply",
-            y: "code",
-            z: "undo",
-          };
-          var cmd = map[event.key.toLowerCase()];
-          if (!cmd) return;
-          event.preventDefault();
-          runCommand(cmd);
-        });
-        var observer = new MutationObserver(renderDemo);
-        observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
-        renderDemo();
         var tabButtons = Array.prototype.slice.call(
           document.querySelectorAll(".code-tabs [data-tab]"),
         );
@@ -3425,6 +2164,7 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
             copyBtn.textContent = "Copy";
           }, 1600);
         });
+
         function formatSize(bytes) {
           return Math.round(bytes / 1048576) + " MB";
         }
