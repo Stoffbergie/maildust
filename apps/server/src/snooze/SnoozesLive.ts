@@ -46,7 +46,7 @@ const REAL_FILE_NAME = "snoozed.json";
 const SAMPLE_FILE_NAME = "snoozed-sample.json";
 const MAX_ENTRIES = 5_000;
 /** The longest the waker sleeps before looking at the clock again, so a Mac asleep past a time wakes it soon after. */
-const LONGEST_SLEEP_MILLIS = 15_000;
+const LONGEST_SLEEP_MILLIS = 60_000;
 /** How long a returned conversation says it is back when it is not opened. */
 const RETURNED_LABEL_MILLIS = 30 * 24 * 3_600_000;
 /** How often threads that are back are looked for in the inboxes, to forget those gone too long. */

@@ -3,6 +3,7 @@ import {
   type AccountId,
   type GreetingInput,
   type IdentityHistoryInput,
+  type MessageKey,
   type PeopleSearchInput,
   type UsuallyIncludedInput,
 } from "@maildust/contracts";
@@ -26,14 +27,39 @@ import { greetingFor, searchPeople, usualCompanions } from "./correspondencePeop
 import { readCatalog } from "./mailboxCatalog.ts";
 import * as MailStore from "./MailStore.ts";
 import * as MailStoreDatabase from "./MailStoreDatabase.ts";
+import type { OpenMailStore } from "./MailStoreDatabase.ts";
 import * as MailStoreWatcher from "./MailStoreWatcher.ts";
+import { headerMatches, keyLookupFor, textColumn } from "./messageRows.ts";
 
 /** Removed messages leave counts a little high until the next rebuild, at most this often. */
 const REBUILD_AFTER_REMOVALS = Duration.minutes(5);
+const MAX_INDEX_AGE = Duration.hours(24);
 const DEFAULT_PEOPLE_RESULTS = 8;
+const LIVE_BY_GLOBAL_ID_SQL = `SELECT 1 FROM messages INDEXED BY messages_global_message_id_mailbox_index
+  WHERE global_message_id = ? AND deleted = 0 LIMIT 1`;
+const LIVE_BY_HASH_SQL = `SELECT g.message_id_header AS header FROM messages m
+  INDEXED BY messages_message_id_mailbox_index
+  LEFT JOIN message_global_data g ON g.ROWID = m.global_message_id
+  WHERE m.message_id = ? AND m.deleted = 0`;
 
 function normalised(addresses: ReadonlyArray<string>): ReadonlyArray<string> {
   return [...new Set(addresses.map((address) => address.trim().toLowerCase()))];
+}
+
+function hasRemovedKey(store: OpenMailStore, keys: ReadonlyArray<MessageKey>): boolean {
+  if (keys.length === 0) return true;
+  for (const key of keys) {
+    const lookup = keyLookupFor(key);
+    if (lookup._tag === "globalId") {
+      const live = store.statement(LIVE_BY_GLOBAL_ID_SQL).get(lookup.globalId);
+      if (live === undefined) return true;
+      continue;
+    }
+    const rows = store.statement(LIVE_BY_HASH_SQL).all(lookup.hash);
+    const stillLive = rows.some((row) => headerMatches(textColumn(row, "header"), lookup));
+    if (!stillLive) return true;
+  }
+  return false;
 }
 
 const make = Effect.gen(function* () {
@@ -75,8 +101,10 @@ const make = Effect.gen(function* () {
   const current = guard.withPermits(1)(
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
-      const due = stale && now - builtAtMillis >= Duration.toMillis(REBUILD_AFTER_REMOVALS);
-      if (index !== null && !due) return index;
+      const age = now - builtAtMillis;
+      const due = stale && age >= Duration.toMillis(REBUILD_AFTER_REMOVALS);
+      const expired = age >= Duration.toMillis(MAX_INDEX_AGE);
+      if (index !== null && !due && !expired) return index;
       return yield* rebuild;
     }),
   );
@@ -96,7 +124,10 @@ const make = Effect.gen(function* () {
             stale = true;
             builtAtMillis = 0;
           }
-          if (change.removedMessageIds.length > 0) stale = true;
+          if (!stale && change.removedMessageIds.length > 0) {
+            const removed = yield* database.use((open) => hasRemovedKey(open, change.messageKeys));
+            if (removed) stale = true;
+          }
           const known = index;
           const rowIds = change.messageIds.map(Number).filter(Number.isInteger);
           yield* database.use((open) => addChangedMessages(open, known, rowIds));

@@ -8,7 +8,8 @@ import * as Socket from "effect/socket/Socket";
 import * as DesktopBackend from "./DesktopBackend.ts";
 
 /** A server that stops answering for this long is treated as gone and the socket is reopened. */
-const PING_TIMEOUT = "15 seconds";
+const PING_TIMEOUT = "30 seconds";
+const PING_INTERVAL = "30 seconds";
 
 /**
  * The app's own connection to its server, separate from the window's, so work that must go on
@@ -24,7 +25,11 @@ const layerProtocol = Layer.unwrap(
     const backend = yield* DesktopBackend.DesktopBackend;
     return Layer.effect(
       RpcClient.Protocol,
-      RpcClient.makeProtocolSocket({ retryTransientErrors: true, pingTimeout: PING_TIMEOUT }),
+      RpcClient.makeProtocolSocket({
+        retryTransientErrors: true,
+        pingInterval: PING_INTERVAL,
+        pingTimeout: PING_TIMEOUT,
+      }),
     ).pipe(
       Layer.provide(
         Layer.mergeAll(

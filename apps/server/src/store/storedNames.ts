@@ -167,18 +167,19 @@ export function storedNameRepairs(store: OpenMailStore): ReadonlyMap<string, str
  * Repairs a few display names Mail stored with encoded words it only half decoded. Decoding the
  * stored text cannot bring such a name back, because Mail replaced the bytes of a character split
  * across two words, so it is read again from a message the address sent. A name whose message
- * file cannot be read yet is tried again later, a few times. Never throws.
+ * file cannot be read yet is tried again later, a few times. Returns whether repairs are still
+ * pending. Never throws.
  */
 export function repairSomeNames(
   store: OpenMailStore,
   mailboxes: ReadonlyMap<number, CatalogMailbox>,
   nowMillis: number,
-): void {
+): boolean {
   const state = stateFor(store);
   try {
     findNewDamagedNames(store, state, nowMillis);
   } catch {
-    return;
+    return false;
   }
   const due = [...state.pending.values()]
     .filter((repair) => repair.nextAttemptAt <= nowMillis)
@@ -201,4 +202,5 @@ export function repairSomeNames(
       nextAttemptAt: nowMillis + RETRY_AFTER_MILLIS * attempts,
     });
   }
+  return state.pending.size > 0;
 }

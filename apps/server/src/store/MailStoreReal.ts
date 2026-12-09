@@ -84,7 +84,8 @@ import { unsubscribeOfferOf } from "./unsubscribeHeaders.ts";
 
 const ALL_SEARCH_FIELDS: ReadonlyArray<SearchField> = ["subject", "sender", "body"];
 const ACCOUNTS_CACHE_MILLIS = 5 * 60 * 1000;
-const NAME_REPAIR_INTERVAL = "15 seconds";
+const ACTIVE_NAME_REPAIR_INTERVAL = "15 seconds";
+const IDLE_NAME_REPAIR_INTERVAL = "5 minutes";
 const RECIPIENT_TO = 0;
 const RECIPIENT_CC = 1;
 
@@ -425,8 +426,10 @@ const make = Effect.gen(function* () {
     Effect.flatMap((now) =>
       database.use((store) => repairSomeNames(store, readCatalog(store).byRowId, now)),
     ),
-    Effect.ignore,
-    Effect.andThen(Effect.sleep(NAME_REPAIR_INTERVAL)),
+    Effect.orElseSucceed(() => false),
+    Effect.flatMap((hasPending) =>
+      Effect.sleep(hasPending ? ACTIVE_NAME_REPAIR_INTERVAL : IDLE_NAME_REPAIR_INTERVAL),
+    ),
     Effect.forever,
     Effect.forkScoped,
   );

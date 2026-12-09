@@ -36,7 +36,7 @@ function isProcessAlive(pid: number): boolean {
 /** Completes once the process that launched this server is gone, so the server never outlives the app. */
 const parentExited = (parentPid: number) =>
   Effect.sync(() => isProcessAlive(parentPid)).pipe(
-    Effect.repeat({ while: (alive) => alive, schedule: Schedule.spaced("2 seconds") }),
+    Effect.repeat({ while: (alive) => alive, schedule: Schedule.spaced("10 seconds") }),
     Effect.asVoid,
   );
 
