@@ -41,6 +41,19 @@ function savedPaints(): SavedPaints | null {
   return isRecord(entries) ? asSavedPaints(entries[PAINT_KEY]) : null;
 }
 
+function currentWindowColor(paints: SavedPaints | null): string {
+  const dark = Electron.nativeTheme.shouldUseDarkColors;
+  if (paints === null) return dark ? "#0d0d0d" : "#fbfbfb";
+  return dark ? paints.dark.window : paints.light.window;
+}
+
+function paintAllWindows(): void {
+  const color = currentWindowColor(savedPaints());
+  for (const window of Electron.BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.setBackgroundColor(color);
+  }
+}
+
 /**
  * The colour the window is filled with before the page draws: the chosen theme's, for the
  * appearance it is shown in, so a launch never flashes another theme's ground.
@@ -48,23 +61,18 @@ function savedPaints(): SavedPaints | null {
 export function themeWindowColor(): string {
   const paints = savedPaints();
   if (paints !== null) Electron.nativeTheme.themeSource = paints.mode;
-  const dark = Electron.nativeTheme.shouldUseDarkColors;
-  if (paints === null) return dark ? "#0d0d0d" : "#fbfbfb";
-  return dark ? paints.dark.window : paints.light.window;
+  return currentWindowColor(paints);
 }
 
 /** Keeps the native light or dark (menus, window chrome) on the appearance the UI chose. */
 export function followThemeMode(isTrustedSender: IsTrustedSender): void {
+  Electron.nativeTheme.on("updated", paintAllWindows);
   Electron.ipcMain.on(WRITE_UI_STATE_CHANNEL, (event, key: unknown, value: unknown) => {
     if (!isTrustedSender(event) || key !== PAINT_KEY) return;
     const paints = asSavedPaints(value);
     if (paints === null) return;
     latestPaints = paints;
     Electron.nativeTheme.themeSource = paints.mode;
-    for (const window of Electron.BrowserWindow.getAllWindows()) {
-      window.setBackgroundColor(
-        Electron.nativeTheme.shouldUseDarkColors ? paints.dark.window : paints.light.window,
-      );
-    }
+    paintAllWindows();
   });
 }

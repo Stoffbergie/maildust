@@ -28,7 +28,7 @@ import * as MailClient from "../rpc/client";
 import { resolveServerUrl } from "../rpc/connection";
 import { mailRuntime, runMail } from "../rpc/runtime";
 import { failureOf } from "./loadable";
-import { applyThemeCss } from "./themeCss";
+import { applyThemeCss, sanitizeThemeCss } from "./themeCss";
 import { colorSchemeAtom, paintedPaletteAtom, paletteAtom } from "./ui";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
@@ -45,6 +45,8 @@ interface SavedPaint {
   readonly rule: string;
   /** The theme's own CSS, applied by the app once it runs, before it draws anything. */
   readonly css?: string;
+  /** Sanitized theme CSS safe for `theme-boot.js` to adopt before the app scripts run. */
+  readonly sanitizedCss?: string;
   /** Which version of the image beside the theme file to show, when there is one. */
   readonly background?: string;
 }
@@ -59,6 +61,8 @@ declare global {
   interface Window {
     /** The palette `theme-boot.js` applied before the app's scripts ran, taken over by the app. */
     maildustBootPalette?: CSSStyleSheet;
+    /** The sanitized theme CSS `theme-boot.js` applied before the app's scripts ran. */
+    maildustBootThemeCss?: CSSStyleSheet;
   }
 }
 
@@ -122,12 +126,16 @@ function resolvePaint(
   const chosen = themes.find((theme) => theme.id === themeId);
   const painted = chosen === undefined ? null : paintTheme(chosen.file, appearance);
   if (chosen !== undefined && painted !== null) {
+    const sanitized = chosen.file.css === undefined ? "" : sanitizeThemeCss(chosen.file.css);
+    const sanitizedCss =
+      sanitized !== "" && sanitizeThemeCss(sanitized) === sanitized ? sanitized : "";
     return {
       themeId: chosen.id,
       tone: painted.tone,
       window: windowColor(chosen.id, painted),
       rule: paletteRule(painted),
       ...(chosen.file.css === undefined ? {} : { css: chosen.file.css }),
+      ...(sanitizedCss === "" ? {} : { sanitizedCss }),
       ...(chosen.background === undefined ? {} : { background: chosen.background }),
     };
   }
