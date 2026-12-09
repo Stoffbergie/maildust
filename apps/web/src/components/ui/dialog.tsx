@@ -38,7 +38,7 @@ function QuestionPopup({ className, children, ...props }: DialogPrimitive.Popup.
       <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-scrim transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" />
       <DialogPrimitive.Popup
         className={cn(
-          "app-no-drag fixed inset-0 z-50 m-auto flex h-fit w-[min(440px,calc(100vw-32px))] flex-col rounded-composer border border-composer-border bg-composer p-[22px] text-fg shadow-composer outline-none transition-[opacity,translate] duration-150 ease-(--ease-out-quick) data-ending-style:translate-y-1 data-ending-style:opacity-0 data-starting-style:translate-y-1 data-starting-style:opacity-0",
+          "app-no-drag fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100vh-32px)] w-[min(440px,calc(100vw-32px))] flex-col overflow-y-auto overscroll-contain rounded-composer border border-composer-border bg-composer p-[22px] text-fg shadow-composer outline-none transition-[opacity,translate] duration-150 ease-(--ease-out-quick) data-ending-style:translate-y-1 data-ending-style:opacity-0 data-starting-style:translate-y-1 data-starting-style:opacity-0",
           className,
         )}
         {...props}

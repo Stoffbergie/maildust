@@ -14,8 +14,10 @@ function ToastList() {
       data-toast={toast.data?.tone ?? "neutral"}
     >
       <Toast.Content className="flex min-w-0 flex-col py-1">
-        <Toast.Title className={cn("text-ui", toast.data?.tone === "error" && "text-danger")} />
-        <Toast.Description className="text-label text-secondary" />
+        <Toast.Title
+          className={cn("wrap-anywhere text-ui", toast.data?.tone === "error" && "text-danger")}
+        />
+        <Toast.Description className="wrap-anywhere text-label text-secondary" />
       </Toast.Content>
       <Toast.Action className="h-8 shrink-0 rounded-button bg-send px-3 font-medium text-ui text-fg hover:brightness-110" />
       <Toast.Close

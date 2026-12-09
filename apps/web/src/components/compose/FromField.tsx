@@ -3,7 +3,7 @@ import { Popover } from "@base-ui/react/popover";
 import type { Account, AccountId } from "@maildust/contracts";
 import type { IdentityWarning } from "@maildust/shared/identityGuard";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { type ComposeDraft, chooseSender } from "~/state/compose";
@@ -59,7 +59,7 @@ function FromValue({
   if (current === undefined) return <span className="text-secondary">Choose who it is from</span>;
   return (
     <>
-      <span className="shrink-0 text-fg">{current.label}</span>
+      <span className="min-w-0 max-w-[55%] truncate text-fg">{current.label}</span>
       <span className="min-w-0 truncate text-secondary">{current.address}</span>
     </>
   );
@@ -116,6 +116,8 @@ export function FromField({
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const anchor = useRef<HTMLSpanElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
+  const keyboardNav = useRef(false);
   const options = identityOptions(everyAccount, names);
   const currentId =
     draft.accountId === null || draft.fromAddress === null
@@ -124,6 +126,15 @@ export function FromField({
   const current = options.find((option) => option.id === currentId);
   const shown = options.filter((option) => matches(option, query));
   const active = Math.min(highlight, Math.max(0, shown.length - 1));
+  const activeOption = shown[active]?.address ?? null;
+
+  useEffect(() => {
+    if (!open || activeOption === null || !keyboardNav.current) return;
+    keyboardNav.current = false;
+    listboxRef.current
+      ?.querySelector<HTMLElement>(`[data-from-option="${CSS.escape(activeOption)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [open, activeOption]);
 
   function setOpen(next: boolean) {
     setQuery("");
@@ -164,7 +175,7 @@ export function FromField({
             className="z-[130]"
           >
             <Popover.Popup
-              className="app-no-drag w-[372px] rounded-popover border border-popover-border bg-popover p-1 text-fg shadow-popover outline-none transition-[opacity,translate] duration-100 data-ending-style:-translate-y-1 data-ending-style:opacity-0 data-starting-style:-translate-y-1 data-starting-style:opacity-0"
+              className="app-no-drag w-[min(372px,calc(100vw-32px))] rounded-popover border border-popover-border bg-popover p-1 text-fg shadow-popover outline-none transition-[opacity,translate] duration-100 data-ending-style:-translate-y-1 data-ending-style:opacity-0 data-starting-style:-translate-y-1 data-starting-style:opacity-0"
               finalFocus={false}
               data-from-list=""
             >
@@ -174,15 +185,18 @@ export function FromField({
                 aria-label="Find who it is from"
                 className="sr-only"
                 onChange={(event) => {
+                  keyboardNav.current = true;
                   setQuery(event.target.value);
                   setHighlight(0);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "ArrowDown") {
                     event.preventDefault();
+                    keyboardNav.current = true;
                     setHighlight(Math.min(shown.length - 1, active + 1));
                   } else if (event.key === "ArrowUp") {
                     event.preventDefault();
+                    keyboardNav.current = true;
                     setHighlight(Math.max(0, active - 1));
                   } else if (event.key === "Enter") {
                     event.preventDefault();
@@ -191,9 +205,10 @@ export function FromField({
                 }}
               />
               <div
+                ref={listboxRef}
                 role="listbox"
                 aria-label="Send from"
-                className="flex max-h-80 flex-col gap-0.5 overflow-y-auto"
+                className="flex max-h-80 flex-col gap-0.5 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
               >
                 {shown.length === 0 ? (
                   <p className="flex h-option items-center px-3 text-secondary">
@@ -216,7 +231,9 @@ export function FromField({
                       index === active && "bg-popover-chosen",
                     )}
                   >
-                    <span className="shrink-0 font-medium text-fg">{option.label}</span>
+                    <span className="min-w-0 max-w-[55%] truncate font-medium text-fg">
+                      {option.label}
+                    </span>
                     <span className="min-w-0 flex-1 truncate text-icon">{option.address}</span>
                     {option.id === currentId ? (
                       <CheckIcon

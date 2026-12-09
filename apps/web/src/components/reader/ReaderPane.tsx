@@ -24,7 +24,7 @@ import { isDesktop } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { isWindowHidden, subscribeWindowActivity } from "~/lib/windowActivity";
 import { openMessageShownAsSent, plainReadingAtom, switchedLookAtom } from "~/state/messageView";
-import { openLatestDetailAtom } from "~/state/openMessage";
+import { conversationDetailAtom, openLatestDetailAtom } from "~/state/openMessage";
 import { visibleListFamily } from "~/state/lists";
 import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
 import { conversationReadyAtom, lightEnoughToPrepareAtom } from "~/state/reader";
@@ -95,7 +95,12 @@ function MoreMenu({
         <MenuItem onClick={run("junk")}>Move to Junk</MenuItem>
         {single ? (
           <MenuItem onClick={run("sweep-sender")}>
-            Settle everything from {displayName(detail.summary.from)}
+            <span
+              className="min-w-0 truncate"
+              title={`Settle everything from ${displayName(detail.summary.from)}`}
+            >
+              Settle everything from {displayName(detail.summary.from)}
+            </span>
           </MenuItem>
         ) : null}
         {single && detail.body.html !== null ? (
@@ -120,16 +125,20 @@ function MoreMenu({
   );
 }
 
-/** The worded Unsubscribe, there only while the open email offers a way to unsubscribe. */
+/** The worded Unsubscribe, there only while the shown email offers a way to unsubscribe. */
 function UnsubscribeButton({
+  row,
+  listKey,
   picked,
   onClick,
 }: {
+  readonly row: ConversationSummary | null;
+  readonly listKey: ListKey;
   readonly picked: number;
   readonly onClick: () => void;
 }) {
-  const detail = useAtomValue(openLatestDetailAtom);
-  if (detail === null || detail.unsubscribe === undefined || picked > 1) return null;
+  const state = useAtomValue(conversationDetailAtom(row, listKey));
+  if (state._tag !== "ready" || state.detail.unsubscribe === undefined || picked > 1) return null;
   return (
     <Button className="mx-0.5" onClick={onClick} data-unsubscribe-button="">
       Unsubscribe
@@ -143,9 +152,11 @@ function UnsubscribeButton({
  */
 function Actions({
   row,
+  listKey,
   settling,
 }: {
   readonly row: ConversationSummary | null;
+  readonly listKey: ListKey;
   /**
    * True while the pane still shows the conversation before the one just chosen. A click then
    * would land on a conversation the pane is not showing yet, so it does nothing.
@@ -184,11 +195,19 @@ function Actions({
       >
         <FlagIcon {...ICON} className={flagged ? "fill-amber text-amber" : undefined} />
       </IconButton>
-      <UnsubscribeButton picked={picked} onClick={onceShown(() => void askToUnsubscribe())} />
+      <UnsubscribeButton
+        row={row}
+        listKey={listKey}
+        picked={picked}
+        onClick={onceShown(() => void askToUnsubscribe())}
+      />
       <MoreMenu disabled={none} settling={settling} unread={unread} />
       {picked > 1 ? (
-        <span className="tabular pl-3 text-meta text-secondary" data-picked-count="">
-          {picked} selected
+        <span
+          className="tabular shrink-0 whitespace-nowrap pl-3 text-meta text-secondary"
+          data-picked-count=""
+        >
+          {picked.toLocaleString()} selected
         </span>
       ) : null}
       <span className="flex-1" />
@@ -358,7 +377,7 @@ const ConversationLayer = memo(function ConversationLayer({
   return (
     <div
       className={cn(
-        "absolute inset-0 overflow-y-auto px-reader pt-2.5 pb-6",
+        "absolute inset-0 overflow-y-auto overscroll-contain px-reader pt-2.5 pb-6 [scrollbar-gutter:stable]",
         !visible && "pointer-events-none invisible",
         role === "fading" && "opacity-55",
       )}
@@ -502,7 +521,7 @@ export function ReaderPane() {
       {empty ? (
         <div className="app-drag h-topline shrink-0" data-reader-actions="" />
       ) : (
-        <Actions row={showing} settling={handingOff} />
+        <Actions row={showing} listKey={openedFrom} settling={handingOff} />
       )}
       <div className="relative min-h-0 flex-1">
         {empty ? (

@@ -167,7 +167,7 @@ export function PdfPages({
   const report = () => {
     if (scroller === null || pageCount === 0) return;
     const page = pageAt(scroller.scrollTop + scroller.clientHeight / 3, tops);
-    onDetail(`Page ${page} of ${pageCount}`);
+    onDetail(`Page ${page.toLocaleString()} of ${pageCount.toLocaleString()}`);
   };
   useEffect(report);
 
@@ -176,7 +176,7 @@ export function PdfPages({
       ref={setScroller}
       tabIndex={-1}
       onScroll={report}
-      className="flex size-full flex-col items-center overflow-y-auto bg-preview-ground outline-none"
+      className="flex size-full flex-col items-center overflow-y-auto overscroll-contain bg-preview-ground outline-none [scrollbar-gutter:stable]"
       style={{ gap: PAGE_GAP, paddingTop: TOP_PADDING, paddingBottom: TOP_PADDING }}
       data-preview-content="pdf"
     >

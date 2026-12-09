@@ -276,7 +276,7 @@
 }
 
 @utility tabular {
-  font-feature-settings: "tnum";
+  font-variant-numeric: tabular-nums;
 }
 
 @layer components {

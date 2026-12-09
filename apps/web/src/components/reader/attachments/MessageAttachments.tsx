@@ -122,9 +122,14 @@ function ActionButton({
 }
 
 function FileName({ attachment }: { readonly attachment: AttachmentMeta }) {
+  const name = displayFileName(attachment.fileName);
   return (
-    <span className="truncate text-file-name font-medium text-fg-body" data-file-name="">
-      {displayFileName(attachment.fileName)}
+    <span
+      className="truncate text-file-name font-medium text-fg-body"
+      title={name}
+      data-file-name=""
+    >
+      {name}
     </span>
   );
 }
@@ -312,11 +317,14 @@ function FileRow({ message, attachment, onOpen }: FileProps) {
       <span className="pointer-events-none shrink-0 rounded-type-label bg-chip px-1.5 py-0.75 text-type-label text-icon">
         {fileTypeLabel(attachment)}
       </span>
-      <span className="pointer-events-none min-w-0 flex-1 truncate text-file-name font-medium text-fg-body">
+      <span
+        className="pointer-events-none min-w-0 flex-1 truncate text-file-name font-medium text-fg-body"
+        title={displayFileName(attachment.fileName)}
+      >
         {displayFileName(attachment.fileName)}
       </span>
       <FileMeta
-        className="pointer-events-none shrink-0"
+        className="pointer-events-none max-w-[55%] shrink-0"
         description={ready ? fileDescription(attachment) : formatFileSize(attachment.size)}
         status={status}
         notOnThisMac={!ready}
@@ -345,6 +353,10 @@ const DEFAULT_RATIO = 4 / 3;
 
 function ratioOf(attachment: AttachmentMeta): number {
   return pictureRatio(attachment) ?? DEFAULT_RATIO;
+}
+
+function pairShareOf(attachment: AttachmentMeta): number {
+  return Math.min(3, Math.max(0.5, ratioOf(attachment)));
 }
 
 function naturalWidth(attachment: AttachmentMeta): number | null {
@@ -441,7 +453,7 @@ function Pictures({
     );
   }
   if (pictures.length === 2) {
-    const ratios = pictures.reduce((sum, picture) => sum + ratioOf(picture), 0);
+    const ratios = pictures.reduce((sum, picture) => sum + pairShareOf(picture), 0);
     return (
       <div
         className="flex gap-3"
@@ -449,7 +461,11 @@ function Pictures({
         data-attachment-pictures="pair"
       >
         {pictures.map((picture) => (
-          <div key={picture.id} className="min-w-0" style={{ flex: `${ratioOf(picture)} 1 0%` }}>
+          <div
+            key={picture.id}
+            className="min-w-0"
+            style={{ flex: `${pairShareOf(picture)} 1 0%` }}
+          >
             <PictureTile
               message={message}
               attachment={picture}
@@ -464,7 +480,7 @@ function Pictures({
   }
   return (
     <div
-      className="grid grid-cols-[repeat(auto-fill,minmax(var(--spacing-picture-tile),1fr))] gap-x-3 gap-y-4"
+      className="grid grid-cols-[repeat(auto-fill,minmax(min(var(--spacing-picture-tile),100%),1fr))] gap-x-3 gap-y-4"
       data-attachment-pictures="grid"
     >
       {pictures.map((picture) => (
@@ -491,15 +507,15 @@ function CountLine({
   const total = attachments.reduce((sum, attachment) => sum + attachment.size, 0);
   const canSave = attachments.some((attachment) => attachment.isDownloaded);
   return (
-    <div className="flex items-center justify-between" data-attachment-count="">
-      <span className="tabular text-label text-secondary">
-        {attachments.length} attachments · {formatFileSize(total)}
+    <div className="flex items-center justify-between gap-3" data-attachment-count="">
+      <span className="tabular min-w-0 truncate text-label text-secondary">
+        {attachments.length.toLocaleString()} attachments · {formatFileSize(total)}
       </span>
       {canSave ? (
         <button
           type="button"
           onClick={() => void saveAttachments(message, attachments)}
-          className="-mr-1.5 flex h-7 items-center gap-1.5 rounded-button px-1.5 text-label font-medium text-icon outline-none hover:bg-soft hover:text-fg focus-visible:bg-soft"
+          className="-mr-1.5 flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-button px-1.5 text-label font-medium text-icon outline-none hover:bg-soft hover:text-fg focus-visible:bg-soft"
           data-save-all=""
         >
           <DownloadIcon size={15} strokeWidth={2.2} aria-hidden="true" />

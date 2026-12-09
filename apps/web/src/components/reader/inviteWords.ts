@@ -36,16 +36,17 @@ function localDate(isoDate: string): Date {
 }
 
 function plural(count: number, word: string): string {
-  return `${count} ${count === 1 ? word : `${word}s`}`;
+  return `${count.toLocaleString()} ${count === 1 ? word : `${word}s`}`;
 }
 
 function people(count: number): string {
-  return count === 1 ? "1 person" : `${count} people`;
+  return count === 1 ? "1 person" : `${count.toLocaleString()} people`;
 }
 
 /** "45 min", "2 hours", "1 hour 30 min". */
 export function durationInWords(millis: number): string {
   const minutes = Math.round(millis / MINUTE_MILLIS);
+  if (minutes <= 0) return "";
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
@@ -81,6 +82,7 @@ export function whenInWords(invite: CalendarInvite, now: Date = new Date()): str
     return `${startWords} – ${dayInWords(end, now)}, ${TIME_FORMAT.format(end)}`;
   }
   const duration = durationInWords(end.getTime() - start.getTime());
+  if (duration === "") return `${startWords} – ${TIME_FORMAT.format(end)}`;
   return `${startWords} – ${TIME_FORMAT.format(end)} · ${duration}`;
 }
 

@@ -152,7 +152,7 @@ function QuotedFold({ draft }: { readonly draft: ComposeDraft }) {
         >
           <EllipsisIcon size={14} strokeWidth={2.2} />
         </button>
-        <span className="text-secondary">{words}</span>
+        <span className="min-w-0 wrap-anywhere text-secondary">{words}</span>
       </div>
       {open ? <HtmlFrame html={draft.quoted.html} foldQuotes={false} /> : null}
     </div>
@@ -166,10 +166,12 @@ function ComposeAttachments({ draft }: { readonly draft: ComposeDraft }) {
       {draft.attachments.map((attachment) => (
         <span
           key={attachment.id}
-          className="group/file flex h-attachment max-w-80 items-center gap-2.5 rounded-row bg-chip pr-3.5 pl-2.75"
+          className="group/file flex h-attachment max-w-[min(20rem,100%)] items-center gap-2.5 rounded-row bg-chip pr-3.5 pl-2.75"
         >
           <FileTypeIcon mimeType={attachment.mimeType} />
-          <span className="min-w-0 truncate text-fg-body">{attachment.fileName}</span>
+          <span className="min-w-0 truncate text-fg-body" title={attachment.fileName}>
+            {attachment.fileName}
+          </span>
           <span className="relative flex shrink-0 items-center justify-end">
             <span className="tabular text-meta text-secondary group-hover/file:invisible">
               {formatFileSize(attachment.size)}
@@ -462,7 +464,10 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         />
       </FieldRow>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto" data-compose-body="">
+        <div
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
+          data-compose-body=""
+        >
           <div
             className="flex min-h-editor cursor-text flex-col gap-4 px-5 pt-5.5 pb-7"
             onMouseDown={(event) => {

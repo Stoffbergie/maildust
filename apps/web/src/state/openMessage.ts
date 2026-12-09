@@ -1,8 +1,14 @@
-import type { ConversationId, MessageDetail } from "@maildust/contracts";
+import type {
+  ConversationId,
+  ConversationSummary,
+  MessageDetail,
+  MessageSummary,
+} from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { conversationFamily, conversationViewKey, detailAtomFor, newestMessage } from "./reader";
+import type { ListKey } from "./scopes";
 import { openConversationAtom } from "./selection";
 
 /** How long a command waits for the open conversation's message before it gives up. */
@@ -19,17 +25,41 @@ export type OpenDetail =
   | { readonly _tag: "ready"; readonly detail: MessageDetail }
   | { readonly _tag: "missing"; readonly conversationId: ConversationId };
 
+const noDetailAtom = Atom.make<OpenDetail>({ _tag: "none" });
+
+const conversationDetailFamily = Atom.family((key: string) => {
+  const { conversationId, viewKey, latest } = JSON.parse(key) as {
+    readonly conversationId: ConversationId;
+    readonly viewKey: ReturnType<typeof conversationViewKey>;
+    readonly latest: MessageSummary;
+  };
+  return Atom.make((get): OpenDetail => {
+    const conversation = get(conversationFamily(viewKey));
+    if (conversation._tag === "Initial") return { _tag: "loading", conversationId };
+    const fromServer = conversation._tag === "Success" ? conversation.value.messages : null;
+    const detail = get(detailAtomFor(newestMessage(latest, fromServer)));
+    if (detail._tag === "Initial") return { _tag: "loading", conversationId };
+    if (detail._tag === "Failure") return { _tag: "missing", conversationId };
+    return { _tag: "ready", detail: detail.value };
+  });
+});
+
+/** The newest message of a given conversation, as far as it has arrived. */
+export function conversationDetailAtom(row: ConversationSummary | null, listKey: ListKey) {
+  if (row === null) return noDetailAtom;
+  return conversationDetailFamily(
+    JSON.stringify({
+      conversationId: row.conversationId,
+      viewKey: conversationViewKey(row.conversationId, listKey),
+      latest: row.latest,
+    }),
+  );
+}
+
 export const openDetailAtom = Atom.make((get): OpenDetail => {
   const open = get(openConversationAtom);
   if (open === null) return { _tag: "none" };
-  const { conversationId } = open.row;
-  const conversation = get(conversationFamily(conversationViewKey(conversationId, open.listKey)));
-  if (conversation._tag === "Initial") return { _tag: "loading", conversationId };
-  const fromServer = conversation._tag === "Success" ? conversation.value.messages : null;
-  const detail = get(detailAtomFor(newestMessage(open.row.latest, fromServer)));
-  if (detail._tag === "Initial") return { _tag: "loading", conversationId };
-  if (detail._tag === "Failure") return { _tag: "missing", conversationId };
-  return { _tag: "ready", detail: detail.value };
+  return get(conversationDetailAtom(open.row, open.listKey));
 });
 
 /** The open conversation's newest message once it has arrived. */

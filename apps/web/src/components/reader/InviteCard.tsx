@@ -65,6 +65,7 @@ function Where({ invite }: { readonly invite: CalendarInvite }) {
           openWebLink(url);
         }}
         className="min-w-0 truncate text-secondary underline decoration-secondary/50 underline-offset-3 hover:text-fg-read"
+        title={meetingLabel(invite, url)}
         data-invite-meeting=""
       >
         {meetingLabel(invite, url)}
@@ -72,7 +73,11 @@ function Where({ invite }: { readonly invite: CalendarInvite }) {
     );
   }
   if (invite.location === null) return null;
-  return <p className="truncate text-secondary">{invite.location}</p>;
+  return (
+    <p className="select-text truncate text-secondary" title={invite.location}>
+      {invite.location}
+    </p>
+  );
 }
 
 function headlineOf(invite: CalendarInvite, title: string, senderName: string): string {
@@ -102,28 +107,33 @@ export function InviteCard({ detail }: { readonly detail: MessageDetail }) {
   const repeatClass = cancelled ? "text-secondary line-through" : "text-secondary";
   return (
     <section
-      className="mb-5.5 flex max-w-2xl items-start gap-3 rounded-row bg-soft py-3 pr-3 pl-3.5"
+      className="mb-5.5 flex max-w-2xl flex-wrap items-start gap-3 rounded-row bg-soft py-3 pr-3 pl-3.5"
       aria-label="Calendar invite"
       data-invite={invite.method}
     >
       <InviteIcon invite={invite} />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-44 flex-1 flex-col">
         <p
-          className="select-text font-medium text-fg"
+          dir="auto"
+          className="select-text wrap-anywhere font-medium text-fg"
           data-invite-headline=""
           data-invite-cancelled={cancelled ? "" : undefined}
         >
           {headline}
         </p>
-        {titleBelow ? <p className="select-text text-fg-body">{title}</p> : null}
+        {titleBelow ? (
+          <p dir="auto" className="select-text wrap-anywhere text-fg-body">
+            {title}
+          </p>
+        ) : null}
         {when === null ? null : (
-          <p className={`select-text ${whenClass}`} data-invite-when="">
+          <p className={`tabular select-text ${whenClass}`} data-invite-when="">
             {when}
           </p>
         )}
         {invite.repeat === null ? null : <p className={repeatClass}>{invite.repeat}</p>}
         {cancelled ? null : <Where invite={invite} />}
-        {invited === null ? null : <p className="text-secondary">{invited}</p>}
+        {invited === null ? null : <p className="wrap-anywhere text-secondary">{invited}</p>}
       </div>
       {cancelled ? null : (
         <Button

@@ -5,9 +5,10 @@ import { ArrowUpRightIcon, CheckIcon, CopyIcon } from "lucide-react";
 import { copiedCodeAtom, copyCode, openMainAction } from "~/state/quickActions";
 
 import { ICON } from "../ui/icons";
+import { StableLabel } from "../ui/stable-label";
 
 const CHIP_CLASS =
-  "flex h-attachment min-w-0 max-w-80 items-center gap-2.5 rounded-row bg-soft pr-3.5 pl-2.75 text-left outline-none hover:bg-chip focus-visible:bg-chip";
+  "flex h-attachment min-w-0 max-w-[min(20rem,100%)] items-center gap-2.5 rounded-row bg-soft pr-3.5 pl-2.75 text-left outline-none hover:bg-chip focus-visible:bg-chip";
 
 function hostOf(url: string): string {
   try {
@@ -45,7 +46,11 @@ export function QuickActionChips({ detail }: { readonly detail: MessageDetail })
           <span className="tabular min-w-0 truncate font-medium text-fg tracking-wide">
             {code.shown}
           </span>
-          <span className="shrink-0 text-meta text-secondary">{copied ? "Copied" : "Code"}</span>
+          <StableLabel
+            labels={["Code", "Copied"]}
+            shown={copied ? "Copied" : "Code"}
+            className="shrink-0 text-meta text-secondary"
+          />
         </button>
       )}
       {action === null ? null : (

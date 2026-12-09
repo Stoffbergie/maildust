@@ -181,13 +181,14 @@ export const ConversationRow = memo(function ConversationRow({
           <div className="flex h-5 items-center gap-2">
             <span className="flex min-w-0 flex-1 items-baseline overflow-hidden whitespace-nowrap text-row">
               <span
+                dir="auto"
                 className={cn("truncate", unread ? "font-semibold text-fg" : "text-sender-read")}
               >
                 {participantsLabel(row)}
               </span>
               {row.messageCount > 1 ? (
                 <span className="tabular shrink-0 pl-1 text-row-meta text-row-quiet">
-                  {row.messageCount}
+                  {row.messageCount.toLocaleString()}
                 </span>
               ) : null}
             </span>
@@ -210,7 +211,10 @@ export const ConversationRow = memo(function ConversationRow({
             {unread ? <span className="sr-only">Unread</span> : null}
             <TimeSlot row={row} unread={unread} />
           </div>
-          <p className={cn("truncate text-label", unread ? "text-icon" : "text-row-quiet")}>
+          <p
+            dir="auto"
+            className={cn("truncate text-label", unread ? "text-icon" : "text-row-quiet")}
+          >
             {subject}
           </p>
         </div>
