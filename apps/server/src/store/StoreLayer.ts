@@ -3,14 +3,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
-import * as SenderSweepFake from "../sweep/SenderSweepFake.ts";
 import * as SenderSweepReal from "../sweep/SenderSweepReal.ts";
-import * as IdentityHistoryFake from "./IdentityHistoryFake.ts";
 import * as IdentityHistoryReal from "./IdentityHistoryReal.ts";
 import * as MailStoreDatabase from "./MailStoreDatabase.ts";
-import * as MailStoreFake from "./MailStoreFake.ts";
 import * as MailStoreReal from "./MailStoreReal.ts";
-import * as MailStoreWatcherFake from "./MailStoreWatcherFake.ts";
 import * as MailStoreWatcherReal from "./MailStoreWatcherReal.ts";
 import * as SearchIndexer from "./SearchIndexer.ts";
 
@@ -26,13 +22,17 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     switch (config.adapters.store) {
-      case "fake":
-        return Layer.mergeAll(
-          MailStoreFake.layer,
-          MailStoreWatcherFake.layer,
-          IdentityHistoryFake.layer,
-          SenderSweepFake.layer,
+      case "fake": {
+        const [store, watcher, identity, sweep] = yield* Effect.promise(() =>
+          Promise.all([
+            import("./MailStoreFake.ts"),
+            import("./MailStoreWatcherFake.ts"),
+            import("./IdentityHistoryFake.ts"),
+            import("../sweep/SenderSweepFake.ts"),
+          ]),
         );
+        return Layer.mergeAll(store.layer, watcher.layer, identity.layer, sweep.layer);
+      }
       case "real":
         return layerReal;
     }

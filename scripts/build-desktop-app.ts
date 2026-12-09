@@ -158,7 +158,11 @@ function main(): void {
     directories: { output: packDirectory, buildResources: stageResources },
     files: ["dist-electron/**/*", "!dist-electron/**/*.map", "package.json"],
     extraResources: [
-      { from: NodePath.join(repoRoot, "apps/server/dist"), to: "server", filter: ["bin.mjs"] },
+      {
+        from: NodePath.join(repoRoot, "apps/server/dist"),
+        to: "server",
+        filter: ["**/*.mjs"],
+      },
       { from: NodePath.join(repoRoot, "apps/cli/dist"), to: "cli", filter: ["maildust.mjs"] },
       { from: mcpPipeBinary, to: "cli/maildust-mcp" },
       { from: cliLauncherPath, to: "cli/maildust" },

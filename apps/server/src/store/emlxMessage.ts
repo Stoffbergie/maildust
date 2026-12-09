@@ -11,13 +11,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import {
-  simpleParser,
-  type AddressObject,
-  type Attachment,
-  type EmailAddress,
-  type ParsedMail,
-} from "mailparser";
+import type { AddressObject, Attachment, EmailAddress, ParsedMail } from "mailparser";
 
 import { needsBytesToDescribe, withPreviewFacts } from "../attachmentPreview/previewFacts.ts";
 import { bytesAccess, withFileAccess } from "../attachmentPreview/randomAccess.ts";
@@ -159,13 +153,15 @@ function rfc822Bytes(raw: Uint8Array): Uint8Array {
 
 export const parseMessageBytes = Effect.fn("emlx.parseMessageBytes")(function* (raw: Uint8Array) {
   return yield* Effect.tryPromise({
-    try: () =>
-      simpleParser(Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength), {
+    try: async () => {
+      const { simpleParser } = await import("mailparser");
+      return simpleParser(Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength), {
         skipHtmlToText: true,
         skipTextToHtml: true,
         skipTextLinks: true,
         skipImageLinks: true,
-      }),
+      });
+    },
     catch: (cause) => new MessageParseError({ cause }),
   }).pipe(
     Effect.timeoutOrElse({
@@ -378,7 +374,7 @@ function toAddresses(
 }
 
 /** Plain text of a message for search and snippets: its text part, or its HTML stripped. */
-export function plainTextOf(mail: ParsedMail): string {
+function plainTextOf(mail: ParsedMail): string {
   if (typeof mail.text === "string" && mail.text.trim() !== "") return mail.text;
   if (typeof mail.html === "string") return htmlToPlainText(mail.html);
   return "";

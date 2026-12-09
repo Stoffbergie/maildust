@@ -5,7 +5,6 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import * as MailScriptingReadOnly from "./MailScriptingReadOnly.ts";
 import * as MailScriptingReal from "./MailScriptingReal.ts";
-import * as MailScriptingRecording from "./MailScriptingRecording.ts";
 
 export class RealScriptingNeedsRealStoreError extends Schema.TaggedError<RealScriptingNeedsRealStoreError>()(
   "RealScriptingNeedsRealStoreError",
@@ -25,7 +24,9 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     if (config.scripting === "readonly") return MailScriptingReadOnly.layer;
-    if (config.scripting === "recording") return MailScriptingRecording.layer;
+    if (config.scripting === "recording") {
+      return (yield* Effect.promise(() => import("./MailScriptingRecording.ts"))).layer;
+    }
     if (config.adapters.store === "fake") {
       return yield* new RealScriptingNeedsRealStoreError();
     }
