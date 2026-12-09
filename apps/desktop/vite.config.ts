@@ -39,6 +39,7 @@ export default defineConfig({
       sourcemap: true,
       clean: false,
       deps: {
+        alwaysBundle: (id: string) => id.startsWith("@maildust/"),
         neverBundle: isMainProcessExternal,
         onlyBundle: false,
       },

@@ -23,6 +23,10 @@
       "types": "./src/replyDraft.ts",
       "import": "./src/replyDraft.ts"
     },
+    "./messageLinkFormat": {
+      "types": "./src/messageLinkFormat.ts",
+      "import": "./src/messageLinkFormat.ts"
+    },
     "./messageLook": {
       "types": "./src/messageLook.ts",
       "import": "./src/messageLook.ts"

@@ -287,13 +287,16 @@ const conversationPage = Effect.fn("MailStoreFake.conversationPage")(function* (
   matching: ReadonlyArray<FakeMessage>,
   cursor: MessageCursor | undefined,
   limit: number | undefined,
-  receivedSince?: string,
+  options: Pick<
+    MailStore.InboxStartOptions,
+    "receivedSince" | "receivedBefore" | "unreadOnly"
+  > = {},
 ) {
   const after = yield* decodeKeyset(cursor);
   const size = limit ?? DEFAULT_PAGE_SIZE;
   const all = toConversations(matching).filter((row) => {
+    if (!MailStore.matchesListFilter(row, options)) return false;
     const receivedAt = Date.parse(row.latest.receivedAt);
-    if (receivedSince !== undefined && receivedAt < Date.parse(receivedSince)) return false;
     if (after === null || receivedAt < after.receivedAt) return true;
     return receivedAt === after.receivedAt && Number(row.latest.id) < after.messageId;
   });
@@ -425,12 +428,7 @@ const make = Effect.gen(function* () {
           !excluded.has(message.summary.conversationId) &&
           inListing(state, scope, message, options.settledBefore),
       );
-      const result = yield* conversationPage(
-        matching,
-        input.cursor,
-        input.limit,
-        options.receivedSince,
-      );
+      const result = yield* conversationPage(matching, input.cursor, input.limit, options);
       if (!showsOwnMail(state, input.scope)) return result;
       return {
         ...result,

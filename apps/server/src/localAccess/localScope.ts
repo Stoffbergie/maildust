@@ -1,6 +1,9 @@
 import {
   LocalAccessError,
   LocalCaller,
+  MailboxId,
+  MessageId,
+  MessageKey,
   type AccountId,
   type ConversationId,
   type ConversationSummary,
@@ -9,8 +12,10 @@ import {
   type Mailbox,
   type MessageSummary,
 } from "@maildust/contracts";
+import { MESSAGE_LINK_SCHEME, parseMessageLink } from "@maildust/shared/messageLinkFormat";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import * as MailStore from "../store/MailStore.ts";
 import { LocalHandles, conversationEntry } from "./LocalHandles.ts";
@@ -112,7 +117,35 @@ export const resolveMailbox = Effect.fn("LocalAccess.resolveMailbox")(function* 
   return mailbox satisfies Mailbox;
 });
 
+const LINK_PREFIX = `${MESSAGE_LINK_SCHEME}://`;
+
+const resolveMessageLink = Effect.fn("LocalAccess.resolveMessageLink")(function* (
+  link: string,
+  what: "message" | "conversation",
+) {
+  const store = yield* MailStore.MailStore;
+  const allowed = yield* allowedAccounts;
+  const fields = parseMessageLink(link);
+  if (fields === null || !allowed.has(fields.accountId)) return yield* notFound(what);
+  const [resolved] = yield* store.resolveMessages([
+    {
+      id: MessageId.make(fields.messageId),
+      key: MessageKey.make(fields.key),
+      mailboxId: MailboxId.make(fields.mailboxId),
+    },
+  ]);
+  if (resolved !== undefined && Option.isSome(resolved)) {
+    const found = resolved.value;
+    if (found.accountId === fields.accountId) return found;
+  }
+  const copies = yield* store.findMessagesByKey(MessageKey.make(fields.key));
+  const copy = copies.find((candidate) => candidate.accountId === fields.accountId);
+  if (copy === undefined) return yield* notFound(what);
+  return copy;
+});
+
 export const resolveMessage = Effect.fn("LocalAccess.resolveMessage")(function* (handle: string) {
+  if (handle.startsWith(LINK_PREFIX)) return yield* resolveMessageLink(handle, "message");
   const handles = yield* LocalHandles;
   const store = yield* MailStore.MailStore;
   const allowed = yield* allowedAccounts;
@@ -176,6 +209,18 @@ export const resolveConversation = Effect.fn("LocalAccess.resolveConversation")(
   const handles = yield* LocalHandles;
   const store = yield* MailStore.MailStore;
   const allowed = yield* allowedAccounts;
+  if (handle.startsWith(LINK_PREFIX)) {
+    const summary = yield* resolveMessageLink(handle, "conversation");
+    const found = yield* matchingMessages(summary.conversationId, allowed, new Set([summary.key]));
+    if (found === undefined) return yield* notFound("conversation");
+    const [remembered = ""] = yield* handles.remember([
+      conversationEntry({
+        conversationId: summary.conversationId,
+        keys: found.messages.map((message) => message.key),
+      }),
+    ]);
+    return { handle: remembered, conversationId: summary.conversationId, ...found };
+  }
   const entry = yield* handles.lookup(handle);
   if (entry === undefined || entry.kind !== "conversation") return yield* notFound("conversation");
   const keys = new Set<string>(entry.keys);

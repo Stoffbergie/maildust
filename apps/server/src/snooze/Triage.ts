@@ -6,6 +6,7 @@ import {
   type ConversationPage,
   type ConversationSummary,
   type InboxUnreadCount,
+  type IsoDateTime,
   type ListConversationsInput,
   type ListScope,
   type MailStoreUnavailableError,
@@ -96,6 +97,15 @@ function withFlagsFrom(
 function settledOf(scope: InboxScope): ListScope {
   if (scope._tag === "unifiedInbox") return { _tag: "place", role: "archive" };
   return { ...scope, role: "archive" };
+}
+
+function laterIso(
+  left: IsoDateTime | null,
+  right: IsoDateTime | undefined,
+): IsoDateTime | undefined {
+  if (left === null) return right;
+  if (right === undefined) return left;
+  return Date.parse(left) >= Date.parse(right) ? left : right;
 }
 
 /** What an inbox holds apart from its mail: where it starts, its snoozes and its flags. */
@@ -355,6 +365,7 @@ const make = Effect.gen(function* () {
     scope: InboxScope,
     flaggedIds: ReadonlyArray<ConversationId>,
   ) {
+    if (flaggedIds.length === 0) return [];
     const inInbox = yield* store.conversationsByIds(scope, flaggedIds);
     const withInboxMail = new Set(inInbox.map((row) => row.conversationId));
     const settled = yield* store.conversationsByIds(
@@ -391,6 +402,7 @@ const make = Effect.gen(function* () {
   const inboxPage = Effect.fn("Triage.inboxPage")(function* (
     input: ListConversationsInput,
     scope: InboxScope,
+    options: MailStore.InboxStartOptions = {},
   ) {
     const since = yield* startsAt;
     const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
@@ -403,12 +415,16 @@ const make = Effect.gen(function* () {
       ...flaggedIds,
       ...returned.map((row) => row.conversationId),
     ]);
-    const ordinary = yield* ordinaryPage(
-      input,
-      skipped,
-      since === null ? {} : { receivedSince: since },
+    const effectiveSince = laterIso(since, options.receivedSince);
+    const ordinaryOptions: MailStore.InboxStartOptions = {
+      ...(effectiveSince === undefined ? {} : { receivedSince: effectiveSince }),
+      ...(options.receivedBefore === undefined ? {} : { receivedBefore: options.receivedBefore }),
+      ...(options.unreadOnly === true ? { unreadOnly: true } : {}),
+    };
+    const ordinary = yield* ordinaryPage(input, skipped, ordinaryOptions);
+    const back = returned.filter(
+      (row) => fallsOnPage(row, input, ordinary) && MailStore.matchesListFilter(row, options),
     );
-    const back = returned.filter((row) => fallsOnPage(row, input, ordinary));
     if (input.cursor !== undefined) {
       const pinnedIds = new Set(flaggedIds);
       const backHere = back.filter((row) => !pinnedIds.has(row.conversationId));
@@ -417,7 +433,9 @@ const make = Effect.gen(function* () {
         conversations: [...backHere, ...ordinary.conversations].sort(newestFirst),
       };
     }
-    const shown = yield* flaggedRows(scope, flaggedIds);
+    const shown = (yield* flaggedRows(scope, flaggedIds)).filter((row) =>
+      MailStore.matchesListFilter(row, options),
+    );
     const marks = new Map(returned.map((row) => [row.conversationId, row.snooze]));
     const flagged = shown.map((row) => {
       const mark = marks.get(row.conversationId);
@@ -437,6 +455,7 @@ const make = Effect.gen(function* () {
   const snoozedPage = Effect.fn("Triage.snoozedPage")(function* (
     input: ListConversationsInput,
     accountId: AccountId | undefined,
+    options: MailStore.InboxStartOptions = {},
   ) {
     if (input.cursor !== undefined) return { conversations: [], nextCursor: null };
     const scope = inboxOfSnoozed(accountId);
@@ -448,6 +467,7 @@ const make = Effect.gen(function* () {
       for (const row of found) {
         if (!isShownInSnoozed(row, entry, since)) continue;
         if (hasNewMail(entry, row) || seen.has(row.conversationId)) continue;
+        if (!MailStore.matchesListFilter(row, options)) continue;
         seen.add(row.conversationId);
         rows.push({ ...row, snooze: markOf(entry) });
       }
@@ -736,21 +756,21 @@ const make = Effect.gen(function* () {
   });
 
   return Triage.of({
-    listConversations: Effect.fn("Triage.listConversations")(function* (input) {
+    listConversations: Effect.fn("Triage.listConversations")(function* (input, options = {}) {
       const scope = input.scope;
-      if (scope._tag === "snoozed") return yield* snoozedPage(input, scope.accountId);
+      if (scope._tag === "snoozed") return yield* snoozedPage(input, scope.accountId, options);
       const inbox = inboxScopeOf(scope);
-      if (inbox !== null) return yield* inboxPage(input, inbox);
+      if (inbox !== null) return yield* inboxPage(input, inbox, options);
       const since = yield* startsAt;
       const isSettled = scope._tag === "place" && scope.role === "archive";
-      if (!isSettled) return yield* withMarks(yield* store.listConversations(input));
+      if (!isSettled) return yield* withMarks(yield* store.listConversations(input, options));
       const page = Effect.gen(function* () {
         const entries = yield* settles.entries;
         if (since === null) {
           const flagged = yield* flaggedIn(UNIFIED_INBOX);
           return yield* settledPage(
             input,
-            { settledExcluding: flagged, settledWithoutInbox: true },
+            { ...options, settledExcluding: flagged, settledWithoutInbox: true },
             entries,
           );
         }
@@ -760,7 +780,11 @@ const make = Effect.gen(function* () {
           ...shown,
           ...snoozed.conversations.map((row) => row.conversationId),
         ];
-        return yield* settledPage(input, { settledBefore: since, settledExcluding }, entries);
+        return yield* settledPage(
+          input,
+          { ...options, settledBefore: since, settledExcluding },
+          entries,
+        );
       });
       return yield* store.snapshot(page.pipe(withStore));
     }),

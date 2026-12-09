@@ -138,6 +138,7 @@ export const settledPage = Effect.fn("settled.page")(function* (
         continue;
       }
       const shown = { ...row, settledAt: entry.settledAt };
+      if (!MailStore.matchesListFilter(shown, options)) continue;
       if (after !== null && !comesBefore(after, positionOf(shown))) continue;
       shownIds.add(row.conversationId);
       settled.push(shown);

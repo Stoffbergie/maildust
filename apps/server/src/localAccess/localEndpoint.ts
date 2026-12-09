@@ -14,6 +14,7 @@ import {
   type LocalGroupsResponse,
 } from "@maildust/contracts";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -95,6 +96,7 @@ const layerCallerAuth = Layer.effect(
       tag: string,
       payload: unknown,
       outcome: LocalActivityOutcome,
+      durationMillis?: number,
     ) {
       if (NOT_LOGGED.has(tag)) return;
       yield* activity.record({
@@ -105,6 +107,7 @@ const layerCallerAuth = Layer.effect(
         targets: targetsOf(payload),
         dryRun: Predicate.isObject(payload) && Reflect.get(payload, "dryRun") === true,
         outcome,
+        ...(durationMillis === undefined ? {} : { durationMillis }),
       });
     });
     return LocalCallerAuth.of((effect, { headers, rpc, payload }) =>
@@ -126,8 +129,21 @@ const layerCallerAuth = Layer.effect(
             next: "Ask the owner to allow it in Maildust, or do something this connection may do.",
           });
         }
+        const startedAt = yield* Clock.currentTimeMillis;
         return yield* Effect.provideService(effect, LocalCaller, connection).pipe(
-          Effect.onExit((exit) => log(connection, rpc._tag, payload, outcomeOf(exit))),
+          Effect.onExit((exit) =>
+            Clock.currentTimeMillis.pipe(
+              Effect.flatMap((finishedAt) =>
+                log(
+                  connection,
+                  rpc._tag,
+                  payload,
+                  outcomeOf(exit),
+                  Math.max(0, Math.round(finishedAt - startedAt)),
+                ),
+              ),
+            ),
+          ),
         );
       }),
     );
