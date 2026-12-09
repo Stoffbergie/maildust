@@ -151,9 +151,15 @@ export function SnoozeMenu({
         </Popover.Trigger>
       </Tooltip>
       <Popover.Portal>
-        <Popover.Positioner side="bottom" align="start" sideOffset={4} className="z-[130]">
+        <Popover.Positioner
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          collisionPadding={12}
+          className="z-[130]"
+        >
           <Popover.Popup
-            className="app-no-drag w-[292px] rounded-popover border border-popover-border bg-popover p-1 text-fg shadow-popover outline-none transition-opacity duration-100 data-ending-style:opacity-0 data-starting-style:opacity-0"
+            className="app-no-drag w-[min(292px,calc(100vw-24px))] rounded-popover border border-popover-border bg-popover p-1 text-fg shadow-popover outline-none transition-opacity duration-100 data-ending-style:opacity-0 data-starting-style:opacity-0"
             finalFocus={false}
             data-snooze-menu=""
           >

@@ -151,7 +151,7 @@ export function LinkCard({
           <Popover.Popup
             initialFocus={false}
             finalFocus={false}
-            className="app-no-drag flex w-90 flex-col rounded-popover border border-popover-border bg-popover p-1 shadow-popover outline-none"
+            className="app-no-drag flex w-[min(22.5rem,calc(100vw-24px))] flex-col rounded-popover border border-popover-border bg-popover p-1 shadow-popover outline-none"
             data-link-card=""
           >
             <div className="flex items-center gap-1">

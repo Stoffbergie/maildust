@@ -30,14 +30,19 @@ function PlaceRow({ entry, active }: { readonly entry: PlaceEntry; readonly acti
       onPointerEnter={() => prefetchPlace(entry.place)}
       onFocus={() => prefetchPlace(entry.place)}
       className={cn(
-        "flex h-place w-full shrink-0 items-center rounded-row px-3 text-left text-ui outline-none",
+        "flex h-place w-full shrink-0 items-center gap-2 rounded-row px-3 text-left text-ui outline-none",
         active ? "bg-soft font-medium text-fg" : "text-icon hover:bg-faint",
       )}
       data-place={entry.place}
     >
       <span className="min-w-0 flex-1 truncate">{entry.label}</span>
       {entry.count > 0 ? (
-        <span className={cn("tabular font-normal", entry.countIsUnread ? "text-fg" : "text-muted")}>
+        <span
+          className={cn(
+            "tabular shrink-0 font-normal",
+            entry.countIsUnread ? "text-fg" : "text-muted",
+          )}
+        >
           {formatCount(entry.count)}
         </span>
       ) : null}
@@ -57,7 +62,7 @@ function AccountNameField({
   return (
     <div
       className={cn(
-        "flex h-account w-full shrink-0 items-center rounded-row bg-soft px-3 text-ui text-fg",
+        "flex h-account w-full shrink-0 items-center gap-2 rounded-row bg-soft px-3 text-ui text-fg",
         active && "font-medium",
       )}
       data-account={entry.accountId}
@@ -82,7 +87,7 @@ function AccountNameField({
         className="min-w-0 flex-1 select-text bg-transparent outline-none"
       />
       {entry.unread > 0 ? (
-        <span className="tabular font-normal text-muted">{formatCount(entry.unread)}</span>
+        <span className="tabular shrink-0 font-normal text-muted">{formatCount(entry.unread)}</span>
       ) : null}
     </div>
   );
@@ -107,14 +112,16 @@ function AccountRow({
       onClick={() => chooseAccount(entry.accountId)}
       onPointerEnter={() => prefetchAccount(entry.accountId)}
       className={cn(
-        "flex h-account w-full shrink-0 items-center rounded-row px-3 text-left text-ui outline-none",
+        "flex h-account w-full shrink-0 items-center gap-2 rounded-row px-3 text-left text-ui outline-none",
         active ? "bg-soft font-medium text-fg" : "text-secondary hover:bg-faint",
       )}
       data-account={entry.accountId}
     >
-      <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+      <span className="min-w-0 flex-1 truncate" title={entry.label}>
+        {entry.label}
+      </span>
       {entry.unread > 0 ? (
-        <span className="tabular font-normal text-muted">{formatCount(entry.unread)}</span>
+        <span className="tabular shrink-0 font-normal text-muted">{formatCount(entry.unread)}</span>
       ) : null}
     </button>
   );
@@ -154,7 +161,7 @@ function Accounts() {
     <nav aria-label="Accounts" className="flex min-h-0 flex-1 flex-col gap-0.5 pt-7">
       <h2 className="shrink-0 pb-1.5 pl-3 text-label text-muted">Accounts</h2>
       <div
-        className="no-scrollbar flex min-h-0 flex-col gap-0.5 overflow-y-auto"
+        className="no-scrollbar flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain"
         onClickCapture={renameOnSecondClick}
       >
         {shown.map((entry) => (
@@ -179,7 +186,7 @@ function Accounts() {
             type="button"
             aria-expanded={expanded}
             onClick={toggleAccountsExpanded}
-            className="flex h-account w-fit shrink-0 items-center gap-1 px-3 text-label text-muted outline-none hover:text-fg"
+            className="tabular flex h-account w-fit shrink-0 items-center gap-1 px-3 text-label text-muted outline-none hover:text-fg"
             data-more-accounts=""
           >
             {expanded ? "Fewer" : `${hidden} more`}

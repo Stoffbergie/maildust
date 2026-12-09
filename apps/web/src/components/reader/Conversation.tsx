@@ -10,7 +10,7 @@ import { useContext, useLayoutEffect, useState } from "react";
 
 import { displayName, formatAddress } from "~/lib/addresses";
 import { dueLine } from "~/lib/snoozeWords";
-import { cn, formatLongDate, formatReaderDate, formatShortDay } from "~/lib/utils";
+import { cn, formatLongDate, formatReaderDate, formatShortDay, pluralize } from "~/lib/utils";
 import { accounts } from "~/state/mailData";
 import { accountNamesAtom, ownAddressesAtom } from "~/state/places";
 import { applyPendingToSummary, pendingActionsAtom } from "~/state/pending";
@@ -52,11 +52,11 @@ function recipientsPhrase(detail: MessageDetail, own: ReadonlySet<string>): stri
   if (includesYou) {
     if (first === undefined) return "to you";
     if (others.length === 1) return `to you and ${displayName(first)}`;
-    return `to you and ${others.length} others`;
+    return `to you and ${pluralize(others.length, "other")}`;
   }
   if (first === undefined) return "to undisclosed recipients";
   if (others.length === 1) return `to ${displayName(first)}`;
-  return `to ${displayName(first)} and ${others.length - 1} others`;
+  return `to ${displayName(first)} and ${pluralize(others.length - 1, "other")}`;
 }
 
 /** "to you, at Personal": who it went to and which account, opening into every header. */
@@ -70,15 +70,17 @@ function RecipientLine({
   const own = useAtomValue(ownAddressesAtom);
   const [open, setOpen] = useState(false);
   const phrase = recipientsPhrase(detail, own);
+  const summaryLine = accountName === null ? phrase : `${phrase}, at ${accountName}`;
   if (!open) {
     return (
       <button
         type="button"
+        aria-expanded={false}
         onClick={() => setOpen(true)}
-        className="max-w-full truncate text-left text-label text-secondary hover:text-fg-read"
+        className="w-fit max-w-full truncate text-left text-label text-secondary hover:text-fg-read"
         data-recipient-line=""
       >
-        {accountName === null ? phrase : `${phrase}, at ${accountName}`}
+        {summaryLine}
       </button>
     );
   }
@@ -93,18 +95,30 @@ function RecipientLine({
   }
   rows.push(["Date", formatLongDate(detail.sentAt ?? detail.summary.receivedAt)]);
   return (
-    <dl
-      className="grid select-text grid-cols-[auto_1fr] gap-x-3 pt-0.5 text-label"
-      onDoubleClick={() => setOpen(false)}
-      data-recipient-details=""
-    >
-      {rows.map(([label, value]) => (
-        <div key={label} className="contents">
-          <dt className="text-secondary">{label}</dt>
-          <dd className="min-w-0 break-words text-fg-read">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="flex min-w-0 flex-col">
+      <button
+        type="button"
+        aria-expanded={true}
+        onClick={() => setOpen(false)}
+        className="w-fit max-w-full truncate text-left text-label text-secondary hover:text-fg-read"
+        data-recipient-line=""
+      >
+        {summaryLine}
+      </button>
+      <dl
+        className="grid select-text grid-cols-[auto_minmax(0,1fr)] gap-x-3 pt-1 text-label"
+        data-recipient-details=""
+      >
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-secondary">{label}</dt>
+            <dd className={cn("min-w-0 wrap-anywhere text-fg-read", label === "Date" && "tabular")}>
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
@@ -134,15 +148,23 @@ function OpenMessage({
       data-message-card="open"
       data-message-id={summary.id}
     >
-      <header className="flex items-center gap-3 pt-4.5 pb-5.5">
-        <SenderAvatar address={summary.from} size={36} />
+      <header className="flex items-start gap-3 pt-4.5 pb-5.5">
+        <SenderAvatar address={summary.from} size={36} className="mt-px" />
         <div className="flex min-w-0 flex-1 flex-col">
-          <span
-            className={cn("truncate font-medium text-fg", onCollapse !== null && "cursor-pointer")}
-            onClick={onCollapse ?? undefined}
-          >
-            {senderName(summary.from, own)}
-          </span>
+          {onCollapse === null ? (
+            <span dir="auto" className="select-text truncate font-medium text-fg">
+              {senderName(summary.from, own)}
+            </span>
+          ) : (
+            <button
+              type="button"
+              dir="auto"
+              onClick={onCollapse}
+              className="w-fit max-w-full truncate text-left font-medium text-fg"
+            >
+              {senderName(summary.from, own)}
+            </button>
+          )}
           {loaded === null ? (
             <span className="h-4.5" />
           ) : (
@@ -203,6 +225,7 @@ function EarlierMessage({
     >
       <SenderAvatar address={summary.from} size={28} />
       <span
+        dir="auto"
         className={cn(
           "max-w-1/2 min-w-0 truncate",
           summary.isRead ? "text-fg-read" : "font-medium text-fg",
@@ -210,7 +233,7 @@ function EarlierMessage({
       >
         {senderName(summary.from, own)}
       </span>
-      <span className="min-w-0 flex-1 truncate text-secondary">
+      <span dir="auto" className="min-w-0 flex-1 truncate text-secondary">
         {summary.snippet === "" ? "No text" : summary.snippet}
       </span>
       <ExactTime iso={summary.receivedAt} className="tabular shrink-0 text-meta text-secondary">
@@ -234,7 +257,7 @@ function DeadlineLine({ newest }: { readonly newest: MessageSummary }) {
   const line = dueOn === undefined ? null : dueLine(dueOn);
   if (line === null) return null;
   return (
-    <p className="text-meta text-secondary" data-deadline={dueOn}>
+    <p className="tabular text-meta text-secondary" data-deadline={dueOn}>
       {line}
     </p>
   );
@@ -297,7 +320,11 @@ export function Conversation({
 
   return (
     <div ref={anchor} className="flex flex-col" data-conversation={row.conversationId}>
-      <h2 className="select-text text-balance text-subject text-fg" data-reader-subject="">
+      <h2
+        dir="auto"
+        className="select-text text-balance wrap-anywhere text-subject text-fg"
+        data-reader-subject=""
+      >
         {shownSubject === "" ? "(No subject)" : shownSubject}
       </h2>
       <DeadlineLine newest={newest} />

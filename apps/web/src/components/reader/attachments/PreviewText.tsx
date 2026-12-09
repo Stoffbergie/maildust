@@ -2,7 +2,7 @@ import { ATTACHMENT_CUT_HEADER, type TextFormat } from "@maildust/contracts";
 import type { TableDelimiter } from "@maildust/shared/tableRecords";
 import { useEffect, useMemo, useState } from "react";
 
-import { cn } from "~/lib/utils";
+import { cn, pluralize } from "~/lib/utils";
 
 import { type PreviewTable, previewTable, withPlaceKeys } from "./tableText";
 
@@ -112,7 +112,7 @@ export function PreviewText({
   return (
     <div
       tabIndex={-1}
-      className="size-full overflow-auto bg-ground outline-none"
+      className="size-full overflow-auto overscroll-contain bg-ground outline-none"
       data-preview-content="text"
     >
       {text === null ? null : (
@@ -134,7 +134,7 @@ export function PreviewText({
           {isCut ? (
             <p className="pt-6 text-label text-secondary" data-preview-cut="">
               {table !== null
-                ? `Showing the first ${table.rows.length.toLocaleString()} rows and ${table.columns} columns. The rest is in the original.`
+                ? `Showing the first ${pluralize(table.rows.length, "row")} and ${pluralize(table.columns, "column")}. The rest is in the original.`
                 : "The rest of this file is in the original."}
             </p>
           ) : null}

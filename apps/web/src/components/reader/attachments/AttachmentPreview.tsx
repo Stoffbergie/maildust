@@ -93,7 +93,7 @@ function Notice({
       <p className="text-ui font-medium text-fg">{title}</p>
       <p className="max-w-[46ch] text-label text-secondary">{body}</p>
       {children === undefined ? null : (
-        <div className="flex items-center gap-2 pt-3">{children}</div>
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-3">{children}</div>
       )}
     </div>
   );
@@ -212,6 +212,8 @@ function StripTile({
   readonly index: number;
 }) {
   const pictureUrl = stripPictureUrl(message, attachment);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showPicture = pictureUrl !== null && failedUrl !== pictureUrl;
   return (
     <button
       type="button"
@@ -224,7 +226,7 @@ function StripTile({
       )}
       data-strip-tile={attachment.id}
     >
-      {pictureUrl === null ? (
+      {!showPicture ? (
         <span className="text-type-label text-icon">{fileTypeLabel(attachment)}</span>
       ) : (
         <img
@@ -232,6 +234,7 @@ function StripTile({
           alt=""
           draggable={false}
           decoding="async"
+          onError={() => setFailedUrl(pictureUrl)}
           className="size-full object-cover object-top"
         />
       )}
@@ -330,7 +333,11 @@ function PreviewLayer({
           <ArrowLeftIcon {...ICON} />
         </IconButton>
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-ui font-semibold text-fg" data-preview-name="">
+          <span
+            className="truncate text-ui font-semibold text-fg"
+            title={displayFileName(attachment.fileName)}
+            data-preview-name=""
+          >
             {displayFileName(attachment.fileName)}
           </span>
           {status === null ? (
@@ -346,7 +353,7 @@ function PreviewLayer({
           )}
         </div>
         {count > 1 ? (
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <IconButton
               label="Previous file"
               disabled={state.index === 0}
@@ -354,7 +361,11 @@ function PreviewLayer({
             >
               <ChevronLeftIcon {...ICON} />
             </IconButton>
-            <span className="tabular text-label text-secondary" data-preview-position="">
+            <span
+              className="tabular shrink-0 whitespace-nowrap text-center text-label text-secondary"
+              style={{ minWidth: `${String(count).length * 2 + 4}ch` }}
+              data-preview-position=""
+            >
               {state.index + 1} of {count}
             </span>
             <IconButton
@@ -367,7 +378,7 @@ function PreviewLayer({
           </div>
         ) : null}
         {count > 1 ? <span className="h-5 w-px shrink-0 bg-hairline-strong" /> : null}
-        <div className="flex items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-0.5">
           <IconButton
             label="Save to Downloads"
             disabled={!attachment.isDownloaded}
@@ -394,7 +405,7 @@ function PreviewLayer({
       </div>
       {count > 1 ? (
         <div
-          className="flex h-strip shrink-0 items-center justify-center gap-2.5 overflow-x-auto border-t border-hairline px-reader"
+          className="flex h-strip shrink-0 items-center justify-center-safe gap-2.5 overflow-x-auto overscroll-x-contain border-t border-hairline px-reader"
           data-preview-strip=""
         >
           {state.attachments.map((file, index) => (

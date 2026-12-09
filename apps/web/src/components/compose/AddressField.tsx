@@ -129,7 +129,10 @@ export function AddressField({
 
   return (
     <FieldRow label={label} wraps data-address-field={label}>
-      <div ref={anchor} className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+      <div
+        ref={anchor}
+        className="flex max-h-32 min-w-0 flex-1 flex-wrap items-center gap-1.5 overflow-y-auto overscroll-contain"
+      >
         {addresses.map((address, index) => (
           <RecipientChip
             key={address.address}
@@ -182,26 +185,31 @@ export function AddressField({
               initialFocus={false}
               finalFocus={false}
               role="listbox"
-              className="app-no-drag flex w-80 flex-col gap-0.5 rounded-popover border border-popover-border bg-popover p-1 shadow-popover outline-none"
+              className="app-no-drag flex max-h-80 w-[min(20rem,calc(100vw-32px))] flex-col gap-0.5 overflow-y-auto overscroll-contain rounded-popover border border-popover-border bg-popover p-1 shadow-popover outline-none"
               data-address-suggestions={label}
             >
-              {suggestions.map((suggestion) => (
+              {suggestions.map((suggestion, index) => (
                 <button
                   key={suggestion.address}
                   type="button"
                   role="option"
                   aria-selected={suggestion === highlighted}
+                  onPointerMove={() => {
+                    if (index !== highlight) setHighlight(index);
+                  }}
                   onPointerDown={(event) => {
                     event.preventDefault();
                     add([suggestion]);
                   }}
                   className={cn(
-                    "flex h-option w-full items-center gap-2 rounded-button pr-2.5 pl-3 text-left",
+                    "flex h-option w-full shrink-0 items-center gap-2 rounded-button pr-2.5 pl-3 text-left",
                     suggestion === highlighted && "bg-popover-chosen",
                   )}
                 >
-                  <span className="shrink-0 font-medium text-fg">{displayName(suggestion)}</span>
-                  <span className="min-w-0 truncate text-icon">{suggestion.address}</span>
+                  <span className="min-w-0 max-w-[55%] truncate font-medium text-fg">
+                    {displayName(suggestion)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-icon">{suggestion.address}</span>
                 </button>
               ))}
             </Popover.Popup>

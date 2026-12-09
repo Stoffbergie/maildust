@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { ConversationSummary } from "@maildust/contracts";
 import { inboxSortTime } from "@maildust/shared/threadStatus";
-import { CheckIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import type * as React from "react";
 
@@ -52,7 +52,7 @@ function usePlaceTitle(): { readonly title: string; readonly detail: string | nu
   return { title: mailboxName(mailbox), detail: names.get(mailbox.accountId) ?? null };
 }
 
-function SearchField() {
+function SearchField({ collapsed }: { readonly collapsed: boolean }) {
   const search = useAtomValue(searchAtom);
   return (
     <input
@@ -82,7 +82,10 @@ function SearchField() {
           finishSearch();
         }
       }}
-      className="app-no-drag h-7 min-w-0 flex-1 select-text bg-transparent text-title text-fg outline-none placeholder:text-secondary [&::-webkit-search-cancel-button]:hidden"
+      className={cn(
+        "app-no-drag h-7 min-w-0 flex-1 select-text bg-transparent text-title text-fg outline-none placeholder:text-secondary [&::-webkit-search-cancel-button]:hidden",
+        collapsed && "pl-2",
+      )}
       data-search-field=""
     />
   );
@@ -99,7 +102,7 @@ function ListHeader() {
     >
       {collapsed ? <WindowBar placement="list" /> : null}
       {searching ? (
-        <SearchField />
+        <SearchField collapsed={collapsed} />
       ) : (
         <h1 className={cn("min-w-0 flex-1 truncate text-title text-fg", collapsed && "pl-2")}>
           {title}
@@ -136,7 +139,7 @@ function SearchChips() {
   if (chips.length === 0) return null;
   return (
     <div
-      className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto px-6 pt-1 pb-2"
+      className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-6 pt-1 pb-2"
       role="group"
       aria-label="Narrow the search"
       data-search-chips=""
@@ -149,12 +152,13 @@ function SearchChips() {
           onPointerDown={(event) => event.preventDefault()}
           onClick={chip.toggle}
           className={cn(
-            "flex h-chip shrink-0 items-center gap-1.5 rounded-full px-3 text-ui outline-none",
-            chip.active ? "bg-popover-chosen pl-2.5 text-fg" : "bg-soft text-fg-read hover:text-fg",
+            "flex h-chip shrink-0 items-center rounded-full px-3 text-ui outline-none",
+            chip.active
+              ? "bg-popover-chosen text-fg ring-1 ring-inset ring-pill-border"
+              : "bg-soft text-fg-read hover:text-fg",
           )}
           data-search-chip={chip.id}
         >
-          {chip.active ? <CheckIcon size={14} strokeWidth={2.2} aria-hidden="true" /> : null}
           <span className="max-w-48 truncate">{chip.label}</span>
         </button>
       ))}
@@ -268,14 +272,16 @@ function InboxZero() {
   return (
     <div className="flex flex-col px-6 pt-3" data-inbox-zero="">
       <p className="text-ui font-semibold text-fg">Nothing needs you</p>
+      {nextWakeAt === null ? null : (
+        <p className="tabular text-meta text-secondary">
+          Next back {longWakeTime(new Date(nextWakeAt))}
+        </p>
+      )}
       {checking ? (
         <p className="text-meta text-secondary" role="status">
           Checking for new mail…
         </p>
       ) : null}
-      {nextWakeAt === null ? null : (
-        <p className="text-meta text-secondary">Next back {longWakeTime(new Date(nextWakeAt))}</p>
-      )}
     </div>
   );
 }
@@ -341,7 +347,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
     if (source._tag === "search") {
       return (
         <ListMessage>
-          <p>No conversation has “{source.query}”.</p>
+          <p className="wrap-anywhere">No conversation has “{source.query}”.</p>
         </ListMessage>
       );
     }
@@ -376,7 +382,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
           });
           return () => registerListReveal(null);
         }}
-        className="no-scrollbar h-full px-2.5"
+        className="no-scrollbar h-full overscroll-contain px-2.5"
         contentContainerStyle={{ paddingBottom: 16 }}
         data={items}
         initialScrollOffset={initialOffset}

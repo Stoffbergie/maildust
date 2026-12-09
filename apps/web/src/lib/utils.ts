@@ -48,9 +48,9 @@ function startOfDay(date: Date): number {
 export function formatListDate(isoDate: string, now: Date = new Date()): string {
   const date = new Date(isoDate);
   const daysAgo = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MILLIS);
-  if (daysAgo <= 0) return TIME_FORMAT.format(date);
+  if (daysAgo === 0) return TIME_FORMAT.format(date);
   if (daysAgo === 1) return "Yesterday";
-  if (daysAgo < 7) return WEEKDAY_FORMAT.format(date);
+  if (daysAgo > 1 && daysAgo < 7) return WEEKDAY_FORMAT.format(date);
   if (date.getFullYear() === now.getFullYear()) return MONTH_DAY_FORMAT.format(date);
   return FULL_DATE_FORMAT.format(date);
 }
@@ -71,7 +71,7 @@ export function formatReaderDate(isoDate: string, now: Date = new Date()): strin
   const date = new Date(isoDate);
   const daysAgo = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MILLIS);
   const time = TIME_FORMAT.format(date);
-  if (daysAgo <= 0) return `Today, ${time}`;
+  if (daysAgo === 0) return `Today, ${time}`;
   if (daysAgo === 1) return `Yesterday, ${time}`;
   if (date.getFullYear() === now.getFullYear()) return `${READER_DAY_FORMAT.format(date)}, ${time}`;
   return `${READER_DAY_YEAR_FORMAT.format(date)}, ${time}`;
@@ -81,17 +81,20 @@ export function formatReaderDate(isoDate: string, now: Date = new Date()): strin
 export function formatShortDay(isoDate: string, now: Date = new Date()): string {
   const date = new Date(isoDate);
   const daysAgo = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MILLIS);
-  if (daysAgo <= 0) return TIME_FORMAT.format(date);
+  if (daysAgo === 0) return TIME_FORMAT.format(date);
   if (daysAgo === 1) return "Yesterday";
-  if (daysAgo < 7) return WEEKDAY_FORMAT.format(date);
+  if (daysAgo > 1 && daysAgo < 7) return WEEKDAY_FORMAT.format(date);
   if (date.getFullYear() === now.getFullYear()) return MONTH_DAY_FORMAT.format(date);
   return FULL_DATE_FORMAT.format(date);
 }
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const kilobytes = Math.round(bytes / 1024);
+  if (kilobytes < 1024) return `${kilobytes.toLocaleString()} KB`;
+  const megabytes = bytes / (1024 * 1024);
+  if (megabytes < 1024) return `${megabytes.toFixed(1)} MB`;
+  return `${(megabytes / 1024).toFixed(1)} GB`;
 }
 
 export function formatCount(count: number): string {

@@ -72,7 +72,7 @@ export function ShortcutsDialog() {
             <XIcon {...ICON} />
           </DialogClose>
         </header>
-        <div className="grid min-h-0 grid-cols-2 gap-x-10 gap-y-6 overflow-y-auto px-5 py-5">
+        <div className="grid min-h-0 grid-cols-1 gap-x-10 gap-y-6 overflow-y-auto overscroll-contain px-5 py-5 sm:grid-cols-2">
           {GROUPS.map((group) => (
             <Group key={group} title={group}>
               {APP_COMMANDS.filter(

@@ -63,7 +63,7 @@ function CreatedDialog() {
         {created === null ? null : (
           <>
             <div className="flex flex-col gap-2">
-              <DialogTitle className="text-body font-semibold text-fg">
+              <DialogTitle className="wrap-anywhere text-body font-semibold text-fg">
                 {created.connection.name} is connected
               </DialogTitle>
               <DialogDescription className="text-ui text-fg-read">
@@ -71,10 +71,10 @@ function CreatedDialog() {
                 account yet, so choose its accounts next.
               </DialogDescription>
             </div>
-            <pre className="mt-4 overflow-auto whitespace-pre-wrap break-all rounded-button bg-soft px-4 py-3 font-mono text-meta text-fg-read select-text">
+            <pre className="mt-4 overflow-auto overscroll-contain whitespace-pre-wrap break-all rounded-button bg-soft px-4 py-3 font-mono text-meta text-fg-read select-text">
               {setup}
             </pre>
-            <div className="flex justify-end gap-2 pt-5">
+            <div className="flex flex-wrap justify-end gap-2 pt-5">
               <Button tone="plain" onClick={() => void copy(created.token, "Token")}>
                 Copy token
               </Button>

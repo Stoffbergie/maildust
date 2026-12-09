@@ -125,11 +125,29 @@ export function shortName(address: Address): string {
   return first === "" ? name : first;
 }
 
+const GRAPHEME_SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function firstGrapheme(text: string): string {
+  for (const segment of GRAPHEME_SEGMENTER.segment(text)) {
+    return segment.segment;
+  }
+  return "";
+}
+
 export function initials(address: Address): string {
   const name = displayName(address).replace(/@.*/, "");
   const words = name.split(/[\s._-]+/).filter((word) => word !== "");
-  const first = words[0]?.[0] ?? "?";
-  const second = words.length > 1 ? (words.at(-1)?.[0] ?? "") : "";
+  while (words.length > 1) {
+    const tail = words
+      .at(-1)
+      ?.replace(/[.,]+$/, "")
+      .toLowerCase();
+    if (tail === undefined || !NOT_GIVEN_NAMES.has(tail)) break;
+    words.pop();
+  }
+  const first = words[0] === undefined ? "?" : firstGrapheme(words[0]) || "?";
+  const last = words.length > 1 ? words.at(-1) : undefined;
+  const second = last === undefined ? "" : firstGrapheme(last);
   return `${first}${second}`.toUpperCase();
 }
 

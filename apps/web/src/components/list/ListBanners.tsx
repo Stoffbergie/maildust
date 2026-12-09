@@ -9,6 +9,7 @@ import { startMail, startingMailAtom } from "~/state/engine";
 import { engineStatusAtom } from "~/state/mail";
 
 import { Button } from "../ui/button";
+import { StableLabel } from "../ui/stable-label";
 
 function Banner({
   title,
@@ -60,7 +61,10 @@ export function ListBanners() {
         action={
           canStart ? (
             <Button onClick={() => void startMail()} disabled={startingMail} data-start-mail="">
-              {startingMail ? "Starting Mail…" : "Start Mail in the background"}
+              <StableLabel
+                labels={["Start Mail in the background", "Starting Mail…"]}
+                shown={startingMail ? "Starting Mail…" : "Start Mail in the background"}
+              />
             </Button>
           ) : undefined
         }

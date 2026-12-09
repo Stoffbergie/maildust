@@ -93,9 +93,13 @@ function QuestionBody({ question }: { readonly question: Question }) {
   const wording = wordingFor(question);
   return (
     <div className="flex flex-col gap-2" data-question={question._tag}>
-      <DialogTitle className="text-body font-semibold text-fg">{wording.title}</DialogTitle>
+      <DialogTitle className="wrap-anywhere text-body font-semibold text-fg">
+        {wording.title}
+      </DialogTitle>
       {wording.body === null ? null : (
-        <DialogDescription className="text-ui text-fg-read">{wording.body}</DialogDescription>
+        <DialogDescription className="wrap-anywhere text-ui text-fg-read">
+          {wording.body}
+        </DialogDescription>
       )}
     </div>
   );
@@ -152,7 +156,7 @@ export function QuestionDialog() {
         {question === null || wording === null ? null : (
           <>
             <QuestionBody question={question} />
-            <div className="flex justify-end gap-2 pt-5">
+            <div className="flex flex-wrap justify-end gap-2 pt-5">
               {wording.plain === null ? null : (
                 <Button onClick={wording.plain.run} data-answer="plain">
                   {wording.plain.label}

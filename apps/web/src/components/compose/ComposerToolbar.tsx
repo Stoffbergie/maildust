@@ -25,6 +25,7 @@ import { Button } from "../ui/button";
 import { ICON } from "../ui/icons";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { StableLabel } from "../ui/stable-label";
 import { Tooltip } from "../ui/tooltip";
 
 /**
@@ -208,7 +209,11 @@ export function ComposerToolbar({
           data-send-button=""
         >
           <SendIcon size={14} strokeWidth={2.2} aria-hidden="true" />
-          {failure === null ? sendLabel : "Try again"}
+          <StableLabel
+            labels={["Send", "Send anyway", "Try again"]}
+            shown={failure === null ? sendLabel : "Try again"}
+            className="text-center"
+          />
         </Button>
       )}
     </div>

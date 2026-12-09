@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { SearchIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { APP_COMMANDS, isCommandAvailable } from "~/commands";
 import { mailboxName, orderedMailboxes } from "~/lib/mailboxOrder";
@@ -181,6 +181,8 @@ function useCommandItems(): ReadonlyArray<PaletteItem> {
 function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
+  const listboxRef = useRef<HTMLDivElement>(null);
+  const keyboardNav = useRef(false);
   const commandItems = useCommandItems();
   const moveItems = useMoveItems();
   const blockedItems = useBlockedItems();
@@ -202,6 +204,15 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
   if (mode === "activity") items = activityItems;
   const shown = items.filter((item) => matches(item, query));
   const active = Math.min(highlight, Math.max(0, shown.length - 1));
+  const activeId = shown[active]?.id ?? null;
+
+  useEffect(() => {
+    if (activeId === null || !keyboardNav.current) return;
+    keyboardNav.current = false;
+    listboxRef.current
+      ?.querySelector<HTMLElement>(`[data-palette-item="${CSS.escape(activeId)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [activeId]);
 
   function choose(item: PaletteItem | undefined) {
     if (item === undefined) return;
@@ -219,15 +230,18 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
           aria-label={words.label}
           placeholder={words.placeholder}
           onChange={(event) => {
+            keyboardNav.current = true;
             setQuery(event.target.value);
             setHighlight(0);
           }}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown") {
               event.preventDefault();
+              keyboardNav.current = true;
               setHighlight(Math.min(shown.length - 1, active + 1));
             } else if (event.key === "ArrowUp") {
               event.preventDefault();
+              keyboardNav.current = true;
               setHighlight(Math.max(0, active - 1));
             } else if (event.key === "Enter") {
               event.preventDefault();
@@ -237,10 +251,16 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
           className="h-full min-w-0 flex-1 select-text bg-transparent text-fg outline-none placeholder:text-secondary"
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-1" role="listbox">
+      <div
+        ref={listboxRef}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 [scrollbar-gutter:stable]"
+        role="listbox"
+      >
         {shown.length === 0 ? (
           <p className="flex h-option items-center px-4 text-secondary">
-            {query.trim() === "" ? words.empty : `Nothing matches “${query}”.`}
+            <span className="min-w-0 truncate">
+              {query.trim() === "" ? words.empty : `Nothing matches “${query}”.`}
+            </span>
           </p>
         ) : null}
         {shown.map((item, index) => {
@@ -266,9 +286,9 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
                   index === active && "bg-popover-chosen",
                 )}
               >
-                <span className="min-w-0 truncate text-fg">{item.title}</span>
+                <span className="min-w-0 flex-1 truncate text-fg">{item.title}</span>
                 {item.detail === undefined ? null : (
-                  <span className="min-w-0 truncate text-icon">{item.detail}</span>
+                  <span className="max-w-[45%] shrink-0 truncate text-icon">{item.detail}</span>
                 )}
               </div>
             </div>
