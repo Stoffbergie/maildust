@@ -141,6 +141,11 @@ export class MailScripting extends Context.Service<
      * toggle may call it.
      */
     readonly hideMail: Effect.Effect<void, MailScriptError | MailDidNotQuitError>;
+    /**
+     * Restarts Mail quietly in the background with no Dock icon, queued behind every script. Only
+     * run when the person explicitly asks for it.
+     */
+    readonly restartMailQuietly: Effect.Effect<void, MailScriptError | MailDidNotQuitError>;
     /** Whether macOS lets Maildust send Mail Apple events, from what scripts saw or a check. */
     readonly automationAccess: Effect.Effect<AutomationAccess>;
     /** True for the read-only backend, which refuses every script and every launch. */

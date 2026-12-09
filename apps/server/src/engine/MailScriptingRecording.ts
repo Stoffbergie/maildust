@@ -611,6 +611,23 @@ const make = Effect.gen(function* () {
     }));
   });
 
+  const restartMailQuietly = Effect.gen(function* () {
+    const app = yield* Ref.get(mailApp);
+    if (app.running) {
+      yield* record("restartMail", quietLauncherCommandText("quit", MAIL_TARGET));
+      if (has("mailRefusesQuit")) return yield* new MailDidNotQuitError();
+      yield* Ref.update(mailApp, (current) => ({ ...current, running: false }));
+    }
+    yield* record("launchHidden", quietLauncherCommandText("start", MAIL_TARGET));
+    yield* Ref.update(mailApp, (current) => ({
+      ...current,
+      running: true,
+      hidden: true,
+      quiet: true,
+      viewerMinimised: false,
+    }));
+  });
+
   const automationAccess = Effect.map(Ref.get(mailApp), (app) => {
     if (!app.running) return "unknown";
     return has("automationDenied") ? "denied" : "allowed";
@@ -623,6 +640,7 @@ const make = Effect.gen(function* () {
     keepMailOutOfSight,
     showMail,
     hideMail,
+    restartMailQuietly,
     automationAccess,
     readOnly: false,
   });

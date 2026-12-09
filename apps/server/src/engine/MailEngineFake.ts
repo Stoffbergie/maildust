@@ -64,6 +64,10 @@ const make = Effect.gen(function* () {
       config.scripting === "readonly"
         ? Effect.fail(new MailControllerUnavailableError({ reason: "readOnly" }))
         : Effect.void,
+    restartMail:
+      config.scripting === "readonly"
+        ? Effect.fail(new MailControllerUnavailableError({ reason: "readOnly" }))
+        : Effect.void,
     checkMail:
       config.scripting === "readonly"
         ? Effect.fail(new MailControllerUnavailableError({ reason: "readOnly" }))

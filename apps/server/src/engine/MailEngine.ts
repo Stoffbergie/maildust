@@ -22,6 +22,11 @@ export class MailEngine extends Context.Service<
      * and starting it again quietly. Only the person's Show Apple Mail toggle calls it.
      */
     readonly hideMail: Effect.Effect<void, MailControllerUnavailableError>;
+    /**
+     * Restarts Mail quietly in the background with no Dock icon, reclaiming long-lived Mail memory
+     * without bringing Mail to the foreground. Only called when the person asks for it.
+     */
+    readonly restartMail: Effect.Effect<void, MailControllerUnavailableError>;
     /** Asks a running Mail to check every account for new mail now. Never starts or shows Mail. */
     readonly checkMail: Effect.Effect<void, MailControllerUnavailableError>;
   }

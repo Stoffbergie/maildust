@@ -341,22 +341,12 @@ export const showNormally = Effect.fn("quietMail.showNormally")(function* (
   yield* Effect.logInfo(`Showed Mail as a normal app: ${describeSeen(seen.value, false)}.`);
 });
 
-/**
- * Puts an app running as a normal app back in the background with no Dock icon. macOS cannot take
- * a running app's Dock icon away, so it asks the app to quit the way the Dock's Quit does, waits
- * up to ten seconds for it to exit and starts it again with `startInBackground`. An app that is
- * quiet or not running is left as it is. An app that does not exit is left running, never killed
- * and never started a second time, and the call fails with `MailDidNotQuitError`.
- *
- * The only caller is the person's Show Apple Mail toggle; nothing else may quit Mail.
- */
-export const putBackQuietly = Effect.fn("quietMail.putBackQuietly")(function* (
+const quitAndStartQuietly = Effect.fn("quietMail.quitAndStartQuietly")(function* (
   spawner: Spawner,
   target: QuietTarget,
   processState: Effect.Effect<MailProcessState>,
+  scriptName: "hideMail" | "restartMail",
 ) {
-  const before = yield* processState;
-  if (!before.running || before.quiet) return;
   const reply = yield* askLauncher(spawner, "quit", target, decodeQuitReply);
   if (Option.isNone(reply)) {
     yield* Effect.logWarning(
@@ -364,7 +354,7 @@ export const putBackQuietly = Effect.fn("quietMail.putBackQuietly")(function* (
     );
   } else if (reply.value.running && !reply.value.asked) {
     yield* Effect.logWarning("Mail could not be asked to quit.");
-    return yield* startFailure("hideMail", "scriptFailed", null);
+    return yield* startFailure(scriptName, "scriptFailed", null);
   }
   let state = yield* processState;
   for (let attempt = 0; attempt < QUIT_POLL_ATTEMPTS; attempt += 1) {
@@ -378,4 +368,42 @@ export const putBackQuietly = Effect.fn("quietMail.putBackQuietly")(function* (
   }
   yield* Effect.logInfo("Mail quit; starting it again in the background.");
   yield* startInBackground(spawner, target, processState);
+});
+
+/**
+ * Puts an app running as a normal app back in the background with no Dock icon. macOS cannot take
+ * a running app's Dock icon away, so it asks the app to quit the way the Dock's Quit does, waits
+ * up to ten seconds for it to exit and starts it again with `startInBackground`. An app that is
+ * quiet or not running is left as it is. An app that does not exit is left running, never killed
+ * and never started a second time, and the call fails with `MailDidNotQuitError`.
+ *
+ * Only called by the person's Show Apple Mail toggle; `restartQuietly` handles the explicit
+ * "Restart Apple Mail in background" command. Nothing else may quit Mail.
+ */
+export const putBackQuietly = Effect.fn("quietMail.putBackQuietly")(function* (
+  spawner: Spawner,
+  target: QuietTarget,
+  processState: Effect.Effect<MailProcessState>,
+) {
+  const before = yield* processState;
+  if (!before.running || before.quiet) return;
+  yield* quitAndStartQuietly(spawner, target, processState, "hideMail");
+});
+
+/**
+ * Restarts a running app quietly in the background with no Dock icon, or starts it quietly when
+ * stopped. Lets the person reclaim a long-lived Mail process's memory without bringing Mail to
+ * the foreground. Only called when the person explicitly asks for it.
+ */
+export const restartQuietly = Effect.fn("quietMail.restartQuietly")(function* (
+  spawner: Spawner,
+  target: QuietTarget,
+  processState: Effect.Effect<MailProcessState>,
+) {
+  const before = yield* processState;
+  if (!before.running) {
+    yield* startInBackground(spawner, target, processState);
+    return;
+  }
+  yield* quitAndStartQuietly(spawner, target, processState, "restartMail");
 });
