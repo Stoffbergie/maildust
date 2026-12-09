@@ -64,6 +64,8 @@ interface Plan {
   readonly walkIndex: string;
   /** Rows that might match, as SQL selecting `id`, when the scope is likely small. */
   readonly candidates: ReadonlyArray<Filter>;
+  /** Filters candidate rows must still pass when `candidates` guarantees the rest of `filters`; all of `filters` when absent. */
+  readonly candidateFilters?: ReadonlyArray<Filter>;
 }
 
 function idList(mailboxes: ReadonlyArray<CatalogMailbox>): string {
@@ -123,11 +125,12 @@ function placePlan(
   return {
     filters: [
       {
-        sql: `(m.mailbox IN (${idList(storage)}) OR EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (${idList(labels)})))`,
+        sql: `(m.mailbox IN (${idList(storage)}) OR EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND +l.mailbox_id IN (${idList(labels)})))`,
         params: [],
       },
     ],
     walkIndex: DATE_WALK_INDEX,
+    candidateFilters: [],
     candidates: isSmall
       ? [
           {
@@ -156,7 +159,7 @@ function scopePlan(catalog: MailboxCatalog, scope: ListScope | undefined): Plan 
       const plan = placePlan(catalog, scope.role, scope.accountId);
       const sentOnly = scope.role === "archive" ? sentLabelled(catalog, scope.accountId) : null;
       if (sentOnly === null) return plan;
-      return { ...plan, filters: [...plan.filters, sentOnly] };
+      return withFilters(plan, [sentOnly]);
     }
     case "mailbox": {
       const mailbox = catalog.byRowId.get(Number(scope.mailboxId));
@@ -172,11 +175,12 @@ function scopePlan(catalog: MailboxCatalog, scope: ListScope | undefined): Plan 
       return {
         filters: [
           {
-            sql: "EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id = ?)",
+            sql: "EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND +l.mailbox_id = ?)",
             params: [mailbox.rowId],
           },
         ],
         walkIndex: DATE_WALK_INDEX,
+        candidateFilters: [],
         candidates:
           mailbox.totalCount <= CANDIDATE_LIMIT
             ? [
@@ -193,6 +197,7 @@ function scopePlan(catalog: MailboxCatalog, scope: ListScope | undefined): Plan 
       return {
         filters: [{ sql: `m.flagged = 1 AND m.mailbox IN (${idList(eligible)})`, params: [] }],
         walkIndex: DATE_WALK_INDEX,
+        candidateFilters: [{ sql: `m.mailbox IN (${idList(eligible)})`, params: [] }],
         candidates: [
           {
             sql: "SELECT ROWID AS id FROM messages INDEXED BY messages_flagged_index WHERE flagged = 1",
@@ -207,6 +212,7 @@ function scopePlan(catalog: MailboxCatalog, scope: ListScope | undefined): Plan 
       return {
         filters: [{ sql: `m.read = 0 AND m.mailbox IN (${idList(eligible)})`, params: [] }],
         walkIndex: DATE_WALK_INDEX,
+        candidateFilters: [],
         candidates: isSmall
           ? [
               {
@@ -251,38 +257,61 @@ function countUpTo(store: OpenMailStore, candidates: Filter, limit: number): num
   return row === undefined ? 0 : numberColumn(row, "n");
 }
 
-function readRows(store: OpenMailStore, plan: Plan, page: PageRequest): ReadonlyArray<SqlRow> {
-  const where = joinFilters([
-    { sql: "m.deleted = 0", params: [] },
-    ...plan.filters,
-    ...keysetFilter(page),
-  ]);
+function withFilters(plan: Plan, added: ReadonlyArray<Filter>): Plan {
+  const filters = [...plan.filters, ...added];
+  if (plan.candidateFilters === undefined) return { ...plan, filters };
+  return { ...plan, filters, candidateFilters: [...plan.candidateFilters, ...added] };
+}
+
+const WALK_COLUMNS =
+  "m.ROWID AS rowId, m.conversation_id AS conversationId, m.date_received AS receivedAt";
+
+function walkQuery(store: OpenMailStore, plan: Plan, page: PageRequest): Filter {
+  const notDeleted = { sql: "m.deleted = 0", params: [] };
   const fetchLimit = page.limit + 1;
   if (plan.candidates.length > 0) {
     const candidates = unionOf(plan.candidates);
     if (countUpTo(store, candidates, CANDIDATE_LIMIT + 1) <= CANDIDATE_LIMIT) {
-      const sql = `SELECT ${SUMMARY_COLUMNS}
-        FROM (
-          SELECT m.ROWID AS id, m.date_received AS receivedAt
+      const where = joinFilters([
+        notDeleted,
+        ...(plan.candidateFilters ?? plan.filters),
+        ...keysetFilter(page),
+      ]);
+      return {
+        sql: `SELECT ${WALK_COLUMNS}
           FROM (SELECT DISTINCT id FROM (${candidates.sql})) c
           CROSS JOIN messages m ON m.ROWID = c.id
           WHERE ${where.sql}
           ORDER BY +m.date_received DESC, m.ROWID DESC
-          LIMIT ?
-        ) page
-        CROSS JOIN messages m ON m.ROWID = page.id
-        ${SUMMARY_JOINS}
-        ORDER BY page.receivedAt DESC, page.id DESC`;
-      return store.statement(sql).all(...candidates.params, ...where.params, fetchLimit);
+          LIMIT ?`,
+        params: [...candidates.params, ...where.params, fetchLimit],
+      };
     }
   }
+  const where = joinFilters([notDeleted, ...plan.filters, ...keysetFilter(page)]);
+  return {
+    sql: `SELECT ${WALK_COLUMNS}
+      FROM messages m INDEXED BY ${plan.walkIndex}
+      WHERE ${where.sql}
+      ORDER BY m.date_received DESC, m.ROWID DESC
+      LIMIT ?`,
+    params: [...where.params, fetchLimit],
+  };
+}
+
+function readWalkRows(store: OpenMailStore, plan: Plan, page: PageRequest) {
+  const walk = walkQuery(store, plan, page);
+  return store.statement(walk.sql).all(...walk.params);
+}
+
+function readRows(store: OpenMailStore, plan: Plan, page: PageRequest) {
+  const walk = walkQuery(store, plan, page);
   const sql = `SELECT ${SUMMARY_COLUMNS}
-    FROM messages m INDEXED BY ${plan.walkIndex}
+    FROM (${walk.sql}) page
+    CROSS JOIN messages m ON m.ROWID = page.rowId
     ${SUMMARY_JOINS}
-    WHERE ${where.sql}
-    ORDER BY m.date_received DESC, m.ROWID DESC
-    LIMIT ?`;
-  return store.statement(sql).all(...where.params, fetchLimit);
+    ORDER BY page.receivedAt DESC, page.rowId DESC`;
+  return store.statement(sql).all(...walk.params);
 }
 
 function toPage(
@@ -423,7 +452,7 @@ export function inboxConversationIdsSince(
     sources.push(
       `SELECT m.conversation_id AS conversation FROM messages m INDEXED BY ${DATE_WALK_INDEX}
        WHERE m.deleted = 0 AND m.date_received >= ?
-         AND EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (${labels}))`,
+         AND EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND +l.mailbox_id IN (${labels}))`,
     );
     params.push(since);
   }
@@ -455,7 +484,7 @@ export function inboxUnreadAmong(
     sources.push(
       `SELECT m.conversation_id AS conversation, m.mailbox AS mailbox FROM messages m INDEXED BY messages_conversation_id_index
        WHERE m.conversation_id IN (SELECT value FROM json_each(?)) AND m.read = 0 AND m.deleted = 0
-         AND EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (${labels}))`,
+         AND EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND +l.mailbox_id IN (${labels}))`,
     );
     params.push(ids);
   }
@@ -717,20 +746,43 @@ export function searchPage(
 const MAX_PARTICIPANTS = 4;
 const WALK_BATCH = 200;
 
-function membersOf(store: OpenMailStore, selection: MemberSelection, conversationId: number) {
+function membersByConversation(
+  store: OpenMailStore,
+  selection: MemberSelection,
+  conversationIds: ReadonlyArray<number>,
+) {
+  const members = new Map<number, Array<SqlRow>>();
+  if (conversationIds.length === 0) return members;
+  for (const conversationId of conversationIds) members.set(conversationId, []);
   const where = joinFilters([
-    { sql: "m.conversation_id = ? AND m.deleted = 0", params: [conversationId] },
+    {
+      sql: "m.conversation_id IN (SELECT value FROM json_each(?)) AND m.deleted = 0",
+      params: [JSON.stringify(conversationIds)],
+    },
     ...selection.filters,
   ]);
-  const sql = `SELECT ${MEMBER_COLUMNS}
+  const sql = `SELECT m.conversation_id AS conversationId, ${MEMBER_COLUMNS}
     FROM messages m INDEXED BY messages_conversation_id_index
     ${MEMBER_JOINS}
     WHERE ${where.sql}
     ORDER BY m.date_received DESC, m.ROWID DESC`;
-  return store
-    .statement(sql)
-    .all(...where.params)
-    .filter(selection.matches);
+  for (const row of store.statement(sql).all(...where.params)) {
+    if (!selection.matches(row)) continue;
+    members.get(numberColumn(row, "conversationId"))?.push(row);
+  }
+  return members;
+}
+
+function rowsByIds(store: OpenMailStore, rowIds: ReadonlyArray<number>) {
+  const rows = new Map<number, SqlRow>();
+  if (rowIds.length === 0) return rows;
+  const found = store
+    .statement(
+      `SELECT ${SUMMARY_COLUMNS} FROM messages m ${SUMMARY_JOINS} WHERE m.ROWID IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify(rowIds));
+  for (const row of found) rows.set(numberColumn(row, "rowId"), row);
+  return rows;
 }
 
 function distinctSenders(senders: ReadonlyArray<Address>): ReadonlyArray<Address> {
@@ -765,11 +817,32 @@ function toConversation(
   };
 }
 
+interface WalkedConversation {
+  readonly rowId: number;
+  readonly receivedAt: number;
+  readonly memberRows: ReadonlyArray<SqlRow>;
+}
+
+function unseenConversationIds(
+  rows: ReadonlyArray<SqlRow>,
+  seen: ReadonlySet<number>,
+  limit: number,
+): ReadonlyArray<number> {
+  const upcoming = new Set<number>();
+  for (const row of rows) {
+    if (upcoming.size === limit) break;
+    const conversationId = numberColumn(row, "conversationId");
+    if (!seen.has(conversationId)) upcoming.add(conversationId);
+  }
+  return [...upcoming];
+}
+
 /**
  * One row per conversation, newest first. It walks the scope's messages newest first and keeps a
  * message only when it is the newest of its conversation inside the scope; the cursor is that
  * message's place, so the next page starts below it. Each conversation's other messages are read
- * once per page through the conversation index.
+ * through the conversation index, a batch of conversations per query, and the shown rows' details
+ * in one query at the end.
  */
 function conversationPage(
   store: OpenMailStore,
@@ -779,42 +852,55 @@ function conversationPage(
   page: PageRequest,
 ): ConversationPage {
   const seen = new Set<number>();
-  const conversations: Array<{ readonly summary: ConversationSummary; readonly row: SqlRow }> = [];
+  const members = new Map<number, ReadonlyArray<SqlRow>>();
+  const picked: Array<WalkedConversation> = [];
   let after = page.after;
   let exhausted = false;
-  while (!exhausted && conversations.length <= page.limit) {
-    const rows = readRows(store, plan, { after, limit: WALK_BATCH });
+  while (!exhausted && picked.length <= page.limit) {
+    const rows = readWalkRows(store, plan, { after, limit: WALK_BATCH });
     exhausted = rows.length <= WALK_BATCH;
-    for (const row of rows) {
-      after = { receivedAt: numberColumn(row, "receivedAt"), rowId: numberColumn(row, "rowId") };
+    for (const [index, row] of rows.entries()) {
+      const rowId = numberColumn(row, "rowId");
+      const receivedAt = numberColumn(row, "receivedAt");
+      after = { receivedAt, rowId };
       const conversationId = numberColumn(row, "conversationId");
       if (seen.has(conversationId)) continue;
-      seen.add(conversationId);
-      const memberRows = membersOf(store, selection, conversationId);
-      const newest = memberRows[0];
-      if (newest !== undefined && numberColumn(newest, "rowId") !== numberColumn(row, "rowId")) {
-        continue;
+      if (!members.has(conversationId)) {
+        const wanted = page.limit + 1 - picked.length;
+        const upcoming = unseenConversationIds(rows.slice(index), seen, wanted);
+        for (const [id, memberRows] of membersByConversation(store, selection, upcoming)) {
+          members.set(id, memberRows);
+        }
       }
-      conversations.push({ summary: toConversation(row, memberRows, catalog), row });
-      if (conversations.length > page.limit) break;
+      seen.add(conversationId);
+      const memberRows = members.get(conversationId) ?? [];
+      const newest = memberRows[0];
+      if (newest !== undefined && numberColumn(newest, "rowId") !== rowId) continue;
+      picked.push({ rowId, receivedAt, memberRows });
+      if (picked.length > page.limit) break;
     }
   }
-  const shown = conversations.slice(0, page.limit);
+  const shown = picked.slice(0, page.limit);
   const last = shown.at(-1);
-  const hasMore = conversations.length > page.limit && last !== undefined;
+  const hasMore = picked.length > page.limit && last !== undefined;
+  const summaries = rowsByIds(
+    store,
+    shown.map((entry) => entry.rowId),
+  );
   return {
-    conversations: shown.map((entry) => entry.summary),
-    nextCursor: hasMore
-      ? encodeCursor(numberColumn(last.row, "receivedAt"), numberColumn(last.row, "rowId"))
-      : null,
+    conversations: shown.flatMap((entry) => {
+      const summaryRow = summaries.get(entry.rowId);
+      if (summaryRow === undefined) return [];
+      return [toConversation(summaryRow, entry.memberRows, catalog)];
+    }),
+    nextCursor: hasMore ? encodeCursor(last.receivedAt, last.rowId) : null,
   };
 }
 
-const RECIPIENTS_SQL = `SELECT a.address AS address, a.comment AS name
+const RECIPIENTS_SQL = `SELECT r.message AS message, a.address AS address, a.comment AS name
   FROM recipients r JOIN addresses a ON a.ROWID = r.address
-  WHERE r.message = ? AND r.type = 0
-  ORDER BY r.position
-  LIMIT ${MAX_PARTICIPANTS}`;
+  WHERE r.message IN (SELECT value FROM json_each(?)) AND r.type = 0
+  ORDER BY r.message, r.position`;
 
 /** Whether a list shows mail the user wrote, where a row names its recipients. */
 function showsOwnMail(catalog: MailboxCatalog, scope: ListScope): boolean {
@@ -824,21 +910,27 @@ function showsOwnMail(catalog: MailboxCatalog, scope: ListScope): boolean {
   return mailbox?.role === "sent" || mailbox?.role === "drafts";
 }
 
-function recipientsOf(
+function recipientsByMessage(
   store: OpenMailStore,
   catalog: MailboxCatalog,
-  messageRowId: number,
-): ReadonlyArray<Address> {
-  return store
-    .statement(RECIPIENTS_SQL)
-    .all(messageRowId)
-    .flatMap((row) => {
-      const address = textColumn(row, "address");
-      if (address === null || address === "") return [];
-      return [
-        { address, name: readableName(address, textColumn(row, "name"), catalog.nameRepairs) },
-      ];
-    });
+  messageRowIds: ReadonlyArray<number>,
+) {
+  const recipients = new Map<number, Array<Address>>();
+  if (messageRowIds.length === 0) return recipients;
+  const readCount = new Map<number, number>();
+  for (const row of store.statement(RECIPIENTS_SQL).all(JSON.stringify(messageRowIds))) {
+    const message = numberColumn(row, "message");
+    const read = readCount.get(message) ?? 0;
+    if (read === MAX_PARTICIPANTS) continue;
+    readCount.set(message, read + 1);
+    const address = textColumn(row, "address");
+    if (address === null || address === "") continue;
+    const name = readableName(address, textColumn(row, "name"), catalog.nameRepairs);
+    const addresses = recipients.get(message) ?? [];
+    addresses.push({ address, name });
+    recipients.set(message, addresses);
+  }
+  return recipients;
 }
 
 /**
@@ -880,7 +972,7 @@ function sentLabelled(catalog: MailboxCatalog, accountId: AccountId | undefined)
   const { labels } = placeMailboxes(catalog, "sent", accountId);
   if (labels === "") return null;
   return {
-    sql: `NOT EXISTS (SELECT 1 FROM labels s WHERE s.message_id = m.ROWID AND s.mailbox_id IN (${labels}))`,
+    sql: `NOT EXISTS (SELECT 1 FROM labels s WHERE s.message_id = m.ROWID AND +s.mailbox_id IN (${labels}))`,
     params: [],
   };
 }
@@ -902,9 +994,9 @@ function settledPlan(
   const filters: Array<Filter> = [
     {
       sql: `((m.mailbox IN (${archive.storage}) AND ${notSent})
-        OR EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (${archive.labels}))
+        OR EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND +l.mailbox_id IN (${archive.labels}))
         OR (m.date_received < ? AND (m.mailbox IN (${inbox.storage})
-          OR EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND l.mailbox_id IN (${inbox.labels})))))`,
+          OR EXISTS (SELECT 1 FROM labels l WHERE l.message_id = m.ROWID AND +l.mailbox_id IN (${inbox.labels})))))`,
       params: [before],
     },
   ];
@@ -952,7 +1044,7 @@ function withoutInboxMail(catalog: MailboxCatalog): Filter | null {
   if (storage !== "") inInbox.push(`i.mailbox IN (${storage})`);
   if (labels !== "") {
     inInbox.push(
-      `EXISTS (SELECT 1 FROM labels l WHERE l.message_id = i.ROWID AND l.mailbox_id IN (${labels}))`,
+      `EXISTS (SELECT 1 FROM labels l WHERE l.message_id = i.ROWID AND +l.mailbox_id IN (${labels}))`,
     );
   }
   if (inInbox.length === 0) return null;
@@ -972,7 +1064,7 @@ function planFor(catalog: MailboxCatalog, scope: ListScope, options: ListOptions
   if (!isArchivePlace || options.settledWithoutInbox !== true) return plan;
   const withoutInbox = withoutInboxMail(catalog);
   if (withoutInbox === null) return plan;
-  return { ...plan, filters: [...plan.filters, withoutInbox] };
+  return withFilters(plan, [withoutInbox]);
 }
 
 export function listConversationPage(
@@ -983,7 +1075,7 @@ export function listConversationPage(
   options: ListOptions = {},
 ): ConversationPage {
   const plan = planFor(catalog, scope, options);
-  const walk = { ...plan, filters: [...plan.filters, ...walkOnlyFilters(scope, options)] };
+  const walk = withFilters(plan, walkOnlyFilters(scope, options));
   const result = conversationPage(
     store,
     catalog,
@@ -992,11 +1084,16 @@ export function listConversationPage(
     page,
   );
   if (!showsOwnMail(catalog, scope)) return result;
+  const recipients = recipientsByMessage(
+    store,
+    catalog,
+    result.conversations.map((conversation) => Number(conversation.latest.id)),
+  );
   return {
     ...result,
     conversations: result.conversations.map((conversation) => ({
       ...conversation,
-      recipients: recipientsOf(store, catalog, Number(conversation.latest.id)),
+      recipients: recipients.get(Number(conversation.latest.id)) ?? [],
     })),
   };
 }
@@ -1096,12 +1193,18 @@ export function conversationsByIds(
 ): ReadonlyArray<ConversationSummary> {
   const plan = planFor(catalog, scope, options);
   const selection: MemberSelection = { filters: plan.filters, matches: () => true };
-  const conversations: Array<ConversationSummary> = [];
-  for (const conversationId of new Set(conversationIds)) {
-    const memberRows = membersOf(store, selection, conversationId);
+  const members = membersByConversation(store, selection, [...new Set(conversationIds)]);
+  const kept = [...members.values()].flatMap((memberRows) => {
     const newest = memberRows[0];
-    if (newest === undefined) continue;
-    const latestRow = rowById(store, numberColumn(newest, "rowId"));
+    return newest === undefined ? [] : [[numberColumn(newest, "rowId"), memberRows] as const];
+  });
+  const latestRows = rowsByIds(
+    store,
+    kept.map(([newestRowId]) => newestRowId),
+  );
+  const conversations: Array<ConversationSummary> = [];
+  for (const [newestRowId, memberRows] of kept) {
+    const latestRow = latestRows.get(newestRowId);
     if (latestRow === undefined) continue;
     conversations.push(toConversation(latestRow, memberRows, catalog));
   }
