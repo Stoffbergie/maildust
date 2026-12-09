@@ -30,6 +30,9 @@ import { endSearch, isSearching, searchAtom, searchFiltersOf } from "./search";
 export { currentScopeAtom };
 
 const LOAD_AHEAD_ROWS = 60;
+const SKIM_OPEN_MILLIS = 90;
+const HELD_FALLBACK_MILLIS = 400;
+const RAPID_STEP_MILLIS = 110;
 
 export const currentListKeyAtom = Atom.make((get): ListKey => {
   const search = get(searchAtom);
@@ -85,6 +88,40 @@ export type OpenReason = "user" | "app";
  * list it would come from is empty.
  */
 export const openConversationAtom = Atom.make<OpenConversation | null>(null).pipe(Atom.keepAlive);
+
+export interface PendingOpen {
+  readonly listKey: ListKey;
+  readonly conversationId: ConversationId;
+}
+
+/**
+ * The row highlighted while rapid or held keyboard navigation skims past intermediate rows.
+ * Cleared as soon as the user releases the key, pauses briefly, or triggers another command.
+ */
+export const pendingOpenAtom = Atom.make<PendingOpen | null>(null).pipe(Atom.keepAlive);
+
+let lastStepAt = 0;
+let skimTimer: ReturnType<typeof setTimeout> | undefined;
+
+function cancelDeferredOpen() {
+  clearTimeout(skimTimer);
+  skimTimer = undefined;
+  if (appAtomRegistry.get(pendingOpenAtom) !== null) {
+    appAtomRegistry.set(pendingOpenAtom, null);
+  }
+}
+
+/** Opens the row deferred during rapid keyboard skimming, if one is still waiting in this list. */
+export function flushDeferredOpen() {
+  const pending = appAtomRegistry.get(pendingOpenAtom);
+  if (pending === null) return;
+  cancelDeferredOpen();
+  const resolved = readResolved();
+  if (resolved.listKey !== pending.listKey) return;
+  const target =
+    resolved.rows.find((row) => row.conversationId === pending.conversationId) ?? resolved.focus;
+  if (target !== null) openConversation(target);
+}
 
 export interface ResolvedSelection {
   readonly listKey: ListKey;
@@ -203,6 +240,7 @@ function unreadMembers(row: ConversationSummary): ReadonlySet<MessageId> {
  * does; one the app opened on its own stays unread until the user acts on it.
  */
 export function openConversation(row: ConversationSummary, reason: OpenReason = "user") {
+  cancelDeferredOpen();
   focusRow(row);
   const { listKey } = readResolved();
   const previous = appAtomRegistry.get(openConversationAtom);
@@ -247,6 +285,7 @@ export function openRowId(): ConversationId | null {
 }
 
 function closeConversation() {
+  cancelDeferredOpen();
   leaveSeenReturn(null);
   appAtomRegistry.set(openConversationAtom, null);
 }
@@ -294,10 +333,15 @@ export function extendPickedTo(row: ConversationSummary) {
 
 /**
  * Opens the next or previous conversation. With `extend`, the keyboard moves without opening and
- * the rows passed over join the selection.
+ * the rows passed over join the selection. Held or rapid steps move focus immediately and defer
+ * opening until the key is released or movement pauses, keeping scrolling smooth.
  */
-export function moveFocus(delta: number, extend = false) {
-  const { rows, focusIndex } = readResolved();
+export function moveFocus(
+  delta: number,
+  extend = false,
+  options: { readonly repeat?: boolean } = {},
+) {
+  const { listKey, rows, focusIndex } = readResolved();
   if (rows.length === 0) return;
   let startIndex = focusIndex;
   if (focusIndex === -1) startIndex = delta > 0 ? -1 : rows.length;
@@ -305,10 +349,23 @@ export function moveFocus(delta: number, extend = false) {
   const next = rows[nextIndex];
   if (next === undefined || nextIndex === focusIndex) return;
   if (extend) {
+    cancelDeferredOpen();
     extendPickedTo(next);
     return;
   }
-  openConversation(next);
+  const now = performance.now();
+  const isHeld = options.repeat === true;
+  const isRapid = isHeld || now - lastStepAt < RAPID_STEP_MILLIS;
+  lastStepAt = now;
+  if (!isRapid) {
+    openConversation(next);
+    return;
+  }
+  setFocus(listKey, next.conversationId);
+  loadAheadOf(listKey, rows, nextIndex);
+  appAtomRegistry.set(pendingOpenAtom, { listKey, conversationId: next.conversationId });
+  clearTimeout(skimTimer);
+  skimTimer = setTimeout(flushDeferredOpen, isHeld ? HELD_FALLBACK_MILLIS : SKIM_OPEN_MILLIS);
 }
 
 export function moveFocusToEdge(edge: "first" | "last") {
@@ -337,6 +394,7 @@ export function hasPicked(): boolean {
  * as it has rows.
  */
 export function selectScope(scopeKey: ScopeKey) {
+  cancelDeferredOpen();
   endSearch();
   clearPicked();
   appAtomRegistry.set(currentScopeAtom, scopeKey);
@@ -347,6 +405,7 @@ export function selectScope(scopeKey: ScopeKey) {
  * otherwise that list's own conversation opens again.
  */
 export function leaveSearch() {
+  cancelDeferredOpen();
   const open = appAtomRegistry.get(openConversationAtom);
   endSearch();
   if (open === null) return;

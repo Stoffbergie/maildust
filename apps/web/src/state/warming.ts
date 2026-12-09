@@ -263,22 +263,17 @@ export function startWarming(): () => void {
     if (!activity.focused || activity.hidden) scheduleBackgroundTrim();
     else cancelBackgroundTrim();
   });
-  let focusedId: string | null | undefined;
   const stopWatching = appAtomRegistry.subscribe(
     resolvedSelectionAtom,
     (resolved) => {
-      const nextFocusedId = resolved.focus?.conversationId ?? null;
       const listChanged = resolved.listKey !== listKey;
-      const focusMoved = nextFocusedId !== focusedId;
-      focusedId = nextFocusedId;
       if (listChanged) {
         listKey = resolved.listKey;
         generation += 1;
         queue = [];
         urgent = null;
       }
-      if (listChanged || focusMoved) refreshQueue();
-      else refreshOnceStill();
+      refreshOnceStill();
     },
     { immediate: true },
   );

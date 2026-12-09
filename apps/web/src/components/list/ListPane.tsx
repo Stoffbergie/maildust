@@ -3,7 +3,7 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { ConversationSummary } from "@maildust/contracts";
 import { inboxSortTime } from "@maildust/shared/threadStatus";
 import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { SEARCH_FIELD_ID, blurActiveElement } from "~/lib/focus";
@@ -29,6 +29,7 @@ import {
   finishSearch,
   leaveSearch,
   openConversationAtom,
+  pendingOpenAtom,
   resolvedSelectionAtom,
 } from "~/state/selection";
 import { sidebarCollapsedAtom } from "~/state/ui";
@@ -344,11 +345,39 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
   const list = useAtomValue(visibleListFamily(listKey));
   const resolved = useAtomValue(resolvedSelectionAtom);
   const openId = useAtomValue(openConversationAtom)?.row.conversationId ?? null;
+  const pendingOpen = useAtomValue(pendingOpenAtom);
+  const highlightedId =
+    pendingOpen !== null && pendingOpen.listKey === listKey ? pendingOpen.conversationId : openId;
   const withDrafts = useAtomValue(conversationsWithDraftsAtom);
   const seenAt = useSeenLine(listKey);
   const source = listSourceFromKey(listKey);
   const pinned = isInboxSource(source) ? pinnedCount(list.rows) : 0;
   const items = listItems(list.rows, pinned, seenAt);
+  const legendRef = useRef<LegendListRef | null>(null);
+  const revealDataRef = useRef({ rows: list.rows, items });
+  useLayoutEffect(() => {
+    revealDataRef.current = { rows: list.rows, items };
+  });
+  useEffect(() => {
+    registerListReveal((index) => {
+      const legend = legendRef.current;
+      if (legend === null) return;
+      const { rows: currentRows, items: currentItems } = revealDataRef.current;
+      const row = currentRows[index];
+      const itemIndex =
+        row === undefined
+          ? index
+          : currentItems.findIndex(
+              (item) => isRow(item) && item.conversationId === row.conversationId,
+            );
+      void legend.scrollIndexIntoView({
+        index: itemIndex === -1 ? index : itemIndex,
+        animated: false,
+        viewportMargin: { start: ROW_SLOT_HEIGHT, end: ROW_SLOT_HEIGHT },
+      });
+    });
+    return () => registerListReveal(null);
+  }, []);
   const ownsSelection = resolved.listKey === listKey;
   const focusedId = ownsSelection ? (resolved.focus?.conversationId ?? null) : null;
   const picked = ownsSelection ? resolved.picked : null;
@@ -400,24 +429,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
         )}
       />
       <LegendList<ListItem>
-        ref={(legend: LegendListRef | null) => {
-          if (legend === null) return;
-          registerListReveal((index) => {
-            const row = list.rows[index];
-            const itemIndex =
-              row === undefined
-                ? index
-                : items.findIndex(
-                    (item) => isRow(item) && item.conversationId === row.conversationId,
-                  );
-            void legend.scrollIndexIntoView({
-              index: itemIndex === -1 ? index : itemIndex,
-              animated: false,
-              viewportMargin: { start: ROW_SLOT_HEIGHT, end: ROW_SLOT_HEIGHT },
-            });
-          });
-          return () => registerListReveal(null);
-        }}
+        ref={legendRef}
         className="no-scrollbar h-full overscroll-contain px-2.5"
         contentContainerStyle={{ paddingBottom: 16 }}
         data={items}
@@ -437,14 +449,14 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
         }}
         onEndReached={() => void loadMore(listKey)}
         onEndReachedThreshold={2}
-        extraData={[openId, focusedId, picked, withDrafts, rowMenu]}
+        extraData={[highlightedId, focusedId, picked, withDrafts, rowMenu]}
         renderItem={({ item }) => {
           if (isSeenLine(item)) return <SeenLine />;
           if (isGroupLine(item)) return <GroupLine />;
           return (
             <ConversationRow
               row={item}
-              open={item.conversationId === openId}
+              open={item.conversationId === highlightedId}
               focused={showFocus && item.conversationId === focusedId}
               picked={picked?.has(item.conversationId) ?? false}
               hasDraft={withDrafts.has(item.conversationId)}
