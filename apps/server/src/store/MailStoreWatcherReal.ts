@@ -292,6 +292,7 @@ const make = Effect.gen(function* () {
     const touched = diff.messageIds.length + diff.removedMessageIds.length;
     if (touched > MAX_REPORTED_MESSAGES) {
       yield* publish((next) => ({ _tag: "resync", sequence: next }));
+      yield* indexer.requestSweep;
       return;
     }
     if (touched === 0 && diff.mailboxIds.length === 0 && !diff.accountsChanged) return;
@@ -340,7 +341,9 @@ const make = Effect.gen(function* () {
         case "baseline":
           return hadBaseline
             ? Effect.void
-            : publish((next) => ({ _tag: "resync", sequence: next }));
+            : publish((next) => ({ _tag: "resync", sequence: next })).pipe(
+                Effect.andThen(indexer.requestSweep),
+              );
         case "changed":
           return report(result.diff);
       }

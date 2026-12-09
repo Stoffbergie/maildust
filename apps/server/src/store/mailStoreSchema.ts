@@ -66,6 +66,7 @@ export const SEARCH_INDEX_SCHEMA = `
     state INTEGER NOT NULL,
     snippet TEXT NOT NULL
   );
+  CREATE INDEX IF NOT EXISTS documents_state_index ON documents (state);
   CREATE VIRTUAL TABLE IF NOT EXISTS bodies USING fts5(
     body,
     content = '',
