@@ -12,6 +12,7 @@ import { refreshEngineStatus } from "~/state/engine";
 import { listStateFamily } from "~/state/lists";
 import { engineStatusAtom, mailChangesAtom } from "~/state/mail";
 import { splitsAtom } from "~/state/places";
+import { startReportingWindowKeepAlive } from "~/state/windowKeepAlive";
 import { startFollowingMessageLinks } from "~/state/messageLinks";
 import { startNotificationBridge } from "~/state/notifications";
 import { listKeyFor } from "~/state/scopes";
@@ -38,6 +39,7 @@ function useAppServices() {
   useEffect(() => startFollowingMessageLinks(), []);
   useEffect(() => startNotificationBridge(), []);
   useEffect(() => startWarming(), []);
+  useEffect(() => startReportingWindowKeepAlive(), []);
   useEffect(() => {
     setToastDismisser((id) => toastManager.close(id));
     void startDraftPersistence();

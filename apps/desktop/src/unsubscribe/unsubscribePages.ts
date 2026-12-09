@@ -28,7 +28,13 @@ interface KeptPage {
 }
 
 const keptPages = new Map<string, KeptPage>();
+let activeRuns = 0;
 let queue: Promise<unknown> = Promise.resolve();
+
+/** Whether any background unsubscribe page is currently running or kept open for the user. */
+export function hasActiveUnsubscribePages(): boolean {
+  return activeRuns > 0 || keptPages.size > 0;
+}
 
 function isWebUrl(url: string): boolean {
   try {
@@ -207,6 +213,7 @@ function keep(window: Electron.BrowserWindow): string {
 }
 
 async function runInWindow(request: DesktopUnsubscribePageRequest): Promise<UnsubscribePageResult> {
+  activeRuns += 1;
   const window = makePageWindow();
   try {
     const outcome = await runUnsubscribePage(hostFor(window), request);
@@ -218,6 +225,8 @@ async function runInWindow(request: DesktopUnsubscribePageRequest): Promise<Unsu
   } catch {
     if (!window.isDestroyed()) window.destroy();
     return { _tag: "failed", reason: "pageFailed" };
+  } finally {
+    activeRuns -= 1;
   }
 }
 

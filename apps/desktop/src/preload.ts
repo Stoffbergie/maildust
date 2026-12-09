@@ -38,6 +38,7 @@ import {
   OPEN_SYSTEM_SETTINGS_CHANNEL,
   READ_UI_STATE_CHANNEL,
   RELAUNCH_CHANNEL,
+  REPORT_KEEP_WINDOW_ALIVE_CHANNEL,
   SET_LAUNCH_AT_LOGIN_CHANNEL,
   START_ATTACHMENT_DRAG_CHANNEL,
   SAVE_ATTACHMENTS_CHANNEL,
@@ -137,6 +138,8 @@ const bridge: DesktopBridge = {
       windowActivityListeners.delete(listener);
     };
   },
+  reportKeepWindowAlive: (keepAlive: boolean) =>
+    ipcRenderer.send(REPORT_KEEP_WINDOW_ALIVE_CHANNEL, keepAlive),
   ...unsubscribePageBridge,
   ...makeNotificationBridge(listenInbound),
 };

@@ -42,6 +42,8 @@ import {
   isFromAppMainFrame,
   openMainWindow,
   presentMainWindow,
+  reopenMainWindowIfTornDown,
+  setMainWindowKeepAlive,
 } from "./electron/mainWindow.ts";
 import { handleCopyMessageLink, routeMessageLink } from "./electron/messageLinks.ts";
 import { handleOpenFiles } from "./electron/openFiles.ts";
@@ -57,10 +59,14 @@ import {
   OPEN_EXTERNAL_CHANNEL,
   OPEN_SYSTEM_SETTINGS_CHANNEL,
   RELAUNCH_CHANNEL,
+  REPORT_KEEP_WINDOW_ALIVE_CHANNEL,
 } from "./ipc/channels.ts";
 import { keepNewMailNotifications } from "./notifications/newMailNotifications.ts";
 import { handleNotificationSetup } from "./notifications/notificationSetup.ts";
-import { handleUnsubscribePages } from "./unsubscribe/unsubscribePages.ts";
+import {
+  handleUnsubscribePages,
+  hasActiveUnsubscribePages,
+} from "./unsubscribe/unsubscribePages.ts";
 
 applyHiddenVerification();
 if (!isHiddenVerification) {
@@ -142,6 +148,10 @@ function handleBridge(connection: DesktopServerConnection) {
     Electron.app.relaunch();
     Electron.app.quit();
   });
+  Electron.ipcMain.on(REPORT_KEEP_WINDOW_ALIVE_CHANNEL, (event, keepAlive: unknown) => {
+    if (!isFromAppMainFrame(event) || typeof keepAlive !== "boolean") return;
+    setMainWindowKeepAlive(keepAlive);
+  });
 }
 
 registerAppSchemePrivileges();
@@ -165,6 +175,7 @@ Electron.app.on("open-url", (event, url) => {
 });
 Electron.app.on("window-all-closed", () => undefined);
 Electron.app.on("activate", () => presentMainWindow());
+Electron.app.on("did-become-active", () => reopenMainWindowIfTornDown());
 
 const handleNotificationSettings = Effect.gen(function* () {
   const client = yield* DesktopMailClient.DesktopMailClient;
@@ -187,15 +198,22 @@ const program = Effect.gen(function* () {
   yield* Effect.promise(clearAttachmentFolder);
   clearDragFolder();
   const backend = yield* DesktopBackend.DesktopBackend;
-  if (devServerUrl === undefined) {
-    handleAppProtocol(webDirectory, serverOriginOf(backend.connection.socketUrl));
-  }
   handleBridge(backend.connection);
   yield* handleNotificationSettings;
   yield* handleAttachmentDrag(isFromAppMainFrame);
   yield* handleAttachmentSaving(isFromAppMainFrame);
   openMainWindow(
-    { appUrl, preloadPath: NodePath.join(__dirname, "preload.cjs"), routeAppLink },
+    {
+      appUrl,
+      preloadPath: NodePath.join(__dirname, "preload.cjs"),
+      routeAppLink,
+      prepareSession: () => {
+        if (devServerUrl === undefined) {
+          handleAppProtocol(webDirectory, serverOriginOf(backend.connection.socketUrl));
+        }
+      },
+      canTearDownWhenHidden: () => !hasActiveUnsubscribePages(),
+    },
     !wasOpenedAtLogin() && !startedInBackground,
   );
   yield* Effect.forkScoped(keepInboxBadge);
