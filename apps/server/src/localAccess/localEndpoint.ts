@@ -2,6 +2,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   LOCAL_ACCESS_PATH,
   LOCAL_GROUPS_PATH,
+  LOCAL_MCP_GROUPS_HEADER,
+  LOCAL_MCP_PATH,
   LocalAccessError,
   LocalCaller,
   LocalCallerAuth,
@@ -32,6 +34,12 @@ import * as ServerConfig from "../config.ts";
 import { LocalActivity } from "./LocalActivity.ts";
 import { LocalConnections } from "./LocalConnections.ts";
 import * as LocalHandlers from "./localHandlers.ts";
+import {
+  handleMcpMessage,
+  type AuthorizeLocalOperation,
+  type LocalHandlerMap,
+  type LogLocalActivity,
+} from "./localMcp.ts";
 import { unauthorized } from "./localScope.ts";
 
 const REAL_ENDPOINT_FILE = "local-endpoint.json";
@@ -85,31 +93,52 @@ function outcomeOf(exit: Exit.Exit<unknown, unknown>): LocalActivityOutcome {
 
 const encodeEndpoint = Schema.encodeEffect(Schema.fromJsonString(LocalEndpoint));
 
+function makeActivityLogger(activity: Context.Service.Shape<typeof LocalActivity>) {
+  return Effect.fn("LocalAccess.log")(function* (
+    connection: LocalConnection,
+    tag: string,
+    payload: unknown,
+    outcome: LocalActivityOutcome,
+    durationMillis?: number,
+  ) {
+    if (NOT_LOGGED.has(tag)) return;
+    yield* activity.record({
+      at: DateTime.formatIso(yield* DateTime.now),
+      connectionId: connection.id,
+      connection: connection.name,
+      operation: tag,
+      targets: targetsOf(payload),
+      dryRun: Predicate.isObject(payload) && Reflect.get(payload, "dryRun") === true,
+      outcome,
+      ...(durationMillis === undefined ? {} : { durationMillis }),
+    });
+  });
+}
+
+function makeAuthorizer(log: LogLocalActivity): AuthorizeLocalOperation {
+  return Effect.fn("LocalAccess.authorize")(function* (connection, rpc, payload) {
+    const operation = Context.getOption(rpc.annotations, LocalOperation);
+    if (operation._tag === "None" || !connection.groups.includes(operation.value.group)) {
+      const wanted = operation._tag === "None" ? "do that" : GROUP_VERBS[operation.value.group];
+      const allowed = connection.groups.map((group) => GROUP_VERBS[group]).join(", ");
+      yield* log(connection, rpc._tag, payload, "notPermitted");
+      return yield* new LocalAccessError({
+        code: "notPermitted",
+        detail: `This connection may not ${wanted}; it may ${allowed || "do nothing yet"}.`,
+        next: "Ask the owner to allow it in Maildust, or do something this connection may do.",
+      });
+    }
+  });
+}
+
 /** Finds each call's connection by its token, again on every call, and checks its action group. */
 const layerCallerAuth = Layer.effect(
   LocalCallerAuth,
   Effect.gen(function* () {
     const connections = yield* LocalConnections;
     const activity = yield* LocalActivity;
-    const log = Effect.fn("LocalAccess.log")(function* (
-      connection: LocalConnection,
-      tag: string,
-      payload: unknown,
-      outcome: LocalActivityOutcome,
-      durationMillis?: number,
-    ) {
-      if (NOT_LOGGED.has(tag)) return;
-      yield* activity.record({
-        at: DateTime.formatIso(yield* DateTime.now),
-        connectionId: connection.id,
-        connection: connection.name,
-        operation: tag,
-        targets: targetsOf(payload),
-        dryRun: Predicate.isObject(payload) && Reflect.get(payload, "dryRun") === true,
-        outcome,
-        ...(durationMillis === undefined ? {} : { durationMillis }),
-      });
-    });
+    const log = makeActivityLogger(activity);
+    const authorize = makeAuthorizer(log);
     return LocalCallerAuth.of((effect, { headers, rpc, payload }) =>
       Effect.gen(function* () {
         const authorization = headers["authorization"] ?? "";
@@ -118,17 +147,7 @@ const layerCallerAuth = Layer.effect(
           authorization.slice(BEARER_PREFIX.length).trim(),
         );
         if (connection === undefined) return yield* unauthorized;
-        const operation = Context.getOption(rpc.annotations, LocalOperation);
-        if (operation._tag === "None" || !connection.groups.includes(operation.value.group)) {
-          const wanted = operation._tag === "None" ? "do that" : GROUP_VERBS[operation.value.group];
-          const allowed = connection.groups.map((group) => GROUP_VERBS[group]).join(", ");
-          yield* log(connection, rpc._tag, payload, "notPermitted");
-          return yield* new LocalAccessError({
-            code: "notPermitted",
-            detail: `This connection may not ${wanted}; it may ${allowed || "do nothing yet"}.`,
-            next: "Ask the owner to allow it in Maildust, or do something this connection may do.",
-          });
-        }
+        yield* authorize(connection, rpc, payload);
         const startedAt = yield* Clock.currentTimeMillis;
         return yield* Effect.provideService(effect, LocalCaller, connection).pipe(
           Effect.onExit((exit) =>
@@ -197,12 +216,24 @@ const RPC_SERVER_OPTIONS = {
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const connections = yield* LocalConnections;
+    const activity = yield* LocalActivity;
+    const handlers = yield* LocalHandlers.makeHandlers;
+    const logActivity = makeActivityLogger(activity);
+    const authorize = makeAuthorizer(logActivity);
     const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffect();
     yield* RpcServer.make(LocalRpcGroup, RPC_SERVER_OPTIONS).pipe(
+      Effect.provide(LocalRpcGroup.toLayer(Effect.succeed(handlers))),
       Effect.provideService(RpcServer.Protocol, protocol),
       Effect.forkScoped,
     );
     yield* publishEndpoint;
+    const authenticateRequest = Effect.fn("LocalAccess.authenticateRequest")(function* (
+      request: HttpServerRequest.HttpServerRequest,
+    ) {
+      const authorization = request.headers["authorization"] ?? "";
+      if (!authorization.startsWith(BEARER_PREFIX)) return undefined;
+      return yield* connections.authenticate(authorization.slice(BEARER_PREFIX.length).trim());
+    });
     const rpcRoute = HttpRouter.add(
       "POST",
       LOCAL_ACCESS_PATH,
@@ -222,13 +253,7 @@ export const layer = Layer.unwrap(
         if (request.headers["origin"] !== undefined) {
           return HttpServerResponse.empty({ status: 403 });
         }
-        const authorization = request.headers["authorization"] ?? "";
-        if (!authorization.startsWith(BEARER_PREFIX)) {
-          return HttpServerResponse.empty({ status: 401 });
-        }
-        const connection = yield* connections.authenticate(
-          authorization.slice(BEARER_PREFIX.length).trim(),
-        );
+        const connection = yield* authenticateRequest(request);
         if (connection === undefined) {
           return HttpServerResponse.empty({ status: 401 });
         }
@@ -236,10 +261,42 @@ export const layer = Layer.unwrap(
         return HttpServerResponse.jsonUnsafe(response);
       }),
     );
-    return Layer.mergeAll(rpcRoute, groupsRoute);
+    const mcpRoute = HttpRouter.add(
+      "POST",
+      LOCAL_MCP_PATH,
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        if (request.headers["origin"] !== undefined) {
+          return HttpServerResponse.empty({ status: 403 });
+        }
+        const connection = yield* authenticateRequest(request);
+        if (connection === undefined) {
+          return HttpServerResponse.empty({ status: 401 });
+        }
+        const parsed = yield* Effect.result(request.json);
+        if (parsed._tag === "Failure") {
+          return HttpServerResponse.jsonUnsafe({
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32700, message: "Parse error" },
+          });
+        }
+        const result = yield* handleMcpMessage({
+          connection,
+          body: parsed.success,
+          handlers: handlers as LocalHandlerMap,
+          authorize,
+          logActivity,
+          outcomeOf,
+        });
+        const headers = { [LOCAL_MCP_GROUPS_HEADER]: connection.groups.join(",") };
+        if (result.status === 202) return HttpServerResponse.empty({ status: 202, headers });
+        return HttpServerResponse.jsonUnsafe(result.body, { headers });
+      }),
+    );
+    return Layer.mergeAll(rpcRoute, groupsRoute, mcpRoute);
   }),
 ).pipe(
-  Layer.provide(LocalHandlers.layer),
   Layer.provide(layerCallerAuth),
   Layer.provide(RpcSerialization.layerJson),
   Layer.provide(NodeServices.layer),

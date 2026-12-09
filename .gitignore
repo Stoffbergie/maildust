@@ -13,3 +13,4 @@ out
 release
 .agents
 .claude
+apps/mcp-pipe/target

@@ -34,6 +34,9 @@ const stageDirectory = NodePath.join(releaseDirectory, "stage");
  */
 const CLI_LAUNCHER_SOURCE = `#!/bin/sh
 cli="$(dirname "$(realpath "$0")")"
+if [ "$#" -eq 1 ] && [ "$1" = "mcp" ] && [ -x "$cli/maildust-mcp" ]; then
+  MAILDUST_APP_BUNDLE="$(cd "$cli/../../.." && pwd)" exec "$cli/maildust-mcp"
+fi
 NODE_COMPILE_CACHE="\${NODE_COMPILE_CACHE:-$HOME/Library/Caches/Maildust/compile-cache}" ELECTRON_RUN_AS_NODE=1 exec "$cli/../../MacOS/${PRODUCT_NAME}" "$cli/maildust.mjs" "$@"
 `;
 const stageResources = NodePath.join(stageDirectory, "resources");
@@ -109,6 +112,15 @@ function signWithLocalIdentity(appPath: string): void {
  */
 function main(): void {
   run("build server, web and desktop", "pnpm", ["run", "build"]);
+  const mcpPipeManifest = NodePath.join(repoRoot, "apps/mcp-pipe/Cargo.toml");
+  const mcpPipeBinary = NodePath.join(repoRoot, "apps/mcp-pipe/target/release/maildust-mcp");
+  run("build native MCP pipe", "cargo", [
+    "build",
+    "--release",
+    "--locked",
+    "--manifest-path",
+    mcpPipeManifest,
+  ]);
   if (!NodeFS.existsSync(NodePath.join(electronDirectory, "dist"))) {
     run("fetch the Electron runtime", "pnpm", ["run", "ensure:electron"], desktopDirectory);
   }
@@ -148,6 +160,7 @@ function main(): void {
     extraResources: [
       { from: NodePath.join(repoRoot, "apps/server/dist"), to: "server", filter: ["bin.mjs"] },
       { from: NodePath.join(repoRoot, "apps/cli/dist"), to: "cli", filter: ["maildust.mjs"] },
+      { from: mcpPipeBinary, to: "cli/maildust-mcp" },
       { from: cliLauncherPath, to: "cli/maildust" },
       { from: NodePath.join(repoRoot, "apps/web/dist"), to: "web", filter: ["**/*", "!**/*.map"] },
       { from: NodePath.join(repoRoot, "LICENSE"), to: "LICENSE" },
