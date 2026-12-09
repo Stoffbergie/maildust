@@ -8,21 +8,23 @@ import { clearMessageResourceCaches } from "./messageResources";
 import { conversationFamily, conversationViewKey, detailAtomFor, newestMessage } from "./reader";
 import { resolvedSelectionAtom } from "./selection";
 
-/** Rows above the keyboard's row that are warmed: the immediate neighbours above it. */
-const ROWS_BEFORE = 2;
-/** Rows below it: the next several rows in the direction of triage. */
-const ROWS_AFTER = 6;
+/** Rows above the keyboard's row that are warmed: the immediate neighbour above it. */
+const ROWS_BEFORE = 1;
+/** Rows below it: the next few rows in the direction of triage. */
+const ROWS_AFTER = 4;
+/** Drawn rows beyond focus warmed at once so large viewports do not pre-fetch dozens of bodies. */
+const MAX_DRAWN_WARM = 6;
 /** Conversations warmed at once, so the list and the network stay calm. */
-const AT_ONCE = 3;
+const AT_ONCE = 2;
 /** How long the list sits still before the rows it shows are warmed, so rows flown past are not. */
 const STILL_MILLIS = 150;
 /** How long the window sits unfocused before warm data is released to save memory. */
-const BACKGROUND_TRIM_MILLIS = 60_000;
+const BACKGROUND_TRIM_MILLIS = 15_000;
 /**
  * The most message text kept warm, counted in characters of the messages' bodies. The oldest
  * warmed conversation is let go once it is over, so warming never grows with scrolling.
  */
-const MAX_WARM_CHARACTERS = 1_000_000;
+const MAX_WARM_CHARACTERS = 400_000;
 /** What one message in a conversation's list is counted as, beside the bodies. */
 const SUMMARY_CHARACTERS = 600;
 
@@ -162,16 +164,23 @@ function rowsAroundFocus(): ReadonlyArray<ConversationSummary> {
   return rows.slice(start, end);
 }
 
-/** The list's rows on screen and just beyond it: the ones its virtual list has drawn, top first. */
+/** The list's rows currently visible in the viewport, top first (LegendList recycles DOM order). */
 function drawnRows(): ReadonlyArray<ConversationSummary> {
+  const pane = document.querySelector("[data-list-pane]");
+  if (pane === null) return [];
+  const paneRect = pane.getBoundingClientRect();
   const { rows } = appAtomRegistry.get(resolvedSelectionAtom);
   const byId = new Map<string, ConversationSummary>(rows.map((row) => [row.conversationId, row]));
-  const drawn: Array<ConversationSummary> = [];
-  for (const element of document.querySelectorAll("[data-list-pane] [data-conversation-row]")) {
+  const visible: Array<{ readonly row: ConversationSummary; readonly top: number }> = [];
+  for (const element of pane.querySelectorAll("[data-conversation-row]")) {
     const row = byId.get(element.getAttribute("data-conversation-id") ?? "");
-    if (row !== undefined) drawn.push(row);
+    if (row === undefined) continue;
+    const rect = element.getBoundingClientRect();
+    if (rect.bottom <= paneRect.top || rect.top >= paneRect.bottom) continue;
+    visible.push({ row, top: rect.top });
   }
-  return drawn;
+  visible.sort((left, right) => left.top - right.top);
+  return visible.slice(0, MAX_DRAWN_WARM).map((entry) => entry.row);
 }
 
 /**

@@ -52,9 +52,9 @@ interface Plan {
   readonly fonts: ReadonlyArray<FontSpec>;
 }
 
-const MAX_SHEET_CHARACTERS = 1_000_000;
-const MAX_FONT_BYTES = 6 * 1024 * 1024;
-const MAX_PLANS = 300;
+const MAX_SHEET_CHARACTERS = 400_000;
+const MAX_FONT_BYTES = 2 * 1024 * 1024;
+const MAX_PLANS = 120;
 const MAX_SHEETS_PER_MESSAGE = 6;
 const MAX_FONTS_PER_MESSAGE = 12;
 /** How long a message never prepared before waits for its style sheets and fonts. */

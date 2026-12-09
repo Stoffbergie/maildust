@@ -43,16 +43,17 @@ import {
   toggleFlagOnRows,
   toggleReadOnRows,
 } from "~/state/selection";
+import { attachmentPreviewAtom } from "~/state/attachments";
 import { askToDelete } from "~/state/blocking";
 import { askToUnsubscribe } from "~/state/unsubscribe";
 import { openPalette } from "~/state/ui";
 
+import { LazyMount, lazyNamed } from "../LazyMount";
 import { Button } from "../ui/button";
 import { ICON } from "../ui/icons";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
-import { AttachmentPreview } from "./attachments/AttachmentPreview";
 import { Conversation } from "./Conversation";
 import {
   type FrameSettlement,
@@ -61,6 +62,20 @@ import {
 } from "./frameSettlement";
 import { LinkStatus } from "./LinkStatus";
 import { SnoozeMenu } from "./SnoozeMenu";
+
+const LazyAttachmentPreview = lazyNamed(
+  () => import("./attachments/AttachmentPreview"),
+  "AttachmentPreview",
+);
+
+function AttachmentPreviewSlot() {
+  const preview = useAtomValue(attachmentPreviewAtom);
+  return (
+    <LazyMount active={preview !== null}>
+      <LazyAttachmentPreview />
+    </LazyMount>
+  );
+}
 
 function MoreMenu({
   disabled,
@@ -577,7 +592,7 @@ export function ReaderPane() {
           );
         })}
       </div>
-      <AttachmentPreview />
+      <AttachmentPreviewSlot />
       <LinkStatus />
     </section>
   );

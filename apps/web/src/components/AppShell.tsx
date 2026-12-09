@@ -4,34 +4,98 @@ import { useEffect } from "react";
 import { handleGlobalKeyDown } from "~/keyboard";
 import { toastManager } from "~/lib/toasts";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { setToastDismisser } from "~/state/compose";
+import { openDraftIdAtom, setToastDismisser } from "~/state/compose";
 import { startComposingFromMac } from "~/state/composeFromMac";
 import { startWarming } from "~/state/warming";
 import { startDraftPersistence } from "~/state/draftPersistence";
 import { refreshEngineStatus } from "~/state/engine";
 import { listStateFamily } from "~/state/lists";
+import { createdConnectionAtom } from "~/state/localConnections";
+import { localDraftsAtom } from "~/state/localDrafts";
 import { engineStatusAtom, mailChangesAtom } from "~/state/mail";
+import { enlargedImageAtom } from "~/state/messageView";
 import { splitsAtom } from "~/state/places";
+import { questionAtom } from "~/state/questions";
 import { startReportingWindowKeepAlive } from "~/state/windowKeepAlive";
 import { startFollowingMessageLinks } from "~/state/messageLinks";
 import { startNotificationBridge } from "~/state/notifications";
 import { listKeyFor } from "~/state/scopes";
 import { startKeepingConversationOpen } from "~/state/selection";
-import { sidebarCollapsedAtom } from "~/state/ui";
+import { paletteAtom, shortcutsOpenAtom, sidebarCollapsedAtom } from "~/state/ui";
 
-import { CommandPalette } from "./CommandPalette";
-import { LocalConnectionDialogs } from "./LocalConnectionDialogs";
-import { Composer } from "./compose/Composer";
 import { EngineGate } from "./EngineGate";
+import { LazyMount, lazyNamed } from "./LazyMount";
 import { ListPane } from "./list/ListPane";
-import { QuestionDialog } from "./QuestionDialog";
 import { ReaderPane } from "./reader/ReaderPane";
-import { ShortcutsDialog } from "./ShortcutsDialog";
 import { Sidebar } from "./sidebar/Sidebar";
 import { Toaster } from "./ui/toast";
 import { TooltipProvider } from "./ui/tooltip";
 import { WindowDrop } from "./WindowDrop";
-import { ImageViewer } from "./reader/ImageViewer";
+
+const LazyComposer = lazyNamed(() => import("./compose/Composer"), "Composer");
+const LazyCommandPalette = lazyNamed(() => import("./CommandPalette"), "CommandPalette");
+const LazyLocalConnectionDialogs = lazyNamed(
+  () => import("./LocalConnectionDialogs"),
+  "LocalConnectionDialogs",
+);
+const LazyQuestionDialog = lazyNamed(() => import("./QuestionDialog"), "QuestionDialog");
+const LazyShortcutsDialog = lazyNamed(() => import("./ShortcutsDialog"), "ShortcutsDialog");
+const LazyImageViewer = lazyNamed(() => import("./reader/ImageViewer"), "ImageViewer");
+
+function ComposerSlot() {
+  useAtomMount(localDraftsAtom);
+  const openId = useAtomValue(openDraftIdAtom);
+  return (
+    <LazyMount active={openId !== null}>
+      <LazyComposer />
+    </LazyMount>
+  );
+}
+
+function CommandPaletteSlot() {
+  const palette = useAtomValue(paletteAtom);
+  return (
+    <LazyMount active={palette.open}>
+      <LazyCommandPalette />
+    </LazyMount>
+  );
+}
+
+function LocalConnectionDialogsSlot() {
+  const created = useAtomValue(createdConnectionAtom);
+  return (
+    <LazyMount active={created !== null}>
+      <LazyLocalConnectionDialogs />
+    </LazyMount>
+  );
+}
+
+function QuestionDialogSlot() {
+  const question = useAtomValue(questionAtom);
+  return (
+    <LazyMount active={question !== null}>
+      <LazyQuestionDialog />
+    </LazyMount>
+  );
+}
+
+function ShortcutsDialogSlot() {
+  const open = useAtomValue(shortcutsOpenAtom);
+  return (
+    <LazyMount active={open}>
+      <LazyShortcutsDialog />
+    </LazyMount>
+  );
+}
+
+function ImageViewerSlot() {
+  const source = useAtomValue(enlargedImageAtom);
+  return (
+    <LazyMount active={source !== null}>
+      <LazyImageViewer />
+    </LazyMount>
+  );
+}
 
 function useAppServices() {
   useEffect(() => startKeepingConversationOpen(), []);
@@ -91,13 +155,13 @@ export function AppShell() {
       <Toaster>
         <EngineGate>
           <Panes />
-          <Composer />
-          <CommandPalette />
-          <LocalConnectionDialogs />
-          <QuestionDialog />
-          <ShortcutsDialog />
+          <ComposerSlot />
+          <CommandPaletteSlot />
+          <LocalConnectionDialogsSlot />
+          <QuestionDialogSlot />
+          <ShortcutsDialogSlot />
           <WindowDrop />
-          <ImageViewer />
+          <ImageViewerSlot />
         </EngineGate>
       </Toaster>
     </TooltipProvider>

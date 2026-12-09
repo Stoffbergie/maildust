@@ -2,6 +2,7 @@
   "name": "@maildust/contracts",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./src/index.ts",

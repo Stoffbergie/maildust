@@ -1,4 +1,4 @@
-import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 
 import { blurActiveElement } from "~/lib/focus";
@@ -9,8 +9,6 @@ import {
   draftsAtom,
   openDraftIdAtom,
 } from "~/state/compose";
-import { localDraftsAtom } from "~/state/localDrafts";
-
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { ComposeForm } from "./ComposeForm";
 import { isComposerEscapeClaimed } from "./composerEscape";
@@ -28,7 +26,6 @@ const TITLES: Record<ComposeDraft["kind"], string> = {
  * draft.
  */
 export function Composer() {
-  useAtomMount(localDraftsAtom);
   const openId = useAtomValue(openDraftIdAtom);
   const instant = useAtomValue(composeInstantAtom);
   const drafts = useAtomValue(draftsAtom);
