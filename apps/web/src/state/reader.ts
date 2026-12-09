@@ -41,6 +41,20 @@ type DetailKey = MessageRefKey;
 
 const liveDetails = new Set<DetailKey>();
 const liveConversations = new Set<ConversationViewKey>();
+const staleConversationViews = new Set<ConversationViewKey>();
+let openConversationViewKey: ConversationViewKey | null = null;
+
+/** Notes which conversation is open in the reader, flushing any deferred change on open. */
+export function setOpenConversationViewKey(viewKey: ConversationViewKey | null) {
+  openConversationViewKey = viewKey;
+  if (
+    viewKey !== null &&
+    staleConversationViews.delete(viewKey) &&
+    liveConversations.has(viewKey)
+  ) {
+    appAtomRegistry.refresh(conversationFamily(viewKey));
+  }
+}
 
 /**
  * The body each loaded message has been prepared for: its pictures sized and its style sheets
@@ -133,7 +147,10 @@ export const conversationFamily = Atom.family((viewKey: ConversationViewKey) =>
   mailRuntime
     .atom((get) => {
       liveConversations.add(viewKey);
-      get.addFinalizer(() => liveConversations.delete(viewKey));
+      get.addFinalizer(() => {
+        liveConversations.delete(viewKey);
+        staleConversationViews.delete(viewKey);
+      });
       const { conversationId, scopeKey } = parseViewKey(viewKey);
       const scopeInput = scopeKey === null ? {} : { scope: scopeFromKey(scopeKey) };
       return MailClient.MailClient.use((client) =>
@@ -205,6 +222,22 @@ function detailIsAffected(key: DetailKey, change: Extract<MailChange, { _tag: "c
   );
 }
 
+function conversationIsAffected(
+  viewKey: ConversationViewKey,
+  change: Extract<MailChange, { _tag: "changed" }>,
+) {
+  if (change.accountsChanged) return true;
+  if (viewKey === openConversationViewKey && change.messageIds.length > 0) return true;
+  const loaded = appAtomRegistry.get(conversationFamily(viewKey));
+  if (loaded._tag !== "Success") return false;
+  return loaded.value.messages.some(
+    (message) =>
+      change.messageIds.includes(message.id) ||
+      change.removedMessageIds.includes(message.id) ||
+      change.messageKeys.includes(message.key),
+  );
+}
+
 /** Refreshes loaded messages and conversations a change touched; `null` means all of them. */
 export function refreshReaderForChange(change: Extract<MailChange, { _tag: "changed" }> | null) {
   for (const key of Array.from(liveDetails)) {
@@ -213,16 +246,19 @@ export function refreshReaderForChange(change: Extract<MailChange, { _tag: "chan
     }
   }
   for (const viewKey of Array.from(liveConversations)) {
-    appAtomRegistry.refresh(conversationFamily(viewKey));
+    if (change === null || conversationIsAffected(viewKey, change)) {
+      staleConversationViews.delete(viewKey);
+      appAtomRegistry.refresh(conversationFamily(viewKey));
+    } else if (change.messageIds.length > 0) {
+      staleConversationViews.add(viewKey);
+    }
   }
 }
 
-export function refreshConversation(conversationId: ConversationId) {
-  for (const viewKey of Array.from(liveConversations)) {
-    if (parseViewKey(viewKey).conversationId === conversationId) {
-      appAtomRegistry.refresh(conversationFamily(viewKey));
-    }
-  }
+export function refreshConversationView(viewKey: ConversationViewKey) {
+  if (!liveConversations.has(viewKey)) return;
+  staleConversationViews.delete(viewKey);
+  appAtomRegistry.refresh(conversationFamily(viewKey));
 }
 
 export function fetchAttachment(

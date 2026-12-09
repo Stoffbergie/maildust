@@ -19,7 +19,6 @@ interface Flight {
  * the frame waits briefly for any it still lacks.
  */
 const SIZE_WAIT_MILLIS = 0;
-const SIZE_POLL_MILLIS = 20;
 const SIZE_GIVE_UP_MILLIS = 10_000;
 const MAX_PICTURES_PER_MESSAGE = 24;
 const MAX_REMEMBERED = 4_000;
@@ -108,26 +107,25 @@ function ask(picture: Picture): Flight {
   const startedAt = Date.now();
   const landed = new Promise<void>((resolve) => {
     const image = new Image();
+    let settled = false;
     const finish = () => {
-      clearInterval(poll);
+      if (settled) return;
+      settled = true;
+      clearTimeout(giveUp);
       image.removeEventListener("load", finish);
       image.removeEventListener("error", finish);
       remember(picture.key, image.naturalWidth, image.naturalHeight);
       flights.delete(picture.key);
       resolve();
     };
-    const poll = setInterval(() => {
-      if (image.naturalWidth > 0) {
-        finish();
-        return;
-      }
-      if (Date.now() - startedAt <= SIZE_GIVE_UP_MILLIS) return;
+    const giveUp = setTimeout(() => {
       image.src = "";
       finish();
-    }, SIZE_POLL_MILLIS);
+    }, SIZE_GIVE_UP_MILLIS);
     image.addEventListener("load", finish);
     image.addEventListener("error", finish);
     image.src = picture.source;
+    if (image.complete && image.naturalWidth > 0) finish();
   });
   const flight = { landed, startedAt };
   flights.set(picture.key, flight);

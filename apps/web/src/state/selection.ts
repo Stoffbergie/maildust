@@ -11,11 +11,11 @@ import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { actOnMessages } from "./actions";
 import { isInboxSource } from "./inboxOrder";
-import { visibleListFamily, hasMore, isOutsideList, loadMore } from "./lists";
+import { visibleListFamily, hasMore, isOutsideList, loadMore, setActiveListKey } from "./lists";
 import { engineStatusAtom } from "./mail";
 import { mailboxes } from "./mailData";
 import { isMoveAction, patchSummary } from "./pending";
-import { prefetchConversation } from "./reader";
+import { conversationViewKey, prefetchConversation, setOpenConversationViewKey } from "./reader";
 import { dismissReturned } from "./snoozeCommands";
 import {
   type ListKey,
@@ -384,9 +384,26 @@ export function startKeepingConversationOpen(): () => void {
     if (resolved.focus !== null) openConversation(resolved.focus, "app");
   };
   const check = () => queueMicrotask(run);
-  const unsubscribe = appAtomRegistry.subscribe(resolvedSelectionAtom, check);
+  const stopSelection = appAtomRegistry.subscribe(resolvedSelectionAtom, check);
+  const stopActiveList = appAtomRegistry.subscribe(currentListKeyAtom, setActiveListKey, {
+    immediate: true,
+  });
+  const stopOpenView = appAtomRegistry.subscribe(
+    openConversationAtom,
+    (open) => {
+      setOpenConversationViewKey(
+        open === null ? null : conversationViewKey(open.row.conversationId, open.listKey),
+      );
+    },
+    { immediate: true },
+  );
   run();
-  return unsubscribe;
+  return () => {
+    stopSelection();
+    stopActiveList();
+    stopOpenView();
+    setOpenConversationViewKey(null);
+  };
 }
 
 /** The rows an action applies to: the picked ones, or the one the keyboard is on. */

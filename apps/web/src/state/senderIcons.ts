@@ -22,6 +22,7 @@ const MAX_PREFETCHING_LATER = 1;
 /** The service keeps an unsettled answer this long before looking the sender up again. */
 const RETRY_DELAY_MILLIS = 2 * 60 * 1000;
 const MAX_RETRIES = 3;
+const MAX_SETTLED_ICONS = 500;
 
 /** The sizes a sender icon is drawn at: in the list and chips, an earlier message, the open one. */
 export type SenderIconSize = 20 | 28 | 36;
@@ -32,13 +33,24 @@ export function senderIconKey(address: string, size: SenderIconSize): string {
   return `${address.trim().toLowerCase()}|${size}`;
 }
 
+const settled = new Map<string, string | null>();
+const mountedIcons = new Set<string>();
+
 /**
- * Each sender's icon by address and drawn size: the drawn icon's address once it is ready to show,
- * or null when there is none. A key not in the map has not been asked for yet. A missing icon is
- * normal and is remembered for the session, so the monogram simply stays.
+ * One sender's icon at a drawn size: its data URL once ready, or null for the monogram. Scoped
+ * per key so settling one icon updates only the avatars that show it.
  */
-export const senderIconsAtom = Atom.make<ReadonlyMap<string, string | null>>(new Map()).pipe(
-  Atom.keepAlive,
+export const senderIconFamily = Atom.family((key: string) =>
+  Atom.writable(
+    (get) => {
+      mountedIcons.add(key);
+      get.addFinalizer(() => {
+        mountedIcons.delete(key);
+      });
+      return settled.get(key) ?? null;
+    },
+    (context, value: string | null) => context.setSelf(value),
+  ),
 );
 
 interface IconRequest {
@@ -63,8 +75,30 @@ let drawnScale = 0;
 /** Counts display scale changes, so a drawing made for an earlier scale is not shown. */
 let scaleChanges = 0;
 
+function evictOldestSettled() {
+  if (settled.size <= MAX_SETTLED_ICONS) return;
+  let excess = settled.size - MAX_SETTLED_ICONS;
+  for (const key of Array.from(settled.keys())) {
+    if (excess <= 0) return;
+    if (mountedIcons.has(key)) continue;
+    settled.delete(key);
+    excess -= 1;
+    const evictedRequest = requests.get(key);
+    requests.delete(key);
+    if (evictedRequest !== undefined) {
+      const stillReferenced = Array.from(requests.values()).some(
+        (candidate) => candidate.address === evictedRequest.address,
+      );
+      if (!stillReferenced) layouts.delete(evictedRequest.address);
+    }
+  }
+}
+
 function settle(key: string, source: string | null) {
-  appAtomRegistry.update(senderIconsAtom, (current) => new Map(current).set(key, source));
+  settled.delete(key);
+  settled.set(key, source);
+  if (mountedIcons.has(key)) appAtomRegistry.set(senderIconFamily(key), source);
+  evictOldestSettled();
 }
 
 /** How the sender's picture sits in a circle, read from its pixels once per sender. */
@@ -219,6 +253,11 @@ export function requestSenderIcon(address: string, size: SenderIconSize) {
   const normalized = address.trim().toLowerCase();
   if (!normalized.includes("@")) return;
   const key = senderIconKey(normalized, size);
+  if (settled.has(key)) {
+    const existing = settled.get(key) ?? null;
+    settled.delete(key);
+    settled.set(key, existing);
+  }
   if (requests.has(key)) {
     promote(key);
     return;
