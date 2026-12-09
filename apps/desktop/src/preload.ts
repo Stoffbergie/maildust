@@ -1,6 +1,5 @@
 import type {
   AttachmentId,
-  DesktopAttachmentFile,
   DesktopAttachmentToSave,
   DesktopAttachmentMode,
   DesktopBridge,
@@ -83,8 +82,10 @@ const bridge: DesktopBridge = {
   getServerConnection: () =>
     ipcRenderer.sendSync(GET_SERVER_CONNECTION_CHANNEL) as DesktopServerConnection | null,
   openExternal: (url: string) => ipcRenderer.invoke(OPEN_EXTERNAL_CHANNEL, url),
-  openAttachment: (file: DesktopAttachmentFile, mode: DesktopAttachmentMode) =>
-    ipcRenderer.invoke(OPEN_ATTACHMENT_CHANNEL, file, mode),
+  openAttachment: (
+    file: DesktopAttachmentToSave & { readonly fileName?: string },
+    mode: DesktopAttachmentMode,
+  ) => ipcRenderer.invoke(OPEN_ATTACHMENT_CHANNEL, file, mode),
   openSystemSettings: (pane: DesktopSettingsPane) =>
     ipcRenderer.invoke(OPEN_SYSTEM_SETTINGS_CHANNEL, pane),
   relaunch: () => ipcRenderer.send(RELAUNCH_CHANNEL),

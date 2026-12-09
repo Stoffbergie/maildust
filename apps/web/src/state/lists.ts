@@ -693,6 +693,28 @@ function asListShowsIt(
   return rebuildRow(row, members, newest ?? row.latest);
 }
 
+const SUMMARY_BATCH_SIZE = 200;
+
+async function fetchSummaries(
+  members: ReadonlyArray<ConversationMember>,
+): Promise<Map<string, MessageSummary> | null> {
+  const fresh = new Map<string, MessageSummary>();
+  for (let start = 0; start < members.length; start += SUMMARY_BATCH_SIZE) {
+    const batch = members.slice(start, start + SUMMARY_BATCH_SIZE);
+    const exit = await runMail(
+      MailClient.MailClient.use((client) =>
+        client[MAIL_METHODS.messagesSummaries]({ messages: batch.map(refOf) }),
+      ),
+    );
+    if (Exit.isFailure(exit)) return null;
+    exit.value.forEach((summary, index) => {
+      const asked = batch[index];
+      if (asked !== undefined && summary !== null) fresh.set(asked.id, summary);
+    });
+  }
+  return fresh;
+}
+
 /**
  * Rows that led the inbox and are missing from a fresh first page, re-read message by message and
  * placed again from where their mail is now. One whose flag was cleared and whose mail left the
@@ -717,25 +739,8 @@ async function replaceDemoted(
   );
   if (demoted.size === 0) return;
   const toRead = [...demoted.values()].flatMap((row) => row.members);
-  const exit = await runMail(
-    Effect.forEach(
-      toRead,
-      (member) =>
-        MailClient.MailClient.use((client) =>
-          client[MAIL_METHODS.messagesDetail]({ message: refOf(member) }),
-        ).pipe(
-          Effect.map((detail) => detail.summary),
-          Effect.option,
-        ),
-      { concurrency: 4 },
-    ),
-  );
-  if (Exit.isFailure(exit)) return;
-  const fresh = new Map<string, MessageSummary>();
-  exit.value.forEach((result, index) => {
-    const asked = toRead[index];
-    if (asked !== undefined && result._tag === "Some") fresh.set(asked.id, result.value);
-  });
+  const fresh = await fetchSummaries(toRead);
+  if (fresh === null) return;
   const source = listSourceFromKey(listKey);
   const current = readState(listKey);
   const rows = current.rows.flatMap((row) => {
@@ -772,34 +777,18 @@ async function refreshTailRows(listKey: ListKey, change: Extract<MailChange, { _
       : row.members.filter((member) => changedIds.has(member.id)),
   );
   if (stale.length === 0) return;
-  const exit = await runMail(
-    Effect.forEach(
-      stale,
-      (member) =>
-        MailClient.MailClient.use((client) =>
-          client[MAIL_METHODS.messagesDetail]({ message: refOf(member) }),
-        ).pipe(
-          Effect.map((detail) => detail.summary),
-          Effect.option,
-        ),
-      { concurrency: 4 },
-    ),
-  );
-  if (Exit.isFailure(exit)) return;
+  const fresh = await fetchSummaries(stale);
+  if (fresh === null) return;
   const source = listSourceFromKey(listKey);
-  const fresh = new Map<string, MessageSummary>();
   const replacements = new Map<string, MessageSummary>();
   const leftScope = new Set<string>();
-  exit.value.forEach((result, index) => {
-    const asked = stale[index];
-    if (asked === undefined || result._tag === "None") return;
-    fresh.set(asked.id, result.value);
-    if (belongsToScope(result.value, source.scopeKey)) {
-      replacements.set(asked.id, result.value);
+  for (const [id, summary] of fresh) {
+    if (belongsToScope(summary, source.scopeKey)) {
+      replacements.set(id, summary);
     } else {
-      leftScope.add(asked.id);
+      leftScope.add(id);
     }
-  });
+  }
   const current = readState(listKey);
   const rows: Array<ConversationSummary> = [];
   const readAgain: Array<MessageId> = [];

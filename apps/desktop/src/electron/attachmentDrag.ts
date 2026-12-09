@@ -3,17 +3,17 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import {
-  AttachmentId,
-  MAIL_METHODS,
-  MessageRef,
-  type AttachmentContent,
-} from "@maildust/contracts";
+import { AttachmentId, MessageRef } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 
-import { DesktopMailClient } from "../backend/DesktopMailClient.ts";
+import {
+  fetchRawAttachment,
+  writeStreamToPath,
+  type RawAttachmentStream,
+} from "../backend/attachmentStream.ts";
+import { DesktopBackend } from "../backend/DesktopBackend.ts";
 import { START_ATTACHMENT_DRAG_CHANNEL } from "../ipc/channels.ts";
 import { safeFileName } from "./attachments.ts";
 import { isHiddenVerification } from "./hiddenVerification.ts";
@@ -23,7 +23,7 @@ const FOLDER_NAME = "Maildust Drags";
 type FetchAttachment = (
   message: MessageRef,
   attachmentId: AttachmentId,
-) => Promise<AttachmentContent | null>;
+) => Promise<RawAttachmentStream | null>;
 
 type IsTrustedSender = (event: Electron.IpcMainInvokeEvent) => boolean;
 
@@ -43,12 +43,18 @@ export function clearDragFolder(): void {
   NodeFS.rmSync(dragFolder(), { recursive: true, force: true });
 }
 
-async function writeDragFile(content: AttachmentContent): Promise<string> {
+async function writeDragFile(content: RawAttachmentStream): Promise<string> {
   const folder = NodePath.join(dragFolder(), NodeCrypto.randomBytes(8).toString("hex"));
   const path = NodePath.join(folder, safeFileName(content.fileName));
-  await NodeFS.promises.mkdir(folder, { recursive: true, mode: 0o700 });
-  await NodeFS.promises.writeFile(path, content.data, { mode: 0o600 });
-  return path;
+  try {
+    await NodeFS.promises.mkdir(folder, { recursive: true, mode: 0o700 });
+    await writeStreamToPath(content.body, path, 0o600);
+    return path;
+  } catch (error) {
+    await content.body.cancel().catch(() => undefined);
+    await NodeFS.promises.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 async function preparedFile(
@@ -75,14 +81,9 @@ async function preparedFile(
 export const handleAttachmentDrag = Effect.fn("desktop.handleAttachmentDrag")(function* (
   isTrustedSender: IsTrustedSender,
 ) {
-  const client = yield* DesktopMailClient;
-  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  const backend = yield* DesktopBackend;
   const fetchAttachment: FetchAttachment = (message, attachmentId) =>
-    runPromise(
-      client[MAIL_METHODS.messagesAttachment]({ message, attachmentId }).pipe(
-        Effect.orElseSucceed(() => null),
-      ),
-    );
+    fetchRawAttachment(backend.connection, message, attachmentId);
   Electron.ipcMain.handle(
     START_ATTACHMENT_DRAG_CHANNEL,
     async (event, message: unknown, attachmentId: unknown) => {

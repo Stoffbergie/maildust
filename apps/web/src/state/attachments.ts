@@ -131,12 +131,9 @@ export async function openInAnotherApp(
   const key = fileStatusKey(message, attachment);
   setStatus(key, null);
   const stopNotice = noticeIfSlow([key], { _tag: "opening" });
-  const exit = await fetchAttachment(message, attachment.id);
-  const opened = Exit.isSuccess(exit)
-    ? await desktop
-        .openAttachment({ fileName: exit.value.fileName, data: exit.value.data }, "open")
-        .catch(() => false)
-    : false;
+  const opened = await desktop
+    .openAttachment({ message, attachmentId: attachment.id }, "open")
+    .catch(() => false);
   stopNotice();
   setStatus(key, opened ? null : { _tag: "openFailed" });
 }

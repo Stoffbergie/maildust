@@ -70,6 +70,15 @@ export const ATTACHMENT_PAGE_SIZE = "page";
  */
 export const ATTACHMENT_FILE_PATH = "/attachment-file";
 
+/**
+ * `GET /attachment-raw?token&id&key&mailbox&attachment` answers with the original attachment bytes
+ * so the desktop shell can stream them straight to disk without sending base64 JSON through RPC.
+ */
+export const ATTACHMENT_RAW_PATH = "/attachment-raw";
+
+/** URI-encoded original file name carried on `ATTACHMENT_RAW_PATH` responses. */
+export const ATTACHMENT_FILENAME_HEADER = "x-maildust-filename";
+
 /** The parameters naming the message and attachment on both routes. */
 export const ATTACHMENT_ROUTE_PARAMS = {
   messageId: "id",

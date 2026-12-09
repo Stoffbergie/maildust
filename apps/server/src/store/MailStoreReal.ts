@@ -33,7 +33,9 @@ import {
   messageContent,
   messageDataDirectory,
   parseMessageFile,
-  readMessageFile,
+  readMessageFileAt,
+  statMessageFile,
+  type ParsedMessage,
 } from "./emlxMessage.ts";
 import {
   isImportedMailbox,
@@ -294,6 +296,72 @@ interface AccountDetails {
   readonly sentIdentities: ReadonlyMap<MessageSummary["accountId"], SentIdentity>;
 }
 
+const PARSED_CACHE_TTL_MILLIS = 60_000;
+const MAX_PARSED_CACHE_BYTES = 16 * 1024 * 1024;
+const MAX_PARSED_CACHE_ENTRIES = 32;
+
+interface CachedParsedMessage {
+  readonly parsed: ParsedMessage;
+  readonly bytes: number;
+  readonly cachedAt: number;
+}
+
+function estimateParsedBytes(parsed: ParsedMessage): number {
+  let bytes = 4096;
+  if (typeof parsed.mail.html === "string") bytes += parsed.mail.html.length * 2;
+  if (typeof parsed.mail.text === "string") bytes += parsed.mail.text.length * 2;
+  for (const part of parsed.mail.attachments) bytes += part.content.byteLength;
+  return bytes;
+}
+
+function makeParsedMessageCache() {
+  const entries = new Map<string, CachedParsedMessage>();
+  let totalBytes = 0;
+
+  const remove = (key: string, entry: CachedParsedMessage) => {
+    entries.delete(key);
+    totalBytes = Math.max(0, totalBytes - entry.bytes);
+  };
+
+  const pruneExpired = (now: number) => {
+    for (const [key, entry] of entries) {
+      if (now - entry.cachedAt >= PARSED_CACHE_TTL_MILLIS) remove(key, entry);
+    }
+  };
+
+  return {
+    get(key: string, now: number): ParsedMessage | null {
+      const entry = entries.get(key);
+      if (entry === undefined) return null;
+      if (now - entry.cachedAt >= PARSED_CACHE_TTL_MILLIS) {
+        remove(key, entry);
+        return null;
+      }
+      entries.delete(key);
+      entries.set(key, entry);
+      return entry.parsed;
+    },
+    set(key: string, parsed: ParsedMessage, now: number): void {
+      const bytes = estimateParsedBytes(parsed);
+      if (bytes > MAX_PARSED_CACHE_BYTES) return;
+      const existing = entries.get(key);
+      if (existing !== undefined) remove(key, existing);
+      pruneExpired(now);
+      for (const [oldKey, oldEntry] of entries) {
+        if (
+          entries.size < MAX_PARSED_CACHE_ENTRIES &&
+          totalBytes + bytes <= MAX_PARSED_CACHE_BYTES
+        ) {
+          break;
+        }
+        remove(oldKey, oldEntry);
+      }
+      entries.set(key, { parsed, bytes, cachedAt: now });
+      totalBytes += bytes;
+    },
+  };
+}
+
 const make = Effect.gen(function* () {
   const database = yield* MailStoreDatabase.MailStoreDatabase;
   const indexer = yield* SearchIndexer.SearchIndexer;
@@ -369,13 +437,30 @@ const make = Effect.gen(function* () {
     return located;
   });
 
+  const parsedCache = makeParsedMessageCache();
+
   const readParsed = Effect.fn("MailStoreReal.readParsed")(function* (located: LocatedMessage) {
     if (located.dataDirectory === null) return null;
-    const file = yield* readMessageFile(located.dataDirectory, located.rowId);
+    const stat = yield* statMessageFile(located.dataDirectory, located.rowId);
+    if (stat === null) return null;
+    const now = yield* Clock.currentTimeMillis;
+    const cacheKey =
+      stat.mtimeMillis === null ? null : `${stat.path}\0${stat.mtimeMillis}\0${stat.size}`;
+    if (cacheKey !== null) {
+      const cached = parsedCache.get(cacheKey, now);
+      if (cached !== null) return cached;
+    }
+    const file = yield* readMessageFileAt(stat.path, stat.isPartial);
     if (file === null) return null;
-    return yield* parseMessageFile(file, located.dataDirectory, located.rowId).pipe(
+    const parsed = yield* parseMessageFile(file, located.dataDirectory, located.rowId).pipe(
       Effect.catchTags({ MessageParseError: () => Effect.succeed(null) }),
     );
+    const isFullyDownloaded =
+      parsed !== null && parsed.attachments.every((attachment) => attachment.meta.isDownloaded);
+    if (parsed !== null && cacheKey !== null && isFullyDownloaded) {
+      parsedCache.set(cacheKey, parsed, now);
+    }
+    return parsed;
   });
 
   const getMessageDetail = Effect.fn("MailStoreReal.getMessageDetail")(function* (ref: MessageRef) {
