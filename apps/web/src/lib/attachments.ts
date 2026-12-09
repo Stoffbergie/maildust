@@ -33,20 +33,11 @@ export async function deliverAttachment(
   attachment: AttachmentMeta,
   mode: "open" | "quickLook" | "save",
 ): Promise<void> {
-  const exit = await fetchAttachment(message, attachment.id);
-  if (Exit.isFailure(exit)) {
-    const error = Cause.squash(exit.cause);
-    const description = error instanceof Error ? error.message : "Try again in a moment.";
-    showToast({ title: `Couldn't open ${attachment.fileName}`, description, tone: "error" });
-    return;
-  }
-  const content = exit.value;
   const desktop = window.maildustDesktop;
   if (desktop !== undefined && mode !== "save") {
-    const opened = await desktop.openAttachment(
-      { fileName: attachment.fileName, data: content.data },
-      mode,
-    );
+    const opened = await desktop
+      .openAttachment({ message, attachmentId: attachment.id, fileName: attachment.fileName }, mode)
+      .catch(() => false);
     if (!opened) {
       showToast({
         title: `Couldn't open ${attachment.fileName}`,
@@ -56,6 +47,14 @@ export async function deliverAttachment(
     }
     return;
   }
+  const exit = await fetchAttachment(message, attachment.id);
+  if (Exit.isFailure(exit)) {
+    const error = Cause.squash(exit.cause);
+    const description = error instanceof Error ? error.message : "Try again in a moment.";
+    showToast({ title: `Couldn't open ${attachment.fileName}`, description, tone: "error" });
+    return;
+  }
+  const content = exit.value;
   const blob = new Blob([content.data.slice()], { type: attachment.mimeType });
   const url = URL.createObjectURL(blob);
   if (mode === "save" || !cannotRunScript(attachment.mimeType)) {

@@ -67,6 +67,7 @@ import {
   MessageDetail,
   MessageDetailInput,
   MessageRef,
+  MessageSummary,
 } from "./mail.ts";
 import { SendMessageInput, SendStatus, SubscribeSendStatusInput } from "./send.ts";
 import { IdentityHistory, IdentityHistoryInput } from "./identity.ts";
@@ -99,6 +100,7 @@ export const MAIL_METHODS = {
   messagesSearch: "messages.search",
   messagesConversation: "messages.conversation",
   messagesDetail: "messages.detail",
+  messagesSummaries: "messages.summaries",
   messagesAttachment: "messages.attachment",
   messagesAct: "messages.act",
   sendSubmit: "send.submit",
@@ -259,6 +261,14 @@ export const MessagesDetailRpc = Rpc.make(MAIL_METHODS.messagesDetail, {
   payload: MessageDetailInput,
   success: MessageDetail,
   error: Schema.Union([MailStoreUnavailableError, MessageNotFoundError]),
+});
+
+export const MessagesSummariesRpc = Rpc.make(MAIL_METHODS.messagesSummaries, {
+  payload: Schema.Struct({
+    messages: Schema.Array(MessageRef).check(Schema.isMaxLength(500)),
+  }),
+  success: Schema.Array(Schema.NullOr(MessageSummary)),
+  error: MailStoreUnavailableError,
 });
 
 export const MessagesAttachmentRpc = Rpc.make(MAIL_METHODS.messagesAttachment, {
@@ -527,6 +537,7 @@ export const MailRpcGroup = RpcGroup.make(
   MessagesSearchRpc,
   MessagesConversationRpc,
   MessagesDetailRpc,
+  MessagesSummariesRpc,
   MessagesAttachmentRpc,
   MessagesActRpc,
   SendSubmitRpc,

@@ -3,8 +3,14 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import type { DesktopAttachmentMode } from "@maildust/contracts";
+import type {
+  DesktopAttachmentMode,
+  DesktopAttachmentToSave,
+  DesktopServerConnection,
+} from "@maildust/contracts";
 import * as Electron from "electron";
+
+import { fetchRawAttachment, writeStreamToPath } from "../backend/attachmentStream.ts";
 
 const FOLDER_NAME = "Maildust Attachments";
 const MAX_FILE_NAME_BYTES = 255;
@@ -58,25 +64,34 @@ export async function clearAttachmentFolder(): Promise<void> {
 }
 
 /**
- * Writes an attachment to its own folder under the temporary directory, readable only by this
- * user, then opens it in its default app or previews it with Quick Look.
+ * Streams an attachment from the local server to its own folder under the temporary directory,
+ * readable only by this user, then opens it in its default app or previews it with Quick Look.
  */
 export async function openAttachment(
   window: Electron.BrowserWindow,
-  file: { readonly fileName: string; readonly data: Uint8Array },
+  connection: DesktopServerConnection,
+  target: DesktopAttachmentToSave & { readonly fileName?: string },
   mode: DesktopAttachmentMode,
 ): Promise<boolean> {
+  const fetched = await fetchRawAttachment(connection, target.message, target.attachmentId);
+  if (fetched === null) return false;
   const folder = NodePath.join(
     Electron.app.getPath("temp"),
     FOLDER_NAME,
     NodeCrypto.randomBytes(8).toString("hex"),
   );
-  const name = safeFileName(file.fileName);
+  const chosenName =
+    target.fileName !== undefined && target.fileName.trim() !== ""
+      ? target.fileName
+      : fetched.fileName;
+  const name = safeFileName(chosenName);
   const path = NodePath.join(folder, name);
   try {
     await NodeFS.mkdir(folder, { recursive: true, mode: 0o700 });
-    await NodeFS.writeFile(path, file.data, { mode: 0o600 });
+    await writeStreamToPath(fetched.body, path, 0o600);
   } catch {
+    await fetched.body.cancel().catch(() => undefined);
+    await NodeFS.rm(folder, { recursive: true, force: true }).catch(() => undefined);
     return false;
   }
   if (mode === "quickLook") {

@@ -30,15 +30,10 @@ export interface DesktopUnsubscribePageRequest {
   readonly address: string;
 }
 
-/** An attachment to save, named by its message and id. */
+/** An attachment to open, drag or save, named by its message and id. */
 export interface DesktopAttachmentToSave {
   readonly message: MessageRef;
   readonly attachmentId: AttachmentId;
-}
-
-export interface DesktopAttachmentFile {
-  readonly fileName: string;
-  readonly data: Uint8Array;
 }
 
 /** A `mailto:` link opened anywhere on the Mac, read into the fields of a new message. */
@@ -134,9 +129,9 @@ export interface DesktopBridge {
   readonly getServerConnection: () => DesktopServerConnection | null;
   /** Opens an http, https or mailto link in the default app. Anything else is refused. */
   readonly openExternal: (url: string) => Promise<boolean>;
-  /** Writes the file to a private temporary folder and opens it, or previews it with Quick Look. */
+  /** Streams the attachment from the local server to a private temporary folder and opens or Quick Looks it. */
   readonly openAttachment: (
-    file: DesktopAttachmentFile,
+    file: DesktopAttachmentToSave & { readonly fileName?: string },
     mode: DesktopAttachmentMode,
   ) => Promise<boolean>;
   readonly openSystemSettings: (pane: DesktopSettingsPane) => Promise<boolean>;

@@ -71,10 +71,11 @@ export function startFollowingMessageLinks(): () => void {
   return desktop.onMessageLink((target) => {
     void runMail(
       MailClient.MailClient.use((client) =>
-        client[MAIL_METHODS.messagesDetail]({ message: target.message }),
+        client[MAIL_METHODS.messagesSummaries]({ messages: [target.message] }),
       ),
     ).then((exit) => {
-      if (Exit.isFailure(exit)) {
+      const summary = Exit.isSuccess(exit) ? (exit.value[0] ?? null) : null;
+      if (summary === null) {
         showToast({
           title: "That email isn't here any more",
           description: "It may have been deleted in Mail.",
@@ -82,8 +83,8 @@ export function startFollowingMessageLinks(): () => void {
         });
         return;
       }
-      appAtomRegistry.set(linkedMessageAtom, exit.value.summary.id);
-      openConversation(rowFor(exit.value.summary));
+      appAtomRegistry.set(linkedMessageAtom, summary.id);
+      openConversation(rowFor(summary));
     });
   });
 }

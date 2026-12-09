@@ -5,13 +5,16 @@ import * as NodePath from "node:path";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AttachmentId,
   MAIL_METHODS,
+  MessageRef,
   type DesktopAttachmentMode,
   type DesktopServerConnection,
   type DesktopSettingsPane,
 } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import { FetchHttpClient } from "effect/http";
 import * as Electron from "electron";
 
@@ -101,15 +104,13 @@ function isAttachmentMode(value: unknown): value is DesktopAttachmentMode {
   return value === "open" || value === "quickLook";
 }
 
-function isAttachmentFile(value: unknown): value is { fileName: string; data: Uint8Array } {
-  if (typeof value !== "object" || value === null) return false;
-  return (
-    "fileName" in value &&
-    typeof value.fileName === "string" &&
-    "data" in value &&
-    value.data instanceof Uint8Array
-  );
-}
+const isAttachmentTarget = Schema.is(
+  Schema.Struct({
+    message: MessageRef,
+    attachmentId: AttachmentId,
+    fileName: Schema.optionalKey(Schema.String),
+  }),
+);
 
 /** Mail links and message links, whether macOS opened them or they were clicked inside the app. */
 function routeAppLink(url: string): boolean {
@@ -128,8 +129,8 @@ function handleBridge(connection: DesktopServerConnection) {
   Electron.ipcMain.handle(OPEN_ATTACHMENT_CHANNEL, (event, file: unknown, mode: unknown) => {
     const window = getMainWindow();
     if (window === null || !isFromAppMainFrame(event)) return false;
-    if (!isAttachmentFile(file) || !isAttachmentMode(mode)) return false;
-    return openAttachment(window, file, mode);
+    if (!isAttachmentTarget(file) || !isAttachmentMode(mode)) return false;
+    return openAttachment(window, connection, file, mode);
   });
   Electron.ipcMain.handle(OPEN_SYSTEM_SETTINGS_CHANNEL, async (event, pane: unknown) => {
     if (!isFromAppMainFrame(event) || !isPane(pane)) return false;

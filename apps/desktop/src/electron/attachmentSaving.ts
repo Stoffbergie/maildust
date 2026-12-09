@@ -2,12 +2,13 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { AttachmentId, MAIL_METHODS, MessageRef } from "@maildust/contracts";
+import { AttachmentId, MessageRef } from "@maildust/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 
-import { DesktopMailClient } from "../backend/DesktopMailClient.ts";
+import { fetchRawAttachment, pipeAttachmentStream } from "../backend/attachmentStream.ts";
+import { DesktopBackend } from "../backend/DesktopBackend.ts";
 import { SAVE_ATTACHMENTS_CHANNEL, SHOW_SAVED_ATTACHMENT_CHANNEL } from "../ipc/channels.ts";
 import { safeFileName } from "./attachments.ts";
 import { isHiddenVerification } from "./hiddenVerification.ts";
@@ -33,48 +34,60 @@ function splitName(name: string): { readonly stem: string; readonly extension: s
 }
 
 /**
- * Writes the file into the folder under its own name, or with " 2", " 3" and so on before the
+ * Streams the file into the folder under its own name, or with " 2", " 3" and so on before the
  * extension when that name is taken, the way Finder names copies. Nothing is ever overwritten.
  */
-async function writeUnique(folder: string, fileName: string, data: Uint8Array): Promise<string> {
+async function writeUniqueStream(
+  folder: string,
+  fileName: string,
+  body: ReadableStream<Uint8Array>,
+): Promise<string> {
   const { stem, extension } = splitName(safeFileName(fileName, SUFFIX_BYTES));
   for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
     const name = attempt === 1 ? `${stem}${extension}` : `${stem} ${attempt}${extension}`;
     const path = NodePath.join(folder, name);
+    let handle: NodeFS.promises.FileHandle;
     try {
-      await NodeFS.promises.writeFile(path, data, { flag: "wx", mode: 0o644 });
+      handle = await NodeFS.promises.open(path, "wx", 0o644);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        await body.cancel().catch(() => undefined);
+        throw error;
+      }
+      continue;
+    }
+    try {
+      await pipeAttachmentStream(body, handle.createWriteStream());
       return path;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      await handle.close().catch(() => undefined);
+      await NodeFS.promises.unlink(path).catch(() => undefined);
+      throw error;
     }
   }
+  await body.cancel().catch(() => undefined);
   throw new Error("No free name for the file in Downloads.");
 }
 
 /**
- * Saves attachments to Downloads, fetched from the server and written under their own names,
+ * Saves attachments to Downloads, streamed from the server and written under their own names,
  * and shows a saved one in Finder when asked. Only paths saved in this run can be shown.
  */
 export const handleAttachmentSaving = Effect.fn("desktop.handleAttachmentSaving")(function* (
   isTrustedSender: IsTrustedSender,
 ) {
-  const client = yield* DesktopMailClient;
-  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  const backend = yield* DesktopBackend;
   const saveOne = async (
     message: MessageRef,
     attachmentId: AttachmentId,
   ): Promise<string | null> => {
-    const content = await runPromise(
-      client[MAIL_METHODS.messagesAttachment]({ message, attachmentId }).pipe(
-        Effect.orElseSucceed(() => null),
-      ),
-    );
-    if (content === null) return null;
+    const fetched = await fetchRawAttachment(backend.connection, message, attachmentId);
+    if (fetched === null) return null;
     try {
-      const path = await writeUnique(
+      const path = await writeUniqueStream(
         Electron.app.getPath("downloads"),
-        content.fileName,
-        content.data,
+        fetched.fileName,
+        fetched.body,
       );
       savedPaths.add(path);
       return path;

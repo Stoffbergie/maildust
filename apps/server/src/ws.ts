@@ -76,6 +76,10 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.messagesSearch]: (input) => store.searchMessages(input),
       [MAIL_METHODS.messagesConversation]: (input) => store.getConversation(input),
       [MAIL_METHODS.messagesDetail]: (input) => detailWithInsights(input.message),
+      [MAIL_METHODS.messagesSummaries]: (input) =>
+        store
+          .resolveMessages(input.messages)
+          .pipe(Effect.map((items) => items.map(Option.getOrNull))),
       [MAIL_METHODS.messagesAttachment]: (input) =>
         store.getAttachment(input.message, input.attachmentId),
       [MAIL_METHODS.messagesAct]: (input) => settlingApply(input),

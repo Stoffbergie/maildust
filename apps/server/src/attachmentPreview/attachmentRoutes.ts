@@ -1,10 +1,12 @@
 import {
   ATTACHMENT_CUT_HEADER,
   ATTACHMENT_FILE_PATH,
+  ATTACHMENT_FILENAME_HEADER,
   ATTACHMENT_PAGE_SIZE,
   ATTACHMENT_PICTURE_PATH,
   ATTACHMENT_PICTURE_SIZE_PARAM,
   ATTACHMENT_PICTURE_SIZES,
+  ATTACHMENT_RAW_PATH,
   ATTACHMENT_ROUTE_PARAMS,
   AttachmentId,
   MailboxId,
@@ -20,6 +22,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { hasLaunchToken } from "../auth/launchToken.ts";
 import * as ServerConfig from "../config.ts";
+import * as MailStore from "../store/MailStore.ts";
 import * as AttachmentRenders from "./AttachmentRenders.ts";
 
 const MAX_PARAM_LENGTH = 2048;
@@ -41,6 +44,12 @@ const FILE_HEADERS = {
   ...SAFE_HEADERS,
   "cache-control": "private, no-store",
   "access-control-expose-headers": ATTACHMENT_CUT_HEADER,
+};
+const RAW_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "default-src 'none'; sandbox",
+  "content-disposition": "attachment",
+  "cache-control": "private, no-store",
 };
 
 function boundedParam(url: URL, name: string): string | null {
@@ -134,8 +143,39 @@ const fileRoute = HttpRouter.add(
   }),
 );
 
+const rawRoute = HttpRouter.add(
+  "GET",
+  ATTACHMENT_RAW_PATH,
+  Effect.gen(function* () {
+    const store = yield* MailStore.MailStore;
+    const url = yield* authorisedUrl;
+    if (Option.isNone(url)) return HttpServerResponse.empty({ status: 401 });
+    const target = targetOf(url.value);
+    if (target === null) return HttpServerResponse.empty({ status: 400 });
+    const content = yield* store
+      .getAttachment(target.message, target.attachmentId)
+      .pipe(Effect.result);
+    if (content._tag === "Failure") {
+      const status =
+        content.failure._tag === "MessageNotFoundError" ||
+        content.failure._tag === "AttachmentNotFoundError"
+          ? 404
+          : 503;
+      return HttpServerResponse.empty({ status });
+    }
+    return HttpServerResponse.uint8Array(content.success.data, {
+      contentType: content.success.mimeType,
+      headers: {
+        ...RAW_HEADERS,
+        [ATTACHMENT_FILENAME_HEADER]: encodeURIComponent(content.success.fileName),
+      },
+    });
+  }),
+);
+
 /**
  * The attachment routes, behind the launch token like the socket: a small picture of an
- * attachment for the message, and the attachment itself in a form the preview can show.
+ * attachment for the message, the attachment in a previewable form, and raw bytes for desktop
+ * streaming to disk.
  */
-export const routes = Layer.mergeAll(pictureRoute, fileRoute);
+export const routes = Layer.mergeAll(pictureRoute, fileRoute, rawRoute);

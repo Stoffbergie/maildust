@@ -9,6 +9,7 @@ import { decodeEncodedWords } from "@maildust/shared/encodedWords";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   simpleParser,
@@ -53,6 +54,13 @@ export interface MessageFile {
   readonly isPartial: boolean;
 }
 
+export interface MessageFileStat {
+  readonly path: string;
+  readonly isPartial: boolean;
+  readonly size: number;
+  readonly mtimeMillis: number | null;
+}
+
 export interface ResolvedAttachment {
   readonly meta: AttachmentMeta;
   /** The part's bytes when the message file carries them. */
@@ -87,22 +95,54 @@ export function messageDataDirectory(
   ].join("/");
 }
 
+function messageFileCandidates(dataDirectory: string, rowId: number) {
+  return [
+    { path: `${dataDirectory}/Messages/${rowId}.emlx`, isPartial: false },
+    { path: `${dataDirectory}/Messages/${rowId}.partial.emlx`, isPartial: true },
+  ] as const;
+}
+
+/** Stats `<rowId>.emlx` or `<rowId>.partial.emlx` without reading its bytes. */
+export const statMessageFile = Effect.fn("emlx.statMessageFile")(function* (
+  dataDirectory: string,
+  rowId: number,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  for (const candidate of messageFileCandidates(dataDirectory, rowId)) {
+    const info = yield* fileSystem.stat(candidate.path).pipe(Effect.orElseSucceed(() => null));
+    if (info !== null) {
+      const result: MessageFileStat = {
+        path: candidate.path,
+        isPartial: candidate.isPartial,
+        size: Number(info.size),
+        mtimeMillis: Option.isSome(info.mtime) ? info.mtime.value.getTime() : null,
+      };
+      return result;
+    }
+  }
+  return null;
+});
+
+/** Reads a message file whose path and partial flag are already known. */
+export const readMessageFileAt = Effect.fn("emlx.readMessageFileAt")(function* (
+  path: string,
+  isPartial: boolean,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const raw = yield* fileSystem.readFile(path).pipe(Effect.orElseSucceed(() => null));
+  if (raw === null) return null;
+  const file: MessageFile = { raw: rfc822Bytes(raw), isPartial };
+  return file;
+});
+
 /** Reads `<rowId>.emlx`, or `<rowId>.partial.emlx` when Mail has the body but not every part. */
 export const readMessageFile = Effect.fn("emlx.readMessageFile")(function* (
   dataDirectory: string,
   rowId: number,
 ) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const candidates = [
-    { path: `${dataDirectory}/Messages/${rowId}.emlx`, isPartial: false },
-    { path: `${dataDirectory}/Messages/${rowId}.partial.emlx`, isPartial: true },
-  ];
-  for (const candidate of candidates) {
-    const raw = yield* fileSystem.readFile(candidate.path).pipe(Effect.orElseSucceed(() => null));
-    if (raw !== null) {
-      const file: MessageFile = { raw: rfc822Bytes(raw), isPartial: candidate.isPartial };
-      return file;
-    }
+  for (const candidate of messageFileCandidates(dataDirectory, rowId)) {
+    const file = yield* readMessageFileAt(candidate.path, candidate.isPartial);
+    if (file !== null) return file;
   }
   return null;
 });
