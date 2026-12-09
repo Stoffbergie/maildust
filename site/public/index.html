@@ -3,14 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Maildust: a fast, keyboard-first mail client for macOS</title>
+    <title>Maildust: mail at the speed of a keypress</title>
     <meta
       name="description"
-      content="Maildust reads the mail Apple Mail already keeps on your Mac, so lists, search and opening a message take milliseconds. Keyboard-first, nothing to sign in to, nothing uploaded. Free and open source."
+      content="A fast, keyboard-first mail client for macOS that reads Apple Mail's local store directly. Instant lists and search, light on battery, built-in CLI and MCP server, free and open source."
     />
     <link rel="canonical" href="https://maildust.stoff.dev/" />
-    <meta name="theme-color" content="#0a0a0a" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)" />
+    <meta name="color-scheme" content="dark light" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -21,14 +22,14 @@
     <meta property="og:title" content="Maildust: mail at the speed of a keypress" />
     <meta
       property="og:description"
-      content="A keyboard-first mail client for macOS, built on the mail Apple Mail already keeps. Nothing to sign in to, nothing uploaded. Free and open source."
+      content="A keyboard-first mail client for macOS, built on the mail Apple Mail already keeps. Instant local reads, low battery usage, and a scoped CLI and MCP server."
     />
     <meta property="og:image" content="https://maildust.stoff.dev/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="The Maildust inbox: a sidebar of places and accounts, a list of conversations and an open message."
+      content="The Maildust inbox on macOS showing a unified sidebar, conversation list, and open calendar invite message."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Maildust: mail at the speed of a keypress" />
@@ -44,13 +45,21 @@
       href="/fonts/hanken-grotesk-latin.woff2"
       crossorigin
     />
-    <link
-      rel="preload"
-      as="image"
-      imagesrcset="/images/main-720.webp 720w, /images/main-1440.webp 1440w, /images/main.webp 2880w"
-      imagesizes="(max-width: 640px) calc(100vw - 32px), (max-width: 1208px) calc(100vw - 48px), 1160px"
-      fetchpriority="high"
-    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("maildust-site-theme");
+          if (saved === "light" || saved === "dark") {
+            document.documentElement.dataset.theme = saved;
+            return;
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme =
+          window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
+            ? "light"
+            : "dark";
+      })();
+    </script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -116,6 +125,14 @@
               },
               {
                 "@type": "Question",
+                "name": "How do the CLI and MCP server work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Install the command line tool from Maildust's command palette, then create a scoped connection picking which accounts and permissions (read, organise, draft, send, appearance) an agent gets. Maildust runs a local loopback endpoint and a 1.4 MB Rust stdio MCP pipe with full activity logging."
+                }
+              },
+              {
+                "@type": "Question",
                 "name": "Does it run on Intel Macs?",
                 "acceptedAnswer": {
                   "@type": "Answer",
@@ -149,13 +166,29 @@
           U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
           U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
       }
+
       :root {
+        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+        --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+        --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+        --page: 1160px;
+        --gutter: 24px;
+        --radius-sm: 7px;
+        --radius-md: 10px;
+        --radius-lg: 14px;
+        --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+
         --ground: #0a0a0a;
-        --raised: #111111;
+        --surface: #111111;
+        --faint: #121212;
+        --open: #151515;
         --fill: #171717;
         --chip: #1c1c1c;
-        --hairline: #1a1a1a;
-        --hairline-strong: #262626;
+        --hairline: #1c1c1c;
+        --hairline-strong: #282828;
+        --frame-ring: rgb(255 255 255 / 0.08);
+        --nav-bg: rgb(10 10 10 / 0.82);
+        --scrim: rgb(10 10 10 / 0.72);
         --text: #eeeeee;
         --body: #d4d4d4;
         --read: #b6b6b6;
@@ -163,18 +196,59 @@
         --secondary: #8f8f8f;
         --muted: #858585;
         --flag: #f2a93b;
-        --blue: #3d82f6;
-        --page: 1160px;
-        --gutter: 24px;
+        --danger: #e8806f;
+        --bar-fill: #e8e8e8;
+        --bar-track: #1a1a1a;
+        --btn-primary-bg: #eeeeee;
+        --btn-primary-fg: #0a0a0a;
+        --btn-primary-hover: #ffffff;
+        --selection-bg: rgb(238 238 238 / 0.18);
+        --shadow-frame: 0 2px 10px rgb(0 0 0 / 0.35), 0 32px 84px -24px rgb(0 0 0 / 0.72);
+        --shadow-popover: 0 2px 8px rgb(0 0 0 / 0.35), 0 16px 40px rgb(0 0 0 / 0.55);
         color-scheme: dark;
       }
+
+      :root[data-theme="light"] {
+        --ground: #fcfcfc;
+        --surface: #f5f5f5;
+        --faint: #f7f7f7;
+        --open: #f1f1f1;
+        --fill: #efefef;
+        --chip: #e8e8e8;
+        --hairline: #e9e9e9;
+        --hairline-strong: #d6d6d6;
+        --frame-ring: rgb(0 0 0 / 0.08);
+        --nav-bg: rgb(252 252 252 / 0.84);
+        --scrim: rgb(252 252 252 / 0.76);
+        --text: #171717;
+        --body: #2c2c2c;
+        --read: #3d3d3d;
+        --icon: #5c5c5c;
+        --secondary: #5f5f5f;
+        --muted: #666666;
+        --flag: #b87406;
+        --danger: #c44736;
+        --bar-fill: #1c1c1c;
+        --bar-track: #eaeaea;
+        --btn-primary-bg: #171717;
+        --btn-primary-fg: #fcfcfc;
+        --btn-primary-hover: #000000;
+        --selection-bg: rgb(23 23 23 / 0.12);
+        --shadow-frame: 0 1px 4px rgb(0 0 0 / 0.06), 0 24px 64px -24px rgb(0 0 0 / 0.14);
+        --shadow-popover: 0 2px 8px rgb(0 0 0 / 0.08), 0 16px 36px rgb(0 0 0 / 0.12);
+        color-scheme: light;
+      }
+
       * {
         box-sizing: border-box;
       }
+
       html {
         -webkit-text-size-adjust: 100%;
         scroll-behavior: smooth;
+        background: var(--ground);
       }
+
       body {
         margin: 0;
         background: var(--ground);
@@ -184,27 +258,57 @@
         line-height: 1.6;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
-        overflow-x: hidden;
+        overflow-x: clip;
+        caret-color: var(--text);
       }
+
+      ::selection {
+        background: var(--selection-bg);
+        color: var(--text);
+      }
+
+      ::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+      }
+      ::-webkit-scrollbar-track {
+        background: var(--ground);
+      }
+      ::-webkit-scrollbar-thumb {
+        background: var(--hairline-strong);
+        border: 2px solid var(--ground);
+        border-radius: 999px;
+      }
+
       img {
         display: block;
         max-width: 100%;
         height: auto;
       }
+
       a {
         color: inherit;
+        text-underline-offset: 3px;
       }
+
+      button {
+        font: inherit;
+        color: inherit;
+      }
+
       :focus-visible {
-        outline: 2px solid var(--blue);
-        outline-offset: 3px;
-        border-radius: 6px;
+        outline: 2px solid var(--text);
+        outline-offset: 2px;
+        border-radius: var(--radius-sm);
       }
+
       .wrap {
         width: 100%;
         max-width: calc(var(--page) + var(--gutter) * 2);
         margin: 0 auto;
         padding: 0 var(--gutter);
       }
+
       .skip {
         position: absolute;
         left: -9999px;
@@ -212,21 +316,33 @@
       .skip:focus {
         left: 16px;
         top: 16px;
-        background: var(--text);
-        color: var(--ground);
+        background: var(--btn-primary-bg);
+        color: var(--btn-primary-fg);
         padding: 8px 12px;
-        border-radius: 8px;
-        z-index: 10;
+        border-radius: var(--radius-sm);
+        z-index: 50;
       }
 
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
       header.nav {
         position: sticky;
         top: 0;
-        z-index: 5;
-        background: rgb(10 10 10 / 0.78);
+        z-index: 30;
+        background: var(--nav-bg);
         backdrop-filter: saturate(140%) blur(14px);
         -webkit-backdrop-filter: saturate(140%) blur(14px);
         border-bottom: 1px solid transparent;
+        transition: border-color 180ms ease;
       }
       header.nav.scrolled {
         border-bottom-color: var(--hairline);
@@ -235,487 +351,1188 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        height: 64px;
+        height: 60px;
+        gap: 16px;
       }
       .brand {
-        display: flex;
+        display: inline-flex;
         align-items: center;
         gap: 10px;
         text-decoration: none;
         color: var(--text);
         font-weight: 600;
-        font-size: 17px;
-        letter-spacing: -0.01em;
+        font-size: 16px;
+        letter-spacing: -0.015em;
+        flex-shrink: 0;
       }
       .brand img {
-        width: 28px;
-        height: 28px;
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        flex-shrink: 0;
       }
       .nav-links {
         display: flex;
         align-items: center;
-        gap: 28px;
+        gap: 24px;
         font-size: 14px;
       }
-      .nav-links a {
+      .nav-links a:not(.button) {
         text-decoration: none;
         color: var(--secondary);
-        transition: color 120ms;
+        transition: color 140ms ease;
       }
-      .nav-links a:hover {
-        color: var(--text);
+      @media (hover: hover) and (pointer: fine) {
+        .nav-links a:not(.button):hover {
+          color: var(--text);
+        }
       }
-      .nav-links .button {
-        color: var(--ground);
+      .nav-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
       }
-
       .button {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 9px;
-        height: 44px;
-        padding: 0 20px;
-        border-radius: 10px;
-        font: inherit;
+        gap: 8px;
+        height: 42px;
+        padding: 0 18px;
+        border-radius: var(--radius-md);
         font-size: 15px;
         font-weight: 600;
+        letter-spacing: -0.01em;
         text-decoration: none;
         white-space: nowrap;
+        cursor: pointer;
+        border: 1px solid transparent;
         transition:
-          background-color 120ms,
-          border-color 120ms,
-          color 120ms;
+          transform 160ms var(--ease-out),
+          background-color 150ms ease,
+          border-color 150ms ease,
+          color 150ms ease;
+      }
+      .button:active {
+        transform: scale(0.97);
       }
       .button svg {
         flex-shrink: 0;
       }
       .button.primary {
-        background: var(--text);
-        color: var(--ground);
+        background: var(--btn-primary-bg);
+        color: var(--btn-primary-fg);
       }
-      .button.primary:hover {
-        background: #ffffff;
+      @media (hover: hover) and (pointer: fine) {
+        .button.primary:hover {
+          background: var(--btn-primary-hover);
+        }
       }
       .button.secondary {
         background: transparent;
         color: var(--text);
-        border: 1px solid var(--hairline-strong);
+        border-color: var(--hairline-strong);
       }
-      .button.secondary:hover {
-        background: var(--fill);
+      @media (hover: hover) and (pointer: fine) {
+        .button.secondary:hover {
+          background: var(--fill);
+        }
       }
       .button.small {
-        height: 34px;
-        padding: 0 14px;
-        font-size: 14px;
-        border-radius: 8px;
+        height: 32px;
+        padding: 0 13px;
+        font-size: 13.5px;
+        border-radius: var(--radius-sm);
       }
 
-      .hero {
-        padding: 96px 0 0;
-        text-align: center;
-        position: relative;
-      }
-      .hero::before {
-        content: "";
-        position: absolute;
-        inset: -64px 0 auto;
-        height: 720px;
-        background: radial-gradient(60% 55% at 50% 0%, rgb(61 130 246 / 0.16), transparent 70%);
-        pointer-events: none;
-      }
-      .release-pill {
-        position: relative;
+      .icon-btn {
         display: inline-flex;
         align-items: center;
-        gap: 10px;
+        justify-content: center;
+        width: 32px;
         height: 32px;
-        padding: 0 14px 0 6px;
-        border-radius: 999px;
+        padding: 0;
+        border-radius: var(--radius-sm);
         border: 1px solid var(--hairline-strong);
-        background: rgb(17 17 17 / 0.8);
-        font-size: 13px;
-        color: var(--read);
-        text-decoration: none;
-        transition: border-color 120ms;
+        background: transparent;
+        color: var(--icon);
+        cursor: pointer;
+        transition:
+          transform 160ms var(--ease-out),
+          background-color 140ms ease,
+          color 140ms ease,
+          border-color 140ms ease;
       }
-      .release-pill:hover {
-        border-color: #3a3a3a;
+      .icon-btn:active {
+        transform: scale(0.95);
       }
-      .release-pill .tag {
-        height: 22px;
-        display: inline-flex;
-        align-items: center;
-        padding: 0 9px;
-        border-radius: 999px;
-        background: var(--chip);
-        color: var(--text);
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
+      @media (hover: hover) and (pointer: fine) {
+        .icon-btn:hover {
+          background: var(--fill);
+          color: var(--text);
+        }
+      }
+      .theme-icon-sun {
+        display: none;
+      }
+      :root[data-theme="light"] .theme-icon-sun {
+        display: block;
+      }
+      :root[data-theme="light"] .theme-icon-moon {
+        display: none;
+      }
+      .hero {
+        padding: 72px 0 0;
+      }
+      .hero-head {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+        gap: 28px 56px;
+        align-items: end;
       }
       h1 {
-        position: relative;
-        margin: 28px auto 0;
-        max-width: 860px;
-        font-size: clamp(42px, 7.4vw, 80px);
-        line-height: 1.02;
+        margin: 0;
+        font-size: clamp(40px, 5.8vw, 72px);
+        line-height: 1.01;
         letter-spacing: -0.035em;
         font-weight: 650;
         color: var(--text);
         text-wrap: balance;
       }
+      .hero-pitch {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 20px;
+      }
       .lede {
-        position: relative;
-        margin: 24px auto 0;
-        max-width: 600px;
-        font-size: clamp(17px, 2vw, 19px);
-        line-height: 1.55;
+        margin: 0;
+        max-width: 48ch;
+        font-size: 17px;
+        line-height: 1.58;
         color: var(--secondary);
         text-wrap: pretty;
       }
       .actions {
-        position: relative;
         display: flex;
         flex-wrap: wrap;
-        justify-content: center;
-        gap: 12px;
-        margin-top: 36px;
+        gap: 10px;
       }
       .fine {
-        position: relative;
-        margin-top: 16px;
+        margin: 0;
+        min-height: 21px;
         font-size: 13px;
         color: var(--muted);
         font-variant-numeric: tabular-nums;
       }
-
-      .shot {
-        position: relative;
-        margin: 72px auto 0;
-        max-width: var(--page);
+      .fine a {
+        color: var(--secondary);
+        text-decoration: none;
       }
-      .shot::after {
+      @media (hover: hover) and (pointer: fine) {
+        .fine a:hover {
+          color: var(--text);
+          text-decoration: underline;
+        }
+      }
+      .hero-stage {
+        margin-top: 52px;
+      }
+      .shot-frame {
+        position: relative;
+        border-radius: var(--radius-lg);
+        overflow: hidden;
+        background: var(--surface);
+        box-shadow: var(--shadow-frame);
+        aspect-ratio: 16 / 10;
+      }
+      .shot-frame::after {
         content: "";
         position: absolute;
         inset: 0;
-        border-radius: 14px;
-        box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+        border-radius: inherit;
+        box-shadow: inset 0 0 0 1px var(--frame-ring);
         pointer-events: none;
+        z-index: 3;
       }
-      .shot img {
+      .shot-img {
+        display: block;
         width: 100%;
-        border-radius: 14px;
-        box-shadow:
-          0 40px 120px -30px rgb(0 0 0 / 0.9),
-          0 0 0 1px rgb(0 0 0 / 0.6);
+        height: 100%;
+        object-fit: cover;
+        transition:
+          opacity 200ms var(--ease-out),
+          filter 200ms var(--ease-out);
       }
-      .shot-glow {
-        position: absolute;
-        inset: 8% 10% auto;
-        height: 60%;
-        background: radial-gradient(closest-side, rgb(61 130 246 / 0.18), transparent);
-        filter: blur(40px);
-        z-index: -1;
+      .shot-img.is-swapping {
+        opacity: 0.72;
+        filter: blur(2px);
       }
 
-      section {
-        padding: 128px 0 0;
-      }
-      .eyebrow {
+      .stage-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-top: 14px;
         font-size: 13px;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
         color: var(--muted);
       }
+      .appearance-switch {
+        position: relative;
+        display: inline-grid;
+        grid-template-columns: 1fr 1fr;
+        padding: 3px;
+        border-radius: 999px;
+        border: 1px solid var(--hairline-strong);
+        background: var(--surface);
+      }
+      .appearance-switch button {
+        position: relative;
+        z-index: 1;
+        height: 26px;
+        min-width: 60px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        font-size: 12.5px;
+        font-weight: 550;
+        color: var(--secondary);
+        cursor: pointer;
+        transition:
+          color 160ms ease,
+          transform 140ms var(--ease-out);
+      }
+      .appearance-switch button:active {
+        transform: scale(0.96);
+      }
+      .appearance-switch button[aria-pressed="true"] {
+        color: var(--text);
+      }
+      .appearance-thumb {
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: calc(50% - 3px);
+        height: 26px;
+        border-radius: 999px;
+        background: var(--chip);
+        box-shadow: inset 0 0 0 1px var(--hairline-strong);
+        transition: transform 220ms var(--ease-out);
+        pointer-events: none;
+      }
+      :root[data-theme="light"] .appearance-thumb {
+        transform: translateX(100%);
+      }
+      section {
+        padding: 128px 0 0;
+        scroll-margin-top: 72px;
+      }
+      .section-head {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+        gap: 16px 48px;
+        align-items: end;
+      }
       h2 {
-        margin: 14px 0 0;
-        font-size: clamp(32px, 4.6vw, 48px);
-        line-height: 1.08;
+        margin: 0;
+        font-size: clamp(30px, 4.2vw, 44px);
+        line-height: 1.07;
         letter-spacing: -0.03em;
         font-weight: 650;
         color: var(--text);
         text-wrap: balance;
       }
       .section-lede {
-        margin: 18px 0 0;
-        max-width: 580px;
-        font-size: 18px;
+        margin: 0;
+        max-width: 58ch;
+        font-size: 16.5px;
         line-height: 1.6;
         color: var(--secondary);
         text-wrap: pretty;
       }
-      .center {
-        text-align: center;
+      .demo-shell {
+        position: relative;
+        margin-top: 40px;
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--hairline-strong);
+        background: var(--ground);
+        box-shadow: var(--shadow-frame);
+        overflow: hidden;
       }
-      .center .section-lede {
-        margin-left: auto;
-        margin-right: auto;
-      }
-
-      .stats {
+      .demo-grid {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        margin-top: 56px;
-        border-top: 1px solid var(--hairline);
+        grid-template-columns: 340px minmax(0, 1fr);
+        min-height: 416px;
+      }
+      .demo-list-pane {
+        border-right: 1px solid var(--hairline);
+        display: flex;
+        flex-direction: column;
+        background: var(--ground);
+      }
+      .demo-list-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 50px;
+        padding: 0 16px;
         border-bottom: 1px solid var(--hairline);
       }
-      .stat {
-        padding: 32px 28px;
-        border-left: 1px solid var(--hairline);
-      }
-      .stat:first-child {
-        border-left: 0;
-        padding-left: 0;
-      }
-      .stat .figure {
-        font-size: 44px;
-        line-height: 1;
+      .demo-list-title {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 16px;
         font-weight: 600;
-        letter-spacing: -0.03em;
         color: var(--text);
+        letter-spacing: -0.01em;
+      }
+      .demo-count {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--muted);
         font-variant-numeric: tabular-nums;
       }
-      .stat .figure small {
-        font-size: 20px;
+      .demo-reset {
+        height: 26px;
+        padding: 0 9px;
+        border-radius: 6px;
+        border: 1px solid var(--hairline-strong);
+        background: transparent;
+        font-size: 12px;
         font-weight: 500;
         color: var(--secondary);
-        letter-spacing: 0;
-        margin-left: 4px;
+        cursor: pointer;
+        transition:
+          transform 150ms var(--ease-out),
+          background-color 140ms ease,
+          color 140ms ease;
       }
-      .stat p {
-        margin: 14px 0 0;
-        font-size: 14px;
-        line-height: 1.5;
+      .demo-reset:active {
+        transform: scale(0.96);
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .demo-reset:hover {
+          background: var(--fill);
+          color: var(--text);
+        }
+      }
+      .demo-rows {
+        list-style: none;
+        margin: 0;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 1;
+      }
+      .demo-row {
+        display: grid;
+        grid-template-columns: 30px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 11px;
+        width: 100%;
+        padding: 10px 12px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+      }
+      .demo-row.is-open {
+        background: var(--fill);
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .demo-row:not(.is-open):hover {
+          background: var(--faint);
+        }
+      }
+      .demo-avatar {
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+        display: grid;
+        place-items: center;
+        font-size: 11px;
+        font-weight: 600;
+        flex-shrink: 0;
+        letter-spacing: 0.01em;
+      }
+      .demo-row-main {
+        display: block;
+        min-width: 0;
+      }
+      .demo-sender {
+        display: block;
+        font-size: 13.5px;
+        font-weight: 500;
         color: var(--secondary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.3;
       }
-      .stats-note {
-        margin-top: 16px;
+      .demo-row.is-unread .demo-sender,
+      .demo-row.is-open .demo-sender {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .demo-subject {
+        display: block;
         font-size: 13px;
         color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.35;
+      }
+      .demo-row.is-unread .demo-subject {
+        color: var(--read);
+      }
+      .demo-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+      }
+      .demo-flag {
+        color: var(--flag);
+        display: inline-flex;
+      }
+      .demo-empty {
+        padding: 56px 24px;
+        text-align: center;
+        color: var(--secondary);
+        font-size: 14px;
+        margin: auto 0;
+      }
+      .demo-empty strong {
+        display: block;
+        color: var(--text);
+        font-weight: 600;
+        margin-bottom: 4px;
       }
 
-      .keys {
-        margin-top: 56px;
-        display: grid;
-        grid-template-columns: repeat(6, 1fr);
-        gap: 10px;
-      }
-      .key {
+      .demo-reader {
         position: relative;
         display: flex;
         flex-direction: column;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 22px;
-        min-height: 112px;
-        padding: 14px 16px 16px;
-        border-radius: 12px;
-        border: 1px solid var(--hairline-strong);
-        background: linear-gradient(180deg, #151515, #101010);
-        box-shadow:
-          inset 0 -2px 0 rgb(0 0 0 / 0.5),
-          inset 0 1px 0 rgb(255 255 255 / 0.04);
-        color: var(--read);
-        font: inherit;
-        text-align: left;
-        cursor: default;
-        transition:
-          border-color 100ms,
-          background-color 100ms,
-          color 100ms;
+        padding: 26px 32px 28px;
+        background: var(--ground);
+        min-height: 416px;
       }
-      .key kbd {
-        font-family: inherit;
-        font-size: 22px;
+      .demo-reader-subject {
+        margin: 0;
+        font-size: 21px;
+        line-height: 1.25;
         font-weight: 600;
-        color: var(--text);
-        line-height: 1;
-      }
-      .key span {
-        font-size: 14px;
-        line-height: 1.35;
-      }
-      .key:hover,
-      .key.lit {
-        border-color: #3a3a3a;
-        background: linear-gradient(180deg, #1c1c1c, #151515);
+        letter-spacing: -0.015em;
         color: var(--text);
       }
-      .key.lit {
-        box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.6);
+      .demo-reader-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 14px;
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--hairline);
+        font-size: 13.5px;
       }
-      .keys-caption {
-        margin-top: 20px;
-        min-height: 26px;
-        font-size: 15px;
+      .demo-reader-from {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .demo-reader-from strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .demo-reader-from div span {
+        color: var(--muted);
+        display: block;
+        font-size: 12.5px;
+      }
+      .demo-reader-time {
+        color: var(--muted);
+        font-size: 12.5px;
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+      }
+      .demo-reader-body {
+        margin-top: 18px;
+        font-size: 14.5px;
+        line-height: 1.65;
+        color: var(--body);
+        max-width: 60ch;
+      }
+      .demo-reader-body p {
+        margin: 0 0 12px;
+      }
+      .demo-reader-body p:last-child {
+        margin-bottom: 0;
+      }
+      .demo-code-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 4px;
+        padding: 7px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--hairline-strong);
+        background: var(--surface);
+        font-family: var(--mono);
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+      .demo-code-pill small {
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 500;
+        letter-spacing: 0;
+        color: var(--muted);
+      }
+      .demo-popover {
+        position: absolute;
+        top: 20px;
+        right: 24px;
+        width: 224px;
+        padding: 6px;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--hairline-strong);
+        background: var(--surface);
+        box-shadow: var(--shadow-popover);
+        transform-origin: top right;
+        opacity: 0;
+        transform: scale(0.95) translateY(-4px);
+        pointer-events: none;
+        transition:
+          opacity 160ms var(--ease-out),
+          transform 160ms var(--ease-out);
+        z-index: 12;
+      }
+      .demo-popover.is-open {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+        pointer-events: auto;
+      }
+      .demo-popover-label {
+        padding: 6px 10px 4px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .demo-popover button {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        padding: 8px 10px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        font-size: 13.5px;
+        color: var(--text);
+        cursor: pointer;
+        text-align: left;
+        transition:
+          background-color 120ms ease,
+          transform 140ms var(--ease-out);
+      }
+      .demo-popover button:active {
+        transform: scale(0.98);
+      }
+      .demo-popover button span {
+        color: var(--muted);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .demo-popover button:hover {
+          background: var(--fill);
+        }
+      }
+      .demo-modal-scrim {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: 20px;
+        background: var(--scrim);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 180ms var(--ease-out);
+        z-index: 15;
+      }
+      .demo-modal-scrim.is-open {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .demo-reply-box {
+        width: 100%;
+        max-width: 520px;
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--hairline-strong);
+        background: var(--surface);
+        box-shadow: var(--shadow-popover);
+        overflow: hidden;
+        transform: scale(0.96);
+        transition: transform 200ms var(--ease-out);
+      }
+      .demo-modal-scrim.is-open .demo-reply-box {
+        transform: scale(1);
+      }
+      .demo-reply-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--hairline);
+        font-size: 13px;
         color: var(--secondary);
       }
-      .keys-caption strong {
+      .demo-reply-head strong {
         color: var(--text);
         font-weight: 600;
       }
-
+      .demo-reply-input {
+        width: 100%;
+        min-height: 112px;
+        padding: 14px 16px;
+        border: 0;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        font-size: 14.5px;
+        line-height: 1.55;
+        resize: none;
+        outline: none;
+      }
+      .demo-reply-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 14px;
+        border-top: 1px solid var(--hairline);
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .demo-palette-scrim {
+        position: absolute;
+        inset: 0;
+        display: none;
+        place-items: start center;
+        padding: 40px 20px 20px;
+        background: var(--scrim);
+        z-index: 18;
+      }
+      .demo-palette-scrim.is-open {
+        display: grid;
+      }
+      .demo-palette {
+        width: 100%;
+        max-width: 440px;
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--hairline-strong);
+        background: var(--surface);
+        box-shadow: var(--shadow-popover);
+        overflow: hidden;
+      }
+      .demo-palette input {
+        width: 100%;
+        height: 46px;
+        padding: 0 16px;
+        border: 0;
+        border-bottom: 1px solid var(--hairline);
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        font-size: 14.5px;
+        outline: none;
+      }
+      .demo-palette-list {
+        list-style: none;
+        margin: 0;
+        padding: 6px;
+        max-height: 224px;
+        overflow-y: auto;
+      }
+      .demo-palette-list button {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        padding: 9px 12px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        font-size: 13.5px;
+        color: var(--text);
+        cursor: pointer;
+        text-align: left;
+      }
+      .demo-palette-list button.is-active,
+      .demo-palette-list button:hover {
+        background: var(--fill);
+      }
+      .demo-palette-list kbd {
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .demo-toast {
+        position: absolute;
+        left: 50%;
+        bottom: 18px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 9px 12px 9px 14px;
+        border-radius: 10px;
+        border: 1px solid var(--hairline-strong);
+        background: var(--surface);
+        box-shadow: var(--shadow-popover);
+        font-size: 13.5px;
+        color: var(--text);
+        white-space: nowrap;
+        opacity: 0;
+        transform: translate(-50%, calc(100% + 24px));
+        pointer-events: none;
+        transition:
+          transform 320ms var(--ease-out),
+          opacity 240ms ease;
+        z-index: 20;
+      }
+      .demo-toast.is-visible {
+        opacity: 1;
+        transform: translate(-50%, 0);
+        pointer-events: auto;
+      }
+      .demo-toast button {
+        height: 26px;
+        padding: 0 10px;
+        border-radius: 6px;
+        border: 1px solid var(--hairline-strong);
+        background: var(--fill);
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: transform 150ms var(--ease-out);
+      }
+      .demo-toast button:active {
+        transform: scale(0.95);
+      }
+      .demo-keys {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 16px;
+        border-top: 1px solid var(--hairline);
+        background: var(--surface);
+      }
+      .key-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        height: 32px;
+        padding: 0 11px 0 8px;
+        border-radius: 8px;
+        border: 1px solid var(--hairline-strong);
+        background: var(--ground);
+        font-size: 13px;
+        color: var(--read);
+        cursor: pointer;
+        transition:
+          transform 140ms var(--ease-out),
+          background-color 120ms ease,
+          border-color 120ms ease,
+          color 120ms ease;
+      }
+      .key-btn:active,
+      .key-btn.is-pressed {
+        transform: scale(0.96);
+        background: var(--fill);
+        color: var(--text);
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .key-btn:hover {
+          background: var(--fill);
+          color: var(--text);
+        }
+      }
+      .key-btn kbd {
+        display: inline-grid;
+        place-items: center;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 5px;
+        border-radius: 5px;
+        background: var(--chip);
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text);
+      }
+      .demo-keys-hint {
+        margin-left: auto;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .ledger-grid {
+        margin-top: 48px;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 48px 64px;
+      }
+      .ledger-group h3 {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        margin: 0;
+        padding-bottom: 14px;
+        border-bottom: 1px solid var(--hairline-strong);
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: var(--text);
+      }
+      .ledger-group h3 span {
+        font-size: 13.5px;
+        font-weight: 500;
+        color: var(--secondary);
+        font-variant-numeric: tabular-nums;
+      }
+      .ledger-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .ledger-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 114px 160px;
+        align-items: center;
+        gap: 16px;
+        padding: 15px 0;
+        border-bottom: 1px solid var(--hairline);
+      }
+      .ledger-name {
+        font-size: 14.5px;
+        color: var(--read);
+        line-height: 1.35;
+      }
+      .ledger-name small {
+        display: block;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .ledger-bars {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .bar-prev {
+        height: 6px;
+        border-radius: 3px;
+        background: var(--bar-track);
+        box-shadow: inset 0 0 0 1px var(--hairline-strong);
+      }
+      .bar-now {
+        height: 6px;
+        min-width: 4px;
+        border-radius: 3px;
+        background: var(--bar-fill);
+      }
+      .ledger-val {
+        text-align: right;
+        font-size: 14.5px;
+        font-weight: 600;
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .ledger-val small {
+        display: block;
+        font-weight: 400;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .ledger-note {
+        margin-top: 20px;
+        font-size: 13.5px;
+        color: var(--muted);
+      }
       .split {
         display: grid;
-        grid-template-columns: 5fr 7fr;
-        gap: 64px;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: 56px;
         align-items: center;
       }
       .split.flip {
-        grid-template-columns: 7fr 5fr;
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
       }
       .split.flip .split-text {
         order: 2;
       }
       .split-media {
         position: relative;
-        border-radius: 14px;
+        border-radius: var(--radius-lg);
         overflow: hidden;
-        box-shadow:
-          0 30px 80px -30px rgb(0 0 0 / 0.9),
-          0 0 0 1px rgb(255 255 255 / 0.07);
+        background: var(--surface);
+        box-shadow: var(--shadow-frame);
       }
-      .split-media img {
-        width: 100%;
+      .split-media.is-reply {
+        aspect-ratio: 900 / 670;
       }
-      .points {
+      .split-media.is-palette {
+        aspect-ratio: 900 / 600;
+      }
+      .split-media::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        box-shadow: inset 0 0 0 1px var(--frame-ring);
+        pointer-events: none;
+        z-index: 3;
+      }
+      .feature-list {
         margin: 28px 0 0;
         padding: 0;
         list-style: none;
-        display: grid;
-        gap: 14px;
-      }
-      .points li {
-        display: grid;
-        grid-template-columns: 20px 1fr;
-        gap: 12px;
-        font-size: 15px;
-        line-height: 1.55;
-        color: var(--read);
-      }
-      .points svg {
-        margin-top: 3px;
-        color: var(--icon);
-      }
-
-      .grid {
-        margin-top: 56px;
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
         border-top: 1px solid var(--hairline);
-        border-left: 1px solid var(--hairline);
       }
-      .card {
-        padding: 32px 30px 36px;
-        border-right: 1px solid var(--hairline);
+      .feature-list li {
+        padding: 13px 0;
         border-bottom: 1px solid var(--hairline);
-      }
-      .card svg {
-        color: var(--icon);
-      }
-      .card h3 {
-        margin: 22px 0 0;
-        font-size: 17px;
-        font-weight: 600;
-        letter-spacing: -0.01em;
-        color: var(--text);
-      }
-      .card p {
-        margin: 8px 0 0;
         font-size: 15px;
-        line-height: 1.6;
-        color: var(--secondary);
-      }
-
-      .flow {
-        margin-top: 56px;
-        display: grid;
-        grid-template-columns: 1fr 72px 1fr 72px 1fr;
-        align-items: stretch;
-      }
-      .node {
-        padding: 26px 26px 28px;
-        border-radius: 14px;
-        border: 1px solid var(--hairline-strong);
-        background: var(--raised);
-      }
-      .node.focus {
-        border-color: rgb(61 130 246 / 0.45);
-        box-shadow: 0 0 0 4px rgb(61 130 246 / 0.08);
-      }
-      .node .label {
-        font-size: 12px;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--muted);
-      }
-      .node h3 {
-        margin: 10px 0 0;
-        font-size: 19px;
-        font-weight: 600;
-        letter-spacing: -0.01em;
-        color: var(--text);
-      }
-      .node p {
-        margin: 8px 0 0;
-        font-size: 14px;
         line-height: 1.55;
-        color: var(--secondary);
-      }
-      .node code {
-        font-family: ui-monospace, "SF Mono", Menlo, monospace;
-        font-size: 12.5px;
         color: var(--read);
-        background: var(--chip);
+      }
+      .feature-list strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .feature-list kbd {
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
         padding: 1px 6px;
         border-radius: 5px;
+        background: var(--fill);
+        border: 1px solid var(--hairline-strong);
+        color: var(--text);
       }
-      .link {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        color: var(--muted);
-        font-size: 11.5px;
-        text-align: center;
-        line-height: 1.3;
+      .agents-grid {
+        margin-top: 44px;
+        display: grid;
+        grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+        gap: 48px;
+        align-items: start;
       }
-      .link svg {
-        color: #4a4a4a;
+      .agents-facts {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        border-top: 1px solid var(--hairline);
       }
-      .flow-back {
-        margin-top: 18px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        font-size: 14px;
+      .agents-facts li {
+        padding: 16px 0;
+        border-bottom: 1px solid var(--hairline);
+      }
+      .agents-facts strong {
+        display: block;
+        font-size: 15.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+      .agents-facts p {
+        margin: 5px 0 0;
+        font-size: 14.5px;
+        line-height: 1.58;
         color: var(--secondary);
       }
-      .flow-back svg {
-        color: var(--icon);
+      .agents-facts code {
+        font-family: var(--mono);
+        font-size: 12.5px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: var(--fill);
+        color: var(--read);
       }
 
-      .faq {
-        margin: 48px auto 0;
-        max-width: 760px;
+      .code-card {
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--hairline-strong);
+        background: var(--surface);
+        overflow: hidden;
+        box-shadow: var(--shadow-frame);
+      }
+      .code-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--hairline);
+      }
+      .code-tabs {
+        display: inline-flex;
+        gap: 4px;
+      }
+      .code-tabs button {
+        height: 30px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        font-size: 13px;
+        font-weight: 550;
+        color: var(--secondary);
+        cursor: pointer;
+        transition:
+          background-color 140ms ease,
+          color 140ms ease,
+          transform 140ms var(--ease-out);
+      }
+      .code-tabs button:active {
+        transform: scale(0.96);
+      }
+      .code-tabs button[aria-selected="true"] {
+        background: var(--fill);
+        color: var(--text);
+      }
+      .copy-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 78px;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 6px;
+        border: 1px solid var(--hairline-strong);
+        background: var(--ground);
+        font-size: 12.5px;
+        font-weight: 550;
+        color: var(--read);
+        cursor: pointer;
+        transition:
+          transform 150ms var(--ease-out),
+          background-color 140ms ease,
+          color 140ms ease;
+      }
+      .copy-btn:active {
+        transform: scale(0.95);
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .copy-btn:hover {
+          background: var(--fill);
+          color: var(--text);
+        }
+      }
+      .code-body {
+        position: relative;
+        min-height: 264px;
+      }
+      .code-panel {
+        margin: 0;
+        padding: 20px 22px;
+        font-family: var(--mono);
+        font-size: 13px;
+        line-height: 1.7;
+        color: var(--read);
+        overflow-x: auto;
+        white-space: pre;
+      }
+      .code-panel[hidden] {
+        display: none;
+      }
+      .tok-dim {
+        color: var(--muted);
+      }
+      .tok-hi {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .tok-flag {
+        color: var(--flag);
+      }
+      .arch-wrap {
+        margin-top: 44px;
+        padding: 28px 0 0;
         border-top: 1px solid var(--hairline);
+      }
+      .arch-svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .arch-svg text {
+        font-family: "Hanken Grotesk", -apple-system, sans-serif;
+      }
+      .arch-svg .svg-mono {
+        font-family: var(--mono);
+      }
+      .guarantees {
+        margin-top: 28px;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 24px 40px;
+        padding-top: 28px;
+        border-top: 1px solid var(--hairline);
+      }
+      .guarantees h3 {
+        margin: 0;
+        font-size: 15.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+      .guarantees p {
+        margin: 6px 0 0;
+        font-size: 14.5px;
+        line-height: 1.58;
+        color: var(--secondary);
+      }
+      .guarantees code {
+        font-family: var(--mono);
+        font-size: 12.5px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: var(--fill);
+        color: var(--read);
+      }
+      .faq-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+        gap: 32px 64px;
+        align-items: start;
       }
       .faq details {
         border-bottom: 1px solid var(--hairline);
+      }
+      .faq details:first-child {
+        border-top: 1px solid var(--hairline);
       }
       .faq summary {
         list-style: none;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 24px;
-        padding: 22px 0;
-        font-size: 17px;
+        gap: 20px;
+        padding: 20px 0;
+        font-size: 16.5px;
         font-weight: 600;
         color: var(--text);
         cursor: pointer;
@@ -726,42 +1543,64 @@
       .faq summary svg {
         flex-shrink: 0;
         color: var(--muted);
-        transition: transform 160ms;
+        transition: transform 180ms var(--ease-out);
       }
       .faq details[open] summary svg {
         transform: rotate(45deg);
       }
       .faq details p {
-        margin: -6px 0 0;
-        padding: 0 48px 24px 0;
-        font-size: 15.5px;
-        line-height: 1.65;
+        margin: -4px 0 0;
+        padding: 0 36px 22px 0;
+        font-size: 15px;
+        line-height: 1.62;
         color: var(--secondary);
       }
       .faq a {
         color: var(--read);
-        text-underline-offset: 3px;
       }
-
       .closing {
-        padding: 160px 0 0;
-        text-align: center;
-        position: relative;
+        padding: 128px 0 0;
       }
-      .closing img.app-icon {
-        width: 96px;
-        height: 96px;
-        margin: 0 auto;
-        filter: drop-shadow(0 18px 40px rgb(61 130 246 / 0.35));
+      .closing-band {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 28px 40px;
+        padding: 40px 44px;
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--hairline-strong);
+        background: var(--surface);
       }
-      .closing h2 {
-        margin-top: 28px;
+      .closing-left {
+        display: flex;
+        align-items: center;
+        gap: 22px;
       }
-
+      .closing-left img {
+        width: 68px;
+        height: 68px;
+        border-radius: 16px;
+        flex-shrink: 0;
+      }
+      .closing-left h2 {
+        font-size: clamp(24px, 3vw, 32px);
+      }
+      .closing-left p {
+        margin: 6px 0 0;
+        font-size: 15px;
+        color: var(--secondary);
+      }
+      .closing-right {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 10px;
+      }
       footer {
-        margin-top: 144px;
+        margin-top: 96px;
         border-top: 1px solid var(--hairline);
-        padding: 32px 0 48px;
+        padding: 28px 0 44px;
       }
       .foot-row {
         display: flex;
@@ -769,138 +1608,206 @@
         align-items: center;
         justify-content: space-between;
         gap: 16px 32px;
-        font-size: 14px;
+        font-size: 13.5px;
         color: var(--muted);
       }
       .foot-row nav {
         display: flex;
         flex-wrap: wrap;
-        gap: 24px;
+        gap: 22px;
       }
       .foot-row a {
         text-decoration: none;
         color: var(--secondary);
+        transition: color 140ms ease;
       }
-      .foot-row a:hover {
-        color: var(--text);
+      @media (hover: hover) and (pointer: fine) {
+        .foot-row a:hover {
+          color: var(--text);
+        }
       }
       .foot-brand {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 9px;
       }
       .foot-brand img {
-        width: 20px;
-        height: 20px;
+        width: 18px;
+        height: 18px;
+        border-radius: 4px;
       }
 
       @media (max-width: 960px) {
-        .keys {
-          grid-template-columns: repeat(4, 1fr);
-        }
+        .hero-head,
+        .section-head,
+        .ledger-grid,
         .split,
-        .split.flip {
+        .split.flip,
+        .agents-grid,
+        .faq-layout,
+        .guarantees {
           grid-template-columns: 1fr;
-          gap: 40px;
         }
         .split.flip .split-text {
           order: 0;
         }
-        .grid {
-          grid-template-columns: repeat(2, 1fr);
-        }
-        .flow {
+        .demo-grid {
           grid-template-columns: 1fr;
         }
-        .link {
-          flex-direction: row;
-          padding: 14px 0;
+        .demo-list-pane {
+          border-right: 0;
+          border-bottom: 1px solid var(--hairline);
         }
-        .link svg {
-          transform: rotate(90deg);
+        .demo-reader {
+          min-height: 300px;
         }
-        .stats {
-          grid-template-columns: repeat(2, 1fr);
-        }
-        .stat:nth-child(3) {
-          border-left: 0;
-          padding-left: 0;
-        }
-        .stat:nth-child(n + 3) {
-          border-top: 1px solid var(--hairline);
+        .closing-right {
+          align-items: flex-start;
         }
       }
-      @media (max-width: 640px) {
+
+      @media (max-width: 680px) {
         :root {
           --gutter: 16px;
         }
-        .nav-links a:not(.button) {
+        .nav-links > a:not(.button) {
           display: none;
         }
         .hero {
-          padding-top: 64px;
+          padding-top: 44px;
         }
-        .shot {
-          margin-top: 48px;
+        .actions .button {
+          padding: 0 14px;
+          font-size: 14px;
         }
-        .shot img,
-        .shot::after {
-          border-radius: 8px;
+        .hero-stage {
+          margin-top: 36px;
         }
-        section {
-          padding-top: 96px;
+        .shot-frame {
+          border-radius: 10px;
         }
-        .keys {
-          grid-template-columns: repeat(3, 1fr);
+        .stage-bar {
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 10px;
         }
-        .key {
-          min-height: 96px;
+        section,
+        .closing {
+          padding-top: 88px;
         }
-        .grid {
-          grid-template-columns: 1fr;
+        .demo-reader {
+          padding: 20px;
         }
-        .stat {
-          padding: 24px 16px;
+        .demo-keys-hint {
+          display: none;
         }
-        .stat:nth-child(odd) {
-          padding-left: 0;
+        .ledger-row {
+          grid-template-columns: minmax(0, 1fr) auto;
         }
-        .stat .figure {
-          font-size: 34px;
+        .ledger-bars {
+          display: none;
+        }
+        .arch-wrap {
+          padding: 16px 0 0;
+        }
+        .closing-band {
+          padding: 28px 22px;
+        }
+        .closing-left {
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 14px;
         }
         .faq details p {
           padding-right: 0;
         }
-        .closing {
-          padding-top: 112px;
-        }
         footer {
-          margin-top: 96px;
+          margin-top: 72px;
         }
       }
+
       @media (prefers-reduced-motion: reduce) {
         html {
           scroll-behavior: auto;
         }
-        * {
-          transition: none !important;
+        .shot-img,
+        .appearance-thumb,
+        .demo-popover,
+        .demo-reply-box,
+        .demo-toast,
+        .button,
+        .icon-btn,
+        .key-btn,
+        .faq summary svg {
+          transition-property: opacity, background-color, border-color, color;
+          transition-duration: 140ms;
+          transform: none !important;
+          filter: none !important;
+        }
+        .demo-toast.is-visible,
+        .demo-toast:not(.is-visible) {
+          transform: translate(-50%, 0) !important;
         }
       }
     </style>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
+
     <header class="nav" id="nav">
       <div class="wrap nav-row">
-        <a class="brand" href="/" aria-label="Maildust home"
-          ><img src="/images/icon-128.png" alt="" width="28" height="28" />Maildust</a
-        >
+        <a class="brand" href="/" aria-label="Maildust home">
+          <img src="/images/icon-128.png" alt="" width="26" height="26" />
+          Maildust
+        </a>
         <nav class="nav-links" aria-label="Main">
-          <a href="#features">Features</a>
+          <a href="#keyboard">Keyboard</a>
+          <a href="#performance">Performance</a>
+          <a href="#agents">CLI &amp; MCP</a>
           <a href="#how">How it works</a>
           <a href="#faq">FAQ</a>
-          <a href="https://github.com/Stoffbergie/maildust">GitHub</a>
-          <a class="button primary small" href="/download" data-download>Download</a>
+          <div class="nav-actions">
+            <button
+              class="icon-btn"
+              id="theme-toggle"
+              type="button"
+              aria-label="Switch appearance"
+              title="Switch light or dark"
+            >
+              <svg
+                class="theme-icon-moon"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="4" />
+                <path
+                  d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
+                />
+              </svg>
+              <svg
+                class="theme-icon-sun"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+            </button>
+            <a class="button primary small" href="/download" data-download>Download</a>
+          </div>
         </nav>
       </div>
     </header>
@@ -908,178 +1815,338 @@
     <main id="main">
       <div class="hero">
         <div class="wrap">
-          <a class="release-pill" href="https://github.com/Stoffbergie/maildust/releases/latest"
-            ><span class="tag" data-version>New</span
-            ><span data-release-note>Free and open source for macOS</span></a
-          >
-          <h1>Mail at the speed of a&nbsp;keypress.</h1>
-          <p class="lede">
-            Maildust is a keyboard-first mail client for macOS, built on the mail Apple Mail already
-            keeps. Nothing to sign in to, nothing uploaded, and every list opens in milliseconds.
-          </p>
-          <div class="actions">
-            <a class="button primary" href="/download" data-download>
-              <svg width="16" height="18" viewBox="0 0 814 1000" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M788 341c-6 4-108 62-108 190 0 148 130 200 134 201-1 3-21 71-68 141-43 61-87 122-155 122s-86-40-164-40c-77 0-104 41-166 41s-106-57-155-127C49 787 0 652 0 524 0 318 134 209 266 209c70 0 129 46 173 46 42 0 107-49 187-49 31 0 140 3 162 135zM554 158c33-39 56-93 56-147 0-8-1-15-2-21-53 2-116 35-154 79-30 34-58 88-58 143 0 8 1 16 2 19 3 0 9 1 14 1 48 0 108-32 142-74z"
-                />
-              </svg>
-              Download for macOS
-            </a>
-            <a class="button secondary" href="https://github.com/Stoffbergie/maildust">
-              <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
-                />
-              </svg>
-              View source
-            </a>
+          <div class="hero-head">
+            <h1>Mail at the speed of a&nbsp;keypress.</h1>
+            <div class="hero-pitch">
+              <p class="lede">
+                A keyboard-first macOS mail client built on the mail Apple Mail already keeps.
+                Nothing to sign in to, nothing uploaded, light on battery, and every list opens in
+                milliseconds.
+              </p>
+              <div class="actions">
+                <a class="button primary" href="/download" data-download>
+                  <svg width="15" height="17" viewBox="0 0 814 1000" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M788 341c-6 4-108 62-108 190 0 148 130 200 134 201-1 3-21 71-68 141-43 61-87 122-155 122s-86-40-164-40c-77 0-104 41-166 41s-106-57-155-127C49 787 0 652 0 524 0 318 134 209 266 209c70 0 129 46 173 46 42 0 107-49 187-49 31 0 140 3 162 135zM554 158c33-39 56-93 56-147 0-8-1-15-2-21-53 2-116 35-154 79-30 34-58 88-58 143 0 8 1 16 2 19 3 0 9 1 14 1 48 0 108-32 142-74z"
+                    />
+                  </svg>
+                  Download for macOS
+                </a>
+                <a class="button secondary" href="https://github.com/Stoffbergie/maildust">
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+                    />
+                  </svg>
+                  View source
+                </a>
+              </div>
+              <p class="fine" data-download-meta>
+                <a href="https://github.com/Stoffbergie/maildust/releases/latest" data-version
+                  >v0.2.5</a
+                >
+                · Apple silicon · Free &amp; MIT · Needs Apple Mail
+              </p>
+            </div>
           </div>
-          <p class="fine" data-download-meta>For Macs with Apple silicon · Needs Apple Mail</p>
-        </div>
-        <div class="wrap">
-          <figure class="shot" style="margin-bottom: 0">
-            <div class="shot-glow" aria-hidden="true"></div>
-            <img
-              src="/images/main-1440.webp"
-              srcset="
-                /images/main-720.webp   720w,
-                /images/main-1440.webp 1440w,
-                /images/main.webp      2880w
-              "
-              sizes="(max-width: 640px) calc(100vw - 32px), (max-width: 1208px) calc(100vw - 48px), 1160px"
-              width="1440"
-              height="900"
-              alt="The Maildust inbox: places and accounts in the sidebar, a list of conversations, and an open message about a lease renewal."
-              fetchpriority="high"
-            />
-          </figure>
+
+          <div class="hero-stage">
+            <figure class="shot-frame" style="margin: 0">
+              <img
+                class="shot-img"
+                data-theme-img
+                src="/images/main-1440.webp"
+                srcset="
+                  /images/main-720.webp   720w,
+                  /images/main-1440.webp 1440w,
+                  /images/main.webp      2880w
+                "
+                data-dark-src="/images/main-1440.webp"
+                data-dark-srcset="/images/main-720.webp 720w, /images/main-1440.webp 1440w, /images/main.webp 2880w"
+                data-light-src="/images/main-light-1440.webp"
+                data-light-srcset="/images/main-light-720.webp 720w, /images/main-light-1440.webp 1440w, /images/main-light.webp 2880w"
+                sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1208px) calc(100vw - 48px), 1160px"
+                width="1440"
+                height="900"
+                alt="The Maildust inbox: unified sidebar of places and accounts, conversation list with flagged mail at the top, and an open calendar invite."
+                fetchpriority="high"
+              />
+            </figure>
+            <div class="stage-bar">
+              <span>Unified inbox across iCloud, Gmail, Exchange and IMAP.</span>
+              <div class="appearance-switch" role="group" aria-label="Appearance preview">
+                <div class="appearance-thumb" aria-hidden="true"></div>
+                <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+                <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <section id="speed" aria-labelledby="speed-title">
+      <section id="keyboard" aria-labelledby="keyboard-title">
         <div class="wrap">
-          <p class="eyebrow">Speed</p>
-          <h2 id="speed-title">Nothing waits on a server.</h2>
-          <p class="section-lede">
-            Your mail is already on your Mac. Maildust reads it straight from Apple Mail's own
-            store, so there is no sync to wait for and no round trip behind a click.
-          </p>
-          <div class="stats">
-            <div class="stat">
-              <div class="figure">0.5<small>ms</small></div>
-              <p>to list the newest fifty conversations</p>
+          <div class="section-head">
+            <h2 id="keyboard-title">Try the keyboard.</h2>
+            <p class="section-lede">
+              Every action is one key away, optimistic, and instant. No shortcuts are printed inside
+              the app, and ⌘K finds everything else. Try triaging the inbox below.
+            </p>
+          </div>
+
+          <div class="demo-shell" id="demo-shell" tabindex="0" aria-label="Interactive inbox demo">
+            <div class="demo-grid">
+              <div class="demo-list-pane">
+                <div class="demo-list-head">
+                  <div class="demo-list-title">
+                    Inbox <span class="demo-count" id="demo-count">5</span>
+                  </div>
+                  <button class="demo-reset" id="demo-reset" type="button">Reset</button>
+                </div>
+                <ul class="demo-rows" id="demo-rows" role="listbox" aria-label="Conversations"></ul>
+              </div>
+
+              <div class="demo-reader" id="demo-reader">
+                <div id="demo-reader-content"></div>
+
+                <aside class="demo-popover" id="demo-snooze" role="menu" aria-label="Snooze until">
+                  <div class="demo-popover-label">Snooze until</div>
+                  <button type="button" data-snooze="Later today">
+                    Later today <span>5:00 PM</span>
+                  </button>
+                  <button type="button" data-snooze="Tomorrow morning">
+                    Tomorrow <span>9:00 AM</span>
+                  </button>
+                  <button type="button" data-snooze="Next Monday">
+                    Next week <span>Mon 9:00 AM</span>
+                  </button>
+                </aside>
+
+                <output class="demo-toast" id="demo-toast" aria-live="polite">
+                  <span id="demo-toast-text"></span>
+                  <button type="button" id="demo-toast-undo" hidden>Undo (Z)</button>
+                </output>
+              </div>
             </div>
-            <div class="stat">
-              <div class="figure">8<small>ms</small></div>
-              <p>to search every subject in the store</p>
+
+            <div class="demo-modal-scrim" id="demo-reply-scrim" aria-hidden="true">
+              <form
+                class="demo-reply-box"
+                role="dialog"
+                aria-label="Reply draft"
+                onsubmit="return false;"
+              >
+                <div class="demo-reply-head">
+                  <span>Reply to <strong id="demo-reply-to"></strong></span>
+                  <span id="demo-reply-from"></span>
+                </div>
+                <textarea
+                  class="demo-reply-input"
+                  id="demo-reply-input"
+                  placeholder="Write your reply…"
+                ></textarea>
+                <div class="demo-reply-foot">
+                  <span>Waits 5 s locally before reaching Mail</span>
+                  <div style="display: flex; gap: 8px">
+                    <button class="button secondary small" id="demo-reply-cancel" type="button">
+                      Cancel
+                    </button>
+                    <button class="button primary small" id="demo-reply-send" type="button">
+                      Send
+                    </button>
+                  </div>
+                </div>
+              </form>
             </div>
-            <div class="stat">
-              <div class="figure">0.05<small>ms</small></div>
-              <p>to read and parse one message</p>
+
+            <div class="demo-palette-scrim" id="demo-palette-scrim" aria-hidden="true">
+              <search class="demo-palette" role="dialog" aria-label="Command palette">
+                <input
+                  id="demo-palette-input"
+                  type="text"
+                  placeholder="Find a command, place or setting…"
+                  autocomplete="off"
+                />
+                <ul class="demo-palette-list" id="demo-palette-list"></ul>
+              </search>
             </div>
-            <div class="stat">
-              <div class="figure">0.5<small>s</small></div>
-              <p>for Mail to accept a message you send</p>
+
+            <div class="demo-keys" id="demo-keys">
+              <button class="key-btn" type="button" data-cmd="next">
+                <kbd>J</kbd><span>Next</span>
+              </button>
+              <button class="key-btn" type="button" data-cmd="prev">
+                <kbd>K</kbd><span>Prev</span>
+              </button>
+              <button class="key-btn" type="button" data-cmd="settle">
+                <kbd>E</kbd><span>Settle</span>
+              </button>
+              <button class="key-btn" type="button" data-cmd="snooze">
+                <kbd>H</kbd><span>Snooze</span>
+              </button>
+              <button class="key-btn" type="button" data-cmd="flag">
+                <kbd>S</kbd><span>Flag</span>
+              </button>
+              <button class="key-btn" type="button" data-cmd="reply">
+                <kbd>R</kbd><span>Reply</span>
+              </button>
+              <button class="key-btn" type="button" data-cmd="code">
+                <kbd>Y</kbd><span>Copy code</span>
+              </button>
+              <button class="key-btn" type="button" data-cmd="undo">
+                <kbd>Z</kbd><span>Undo</span>
+              </button>
+              <button class="key-btn" type="button" data-cmd="palette">
+                <kbd>⌘K</kbd><span>Palette</span>
+              </button>
+              <span class="demo-keys-hint">Keys work directly while this section is on screen</span>
             </div>
           </div>
-          <p class="stats-note">
-            Measured on a real store of 116,000 messages, on an Apple silicon Mac.
-          </p>
         </div>
       </section>
 
-      <section id="features" aria-labelledby="keys-title">
+      <section id="performance" aria-labelledby="perf-title">
         <div class="wrap">
-          <p class="eyebrow">Keyboard first</p>
-          <h2 id="keys-title">Every action is one key away.</h2>
-          <p class="section-lede">
-            Move, settle, snooze and reply without touching the mouse. No shortcut is printed on
-            screen, and <strong style="color: var(--read); font-weight: 600">⌘K</strong> finds
-            everything else. Try the keys here.
-          </p>
-          <div class="keys" id="keys">
-            <button class="key" type="button" data-key="j" data-say="Next conversation">
-              <kbd>J</kbd><span>Next</span>
-            </button>
-            <button class="key" type="button" data-key="k" data-say="Previous conversation">
-              <kbd>K</kbd><span>Previous</span>
-            </button>
-            <button
-              class="key"
-              type="button"
-              data-key="e"
-              data-say="Settle it: Mail's own archive, and on to the next"
-            >
-              <kbd>E</kbd><span>Settle</span>
-            </button>
-            <button
-              class="key"
-              type="button"
-              data-key="h"
-              data-say="Snooze it until later; it stays in the inbox everywhere else"
-            >
-              <kbd>H</kbd><span>Snooze</span>
-            </button>
-            <button
-              class="key"
-              type="button"
-              data-key="r"
-              data-say="Reply, from the address the mail came to"
-            >
-              <kbd>R</kbd><span>Reply</span>
-            </button>
-            <button
-              class="key"
-              type="button"
-              data-key="a"
-              data-say="Reply to everyone on the thread"
-            >
-              <kbd>A</kbd><span>Reply all</span>
-            </button>
-            <button class="key" type="button" data-key="f" data-say="Forward the conversation">
-              <kbd>F</kbd><span>Forward</span>
-            </button>
-            <button class="key" type="button" data-key="c" data-say="Write a new message">
-              <kbd>C</kbd><span>Compose</span>
-            </button>
-            <button
-              class="key"
-              type="button"
-              data-key="y"
-              data-say="Copy the one-time code in this message"
-            >
-              <kbd>Y</kbd><span>Copy code</span>
-            </button>
-            <button
-              class="key"
-              type="button"
-              data-key="b"
-              data-say="Unsubscribe from this sender's list"
-            >
-              <kbd>B</kbd><span>Unsubscribe</span>
-            </button>
-            <button
-              class="key"
-              type="button"
-              data-key="z"
-              data-say="Undo the last thing, a send included"
-            >
-              <kbd>Z</kbd><span>Undo</span>
-            </button>
-            <button
-              class="key"
-              type="button"
-              data-key="meta+k"
-              data-say="The command palette: every action and place, by name"
-            >
-              <kbd>⌘K</kbd><span>Everything</span>
-            </button>
+          <div class="section-head">
+            <h2 id="perf-title">Light on your battery. Instant on your mail.</h2>
+            <p class="section-lede">
+              Maildust does not run a second sync engine or keep idle windows alive. It reads Mail's
+              SQLite index directly, tears down hidden renderers when idle, and barely wakes the CPU
+              while sitting in the background all day.
+            </p>
           </div>
-          <p class="keys-caption" id="keys-caption" aria-live="polite">
-            Press a key, or hover one.
+
+          <div class="ledger-grid">
+            <div class="ledger-group">
+              <h3>Footprint &amp; battery <span>idle all day</span></h3>
+              <ul class="ledger-list">
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Background memory
+                    <small>Hidden windows tear down automatically</small>
+                  </div>
+                  <div class="ledger-bars" aria-hidden="true">
+                    <div class="bar-prev" style="width: 100%"></div>
+                    <div class="bar-now" style="width: 23.5%"></div>
+                  </div>
+                  <div class="ledger-val">
+                    144 MB
+                    <small>210 MB open · 4.3× less</small>
+                  </div>
+                </li>
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Server idle CPU (12 s)
+                    <small>Near-zero wakeups while open in the background</small>
+                  </div>
+                  <div class="ledger-bars" aria-hidden="true">
+                    <div class="bar-prev" style="width: 100%"></div>
+                    <div class="bar-now" style="width: 3.4%"></div>
+                  </div>
+                  <div class="ledger-val">
+                    3.6 ms
+                    <small>~0.03% CPU · 30× less</small>
+                  </div>
+                </li>
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Native Rust MCP pipe
+                    <small>Zero Node runtime overhead per agent session</small>
+                  </div>
+                  <div class="ledger-bars" aria-hidden="true">
+                    <div class="bar-prev" style="width: 100%"></div>
+                    <div class="bar-now" style="width: 2%"></div>
+                  </div>
+                  <div class="ledger-val">
+                    1.4 MB
+                    <small>15 ms cold ready · 60× less</small>
+                  </div>
+                </li>
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Watcher mark-read CPU
+                    <small>Incremental SQLite diffs on Mail store updates</small>
+                  </div>
+                  <div class="ledger-bars" aria-hidden="true">
+                    <div class="bar-prev" style="width: 100%"></div>
+                    <div class="bar-now" style="width: 4.1%"></div>
+                  </div>
+                  <div class="ledger-val">
+                    4.0 ms
+                    <small>24× faster</small>
+                  </div>
+                </li>
+              </ul>
+            </div>
+
+            <div class="ledger-group">
+              <h3>Interactive speed <span>116,000 messages</span></h3>
+              <ul class="ledger-list">
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Read &amp; parse a message
+                    <small>Direct read from Mail's local .emlx file</small>
+                  </div>
+                  <div class="ledger-bars" aria-hidden="true">
+                    <div class="bar-prev" style="width: 35%"></div>
+                    <div class="bar-now" style="width: 2%"></div>
+                  </div>
+                  <div class="ledger-val">
+                    0.05 ms
+                    <small>single-digit wire budget</small>
+                  </div>
+                </li>
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Unified inbox (100 threads)
+                    <small>0.5 ms SQLite query for newest 50</small>
+                  </div>
+                  <div class="ledger-bars" aria-hidden="true">
+                    <div class="bar-prev" style="width: 100%"></div>
+                    <div class="bar-now" style="width: 12%"></div>
+                  </div>
+                  <div class="ledger-val">
+                    9.0 ms
+                    <small>8.4× faster</small>
+                  </div>
+                </li>
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Settled &amp; Sent pages (100)
+                    <small>Batched summaries and indexed lookups</small>
+                  </div>
+                  <div class="ledger-bars" aria-hidden="true">
+                    <div class="bar-prev" style="width: 100%"></div>
+                    <div class="bar-now" style="width: 3.5%"></div>
+                  </div>
+                  <div class="ledger-val">
+                    6.7–13 ms
+                    <small>up to 178× faster</small>
+                  </div>
+                </li>
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Subject search &amp; HTML sanitise
+                    <small>Single-pass parse5 sanitiser, cached bodies</small>
+                  </div>
+                  <div class="ledger-bars" aria-hidden="true">
+                    <div class="bar-prev" style="width: 100%"></div>
+                    <div class="bar-now" style="width: 38%"></div>
+                  </div>
+                  <div class="ledger-val">
+                    6–8 ms
+                    <small>0.5 s Mail send handoff</small>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <p class="ledger-note">
+            Measured on an Apple silicon Mac against a real 116,000-message Apple Mail store; muted
+            bars show earlier v0.2 baselines from our ongoing performance pass.
           </p>
         </div>
       </section>
@@ -1087,277 +2154,225 @@
       <section aria-labelledby="reply-title">
         <div class="wrap split">
           <div class="split-text">
-            <p class="eyebrow">Replies</p>
             <h2 id="reply-title">Start typing. The reply is already open.</h2>
-            <p class="section-lede">
-              Type a capital letter on any message and Maildust opens the reply with it. Your quoted
-              text stays folded away, and the cursor is where your words go.
+            <p class="section-lede" style="margin-top: 16px">
+              Type a capital letter on any message and Maildust opens the reply with it, picks the
+              address the mail came to, writes the greeting, and puts the cursor where your words
+              go.
             </p>
-            <ul class="points">
+            <ul class="feature-list">
               <li>
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M20 6 9 17l-5-5" /></svg
-                >Every send waits five seconds in Maildust's own outbox, so undo is exact.
+                <strong>Pre-send care.</strong> Catches a missing attachment, a mismatched name in
+                the greeting, or a From address you never use with these recipients before the mail
+                leaves.
               </li>
               <li>
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M20 6 9 17l-5-5" /></svg
-                >Bold, links, lists and attachments, sent as real mail through Apple Mail.
+                <strong>Exact undo send.</strong> Every send waits five seconds in Maildust's own
+                outbox before anything reaches Apple Mail, so <kbd>Z</kbd> stops it cleanly.
               </li>
               <li>
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M20 6 9 17l-5-5" /></svg
-                >Drafts are kept as you type and come back after a restart.
+                <strong>Instant attachments.</strong> Drop files anywhere on the window, or press
+                <kbd>⌘⇧S</kbd> for your latest screenshot and <kbd>⌘⇧D</kbd> for your latest
+                download.
               </li>
             </ul>
           </div>
-          <div class="split-media">
+          <div class="split-media is-reply">
             <img
+              class="shot-img"
+              data-theme-img
               src="/images/reply-900.webp"
               srcset="/images/reply-900.webp 900w, /images/reply.webp 1800w"
-              sizes="(max-width: 960px) 100vw, 660px"
+              data-dark-src="/images/reply-900.webp"
+              data-dark-srcset="/images/reply-900.webp 900w, /images/reply.webp 1800w"
+              data-light-src="/images/reply-light-900.webp"
+              data-light-srcset="/images/reply-light-900.webp 900w, /images/reply-light.webp 1800w"
+              sizes="(max-width: 960px) calc(100vw - 32px), 660px"
               width="900"
-              height="620"
+              height="670"
               loading="lazy"
-              alt="A reply to Lena open over the inbox, with the message typed and the Send button ready."
+              alt="Maildust composer replying to Priya Natarajan with auto-greeting, folded quote, and formatting bar."
             />
           </div>
         </div>
       </section>
 
-      <section aria-labelledby="accounts-title">
+      <section aria-labelledby="palette-title">
         <div class="wrap split flip">
           <div class="split-text">
-            <p class="eyebrow">Accounts</p>
-            <h2 id="accounts-title">Every account in one inbox.</h2>
-            <p class="section-lede">
-              iCloud, Gmail, Exchange and any IMAP account you have in Mail land in one unified
-              inbox. Replies go out from the address the mail came to, without you picking it.
+            <h2 id="palette-title">Quiet interface. Everything in&nbsp;⌘K.</h2>
+            <p class="section-lede" style="margin-top: 16px">
+              No badges, no status dots, no printed shortcuts. Flagged mail stays at the top of one
+              unified inbox, and every rare action, mailbox, theme and setting lives inside the
+              command palette.
             </p>
-            <ul class="points">
+            <ul class="feature-list">
               <li>
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M20 6 9 17l-5-5" /></svg
-                >Add an account in Apple Mail and it appears here. There is no setup of its own.
+                <strong>Start from zero on day one.</strong> Keep older mail searchable under
+                Settled without moving or archiving a single message on the server.
               </li>
               <li>
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M20 6 9 17l-5-5" /></svg
-                >Narrow the inbox to one account from the sidebar, and back again.
+                <strong>Built-in and custom themes.</strong> Switch light or dark, pick built-in
+                palettes (Maildust, Grove, Ocean, Ember) or publish your own theme JSON and CSS.
               </li>
               <li>
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M20 6 9 17l-5-5" /></svg
-                >Inbox, Snoozed, Settled, Drafts, Sent and Junk, each across every account.
+                <strong>Small daily helpers.</strong> One key to copy a verification code
+                (<kbd>Y</kbd>), unsubscribe (<kbd>B</kbd>), sweep a sender (<kbd>W</kbd>), open a
+                message's main link (<kbd>L</kbd>), or read as plain text (<kbd>T</kbd>).
               </li>
             </ul>
           </div>
-          <div class="split-media">
+          <div class="split-media is-palette">
             <img
-              src="/images/from-menu-900.webp"
-              srcset="/images/from-menu-900.webp 900w, /images/from-menu.webp 1800w"
-              sizes="(max-width: 960px) 100vw, 660px"
+              class="shot-img"
+              data-theme-img
+              src="/images/palette-900.webp"
+              srcset="/images/palette-900.webp 900w, /images/palette.webp 1800w"
+              data-dark-src="/images/palette-900.webp"
+              data-dark-srcset="/images/palette-900.webp 900w, /images/palette.webp 1800w"
+              data-light-src="/images/palette-light-900.webp"
+              data-light-srcset="/images/palette-light-900.webp 900w, /images/palette-light.webp 1800w"
+              sizes="(max-width: 960px) calc(100vw - 32px), 660px"
               width="900"
-              height="620"
+              height="600"
               loading="lazy"
-              alt="The From menu in a new message, listing a Personal, Studio, Work and iCloud address."
+              alt="Maildust command palette open over the inbox."
             />
           </div>
         </div>
       </section>
 
-      <section aria-labelledby="principles-title">
+      <section id="agents" aria-labelledby="agents-title">
         <div class="wrap">
-          <div class="center">
-            <p class="eyebrow">Principles</p>
-            <h2 id="principles-title">Fast, quiet, and careful with your mail.</h2>
+          <div class="section-head">
+            <h2 id="agents-title">A scoped CLI and MCP server built in.</h2>
+            <p class="section-lede">
+              Let scripts or coding agents search, triage, draft or restyle Maildust locally without
+              handing them OAuth tokens or full mailbox credentials.
+            </p>
           </div>
-          <div class="grid">
-            <div class="card">
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="4" y="11" width="16" height="10" rx="2" />
-                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-              </svg>
-              <h3>Nothing to sign in to</h3>
-              <p>
-                Apple Mail stays signed in and keeps syncing. Maildust never sees a password and has
-                no account of its own.
-              </p>
-            </div>
-            <div class="card">
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="3" y="4" width="18" height="13" rx="2" />
-                <path d="M8 21h8M12 17v4" />
-              </svg>
-              <h3>Your mail stays on your Mac</h3>
-              <p>
-                There are no Maildust servers. Everything is read on your machine and every change
-                goes to Mail on your machine.
-              </p>
-            </div>
-            <div class="card">
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3 4 6v6c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V6l-8-3z" />
-                <path d="m9 12 2 2 4-4" />
-              </svg>
-              <h3>Never damages mail</h3>
-              <p>
-                Mail's store is opened read-only. Every change goes through Mail itself, so your
-                mailbox is always exactly what Mail shows.
-              </p>
-            </div>
-            <div class="card">
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M3 12s3.5-7 9-7 9 7 9 7-3.5 7-9 7-9-7-9-7z" />
-                <path d="m4 4 16 16" />
-              </svg>
-              <h3>Mail stays out of sight</h3>
-              <p>
-                Apple Mail runs quietly in the background. It never shows a window, moves or takes
-                focus because of something Maildust did.
-              </p>
-            </div>
-            <div class="card">
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="13" r="8" />
-                <path d="M12 9v4l2 2M9 2h6" />
-              </svg>
-              <h3>Snooze that respects the server</h3>
-              <p>
-                Snoozed mail leaves your inbox until it is due, and stays exactly where it was on
-                the server and your other devices.
-              </p>
-            </div>
-            <div class="card">
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M9 14 4 9l5-5" />
-                <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-              </svg>
-              <h3>Undo for everything</h3>
-              <p>
-                Settled the wrong thread, or sent too soon? Press Z. Nothing that can be undone asks
-                you to confirm it first.
-              </p>
+
+          <div class="agents-grid">
+            <ul class="agents-facts">
+              <li>
+                <strong>Per-connection boundaries</strong>
+                <p>
+                  Create a token inside Maildust (<kbd>⌘K</kbd> → Connect an agent), pick the exact
+                  accounts it can see, and grant only the groups it needs: <code>read</code>,
+                  <code>organise</code>, <code>draft</code>, <code>send</code>, or
+                  <code>appearance</code>.
+                </p>
+              </li>
+              <li>
+                <strong>1.4 MB native Rust MCP pipe</strong>
+                <p>
+                  <code>maildust mcp</code> speaks MCP over stdio with a 15 ms cold start. It lists
+                  only the tools your connection allows, starts Maildust quietly if closed, and logs
+                  every call in the in-app activity feed.
+                </p>
+              </li>
+              <li>
+                <strong>Dry-run, undo, and safe defaults</strong>
+                <p>
+                  Every bulk action supports <code>--dry-run</code> and returns an undo id.
+                  <code>draft</code> opens the reply in Maildust for you to review;
+                  <code>send</code> uses idempotency keys and can be restricted to known
+                  correspondents.
+                </p>
+              </li>
+              <li>
+                <strong>Even restyling is isolated</strong>
+                <p>
+                  An <code>appearance</code>-only connection can publish themes, backgrounds and CSS
+                  tweaks live while reaching zero mail.
+                </p>
+              </li>
+            </ul>
+
+            <div class="code-card">
+              <div class="code-head">
+                <div class="code-tabs" role="tablist" aria-label="Local integration examples">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-cli"
+                    aria-selected="true"
+                    aria-controls="panel-cli"
+                    data-tab="cli"
+                  >
+                    CLI
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-mcp"
+                    aria-selected="false"
+                    aria-controls="panel-mcp"
+                    data-tab="mcp"
+                  >
+                    MCP
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-theme"
+                    aria-selected="false"
+                    aria-controls="panel-theme"
+                    data-tab="theme"
+                  >
+                    Themes
+                  </button>
+                </div>
+                <button class="copy-btn" id="copy-code-btn" type="button">Copy</button>
+              </div>
+              <div class="code-body">
+                <pre
+                  class="code-panel"
+                  id="panel-cli"
+                  role="tabpanel"
+                  aria-labelledby="tab-cli"
+                ><span class="tok-dim"># Inspect your scoped connection and unread inbox</span>
+<span class="tok-hi">maildust</span> overview
+<span class="tok-hi">maildust</span> list <span class="tok-flag">--unread</span> --after 2026-12-01T00:00:00Z
+<span class="tok-hi">maildust</span> search <span class="tok-flag">'lease renewal'</span>
+
+<span class="tok-dim"># Preview a triage action, then draft a reply in the app</span>
+<span class="tok-hi">maildust</span> update c7k2mzq4wde <span class="tok-flag">--action</span> settle --dry-run
+echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | \
+  <span class="tok-hi">maildust</span> draft reply --conversation c7k2mzq4wde --body -</pre>
+
+                <pre
+                  class="code-panel"
+                  id="panel-mcp"
+                  role="tabpanel"
+                  aria-labelledby="tab-mcp"
+                  hidden
+                >{
+  <span class="tok-hi">"mcpServers"</span>: {
+    <span class="tok-hi">"maildust"</span>: {
+      <span class="tok-hi">"command"</span>: <span class="tok-flag">"/Users/you/.local/bin/maildust"</span>,
+      <span class="tok-hi">"args"</span>: [<span class="tok-flag">"mcp"</span>],
+      <span class="tok-hi">"env"</span>: {
+        <span class="tok-hi">"MAILDUST_ACCESS_TOKEN"</span>: <span class="tok-flag">"mdc_..."</span>
+      }
+    }
+  }
+}</pre>
+
+                <pre
+                  class="code-panel"
+                  id="panel-theme"
+                  role="tabpanel"
+                  aria-labelledby="tab-theme"
+                  hidden
+                ><span class="tok-dim"># Connection with appearance-only access (sees zero mail)</span>
+<span class="tok-hi">maildust</span> theme-guide
+<span class="tok-hi">maildust</span> publish-theme midnight <span class="tok-flag">--path</span> ~/midnight.json
+<span class="tok-hi">maildust</span> choose-theme <span class="tok-flag">--theme</span> midnight
+
+<span class="tok-dim"># Always one command back to the default</span>
+<span class="tok-hi">maildust</span> choose-theme <span class="tok-flag">--theme</span> maildust</pre>
+              </div>
             </div>
           </div>
         </div>
@@ -1365,97 +2380,241 @@
 
       <section id="how" aria-labelledby="how-title">
         <div class="wrap">
-          <div class="center">
-            <p class="eyebrow">How it works</p>
-            <h2 id="how-title">Apple Mail does the syncing. Maildust does the rest.</h2>
+          <div class="section-head">
+            <h2 id="how-title">Apple Mail syncs. Maildust does the rest.</h2>
             <p class="section-lede">
-              Mail already keeps a copy of every message on your Mac. Maildust reads that copy
-              directly, and hands every change back to Mail.
+              Mail already keeps every message on your Mac. Maildust opens that store read-only and
+              hands every write back to Mail, so your mailbox always stays identical across every
+              device.
             </p>
           </div>
-          <div class="flow">
-            <div class="node">
-              <div class="label">In the background</div>
-              <h3>Apple Mail</h3>
-              <p>
-                Stays signed in to your accounts and keeps your mail in sync, hidden and out of the
-                way.
-              </p>
-            </div>
-            <div class="link" aria-hidden="true">
-              <svg
-                width="28"
-                height="12"
-                viewBox="0 0 28 12"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linecap="round"
-                stroke-linejoin="round"
+
+          <div class="arch-wrap">
+            <svg
+              class="arch-svg"
+              viewBox="0 0 1040 248"
+              role="img"
+              aria-label="Architecture diagram: Apple Mail syncs your accounts into ~/Library/Mail; Maildust reads that store read-only in milliseconds and sends writes back through Mail; the CLI and MCP server talk locally to Maildust over loopback."
+            >
+              <defs>
+                <marker
+                  id="arrow"
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path
+                    d="M1 1.5L8.5 5L1 8.5"
+                    fill="none"
+                    stroke="var(--muted)"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </marker>
+              </defs>
+              <rect
+                x="4"
+                y="24"
+                width="224"
+                height="118"
+                rx="12"
+                fill="var(--surface)"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.2"
+              />
+              <text x="24" y="54" fill="var(--muted)" font-size="12" font-weight="500">
+                Hidden in background
+              </text>
+              <text x="24" y="80" fill="var(--text)" font-size="19" font-weight="600">
+                Apple Mail
+              </text>
+              <text x="24" y="103" fill="var(--secondary)" font-size="13">
+                iCloud, Gmail, Exchange, IMAP
+              </text>
+              <text x="24" y="122" fill="var(--secondary)" font-size="13">
+                Stays signed in &amp; keeps syncing
+              </text>
+
+              <!-- Arrow 1 -> 2 -->
+              <line
+                x1="228"
+                y1="83"
+                x2="288"
+                y2="83"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.5"
+                marker-end="url(#arrow)"
+              />
+              <text x="258" y="72" text-anchor="middle" fill="var(--muted)" font-size="12">
+                keeps
+              </text>
+              <rect
+                x="294"
+                y="24"
+                width="224"
+                height="118"
+                rx="12"
+                fill="var(--surface)"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.2"
+              />
+              <text x="314" y="54" fill="var(--muted)" font-size="12" font-weight="500">
+                On your Mac
+              </text>
+              <text x="314" y="80" fill="var(--text)" font-size="19" font-weight="600">
+                Local Mail store
+              </text>
+              <text x="314" y="103" fill="var(--read)" font-size="12" class="svg-mono">
+                ~/Library/Mail
+              </text>
+              <text x="314" y="122" fill="var(--secondary)" font-size="13">
+                SQLite WAL + .emlx files
+              </text>
+
+              <!-- Arrow 2 -> 3 -->
+              <line
+                x1="518"
+                y1="83"
+                x2="584"
+                y2="83"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.5"
+                marker-end="url(#arrow)"
+              />
+              <text x="551" y="72" text-anchor="middle" fill="var(--muted)" font-size="12">
+                read-only
+              </text>
+              <text
+                x="551"
+                y="101"
+                text-anchor="middle"
+                fill="var(--read)"
+                font-size="12"
+                class="svg-mono"
               >
-                <path d="M1 6h25M21 1l5 5-5 5" /></svg
-              >keeps
-            </div>
-            <div class="node">
-              <div class="label">On your Mac</div>
-              <h3>Mail's local store</h3>
-              <p>
-                A database and message files under <code>~/Library/Mail</code>, opened read-only.
-              </p>
-            </div>
-            <div class="link" aria-hidden="true">
-              <svg
-                width="28"
-                height="12"
-                viewBox="0 0 28 12"
+                0.5 ms
+              </text>
+              <rect
+                x="590"
+                y="24"
+                width="210"
+                height="118"
+                rx="12"
+                fill="var(--surface)"
+                stroke="var(--text)"
+                stroke-width="1.4"
+              />
+              <text x="610" y="54" fill="var(--muted)" font-size="12" font-weight="500">
+                What you use
+              </text>
+              <text x="610" y="80" fill="var(--text)" font-size="19" font-weight="600">
+                Maildust
+              </text>
+              <text x="610" y="103" fill="var(--secondary)" font-size="13">
+                Instant lists, search &amp; reader
+              </text>
+              <text x="610" y="122" fill="var(--secondary)" font-size="13">
+                Local snooze &amp; 5 s undo send
+              </text>
+
+              <!-- Arrow 3 <-> 4 -->
+              <line
+                x1="800"
+                y1="83"
+                x2="854"
+                y2="83"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.5"
+                marker-start="url(#arrow)"
+                marker-end="url(#arrow)"
+              />
+              <text x="827" y="72" text-anchor="middle" fill="var(--muted)" font-size="12">
+                scoped
+              </text>
+              <rect
+                x="860"
+                y="24"
+                width="176"
+                height="118"
+                rx="12"
+                fill="var(--surface)"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.2"
+                stroke-dasharray="4 4"
+              />
+              <text x="880" y="54" fill="var(--muted)" font-size="12" font-weight="500">
+                Optional local API
+              </text>
+              <text x="880" y="80" fill="var(--text)" font-size="19" font-weight="600">
+                CLI &amp; MCP
+              </text>
+              <text x="880" y="103" fill="var(--secondary)" font-size="13">
+                127.0.0.1 + Rust pipe
+              </text>
+              <text x="880" y="122" fill="var(--secondary)" font-size="13">
+                Token &amp; group scoped
+              </text>
+
+              <!-- Return write path: Maildust -> Apple Mail -->
+              <path
+                d="M 695 142 V 196 Q 695 208 683 208 H 128 Q 116 208 116 196 V 148"
                 fill="none"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M1 6h25M21 1l5 5-5 5" /></svg
-              >read in ms
-            </div>
-            <div class="node focus">
-              <div class="label">What you use</div>
-              <h3>Maildust</h3>
-              <p>
-                Lists, search and messages straight from the store, with every action one key away.
-              </p>
+                stroke="var(--hairline-strong)"
+                stroke-width="1.5"
+                marker-end="url(#arrow)"
+              />
+              <rect x="248" y="192" width="316" height="30" rx="15" fill="var(--ground)" />
+              <text x="406" y="211" text-anchor="middle" fill="var(--read)" font-size="13">
+                mark, flag, settle, move &amp; send go back through Mail
+              </text>
+            </svg>
+
+            <div class="guarantees">
+              <div>
+                <h3>Read-only on Mail's files</h3>
+                <p>
+                  Maildust never writes into <code>~/Library/Mail</code>. Every change goes through
+                  one long-lived scripting process so Mail's database stays untouched.
+                </p>
+              </div>
+              <div>
+                <h3>Mail stays invisible</h3>
+                <p>
+                  Apple Mail launches quietly with no Dock icon and never appears, moves, or steals
+                  focus because of something Maildust did.
+                </p>
+              </div>
+              <div>
+                <h3>Zero servers or accounts</h3>
+                <p>
+                  There is no Maildust cloud, sign-in, or telemetry. Snoozed mail stays in your
+                  inbox on the server and your other devices until it is due.
+                </p>
+              </div>
             </div>
           </div>
-          <p class="flow-back">
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M9 14 4 9l5-5" />
-              <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg
-            >Reads, flags, moves and sends go back through Mail, so they sync everywhere.
-          </p>
         </div>
       </section>
 
       <section id="faq" aria-labelledby="faq-title">
-        <div class="wrap">
-          <div class="center">
-            <p class="eyebrow">FAQ</p>
+        <div class="wrap faq-layout">
+          <div>
             <h2 id="faq-title">Questions</h2>
+            <p class="section-lede" style="margin-top: 14px">
+              Everything that usually comes up on first install.
+            </p>
           </div>
           <div class="faq">
             <details>
               <summary>
-                Is Maildust free?<svg
-                  width="18"
-                  height="18"
+                Is Maildust free?
+                <svg
+                  width="17"
+                  height="17"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1473,9 +2632,10 @@
             </details>
             <details>
               <summary>
-                Does my mail leave my Mac?<svg
-                  width="18"
-                  height="18"
+                Does my mail leave my Mac?
+                <svg
+                  width="17"
+                  height="17"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1494,9 +2654,10 @@
             </details>
             <details>
               <summary>
-                Which accounts does it work with?<svg
-                  width="18"
-                  height="18"
+                Which accounts does it work with?
+                <svg
+                  width="17"
+                  height="17"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1509,14 +2670,15 @@
               </summary>
               <p>
                 Any account Apple Mail supports: iCloud, Gmail, Exchange, Outlook and IMAP. Add them
-                in Mail and they appear in Maildust.
+                in Mail and they appear in Maildust automatically.
               </p>
             </details>
             <details>
               <summary>
-                What permissions does Maildust need?<svg
-                  width="18"
-                  height="18"
+                What permissions does Maildust need?
+                <svg
+                  width="17"
+                  height="17"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1529,14 +2691,15 @@
               </summary>
               <p>
                 Full Disk Access, to read the mail Apple Mail keeps, and Automation, to ask Mail to
-                mark, move and send. Maildust walks you through both on first launch.
+                mark, move and send. First-run onboarding walks you through both step by step.
               </p>
             </details>
             <details>
               <summary>
-                macOS says it can't check Maildust for malicious software.<svg
-                  width="18"
-                  height="18"
+                macOS says it can't check Maildust for malicious software.
+                <svg
+                  width="17"
+                  height="17"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1555,9 +2718,10 @@
             </details>
             <details>
               <summary>
-                Does it run on Intel Macs?<svg
-                  width="18"
-                  height="18"
+                How do the CLI and MCP server stay safe?
+                <svg
+                  width="17"
+                  height="17"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1568,7 +2732,29 @@
                   <path d="M12 5v14M5 12h14" />
                 </svg>
               </summary>
-              <p>Not yet. Builds are for Macs with Apple silicon.</p>
+              <p>
+                Local connections are opt-in and loopback-only. You create a named token in
+                Maildust, choose which accounts and capability groups it gets, and can revoke it or
+                inspect its activity log at any time.
+              </p>
+            </details>
+            <details>
+              <summary>
+                Does it run on Intel Macs?
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>Not yet. Releases are built for Macs with Apple silicon.</p>
             </details>
           </div>
         </div>
@@ -1576,23 +2762,37 @@
 
       <div class="closing">
         <div class="wrap">
-          <img class="app-icon" src="/icon-192.png" alt="" width="96" height="96" loading="lazy" />
-          <h2>Your inbox, minus the waiting.</h2>
-          <p class="section-lede" style="margin-left: auto; margin-right: auto">
-            Free, open source, and one download away.
-          </p>
-          <div class="actions">
-            <a class="button primary" href="/download" data-download>
-              <svg width="16" height="18" viewBox="0 0 814 1000" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M788 341c-6 4-108 62-108 190 0 148 130 200 134 201-1 3-21 71-68 141-43 61-87 122-155 122s-86-40-164-40c-77 0-104 41-166 41s-106-57-155-127C49 787 0 652 0 524 0 318 134 209 266 209c70 0 129 46 173 46 42 0 107-49 187-49 31 0 140 3 162 135zM554 158c33-39 56-93 56-147 0-8-1-15-2-21-53 2-116 35-154 79-30 34-58 88-58 143 0 8 1 16 2 19 3 0 9 1 14 1 48 0 108-32 142-74z"
-                />
-              </svg>
-              Download for macOS
-            </a>
+          <div class="closing-band">
+            <div class="closing-left">
+              <img src="/icon-192.png" alt="" width="68" height="68" loading="lazy" />
+              <div>
+                <h2>Your inbox, minus the waiting.</h2>
+                <p>Free, open source, and one download away.</p>
+              </div>
+            </div>
+            <div class="closing-right">
+              <div class="actions">
+                <a class="button primary" href="/download" data-download>
+                  <svg width="15" height="17" viewBox="0 0 814 1000" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M788 341c-6 4-108 62-108 190 0 148 130 200 134 201-1 3-21 71-68 141-43 61-87 122-155 122s-86-40-164-40c-77 0-104 41-166 41s-106-57-155-127C49 787 0 652 0 524 0 318 134 209 266 209c70 0 129 46 173 46 42 0 107-49 187-49 31 0 140 3 162 135zM554 158c33-39 56-93 56-147 0-8-1-15-2-21-53 2-116 35-154 79-30 34-58 88-58 143 0 8 1 16 2 19 3 0 9 1 14 1 48 0 108-32 142-74z"
+                    />
+                  </svg>
+                  Download for macOS
+                </a>
+                <a class="button secondary" href="https://github.com/Stoffbergie/maildust"
+                  >GitHub</a
+                >
+              </div>
+              <p class="fine" data-download-meta>
+                <a href="https://github.com/Stoffbergie/maildust/releases/latest" data-version
+                  >v0.2.5</a
+                >
+                · Apple silicon · Free &amp; MIT · Needs Apple Mail
+              </p>
+            </div>
           </div>
-          <p class="fine" data-download-meta>For Macs with Apple silicon · Needs Apple Mail</p>
         </div>
       </div>
     </main>
@@ -1600,8 +2800,8 @@
     <footer>
       <div class="wrap foot-row">
         <div class="foot-brand">
-          <img src="/images/icon-128.png" alt="" width="20" height="20" />Maildust · MIT licensed ·
-          Not affiliated with Apple
+          <img src="/images/icon-128.png" alt="" width="18" height="18" />
+          Maildust · MIT licensed · Not affiliated with Apple
         </div>
         <nav aria-label="Footer">
           <a href="https://github.com/Stoffbergie/maildust">GitHub</a>
@@ -1614,70 +2814,617 @@
 
     <script>
       (function () {
+        var root = document.documentElement;
         var nav = document.getElementById("nav");
+
         function markScrolled() {
           nav.classList.toggle("scrolled", window.scrollY > 8);
         }
         markScrolled();
         window.addEventListener("scroll", markScrolled, { passive: true });
+        var themeToggle = document.getElementById("theme-toggle");
+        var themeButtons = Array.prototype.slice.call(
+          document.querySelectorAll("[data-set-theme]"),
+        );
+        var themeImages = Array.prototype.slice.call(document.querySelectorAll("[data-theme-img]"));
 
-        var caption = document.getElementById("keys-caption");
-        var keys = Array.prototype.slice.call(document.querySelectorAll("#keys .key"));
-        var resetTimer = null;
-        function show(key) {
-          keys.forEach(function (other) {
-            other.classList.toggle("lit", other === key);
+        function syncThemeImages(next, animate) {
+          var srcAttr = next === "light" ? "data-light-src" : "data-dark-src";
+          var srcsetAttr = next === "light" ? "data-light-srcset" : "data-dark-srcset";
+          themeImages.forEach(function (img) {
+            var nextSrc = img.getAttribute(srcAttr);
+            var nextSrcset = img.getAttribute(srcsetAttr);
+            if (!nextSrc || img.getAttribute("src") === nextSrc) return;
+            if (animate) {
+              img.classList.add("is-swapping");
+              var clearSwap = function () {
+                img.classList.remove("is-swapping");
+              };
+              img.addEventListener("load", clearSwap, { once: true });
+              setTimeout(clearSwap, 260);
+            }
+            img.setAttribute("src", nextSrc);
+            if (nextSrcset) img.setAttribute("srcset", nextSrcset);
           });
-          caption.innerHTML =
-            "<strong>" +
-            key.querySelector("kbd").textContent +
-            "</strong> &nbsp;" +
-            key.getAttribute("data-say");
         }
-        function settle() {
-          keys.forEach(function (other) {
-            other.classList.remove("lit");
+
+        function applyTheme(next, persist) {
+          root.dataset.theme = next;
+          themeButtons.forEach(function (btn) {
+            btn.setAttribute("aria-pressed", String(btn.getAttribute("data-set-theme") === next));
           });
+          syncThemeImages(next, persist);
+          if (persist) {
+            try {
+              localStorage.setItem("maildust-site-theme", next);
+            } catch (e) {}
+          }
         }
-        keys.forEach(function (key) {
-          key.addEventListener("mouseenter", function () {
-            show(key);
-          });
-          key.addEventListener("click", function () {
-            show(key);
-          });
-          key.addEventListener("focus", function () {
-            show(key);
-          });
-          key.addEventListener("mouseleave", settle);
-          key.addEventListener("blur", settle);
+        applyTheme(root.dataset.theme === "light" ? "light" : "dark", false);
+
+        themeToggle.addEventListener("click", function () {
+          applyTheme(root.dataset.theme === "light" ? "dark" : "light", true);
         });
-        var keysSection = document.getElementById("keys");
-        var keysVisible = false;
-        if ("IntersectionObserver" in window) {
-          new IntersectionObserver(function (entries) {
-            keysVisible = entries[0].isIntersecting;
-          }).observe(keysSection);
+        themeButtons.forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            applyTheme(btn.getAttribute("data-set-theme"), true);
+          });
+        });
+        var SEED = [
+          {
+            id: "lena",
+            initials: "LF",
+            tint: "rgb(186 116 146 / 0.22)",
+            fg: "#d89ab4",
+            fgLight: "#8a3d5d",
+            sender: "Lena Fischer",
+            account: "Personal",
+            fromAddr: "alex@personal.example",
+            subject: "Lease renewal for March",
+            time: "11:26 PM",
+            unread: true,
+            flagged: true,
+            code: null,
+            body: [
+              "Hi Alex,",
+              "Good news. The landlord agreed to the same rent for another year, starting on the first of March. Nothing else in the contract changes, apart from the notice period.",
+              "If it looks right to you, reply before Friday and I will take it from there.",
+            ],
+          },
+          {
+            id: "priya",
+            initials: "PN",
+            tint: "rgb(142 132 198 / 0.22)",
+            fg: "#b4ace6",
+            fgLight: "#514596",
+            sender: "Priya Natarajan",
+            account: "Work",
+            fromAddr: "alex@work.example",
+            subject: "Beacon design sync",
+            time: "10:58 PM",
+            unread: true,
+            flagged: false,
+            code: null,
+            body: [
+              "Thursday, December 17 · 2:00 PM – 3:30 PM",
+              "A short weekly check-in on the Beacon designs while the prototype settles. Press R to reply from Work, or H to snooze until Thursday.",
+            ],
+          },
+          {
+            id: "auth",
+            initials: "NB",
+            tint: "rgb(104 158 178 / 0.22)",
+            fg: "#92c5d8",
+            fgLight: "#2a697f",
+            sender: "Northbank",
+            account: "Personal",
+            fromAddr: "alex@personal.example",
+            subject: "Your sign-in code is 842 917",
+            time: "9:14 PM",
+            unread: false,
+            flagged: false,
+            code: "842917",
+            body: [
+              "Use this one-time code to finish signing in on your Mac. Press Y to copy it without reaching for the mouse.",
+            ],
+          },
+          {
+            id: "marco",
+            initials: "MB",
+            tint: "rgb(182 152 104 / 0.22)",
+            fg: "#d8ba8a",
+            fgLight: "#7c5c26",
+            sender: "Marco Bianchi",
+            account: "Studio",
+            fromAddr: "alex@studio.example",
+            subject: "Invoice 2027-014",
+            time: "Yesterday",
+            unread: false,
+            flagged: true,
+            code: null,
+            body: [
+              "Hi Alex,",
+              "Attached is the invoice for February with the usual thirty-day terms. Let me know if you need a revised PO number.",
+            ],
+          },
+          {
+            id: "sam",
+            initials: "SO",
+            tint: "rgb(122 164 134 / 0.22)",
+            fg: "#9ac7a6",
+            fgLight: "#336943",
+            sender: "Sam Okafor",
+            account: "Personal",
+            fromAddr: "alex@personal.example",
+            subject: "Photos from the weekend",
+            time: "Mon",
+            unread: false,
+            flagged: false,
+            code: null,
+            body: [
+              "Finally went through the rolls from Saturday. Dropping the favourites here before they disappear into another folder.",
+            ],
+          },
+        ];
+
+        var items = SEED.map(function (m) {
+          return Object.assign({}, m);
+        });
+        var selectedIndex = 0;
+        var undoStack = [];
+        var toastTimer = null;
+
+        var rowsEl = document.getElementById("demo-rows");
+        var countEl = document.getElementById("demo-count");
+        var readerEl = document.getElementById("demo-reader-content");
+        var snoozeEl = document.getElementById("demo-snooze");
+        var replyScrim = document.getElementById("demo-reply-scrim");
+        var replyToEl = document.getElementById("demo-reply-to");
+        var replyFromEl = document.getElementById("demo-reply-from");
+        var replyInput = document.getElementById("demo-reply-input");
+        var paletteScrim = document.getElementById("demo-palette-scrim");
+        var paletteInput = document.getElementById("demo-palette-input");
+        var paletteList = document.getElementById("demo-palette-list");
+        var toastEl = document.getElementById("demo-toast");
+        var toastText = document.getElementById("demo-toast-text");
+        var toastUndo = document.getElementById("demo-toast-undo");
+        var demoShell = document.getElementById("demo-shell");
+
+        var PALETTE_COMMANDS = [
+          { id: "settle", title: "Settle conversation", key: "E" },
+          { id: "snooze", title: "Snooze…", key: "H" },
+          { id: "flag", title: "Flag or unflag", key: "S" },
+          { id: "reply", title: "Reply", key: "R" },
+          { id: "code", title: "Copy verification code", key: "Y" },
+          { id: "undo", title: "Undo last action", key: "Z" },
+          { id: "theme", title: "Toggle light / dark appearance", key: "" },
+          { id: "reset", title: "Reset demo inbox", key: "" },
+        ];
+        var paletteIndex = 0;
+
+        function isLight() {
+          return root.dataset.theme === "light";
         }
-        document.addEventListener("keydown", function (event) {
-          if (!keysVisible || event.altKey || event.ctrlKey) return;
-          var target = event.target;
-          if (
-            target &&
-            (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
-          )
+
+        function showToast(message, canUndo) {
+          toastText.textContent = message;
+          toastUndo.hidden = !canUndo;
+          toastEl.classList.add("is-visible");
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () {
+            toastEl.classList.remove("is-visible");
+          }, 3400);
+        }
+
+        function closeOverlays() {
+          snoozeEl.classList.remove("is-open");
+          replyScrim.classList.remove("is-open");
+          replyScrim.setAttribute("aria-hidden", "true");
+          paletteScrim.classList.remove("is-open");
+          paletteScrim.setAttribute("aria-hidden", "true");
+        }
+
+        function currentItem() {
+          if (items.length === 0) return null;
+          if (selectedIndex >= items.length) selectedIndex = items.length - 1;
+          if (selectedIndex < 0) selectedIndex = 0;
+          return items[selectedIndex];
+        }
+
+        function renderDemo() {
+          countEl.textContent = String(items.length);
+          rowsEl.innerHTML = "";
+          if (items.length === 0) {
+            rowsEl.innerHTML =
+              '<li class="demo-empty"><strong>Inbox settled.</strong>Press Z to undo, or Reset to try again.</li>';
+            readerEl.innerHTML =
+              '<div class="demo-empty" style="margin:auto"><strong>All clear.</strong>Nothing left waiting on you.</div>';
             return;
-          var name = (event.metaKey ? "meta+" : "") + event.key.toLowerCase();
-          var key = keys.find(function (candidate) {
-            return candidate.getAttribute("data-key") === name;
+          }
+
+          var cur = currentItem();
+          items.forEach(function (item, idx) {
+            var li = document.createElement("li");
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className =
+              "demo-row" +
+              (idx === selectedIndex ? " is-open" : "") +
+              (item.unread ? " is-unread" : "");
+            btn.setAttribute("role", "option");
+            btn.setAttribute("aria-selected", String(idx === selectedIndex));
+            btn.innerHTML =
+              '<span class="demo-avatar" style="background:' +
+              item.tint +
+              ";color:" +
+              (isLight() ? item.fgLight : item.fg) +
+              '">' +
+              item.initials +
+              "</span>" +
+              '<span class="demo-row-main"><span class="demo-sender">' +
+              item.sender +
+              '</span><span class="demo-subject">' +
+              item.subject +
+              "</span></span>" +
+              '<span class="demo-meta">' +
+              (item.flagged
+                ? '<span class="demo-flag" aria-label="Flagged"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M5 3v18h2v-7h11l-2.5-4.5L18 5H7V3z"/></svg></span>'
+                : "") +
+              "<span>" +
+              item.time +
+              "</span></span>";
+            btn.addEventListener("click", function () {
+              closeOverlays();
+              selectedIndex = idx;
+              item.unread = false;
+              renderDemo();
+            });
+            li.appendChild(btn);
+            rowsEl.appendChild(li);
           });
-          if (!key) return;
-          event.preventDefault();
-          show(key);
-          clearTimeout(resetTimer);
-          resetTimer = setTimeout(settle, 900);
+
+          var bodyHtml = cur.body
+            .map(function (p) {
+              return "<p>" + p + "</p>";
+            })
+            .join("");
+          if (cur.code) {
+            bodyHtml +=
+              '<div class="demo-code-pill">' +
+              cur.code.slice(0, 3) +
+              " " +
+              cur.code.slice(3) +
+              "<small>Press Y to copy</small></div>";
+          }
+          readerEl.innerHTML =
+            '<h3 class="demo-reader-subject">' +
+            cur.subject +
+            "</h3>" +
+            '<div class="demo-reader-meta">' +
+            '<div class="demo-reader-from">' +
+            '<span class="demo-avatar" style="background:' +
+            cur.tint +
+            ";color:" +
+            (isLight() ? cur.fgLight : cur.fg) +
+            '">' +
+            cur.initials +
+            "</span>" +
+            "<div><strong>" +
+            cur.sender +
+            "</strong><span>to you, at " +
+            cur.account +
+            "</span></div>" +
+            "</div>" +
+            '<span class="demo-reader-time">' +
+            cur.time +
+            "</span>" +
+            "</div>" +
+            '<div class="demo-reader-body">' +
+            bodyHtml +
+            "</div>";
+        }
+
+        function flashKey(cmd) {
+          var el = document.querySelector('#demo-keys [data-cmd="' + cmd + '"]');
+          if (!el) return;
+          el.classList.add("is-pressed");
+          setTimeout(function () {
+            el.classList.remove("is-pressed");
+          }, 160);
+        }
+
+        function runCommand(cmd) {
+          flashKey(cmd);
+          if (cmd === "reset") {
+            closeOverlays();
+            items = SEED.map(function (m) {
+              return Object.assign({}, m);
+            });
+            selectedIndex = 0;
+            undoStack = [];
+            renderDemo();
+            showToast("Inbox reset", false);
+            return;
+          }
+          if (cmd === "theme") {
+            closeOverlays();
+            applyTheme(isLight() ? "dark" : "light", true);
+            return;
+          }
+          if (cmd === "palette") {
+            var opening = !paletteScrim.classList.contains("is-open");
+            closeOverlays();
+            if (opening) {
+              paletteScrim.classList.add("is-open");
+              paletteScrim.setAttribute("aria-hidden", "false");
+              paletteInput.value = "";
+              paletteIndex = 0;
+              renderPalette();
+              paletteInput.focus();
+            }
+            return;
+          }
+          if (cmd === "undo") {
+            closeOverlays();
+            var last = undoStack.pop();
+            if (!last) {
+              showToast("Nothing to undo", false);
+              return;
+            }
+            if (last.type === "remove") {
+              items.splice(last.index, 0, last.item);
+              selectedIndex = last.index;
+              renderDemo();
+              showToast("Restored " + last.item.subject, false);
+            } else if (last.type === "flag") {
+              last.item.flagged = !last.item.flagged;
+              renderDemo();
+              showToast(last.item.flagged ? "Flagged" : "Unflagged", false);
+            } else if (last.type === "send") {
+              showToast("Send cancelled before reaching Mail", false);
+            }
+            return;
+          }
+
+          var cur = currentItem();
+          if (!cur) return;
+
+          if (cmd === "next") {
+            closeOverlays();
+            if (selectedIndex < items.length - 1) {
+              selectedIndex += 1;
+              items[selectedIndex].unread = false;
+              renderDemo();
+            }
+          } else if (cmd === "prev") {
+            closeOverlays();
+            if (selectedIndex > 0) {
+              selectedIndex -= 1;
+              items[selectedIndex].unread = false;
+              renderDemo();
+            }
+          } else if (cmd === "settle") {
+            closeOverlays();
+            var removed = items.splice(selectedIndex, 1)[0];
+            undoStack.push({ type: "remove", index: selectedIndex, item: removed });
+            if (selectedIndex >= items.length) selectedIndex = Math.max(0, items.length - 1);
+            renderDemo();
+            showToast("Settled “" + removed.subject + "”", true);
+          } else if (cmd === "snooze") {
+            var open = snoozeEl.classList.contains("is-open");
+            closeOverlays();
+            if (!open) snoozeEl.classList.add("is-open");
+          } else if (cmd === "flag") {
+            closeOverlays();
+            cur.flagged = !cur.flagged;
+            undoStack.push({ type: "flag", item: cur });
+            renderDemo();
+            showToast(cur.flagged ? "Flagged" : "Removed flag", true);
+          } else if (cmd === "reply") {
+            closeOverlays();
+            replyToEl.textContent = cur.sender;
+            replyFromEl.textContent = "From " + cur.account + " (" + cur.fromAddr + ")";
+            replyInput.value = "Hi " + cur.sender.split(" ")[0] + ",\n\n";
+            replyScrim.classList.add("is-open");
+            replyScrim.setAttribute("aria-hidden", "false");
+            replyInput.focus();
+            replyInput.setSelectionRange(replyInput.value.length, replyInput.value.length);
+          } else if (cmd === "code") {
+            closeOverlays();
+            var target = cur.code
+              ? cur
+              : items.find(function (m) {
+                  return m.code;
+                });
+            if (!target) {
+              showToast("No one-time code in this inbox", false);
+              return;
+            }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(target.code).catch(function () {});
+            }
+            showToast("Copied code " + target.code.slice(0, 3) + " " + target.code.slice(3), false);
+          }
+        }
+
+        function filteredPalette() {
+          var q = paletteInput.value.trim().toLowerCase();
+          return PALETTE_COMMANDS.filter(function (c) {
+            return !q || c.title.toLowerCase().indexOf(q) !== -1;
+          });
+        }
+
+        function renderPalette() {
+          var list = filteredPalette();
+          if (paletteIndex >= list.length) paletteIndex = Math.max(0, list.length - 1);
+          paletteList.innerHTML = "";
+          list.forEach(function (cmd, idx) {
+            var li = document.createElement("li");
+            var btn = document.createElement("button");
+            btn.type = "button";
+            if (idx === paletteIndex) btn.className = "is-active";
+            btn.innerHTML =
+              "<span>" + cmd.title + "</span>" + (cmd.key ? "<kbd>" + cmd.key + "</kbd>" : "");
+            btn.addEventListener("click", function () {
+              runCommand(cmd.id);
+            });
+            li.appendChild(btn);
+            paletteList.appendChild(li);
+          });
+        }
+
+        paletteInput.addEventListener("input", function () {
+          paletteIndex = 0;
+          renderPalette();
+        });
+        paletteInput.addEventListener("keydown", function (e) {
+          var list = filteredPalette();
+          if (e.key === "Escape") {
+            e.preventDefault();
+            closeOverlays();
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            paletteIndex = Math.min(list.length - 1, paletteIndex + 1);
+            renderPalette();
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            paletteIndex = Math.max(0, paletteIndex - 1);
+            renderPalette();
+          } else if (e.key === "Enter" && list[paletteIndex]) {
+            e.preventDefault();
+            runCommand(list[paletteIndex].id);
+          }
+        });
+        paletteScrim.addEventListener("click", function (e) {
+          if (e.target === paletteScrim) closeOverlays();
         });
 
+        snoozeEl.querySelectorAll("[data-snooze]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var when = btn.getAttribute("data-snooze");
+            var removed = items.splice(selectedIndex, 1)[0];
+            if (!removed) return;
+            undoStack.push({ type: "remove", index: selectedIndex, item: removed });
+            if (selectedIndex >= items.length) selectedIndex = Math.max(0, items.length - 1);
+            closeOverlays();
+            renderDemo();
+            showToast("Snoozed until " + when, true);
+          });
+        });
+
+        document.getElementById("demo-reply-cancel").addEventListener("click", closeOverlays);
+        document.getElementById("demo-reply-send").addEventListener("click", function () {
+          closeOverlays();
+          undoStack.push({ type: "send" });
+          showToast("Sending in 5 s…", true);
+        });
+        replyScrim.addEventListener("click", function (e) {
+          if (e.target === replyScrim) closeOverlays();
+        });
+        replyInput.addEventListener("keydown", function (e) {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            closeOverlays();
+          } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+            e.preventDefault();
+            closeOverlays();
+            undoStack.push({ type: "send" });
+            showToast("Sending in 5 s…", true);
+          }
+        });
+
+        toastUndo.addEventListener("click", function () {
+          runCommand("undo");
+        });
+        document.getElementById("demo-reset").addEventListener("click", function () {
+          runCommand("reset");
+        });
+        document.querySelectorAll("#demo-keys [data-cmd]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            runCommand(btn.getAttribute("data-cmd"));
+          });
+        });
+
+        var demoVisible = false;
+        if ("IntersectionObserver" in window) {
+          new IntersectionObserver(
+            function (entries) {
+              demoVisible = entries[0].isIntersecting;
+            },
+            { threshold: 0.35 },
+          ).observe(demoShell);
+        }
+
+        document.addEventListener("keydown", function (event) {
+          if (!demoVisible || event.altKey) return;
+          var target = event.target;
+          var inField =
+            target &&
+            (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+            event.preventDefault();
+            runCommand("palette");
+            return;
+          }
+          if (inField || event.metaKey || event.ctrlKey) return;
+          if (event.key === "Escape") {
+            closeOverlays();
+            return;
+          }
+          var map = {
+            j: "next",
+            k: "prev",
+            e: "settle",
+            h: "snooze",
+            s: "flag",
+            r: "reply",
+            y: "code",
+            z: "undo",
+          };
+          var cmd = map[event.key.toLowerCase()];
+          if (!cmd) return;
+          event.preventDefault();
+          runCommand(cmd);
+        });
+        var observer = new MutationObserver(renderDemo);
+        observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+        renderDemo();
+        var tabButtons = Array.prototype.slice.call(
+          document.querySelectorAll(".code-tabs [data-tab]"),
+        );
+        var panels = {
+          cli: document.getElementById("panel-cli"),
+          mcp: document.getElementById("panel-mcp"),
+          theme: document.getElementById("panel-theme"),
+        };
+        var activeTab = "cli";
+        var copyBtn = document.getElementById("copy-code-btn");
+        var copyReset = null;
+
+        tabButtons.forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            activeTab = btn.getAttribute("data-tab");
+            tabButtons.forEach(function (b) {
+              b.setAttribute("aria-selected", String(b === btn));
+            });
+            Object.keys(panels).forEach(function (key) {
+              panels[key].hidden = key !== activeTab;
+            });
+          });
+        });
+
+        copyBtn.addEventListener("click", function () {
+          var text = panels[activeTab].textContent || "";
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).catch(function () {});
+          }
+          copyBtn.textContent = "Copied";
+          clearTimeout(copyReset);
+          copyReset = setTimeout(function () {
+            copyBtn.textContent = "Copy";
+          }, 1600);
+        });
         function formatSize(bytes) {
           return Math.round(bytes / 1048576) + " MB";
         }
@@ -1689,22 +3436,18 @@
           })
           .then(function (release) {
             if (!release || !release.tag_name) return;
-            document.querySelectorAll("[data-version]").forEach(function (node) {
-              node.textContent = release.tag_name;
-            });
-            document.querySelectorAll("[data-release-note]").forEach(function (node) {
-              node.textContent = "Latest release · see what's new";
-            });
             var dmg = (release.assets || []).find(function (asset) {
               return /\.dmg$/.test(asset.name);
             });
-            if (!dmg) return;
             document.querySelectorAll("[data-download-meta]").forEach(function (node) {
-              node.textContent =
-                release.tag_name +
-                " · " +
-                formatSize(dmg.size) +
-                " · For Macs with Apple silicon · Needs Apple Mail";
+              var tag = release.tag_name;
+              var sizePart = dmg ? " · " + formatSize(dmg.size) : "";
+              node.innerHTML =
+                '<a href="https://github.com/Stoffbergie/maildust/releases/latest" data-version>' +
+                tag +
+                "</a>" +
+                sizePart +
+                " · Apple silicon · Free &amp; MIT · Needs Apple Mail";
             });
           })
           .catch(function () {});
