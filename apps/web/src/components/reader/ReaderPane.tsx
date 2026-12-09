@@ -316,6 +316,7 @@ const ConversationLayer = memo(function ConversationLayer({
   isNeighbour,
   listKey,
   onSettledChange,
+  onScrolledChange,
 }: {
   readonly row: ConversationSummary;
   /** The list it was opened from, or is next to in, whose copies it shows. */
@@ -324,6 +325,7 @@ const ConversationLayer = memo(function ConversationLayer({
   /** Prepared only because it is next to the one opened, so laid out only if it is small. */
   readonly isNeighbour: boolean;
   readonly onSettledChange: (conversationId: ConversationId, settled: boolean) => void;
+  readonly onScrolledChange: (conversationId: ConversationId, scrolled: boolean) => void;
 }) {
   const isLight = useAtomValue(lightEnoughToPrepareAtom(isNeighbour ? row : null, listKey));
   const canLayOut = !isNeighbour || isLight;
@@ -372,7 +374,12 @@ const ConversationLayer = memo(function ConversationLayer({
     setIsSettled(true);
     onSettledChange(conversationId, true);
   });
-  useEffect(() => () => onSettledChange(conversationId, false), [conversationId, onSettledChange]);
+  useEffect(() => {
+    return () => {
+      onSettledChange(conversationId, false);
+      onScrolledChange(conversationId, false);
+    };
+  }, [conversationId, onSettledChange, onScrolledChange]);
   const interactive = role === "shown";
   return (
     <div
@@ -387,7 +394,8 @@ const ConversationLayer = memo(function ConversationLayer({
       data-staged={visible ? undefined : ""}
       data-settled={isSettled ? "" : undefined}
       data-role={role}
-      onScroll={() => {
+      onScroll={(event) => {
+        onScrolledChange(conversationId, event.currentTarget.scrollTop > 4);
         if (!interactive || performance.now() - programmaticScrollAt.current < 150) return;
         acknowledgeOpenConversation(conversationId);
       }}
@@ -501,6 +509,7 @@ export function ReaderPane() {
     if (!handingOff) return "shown";
     return dimmedId === requestedId ? "fading" : "outgoing";
   };
+  const [scrolledIds, setScrolledIds] = useState<ReadonlySet<ConversationId>>(() => new Set());
   const markSettled = useCallback((conversationId: ConversationId, settled: boolean) => {
     setSettledIds((current) => {
       if (current.has(conversationId) === settled) return current;
@@ -510,6 +519,16 @@ export function ReaderPane() {
       return next;
     });
   }, []);
+  const markScrolled = useCallback((conversationId: ConversationId, scrolled: boolean) => {
+    setScrolledIds((current) => {
+      if (current.has(conversationId) === scrolled) return current;
+      const next = new Set(current);
+      if (scrolled) next.add(conversationId);
+      else next.delete(conversationId);
+      return next;
+    });
+  }, []);
+  const showingScrolled = showing !== null && scrolledIds.has(showing.conversationId);
 
   return (
     <section
@@ -524,6 +543,13 @@ export function ReaderPane() {
         <Actions row={showing} listKey={openedFrom} settling={handingOff} />
       )}
       <div className="relative min-h-0 flex-1">
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-hairline transition-opacity duration-150",
+            showingScrolled ? "opacity-100" : "opacity-0",
+          )}
+        />
         {empty ? (
           <div className="px-reader pt-2.5">
             <EmptyPlace listKey={listKey} />
@@ -540,6 +566,7 @@ export function ReaderPane() {
               isNeighbour={id !== requestedId && id !== showing?.conversationId}
               listKey={id === requestedId || id === showing?.conversationId ? openedFrom : listKey}
               onSettledChange={markSettled}
+              onScrolledChange={markScrolled}
             />
           );
         })}

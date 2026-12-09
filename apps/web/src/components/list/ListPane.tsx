@@ -363,6 +363,13 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
       aria-label="Conversations"
       data-list-key={listKey}
     >
+      <div
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-hairline transition-opacity duration-150",
+          atTop ? "opacity-0" : "opacity-100",
+        )}
+      />
       <LegendList<ListItem>
         ref={(legend: LegendListRef | null) => {
           if (legend === null) return;
