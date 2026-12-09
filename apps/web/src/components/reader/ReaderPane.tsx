@@ -8,12 +8,21 @@ import {
   ReplyAllIcon,
   ReplyIcon,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { commandById, replyToFocused } from "~/commands";
 import { displayName } from "~/lib/addresses";
 import { isDesktop } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
+import { isWindowHidden, subscribeWindowActivity } from "~/lib/windowActivity";
 import { openMessageShownAsSent, plainReadingAtom, switchedLookAtom } from "~/state/messageView";
 import { openLatestDetailAtom } from "~/state/openMessage";
 import { visibleListFamily } from "~/state/lists";
@@ -414,6 +423,7 @@ function neighboursOf(
  */
 export function ReaderPane() {
   const open = useAtomValue(openConversationAtom);
+  const windowHidden = useSyncExternalStore(subscribeWindowActivity, isWindowHidden, () => false);
   const requested = open?.row ?? null;
   const listKey = useAtomValue(currentListKeyAtom);
   const openedFrom = open?.listKey ?? listKey;
@@ -457,7 +467,7 @@ export function ReaderPane() {
     if (!shownIsDone || requestedId === null) return;
     return afterNextPaint(() => setPaintedId(requestedId));
   }, [shownIsDone, requestedId]);
-  const canPrepareNeighbours = shownIsDone && paintedId === requestedId;
+  const canPrepareNeighbours = !windowHidden && shownIsDone && paintedId === requestedId;
   const neighbours =
     requested !== null && canPrepareNeighbours ? neighboursOf(rows, requested) : [];
   const wanted = [showing, requested, ...neighbours].filter((row) => row !== null);

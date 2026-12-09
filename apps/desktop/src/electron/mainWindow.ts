@@ -1,5 +1,7 @@
+import type { DesktopWindowActivity } from "@maildust/contracts";
 import * as Electron from "electron";
 
+import { WINDOW_ACTIVITY_CHANNEL } from "../ipc/channels.ts";
 import { openExternalUrl, parseExternalUrl } from "./externalLinks.ts";
 import { isHiddenVerification } from "./hiddenVerification.ts";
 import { themeWindowColor } from "./themePaint.ts";
@@ -15,6 +17,7 @@ const WINDOW_BUTTON_SIZE = 14;
 const WINDOW_BUTTONS_LEFT = 18;
 const DEFAULT_SIZE = { width: 1280, height: 820 };
 const MINIMUM_SIZE = { width: 880, height: 520 };
+const BACKGROUND_PRESSURE_DELAY_MILLIS = 60_000;
 
 /** Permissions the app itself uses. Everything else a page could ask for is refused. */
 const ALLOWED_PERMISSIONS = new Set(["clipboard-sanitized-write"]);
@@ -122,6 +125,64 @@ function reveal(window: Electron.BrowserWindow): void {
   window.focus();
 }
 
+async function triggerBackgroundMemoryPressure(contents: Electron.WebContents): Promise<void> {
+  if (contents.isDestroyed() || contents.debugger.isAttached()) return;
+  try {
+    contents.debugger.attach("1.3");
+    await contents.debugger.sendCommand("Memory.simulatePressureNotification", {
+      level: "critical",
+    });
+  } catch {
+    return;
+  } finally {
+    if (!contents.isDestroyed() && contents.debugger.isAttached()) {
+      contents.debugger.detach();
+    }
+  }
+}
+
+function trackWindowActivity(window: Electron.BrowserWindow): void {
+  let pressureTimer: ReturnType<typeof setTimeout> | undefined;
+  const currentActivity = (): DesktopWindowActivity => ({
+    focused: window.isFocused(),
+    hidden: !window.isVisible() || window.isMinimized(),
+  });
+  const cancelPressure = () => {
+    if (pressureTimer === undefined) return;
+    clearTimeout(pressureTimer);
+    pressureTimer = undefined;
+  };
+  const schedulePressure = () => {
+    cancelPressure();
+    // @effect-diagnostics-next-line globalTimers:off -- Runs on Electron window events outside an Effect runtime.
+    pressureTimer = setTimeout(() => {
+      pressureTimer = undefined;
+      if (window.isDestroyed()) return;
+      const activity = currentActivity();
+      if (!activity.focused || activity.hidden) {
+        void triggerBackgroundMemoryPressure(window.webContents);
+      }
+    }, BACKGROUND_PRESSURE_DELAY_MILLIS);
+  };
+  const emit = () => {
+    if (window.isDestroyed()) return;
+    const activity = currentActivity();
+    if (!activity.focused || activity.hidden) schedulePressure();
+    else cancelPressure();
+    if (!window.webContents.isDestroyed()) {
+      window.webContents.send(WINDOW_ACTIVITY_CHANNEL, activity);
+    }
+  };
+  window.on("focus", emit);
+  window.on("blur", emit);
+  window.on("show", emit);
+  window.on("hide", emit);
+  window.on("minimize", emit);
+  window.on("restore", emit);
+  window.webContents.on("did-finish-load", emit);
+  window.on("closed", cancelPressure);
+}
+
 function createMainWindow(windowOptions: MainWindowOptions, show: boolean): Electron.BrowserWindow {
   const restored = restoreWindowState(MINIMUM_SIZE);
   const window = new Electron.BrowserWindow({
@@ -148,6 +209,7 @@ function createMainWindow(windowOptions: MainWindowOptions, show: boolean): Elec
   maximizeWhenShown = restored.isMaximized;
   lockDown(window, windowOptions.routeAppLink);
   trackWindowState(window);
+  trackWindowActivity(window);
   window.on("closed", () => {
     if (current === window) current = null;
   });
@@ -157,10 +219,13 @@ function createMainWindow(windowOptions: MainWindowOptions, show: boolean): Elec
   return window;
 }
 
-/** Creates the first window. A quiet start, such as at login, loads it without showing it. */
+/**
+ * Saves the window options and creates the first window when `show` is true. A quiet start, such
+ * as at login or `--background` for local agents, defers window creation until the app is opened.
+ */
 export function openMainWindow(windowOptions: MainWindowOptions, show: boolean): void {
   options = windowOptions;
-  createMainWindow(windowOptions, show);
+  if (show) createMainWindow(windowOptions, true);
 }
 
 /** Brings the window forward, making it again when it was closed. Does nothing before it exists. */

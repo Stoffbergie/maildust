@@ -34,7 +34,7 @@ const stageDirectory = NodePath.join(releaseDirectory, "stage");
  */
 const CLI_LAUNCHER_SOURCE = `#!/bin/sh
 cli="$(dirname "$(realpath "$0")")"
-ELECTRON_RUN_AS_NODE=1 exec "$cli/../../MacOS/${PRODUCT_NAME}" "$cli/maildust.mjs" "$@"
+NODE_COMPILE_CACHE="\${NODE_COMPILE_CACHE:-$HOME/Library/Caches/Maildust/compile-cache}" ELECTRON_RUN_AS_NODE=1 exec "$cli/../../MacOS/${PRODUCT_NAME}" "$cli/maildust.mjs" "$@"
 `;
 const stageResources = NodePath.join(stageDirectory, "resources");
 const electronDirectory = NodePath.join(desktopDirectory, "node_modules/electron");

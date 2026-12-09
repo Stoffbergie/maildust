@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Server from "./server.ts";
 
 const BOOTSTRAP_FD_FLAG = "--bootstrap-fd";
+const EXIT_ON_STDIN_CLOSE_FLAG = "--exit-on-stdin-close";
 
 const decodeBootstrap = Schema.decodeUnknownSync(Schema.fromJsonString(ServerBootstrap));
 
@@ -40,9 +41,24 @@ const parentExited = (parentPid: number) =>
     Effect.asVoid,
   );
 
-const bootstrap = readBootstrap(process.argv.slice(2));
+/** Completes with zero timers once the parent closes the stdin pipe on exit or crash. */
+const stdinClosed = Effect.callback<void>((resume) => {
+  const onExit = () => resume(Effect.void);
+  process.stdin.once("end", onExit);
+  process.stdin.once("close", onExit);
+  process.stdin.resume();
+  return Effect.sync(() => {
+    process.stdin.off("end", onExit);
+    process.stdin.off("close", onExit);
+  });
+});
+
+const argv = process.argv.slice(2);
+const bootstrap = readBootstrap(argv);
 const server = Layer.launch(Server.layer(bootstrap));
-const program =
-  bootstrap === undefined ? server : Effect.raceFirst(server, parentExited(process.ppid));
+const lifecycleWatch = argv.includes(EXIT_ON_STDIN_CLOSE_FLAG)
+  ? stdinClosed
+  : parentExited(process.ppid);
+const program = bootstrap === undefined ? server : Effect.raceFirst(server, lifecycleWatch);
 
 NodeRuntime.runMain(program);

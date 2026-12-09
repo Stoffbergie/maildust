@@ -107,6 +107,11 @@ class SizedCache<Value> {
       this.total -= entry.size;
     }
   }
+
+  clear() {
+    this.entries.clear();
+    this.total = 0;
+  }
 }
 
 const sheets = new SizedCache<Sheet>(MAX_SHEET_CHARACTERS);
@@ -114,6 +119,13 @@ const fonts = new SizedCache<ArrayBuffer>(MAX_FONT_BYTES);
 const plans = new SizedCache<Plan>(MAX_PLANS);
 const fetching = new Map<string, Promise<void>>();
 const preparing = new Map<string, Promise<void>>();
+
+/** Releases cached message style sheets, web font buffers and preparation plans to reclaim memory. */
+export function clearMessageResourceCaches(): void {
+  sheets.clear();
+  fonts.clear();
+  plans.clear();
+}
 
 /** Names one body by its length and contents, so the same body is planned once. */
 export function bodyFingerprint(html: string): string {

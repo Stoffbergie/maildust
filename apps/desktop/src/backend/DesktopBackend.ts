@@ -1,6 +1,8 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The launch token comes from Node's CSPRNG.
+// @effect-diagnostics nodeBuiltinImport:off -- Launch token and compile cache path come from Node builtins.
 import * as NodeCrypto from "node:crypto";
 import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import { ServerBootstrap, type DesktopServerConnection } from "@maildust/contracts";
 import { makeSocketUrl } from "@maildust/shared/connectionUrl";
@@ -62,13 +64,20 @@ const make = Effect.fn("DesktopBackend.make")(function* (options: {
     Effect.mapError((cause) => new DesktopBackendStartError({ stage: "bootstrap", cause })),
   );
 
+  const compileCacheDir = NodePath.join(
+    NodeOS.homedir(),
+    "Library",
+    "Caches",
+    "Maildust",
+    "compile-cache",
+  );
   const command = ChildProcess.make(
     options.executablePath,
-    [options.serverEntryPath, "--bootstrap-fd", "3"],
+    [options.serverEntryPath, "--bootstrap-fd", "3", "--exit-on-stdin-close"],
     {
-      env: { ELECTRON_RUN_AS_NODE: "1" },
+      env: { ELECTRON_RUN_AS_NODE: "1", NODE_COMPILE_CACHE: compileCacheDir },
       extendEnv: true,
-      stdin: "ignore",
+      stdin: { stream: Stream.never },
       stdout: "inherit",
       stderr: "inherit",
       killSignal: "SIGTERM",
