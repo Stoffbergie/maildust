@@ -101,6 +101,8 @@ export const LOCAL_ACCESS_PATH = "/local/rpc";
 export const LOCAL_GROUPS_PATH = "/local/groups";
 /** The path on the app's local server that serves MCP JSON-RPC requests over HTTP. */
 export const LOCAL_MCP_PATH = "/local/mcp";
+/** The path on the app's local server that executes one CLI operation as plain JSON. */
+export const LOCAL_CALL_PATH = "/local/call";
 /** The MCP protocol revision Maildust's local MCP server implements. */
 export const LOCAL_MCP_PROTOCOL_VERSION = "2025-11-25";
 /** Response header carrying the caller's current allowed action groups on `/local/mcp`. */

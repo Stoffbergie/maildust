@@ -13,6 +13,7 @@
     "dev:desktop:fake": "node scripts/dev-runner.ts dev:desktop --fake",
     "start:desktop": "vp run --filter @maildust/desktop start",
     "build": "vp run --filter './apps/*' build",
+    "generate:cli-manifest": "node scripts/generate-cli-manifest.ts",
     "build:desktop": "node scripts/build-desktop-app.ts",
     "typecheck": "vp run -r --cache --concurrency-limit 4 typecheck",
     "lint": "vp lint --report-unused-disable-directives",

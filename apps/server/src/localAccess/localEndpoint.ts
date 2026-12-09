@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   LOCAL_ACCESS_PATH,
+  LOCAL_CALL_PATH,
   LOCAL_GROUPS_PATH,
   LOCAL_MCP_GROUPS_HEADER,
   LOCAL_MCP_PATH,
@@ -35,6 +36,7 @@ import { LocalActivity } from "./LocalActivity.ts";
 import { LocalConnections } from "./LocalConnections.ts";
 import * as LocalHandlers from "./localHandlers.ts";
 import {
+  executeLocalOperation,
   handleMcpMessage,
   type AuthorizeLocalOperation,
   type LocalHandlerMap,
@@ -294,7 +296,64 @@ export const layer = Layer.unwrap(
         return HttpServerResponse.jsonUnsafe(result.body, { headers });
       }),
     );
-    return Layer.mergeAll(rpcRoute, groupsRoute, mcpRoute);
+    const callRoute = HttpRouter.add(
+      "POST",
+      LOCAL_CALL_PATH,
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        if (request.headers["origin"] !== undefined) {
+          return HttpServerResponse.empty({ status: 403 });
+        }
+        const connection = yield* authenticateRequest(request);
+        if (connection === undefined) {
+          return HttpServerResponse.empty({ status: 401 });
+        }
+        const parsed = yield* Effect.result(request.json);
+        if (
+          parsed._tag === "Failure" ||
+          typeof parsed.success !== "object" ||
+          parsed.success === null ||
+          Array.isArray(parsed.success)
+        ) {
+          return HttpServerResponse.jsonUnsafe(
+            {
+              ok: false,
+              error: {
+                code: "invalid",
+                detail: "The request body must be a JSON object.",
+                next: "Check the request format and try again.",
+              },
+            },
+            { status: 400 },
+          );
+        }
+        const body = parsed.success as Record<string, unknown>;
+        const name = typeof body["operation"] === "string" ? body["operation"] : "";
+        const toKebab = (tag: string) =>
+          tag.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+        const outcome = yield* executeLocalOperation({
+          connection,
+          name,
+          rawArgs: body["payload"] === undefined ? {} : body["payload"],
+          handlers: handlers as LocalHandlerMap,
+          authorize,
+          logActivity,
+          outcomeOf,
+          unknownOperation: (opName) => ({
+            detail: `There is no operation named ${opName}.`,
+            next: "Run maildust schema to list them.",
+          }),
+          invalidNext: (rpcTag) =>
+            `Run maildust ${toKebab(rpcTag)} --help, or maildust schema ${toKebab(rpcTag)}.`,
+        });
+        if (!outcome.ok) {
+          const { code, detail, next } = outcome.error;
+          return HttpServerResponse.jsonUnsafe({ ok: false, error: { code, detail, next } });
+        }
+        return HttpServerResponse.jsonUnsafe({ ok: true, value: outcome.value });
+      }),
+    );
+    return Layer.mergeAll(rpcRoute, groupsRoute, mcpRoute, callRoute);
   }),
 ).pipe(
   Layer.provide(layerCallerAuth),

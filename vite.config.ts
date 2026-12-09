@@ -10,6 +10,7 @@ const GENERATED_AND_OUTPUT = [
   "pnpm-lock.yaml",
   "*.tsbuildinfo",
   "**/routeTree.gen.ts",
+  "apps/mcp-pipe/src/manifest.json",
 ];
 
 export default defineConfig({

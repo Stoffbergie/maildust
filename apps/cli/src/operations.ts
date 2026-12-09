@@ -20,6 +20,8 @@ import { callOperation } from "./client.ts";
 import { EXAMPLES } from "./examples.ts";
 import { renderJson, renderJsonLine, renderText } from "./render.ts";
 
+export const CLI_VERSION = "0.1.0";
+
 /** Exit codes by error, so a script can tell a refusal from a typo from a closed app. */
 export const EXIT_CODES: Record<LocalErrorCode, number> = {
   invalid: 2,
@@ -66,7 +68,7 @@ export interface OperationInfo {
   readonly output: unknown;
 }
 
-function kebab(name: string): string {
+export function kebab(name: string): string {
   return name.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 }
 
