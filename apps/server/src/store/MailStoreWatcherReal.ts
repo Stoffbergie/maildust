@@ -16,8 +16,10 @@ import { readCatalog } from "./mailboxCatalog.ts";
 import { idsParameter, messageKeyFor, numberColumn, textColumn } from "./messageRows.ts";
 import * as SearchIndexer from "./SearchIndexer.ts";
 
-const COALESCE_WINDOW = Duration.millis(15);
-const SAFETY_CHECK_INTERVAL = Duration.seconds(3);
+const COALESCE_MILLIS = 15;
+const BURST_COOLDOWN_MILLIS = 200;
+const ACTIVE_SAFETY_CHECK_INTERVAL = Duration.seconds(3);
+const IDLE_SAFETY_CHECK_INTERVAL = Duration.seconds(30);
 const REWATCH_DELAY = Duration.seconds(2);
 /** A change this large is cheaper for clients to treat as a full refresh. */
 const MAX_REPORTED_MESSAGES = 2_000;
@@ -66,6 +68,19 @@ type Check =
   | { readonly _tag: "unchanged" }
   | { readonly _tag: "baseline" }
   | { readonly _tag: "changed"; readonly diff: Diff };
+
+function directoryOf(path: string) {
+  return path.slice(0, path.lastIndexOf("/"));
+}
+
+function fileNameOf(path: string) {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+function settleDelayMillis(sinceLastCheckMillis: number) {
+  if (sinceLastCheckMillis >= BURST_COOLDOWN_MILLIS) return COALESCE_MILLIS;
+  return Math.max(COALESCE_MILLIS, BURST_COOLDOWN_MILLIS - sinceLastCheckMillis);
+}
 
 function readFingerprint(store: OpenMailStore): string {
   const row = store.statement(FINGERPRINT_SQL).get();
@@ -254,6 +269,8 @@ const make = Effect.gen(function* () {
   let current: Snapshot | null = null;
   const awaitingBody = new Map<number, number>();
   const triggers = yield* Queue.sliding<void>(1);
+  const bodyWaitStarted = yield* Queue.sliding<void>(1);
+  let lastCheckFinishedAt = 0;
 
   const check = database.readTransaction(
     database.use((store): Check => {
@@ -281,6 +298,7 @@ const make = Effect.gen(function* () {
     const withoutFile = yield* indexer.indexNow(diff.messageIds);
     const now = yield* Clock.currentTimeMillis;
     for (const rowId of withoutFile) awaitingBody.set(rowId, now);
+    if (withoutFile.length > 0) yield* Queue.offer(bodyWaitStarted, undefined);
     yield* publishChanged(diff);
   });
 
@@ -330,32 +348,69 @@ const make = Effect.gen(function* () {
     Effect.catchTags({ MailStoreUnavailableError: () => Effect.void }),
   );
 
-  yield* Queue.take(triggers).pipe(
-    Effect.andThen(Effect.sleep(COALESCE_WINDOW)),
-    Effect.andThen(Queue.clear(triggers)),
-    Effect.andThen(runCheck),
-    Effect.andThen(reportArrivedBodies),
-    Effect.forever,
-    Effect.forkScoped,
-  );
+  const checkOnTrigger = Effect.gen(function* () {
+    yield* Queue.take(triggers);
+    const sinceLastCheck = (yield* Clock.currentTimeMillis) - lastCheckFinishedAt;
+    yield* Effect.sleep(Duration.millis(settleDelayMillis(sinceLastCheck)));
+    yield* Queue.clear(triggers);
+    yield* runCheck;
+    yield* reportArrivedBodies;
+    lastCheckFinishedAt = yield* Clock.currentTimeMillis;
+  });
+  yield* checkOnTrigger.pipe(Effect.forever, Effect.forkScoped);
 
-  yield* Queue.offer(triggers, undefined).pipe(
-    Effect.delay(SAFETY_CHECK_INTERVAL),
-    Effect.forever,
-    Effect.forkScoped,
-  );
+  const safetyCheckStep = Effect.gen(function* () {
+    yield* Queue.clear(bodyWaitStarted);
+    const needsActiveChecks = current === null || awaitingBody.size > 0;
+    if (needsActiveChecks) {
+      yield* Effect.sleep(ACTIVE_SAFETY_CHECK_INTERVAL);
+      yield* Queue.offer(triggers, undefined);
+      return;
+    }
+    const wokeForBody = yield* Queue.take(bodyWaitStarted).pipe(
+      Effect.as(true),
+      Effect.timeoutOrElse({
+        duration: IDLE_SAFETY_CHECK_INTERVAL,
+        orElse: () => Effect.succeed(false),
+      }),
+    );
+    if (!wokeForBody) yield* Queue.offer(triggers, undefined);
+  });
+  yield* safetyCheckStep.pipe(Effect.forever, Effect.forkScoped);
 
   const watchWriteAheadLog = database
     .use((store) => store.location.walPath)
     .pipe(
       Effect.flatMap((walPath) =>
-        fileSystem.watch(walPath).pipe(Stream.runForEach(() => Queue.offer(triggers, undefined))),
+        fileSystem.watch(walPath).pipe(
+          Stream.takeUntil((event) => event._tag === "Remove"),
+          Stream.runForEach(() => Queue.offer(triggers, undefined)),
+        ),
       ),
       Effect.ignore,
       Effect.andThen(Effect.sleep(REWATCH_DELAY)),
       Effect.forever,
     );
   yield* Effect.forkScoped(watchWriteAheadLog);
+
+  const watchMailDataDirectory = database
+    .use((store) => store.location)
+    .pipe(
+      Effect.flatMap((location) => {
+        const watchedNames = new Set([
+          fileNameOf(location.indexPath),
+          fileNameOf(location.walPath),
+        ]);
+        return fileSystem.watch(directoryOf(location.indexPath)).pipe(
+          Stream.filter((event) => watchedNames.has(fileNameOf(event.path))),
+          Stream.runForEach(() => Queue.offer(triggers, undefined)),
+        );
+      }),
+      Effect.ignore,
+      Effect.andThen(Effect.sleep(REWATCH_DELAY)),
+      Effect.forever,
+    );
+  yield* Effect.forkScoped(watchMailDataDirectory);
 
   return MailStoreWatcher.MailStoreWatcher.of({
     changes: Stream.unwrap(
