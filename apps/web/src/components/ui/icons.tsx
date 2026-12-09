@@ -9,7 +9,7 @@ export const MARKER_ICON: LucideProps = { size: 13, strokeWidth: 2.2 };
 /** The one custom glyph: a window with a sidebar a third of the way in. */
 export function SidebarToggleGlyph() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="text-secondary">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
       <rect
         x="1.75"
         y="2.75"

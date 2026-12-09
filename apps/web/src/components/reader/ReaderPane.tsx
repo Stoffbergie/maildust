@@ -82,7 +82,7 @@ function MoreMenu({
         <MenuTrigger
           disabled={disabled}
           aria-label="More"
-          className="app-no-drag flex size-icon-button shrink-0 items-center justify-center rounded-button text-icon outline-none hover:bg-soft focus-visible:bg-soft disabled:pointer-events-none disabled:opacity-40 data-popup-open:bg-soft"
+          className="app-no-drag flex size-icon-button shrink-0 items-center justify-center rounded-button text-icon outline-none transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) hover:bg-soft focus-visible:bg-soft active:[scale:var(--motion-press-icon-scale)] disabled:pointer-events-none disabled:opacity-40 data-popup-open:bg-soft"
         >
           <EllipsisIcon {...ICON} />
         </MenuTrigger>
@@ -272,8 +272,8 @@ function EmptyPlace({ listKey }: { readonly listKey: ListKey }) {
   if (copy === null) return null;
   return (
     <div className="flex flex-col gap-2" data-reader-empty="">
-      <h2 className="text-subject text-fg">{copy.title}</h2>
-      <p className="max-w-[46ch] text-body text-secondary">{copy.body}</p>
+      <h2 className="text-balance text-subject text-fg">{copy.title}</h2>
+      <p className="max-w-[46ch] text-pretty text-body text-secondary">{copy.body}</p>
     </div>
   );
 }

@@ -93,11 +93,11 @@ function QuestionBody({ question }: { readonly question: Question }) {
   const wording = wordingFor(question);
   return (
     <div className="flex flex-col gap-2" data-question={question._tag}>
-      <DialogTitle className="wrap-anywhere text-body font-semibold text-fg">
+      <DialogTitle className="text-balance wrap-anywhere text-body font-semibold text-fg">
         {wording.title}
       </DialogTitle>
       {wording.body === null ? null : (
-        <DialogDescription className="wrap-anywhere text-ui text-fg-read">
+        <DialogDescription className="text-pretty wrap-anywhere text-ui text-fg-read">
           {wording.body}
         </DialogDescription>
       )}

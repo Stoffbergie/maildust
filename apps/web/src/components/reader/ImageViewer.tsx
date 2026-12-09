@@ -23,7 +23,7 @@ export function ImageViewer() {
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-scrim transition-opacity duration-180 ease-(--ease-out-quick) data-starting-style:opacity-0 data-ending-style:duration-120 data-ending-style:opacity-0 data-ending-style:pointer-events-none" />
         <DialogPrimitive.Popup
-          className="app-no-drag fixed inset-0 z-50 flex origin-center items-center justify-center p-10 outline-none transition-[opacity,scale] duration-180 ease-(--ease-out-quick) data-starting-style:[scale:var(--motion-viewer-scale)] data-starting-style:opacity-0 data-ending-style:duration-120 data-ending-style:[scale:var(--motion-viewer-scale)] data-ending-style:opacity-0 data-ending-style:pointer-events-none"
+          className="app-no-drag fixed inset-0 z-50 flex origin-center cursor-zoom-out items-center justify-center p-10 outline-none transition-[opacity,scale] duration-180 ease-(--ease-out-quick) data-starting-style:[scale:var(--motion-viewer-scale)] data-starting-style:opacity-0 data-ending-style:duration-120 data-ending-style:[scale:var(--motion-viewer-scale)] data-ending-style:opacity-0 data-ending-style:pointer-events-none"
           onClick={() => enlargeImage(null)}
           data-image-viewer=""
           data-slot="dialog-popup"
@@ -33,7 +33,7 @@ export function ImageViewer() {
             <img
               src={shown}
               alt=""
-              className="max-h-full max-w-full rounded-row bg-paper object-contain shadow-composer"
+              className="max-h-full max-w-full rounded-row bg-paper object-contain ring-1 ring-composer-border shadow-composer"
               data-enlarged-image=""
             />
           )}

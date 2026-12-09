@@ -31,7 +31,7 @@ export function IconButton({
         aria-label={label}
         data-active={active || undefined}
         className={cn(
-          "app-no-drag flex shrink-0 items-center justify-center rounded-button outline-none hover:bg-soft focus-visible:bg-soft disabled:pointer-events-none disabled:opacity-40",
+          "app-no-drag flex shrink-0 items-center justify-center rounded-button outline-none transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) hover:bg-soft focus-visible:bg-soft active:[scale:var(--motion-press-icon-scale)] disabled:pointer-events-none disabled:opacity-40",
           size === "header" ? "size-header-button" : "size-icon-button",
           primary || active ? "text-fg" : "text-icon",
           active && "bg-chip hover:bg-chip",

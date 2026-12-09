@@ -32,7 +32,9 @@ function Banner({
       )}
     >
       <p className="font-medium text-fg">{title}</p>
-      {children === undefined ? null : <p className="text-label text-secondary">{children}</p>}
+      {children === undefined ? null : (
+        <p className="text-pretty text-label text-secondary">{children}</p>
+      )}
       {action === undefined ? null : <div className="pt-2">{action}</div>}
     </div>
   );

@@ -145,7 +145,7 @@ export function SnoozeMenu({
         <Popover.Trigger
           disabled={disabled || refused}
           aria-label="Snooze"
-          className="app-no-drag flex size-icon-button shrink-0 items-center justify-center rounded-button text-icon outline-none hover:bg-soft focus-visible:bg-soft disabled:pointer-events-none disabled:opacity-40 data-popup-open:bg-soft"
+          className="app-no-drag flex size-icon-button shrink-0 items-center justify-center rounded-button text-icon outline-none transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) hover:bg-soft focus-visible:bg-soft active:[scale:var(--motion-press-icon-scale)] disabled:pointer-events-none disabled:opacity-40 data-popup-open:bg-soft"
           data-snooze-trigger=""
         >
           <ClockIcon {...ICON} />
@@ -207,7 +207,7 @@ export function SnoozeMenu({
                     }}
                     onClick={() => choose(option)}
                     className={cn(
-                      "flex h-option shrink-0 cursor-default items-center gap-3 rounded-button px-3",
+                      "flex h-option shrink-0 cursor-default items-center gap-3 rounded-clip px-3",
                       index === active && "bg-popover-chosen",
                     )}
                     data-snooze-option={option.id}

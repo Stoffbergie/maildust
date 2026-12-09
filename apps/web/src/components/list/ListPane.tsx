@@ -152,7 +152,7 @@ function SearchChips() {
           onPointerDown={(event) => event.preventDefault()}
           onClick={chip.toggle}
           className={cn(
-            "flex h-chip shrink-0 items-center rounded-full px-3 text-ui outline-none",
+            "flex h-chip shrink-0 items-center rounded-full px-3 text-ui transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) active:[scale:var(--motion-press-scale)]",
             chip.active
               ? "bg-popover-chosen text-fg ring-1 ring-inset ring-pill-border"
               : "bg-soft text-fg-read hover:text-fg",

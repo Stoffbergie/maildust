@@ -32,6 +32,7 @@ import {
 } from "~/state/ui";
 
 import { ICON } from "../ui/icons";
+import { Tooltip } from "../ui/tooltip";
 import {
   FrameSettlementContext,
   SETTLE_LIMIT_MILLIS,
@@ -549,18 +550,20 @@ function QuoteToggle({
   readonly shown: boolean;
   readonly onToggle: () => void;
 }) {
+  const label = shown ? "Hide quoted text" : "Show quoted text";
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={shown}
-      aria-label={shown ? "Hide quoted text" : "Show quoted text"}
-      title={shown ? "Hide quoted text" : "Show quoted text"}
-      className="mt-4 flex h-5 w-8.5 items-center justify-center rounded-full border border-pill-border text-icon hover:text-fg"
-      data-quote-toggle=""
-    >
-      <EllipsisIcon size={14} strokeWidth={2.2} />
-    </button>
+    <Tooltip label={label} side="top">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={shown}
+        aria-label={label}
+        className="relative mt-4 flex h-5 w-8.5 items-center justify-center rounded-full border border-pill-border text-icon transition-[scale,color] duration-120 ease-(--ease-out-quick) before:absolute before:-inset-x-1 before:-inset-y-2 before:content-[''] hover:text-fg active:[scale:var(--motion-press-icon-scale)]"
+        data-quote-toggle=""
+      >
+        <EllipsisIcon size={14} strokeWidth={2.2} />
+      </button>
+    </Tooltip>
   );
 }
 

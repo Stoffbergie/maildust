@@ -113,7 +113,7 @@ function ActionButton({
           event.stopPropagation();
           onClick();
         }}
-        className="relative z-10 flex size-7 shrink-0 items-center justify-center rounded-button text-icon outline-none hover:bg-chip hover:text-fg focus-visible:bg-chip"
+        className="relative z-10 flex size-7 shrink-0 items-center justify-center rounded-button text-icon outline-none transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) before:absolute before:-inset-1 before:content-[''] hover:bg-chip hover:text-fg focus-visible:bg-chip active:[scale:var(--motion-press-icon-scale)]"
       >
         {children}
       </button>
@@ -515,7 +515,7 @@ function CountLine({
         <button
           type="button"
           onClick={() => void saveAttachments(message, attachments)}
-          className="-mr-1.5 flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-button px-1.5 text-label font-medium text-icon outline-none hover:bg-soft hover:text-fg focus-visible:bg-soft"
+          className="-mr-1.5 flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-button px-1.5 text-label font-medium text-icon outline-none transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) hover:bg-soft hover:text-fg focus-visible:bg-soft active:[scale:var(--motion-press-scale)]"
           data-save-all=""
         >
           <DownloadIcon size={15} strokeWidth={2.2} aria-hidden="true" />

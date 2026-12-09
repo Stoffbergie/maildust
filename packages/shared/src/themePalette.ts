@@ -77,8 +77,8 @@ export const DEFAULT_TOKENS: Readonly<Record<ThemeAppearance, ThemeTokens>> = {
     "pill-border": "#dcdcdc",
     paper: "#ffffff",
     "preview-ground": "#ebebeb",
-    "shadow-composer-value": "0 28px 70px rgb(23 23 23 / 16%)",
-    "shadow-popover-value": "0 16px 40px rgb(23 23 23 / 14%)",
+    "shadow-composer-value": "0 4px 12px rgb(23 23 23 / 6%), 0 28px 70px rgb(23 23 23 / 16%)",
+    "shadow-popover-value": "0 2px 6px rgb(23 23 23 / 6%), 0 16px 40px rgb(23 23 23 / 14%)",
     "scrollbar-thumb": "rgb(23 23 23 / 16%)",
     "scrollbar-thumb-hover": "rgb(23 23 23 / 28%)",
   },
@@ -110,8 +110,8 @@ export const DEFAULT_TOKENS: Readonly<Record<ThemeAppearance, ThemeTokens>> = {
     "pill-border": "#2a2a2a",
     paper: "#fafafa",
     "preview-ground": "#090909",
-    "shadow-composer-value": "0 28px 70px rgb(0 0 0 / 55%)",
-    "shadow-popover-value": "0 16px 40px rgb(0 0 0 / 50%)",
+    "shadow-composer-value": "0 4px 14px rgb(0 0 0 / 35%), 0 28px 70px rgb(0 0 0 / 55%)",
+    "shadow-popover-value": "0 2px 8px rgb(0 0 0 / 35%), 0 16px 40px rgb(0 0 0 / 50%)",
     "scrollbar-thumb": "rgb(238 238 238 / 14%)",
     "scrollbar-thumb-hover": "rgb(238 238 238 / 26%)",
   },
@@ -448,8 +448,8 @@ function shadowsAndScrollbars(fg: string, tone: ThemeAppearance) {
     };
   }
   return {
-    "shadow-composer-value": `0 28px 70px rgb(${text} / 16%)`,
-    "shadow-popover-value": `0 16px 40px rgb(${text} / 14%)`,
+    "shadow-composer-value": `0 4px 12px rgb(${text} / 6%), 0 28px 70px rgb(${text} / 16%)`,
+    "shadow-popover-value": `0 2px 6px rgb(${text} / 6%), 0 16px 40px rgb(${text} / 14%)`,
     "scrollbar-thumb": `rgb(${text} / 16%)`,
     "scrollbar-thumb-hover": `rgb(${text} / 28%)`,
   };

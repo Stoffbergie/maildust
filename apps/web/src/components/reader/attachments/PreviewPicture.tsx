@@ -48,8 +48,14 @@ export function PreviewPicture({
     if (target === null || box === null || el === null) return;
     zoomTarget.current = null;
     const frame = requestAnimationFrame(() => {
-      box.scrollLeft = Math.max(0, target.rx * el.naturalWidth - box.clientWidth / 2);
-      box.scrollTop = Math.max(0, target.ry * el.naturalHeight - box.clientHeight / 2);
+      box.scrollLeft = Math.max(
+        0,
+        el.offsetLeft + target.rx * el.naturalWidth - box.clientWidth / 2,
+      );
+      box.scrollTop = Math.max(
+        0,
+        el.offsetTop + target.ry * el.naturalHeight - box.clientHeight / 2,
+      );
     });
     return () => cancelAnimationFrame(frame);
   }, [zoomed]);
@@ -59,7 +65,7 @@ export function PreviewPicture({
       ref={container}
       tabIndex={-1}
       className={cn(
-        "flex size-full overflow-auto overscroll-contain bg-preview-ground p-6 outline-none",
+        "relative flex size-full overflow-auto overscroll-contain bg-preview-ground p-6 outline-none",
         zoomed ? "items-start justify-start" : "items-center justify-center",
       )}
       data-preview-content="picture"

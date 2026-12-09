@@ -39,7 +39,7 @@ function MenuItem({ className, ...props }: MenuPrimitive.Item.Props) {
   return (
     <MenuPrimitive.Item
       className={cn(
-        "flex h-option min-w-0 items-center gap-2 rounded-button px-3 text-ui outline-none data-disabled:opacity-40 data-highlighted:bg-popover-chosen",
+        "flex h-option min-w-0 items-center gap-2 rounded-clip px-3 text-ui outline-none data-disabled:opacity-40 data-highlighted:bg-popover-chosen",
         className,
       )}
       {...props}

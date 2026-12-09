@@ -248,13 +248,22 @@ Flat. Depth exists only for what floats over the app.
 
 ### Shadow Vocabulary
 
-- **Composer, palette, shortcuts**: `0 28px 70px rgba(0,0,0,.55)` dark, `0 28px 70px rgba(20,20,22,.16)` light, radius 14.
-- **From list, menus, tooltips, toasts**: `0 16px 40px rgba(0,0,0,.5)` dark, `0 16px 40px rgba(20,20,22,.14)` light, radius 10.
+- **Composer, palette, shortcuts**: `0 4px 14px rgb(0 0 0 / 35%), 0 28px 70px rgb(0 0 0 / 55%)` dark, `0 4px 12px rgb(23 23 23 / 6%), 0 28px 70px rgb(23 23 23 / 16%)` light, radius 14.
+- **From list, menus, tooltips, toasts**: `0 2px 8px rgb(0 0 0 / 35%), 0 16px 40px rgb(0 0 0 / 50%)` dark, `0 2px 6px rgb(23 23 23 / 6%), 0 16px 40px rgb(23 23 23 / 14%)` light, radius 10.
 - **Scrim**: the ground colour at 68% over the panes, which reads as the panes at 32% opacity.
 
 ## Shapes
 
-Rows and attachment chips 8px; icon buttons, options and Send 7px; floating lists 10px; the composer 14px; recipient and search chips fully round; sender icons round.
+Rows and attachment chips 8px; icon buttons and Send 7px; floating lists 10px with concentric 6px options inside 4px padding (and 8px rows inside the palette's 6px padding); the composer 14px; recipient and search chips fully round; sender icons round.
+
+## Motion & Interaction
+
+- **Keyboard-first means zero delay on high-frequency actions**: triage navigation, sidebar folding, the command palette (⌘K, V, ⌘⌥A), and keyboard-opened Snooze (H) never animate.
+- **Occasional surfaces use strong ease-out** (`cubic-bezier(0.23, 1, 0.32, 1)`): centred dialogs and the image viewer enter in 180ms and exit in 120ms together with their scrim; pointer-opened menus, popovers and tooltips scale from `var(--transform-origin)` in 150ms and exit in 100ms; closing overlays drop pointer events immediately (`data-ending-style:pointer-events-none`) and keep their content mounted until the exit completes.
+- **Warm tooltip groups switch instantly**: once a tooltip is open, adjacent triggers switch without fading (`data-instant:transition-none`).
+- **Tactile press stays subtle and never touches flat rows**: buttons (`0.97`), chips (`0.97`) and icon buttons (`0.95`) scale slightly on `:active`; list rows, sidebar rows and menu items stay flat.
+- **Reduced motion removes movement, not feedback**: under `prefers-reduced-motion: reduce`, scale and translate tokens collapse to `1` and `0` while short opacity fades remain.
+- **Focus stays visible for keyboard navigation**: interactive controls never strip `:focus-visible` without a matching visible state, and dynamic state labels hold their widest width so sibling controls never shift.
 
 ## Components
 

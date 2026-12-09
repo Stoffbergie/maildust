@@ -253,7 +253,7 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
       </div>
       <div
         ref={listboxRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 [scrollbar-gutter:stable]"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5 [scrollbar-gutter:stable]"
         role="listbox"
       >
         {shown.length === 0 ? (
@@ -278,11 +278,12 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
                 aria-selected={index === active}
                 data-palette-item={item.id}
                 onPointerMove={() => {
+                  keyboardNav.current = false;
                   if (index !== active) setHighlight(index);
                 }}
                 onClick={() => choose(item)}
                 className={cn(
-                  "flex h-option items-center gap-2 rounded-button px-4",
+                  "flex h-option items-center gap-2 rounded-row px-4",
                   index === active && "bg-popover-chosen",
                 )}
               >
