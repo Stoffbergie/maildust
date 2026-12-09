@@ -11,6 +11,9 @@ dist-electron
 .vite-plus
 out
 release
-.agents
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/verify-maildust/
 .claude
 apps/mcp-pipe/target
