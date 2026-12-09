@@ -111,10 +111,11 @@ export interface DesktopNotificationSetup {
 /** Stops a listener added with one of the bridge's `on...` calls. */
 export type DesktopUnsubscribe = () => void;
 
-/** Whether the main desktop window currently has focus or is hidden/minimised. */
+/** Whether the main desktop window currently has focus, is hidden/minimised, or is full-screen. */
 export interface DesktopWindowActivity {
   readonly focused: boolean;
   readonly hidden: boolean;
+  readonly fullScreen: boolean;
 }
 
 /** Exposed to the renderer as `window.maildustDesktop` by the desktop preload. */

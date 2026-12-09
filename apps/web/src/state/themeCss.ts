@@ -3,7 +3,7 @@ import { themeCssValueFetches, themeCssWithoutDeclarations } from "@maildust/sha
 type RuleParent = Pick<CSSStyleSheet, "cssRules" | "deleteRule">;
 
 let themeSheet: CSSStyleSheet | null = null;
-let appliedCss = "";
+let appliedCss: string | null = null;
 
 function isRuleParent(rule: CSSRule): rule is CSSRule & RuleParent {
   return "cssRules" in rule && "deleteRule" in rule && !(rule instanceof CSSKeyframesRule);
@@ -90,6 +90,19 @@ function stripFetches(parent: RuleParent): void {
   }
 }
 
+/** Sanitizes a theme's CSS so it contains no rules or values that could fetch external files. */
+export function sanitizeThemeCss(css: string): string {
+  if (css.trim() === "") return "";
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(withoutFetchingShorthands(css));
+    stripFetches(sheet);
+    return Array.from(sheet.cssRules, (rule) => rule.cssText).join("");
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Applies a theme's own CSS after the app's styles, without anything that could load a file: the
  * browser parses it first, so escapes are decoded before the same checks T3 Code makes. Mail drawn
@@ -98,8 +111,10 @@ function stripFetches(parent: RuleParent): void {
 export function applyThemeCss(css: string): void {
   if (css === appliedCss) return;
   if (themeSheet === null) {
-    themeSheet = new CSSStyleSheet();
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, themeSheet];
+    themeSheet = window.maildustBootThemeCss ?? new CSSStyleSheet();
+    if (!document.adoptedStyleSheets.includes(themeSheet)) {
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, themeSheet];
+    }
   }
   try {
     themeSheet.replaceSync(withoutFetchingShorthands(css));

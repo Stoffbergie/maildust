@@ -111,16 +111,18 @@ export interface FrameFontFace {
 export interface LoadedInterfaceFont {
   readonly id: InterfaceFontId;
   readonly stack: string;
-  readonly faces: string;
   readonly frameFaces: ReadonlyArray<FrameFontFace>;
 }
 
-export const interfaceFontAtom = Atom.make<LoadedInterfaceFont>({
+const SYSTEM_LOADED_FONT: LoadedInterfaceFont = {
   id: "system",
   stack: SYSTEM_STACK,
-  faces: "",
   frameFaces: [],
-}).pipe(Atom.keepAlive);
+};
+
+export const interfaceFontAtom = Atom.make<LoadedInterfaceFont>(SYSTEM_LOADED_FONT).pipe(
+  Atom.keepAlive,
+);
 
 function bytesOf(dataUrl: string): Uint8Array<ArrayBuffer> {
   const text = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
@@ -171,39 +173,50 @@ function withinLoadLimit<T>(work: Promise<T>, fontName: string): Promise<T> {
 async function prepareFont(font: InterfaceFontChoice): Promise<PreparedFont> {
   const files = await withinLoadLimit(font.loadFiles(), font.name);
   if (font.family === null || files === null) {
-    return { loaded: { id: font.id, stack: SYSTEM_STACK, faces: "", frameFaces: [] }, style: null };
+    return { loaded: SYSTEM_LOADED_FONT, style: null };
   }
+  const family = font.family;
   const faces =
-    fontFace(font.family, files.latin, LATIN_RANGE) +
-    fontFace(font.family, files.latinExtended, LATIN_EXTENDED_RANGE);
+    fontFace(family, files.latin, LATIN_RANGE) +
+    fontFace(family, files.latinExtended, LATIN_EXTENDED_RANGE);
   const style = document.createElement("style");
   style.textContent = faces;
   document.head.append(style);
   try {
-    const ready = await withinLoadLimit(
-      document.fonts.load(`400 14px "${font.family}"`),
-      font.name,
-    );
+    const ready = await withinLoadLimit(document.fonts.load(`400 14px "${family}"`), font.name);
     if (ready.length === 0) throw new Error(`${font.name} did not load`);
   } catch (error) {
     style.remove();
     throw error;
   }
-  const frameFaces: ReadonlyArray<FrameFontFace> = [
-    { family: font.family, bytes: bytesOf(files.latin), unicodeRange: LATIN_RANGE },
-    {
-      family: font.family,
-      bytes: bytesOf(files.latinExtended),
-      unicodeRange: LATIN_EXTENDED_RANGE,
+  let frameFaces: ReadonlyArray<FrameFontFace> | null = null;
+  const loaded: LoadedInterfaceFont = {
+    id: font.id,
+    stack: `"${family}", ${SYSTEM_STACK}`,
+    get frameFaces() {
+      frameFaces ??= [
+        { family, bytes: bytesOf(files.latin), unicodeRange: LATIN_RANGE },
+        {
+          family,
+          bytes: bytesOf(files.latinExtended),
+          unicodeRange: LATIN_EXTENDED_RANGE,
+        },
+      ];
+      return frameFaces;
     },
-  ];
-  return {
-    loaded: { id: font.id, stack: `"${font.family}", ${SYSTEM_STACK}`, faces, frameFaces },
-    style,
   };
+  return { loaded, style };
 }
 
 let latestRequest = 0;
+
+function applyPreparedFont(prepared: PreparedFont, fontId: InterfaceFontId, remember: boolean) {
+  document.getElementById(STYLE_ELEMENT_ID)?.remove();
+  if (prepared.style !== null) prepared.style.id = STYLE_ELEMENT_ID;
+  document.documentElement.style.setProperty("--font-sans", prepared.loaded.stack);
+  appAtomRegistry.set(interfaceFontAtom, prepared.loaded);
+  if (remember) writeUiState(STORAGE_KEY, fontId);
+}
 
 /**
  * Loads a font and then shows it, unless a later request was made meanwhile. The faces, the stack
@@ -211,17 +224,17 @@ let latestRequest = 0;
  */
 async function showFont(font: InterfaceFontChoice, remember: boolean): Promise<void> {
   latestRequest += 1;
+  if (font.family === null) {
+    applyPreparedFont({ loaded: SYSTEM_LOADED_FONT, style: null }, font.id, remember);
+    return;
+  }
   const request = latestRequest;
   const prepared = await prepareFont(font);
   if (request !== latestRequest) {
     prepared.style?.remove();
     return;
   }
-  document.getElementById(STYLE_ELEMENT_ID)?.remove();
-  if (prepared.style !== null) prepared.style.id = STYLE_ELEMENT_ID;
-  document.documentElement.style.setProperty("--font-sans", prepared.loaded.stack);
-  appAtomRegistry.set(interfaceFontAtom, prepared.loaded);
-  if (remember) writeUiState(STORAGE_KEY, font.id);
+  applyPreparedFont(prepared, font.id, remember);
 }
 
 /**

@@ -112,10 +112,13 @@ export function restoreWindowState(minimumSize: {
  */
 export function trackWindowState(window: Electron.BrowserWindow): void {
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const save = () => {
+  const cancelSave = () => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
-    if (window.isDestroyed() || window.isMinimized()) return;
+  };
+  const save = () => {
+    cancelSave();
+    if (window.isDestroyed() || window.isMinimized() || window.isFullScreen()) return;
     const bounds = window.getNormalBounds();
     const state: SavedWindowState = {
       bounds,
@@ -125,12 +128,13 @@ export function trackWindowState(window: Electron.BrowserWindow): void {
     writeJsonFile(userDataFile(FILE_NAME), state);
   };
   const scheduleSave = () => {
-    if (timer !== null) clearTimeout(timer);
+    cancelSave();
     timer = setTimeout(save, SAVE_DELAY_MILLIS);
   };
   window.on("resize", scheduleSave);
   window.on("move", scheduleSave);
   window.on("maximize", scheduleSave);
   window.on("unmaximize", scheduleSave);
+  window.on("enter-full-screen", cancelSave);
   window.on("close", save);
 }

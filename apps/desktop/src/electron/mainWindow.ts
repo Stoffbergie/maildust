@@ -146,6 +146,7 @@ function trackWindowActivity(window: Electron.BrowserWindow): void {
   const currentActivity = (): DesktopWindowActivity => ({
     focused: window.isFocused(),
     hidden: !window.isVisible() || window.isMinimized(),
+    fullScreen: window.isFullScreen(),
   });
   const cancelPressure = () => {
     if (pressureTimer === undefined) return;
@@ -179,6 +180,8 @@ function trackWindowActivity(window: Electron.BrowserWindow): void {
   window.on("hide", emit);
   window.on("minimize", emit);
   window.on("restore", emit);
+  window.on("enter-full-screen", emit);
+  window.on("leave-full-screen", emit);
   window.webContents.on("did-finish-load", emit);
   window.on("closed", cancelPressure);
 }

@@ -68,6 +68,17 @@ function listenInbound<Payload>(
   };
 }
 
+let lastWindowActivity: DesktopWindowActivity | null = null;
+const windowActivityListeners = new Set<(activity: DesktopWindowActivity) => void>();
+
+ipcRenderer.on(
+  WINDOW_ACTIVITY_CHANNEL,
+  (_event: Electron.IpcRendererEvent, activity: DesktopWindowActivity) => {
+    lastWindowActivity = activity;
+    for (const listener of windowActivityListeners) listener(activity);
+  },
+);
+
 const bridge: DesktopBridge = {
   getServerConnection: () =>
     ipcRenderer.sendSync(GET_SERVER_CONNECTION_CHANNEL) as DesktopServerConnection | null,
@@ -119,11 +130,10 @@ const bridge: DesktopBridge = {
   onOpenFiles: (listener) =>
     listenInbound<ReadonlyArray<DesktopOpenedFile>>(OPEN_FILES_CHANNEL, listener),
   onWindowActivity: (listener) => {
-    const handle = (_event: Electron.IpcRendererEvent, activity: DesktopWindowActivity) =>
-      listener(activity);
-    ipcRenderer.on(WINDOW_ACTIVITY_CHANNEL, handle);
+    windowActivityListeners.add(listener);
+    if (lastWindowActivity !== null) listener(lastWindowActivity);
     return () => {
-      ipcRenderer.removeListener(WINDOW_ACTIVITY_CHANNEL, handle);
+      windowActivityListeners.delete(listener);
     };
   },
   ...unsubscribePageBridge,

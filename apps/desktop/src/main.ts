@@ -154,7 +154,9 @@ handleCommandLineTool(isFromAppMainFrame);
 handleCopyMessageLink(isFromAppMainFrame);
 handleRecentFiles(isFromAppMainFrame);
 handleUnsubscribePages(isFromAppMainFrame);
-handleTextContextMenu();
+handleTextContextMenu((url) => {
+  if (!routeAppLink(url)) void openExternalUrl(url);
+});
 handlePasteAndMatchStyle();
 Electron.app.on("open-url", (event, url) => {
   event.preventDefault();
