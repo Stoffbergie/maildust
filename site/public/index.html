@@ -128,7 +128,7 @@
                 "name": "How do the CLI and MCP server work?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Install the command line tool from Maildust's command palette, then create a scoped connection picking which accounts and permissions (read, organise, draft, send, appearance) an agent gets. Maildust runs a local loopback endpoint and a unified native Rust CLI and stdio MCP binary with full activity logging."
+                  "text": "Use the unified native Rust CLI and stdio MCP binary either alongside Maildust.app or completely standalone via Maildust Helper.app (a 1.0 MB download with no Electron). Every connection is loopback-only and scoped by accounts and capability groups (read, organise, draft, send, appearance), with full activity logging."
                 }
               },
               {
@@ -1312,11 +1312,11 @@
                 <li class="ledger-row">
                   <div class="ledger-name">
                     Native Rust CLI &amp; MCP
-                    <small>Zero Node runtime overhead per invocation</small>
+                    <small>Standalone Helper.app: 1.0 MB download, 0 MB idle</small>
                   </div>
                   <div class="ledger-val">
-                    5.1 ms
-                    <small>3.6 MB peak footprint</small>
+                    2.3 ms
+                    <small>2.9 MB peak · 579 ms helper start</small>
                   </div>
                 </li>
                 <li class="ledger-row">
@@ -1495,21 +1495,23 @@
           <div class="agents-grid">
             <ul class="agents-facts">
               <li>
-                <strong>Per-connection boundaries</strong>
+                <strong>Standalone or paired with the app</strong>
                 <p>
-                  Create a token inside Maildust (<kbd>⌘K</kbd> → Connect an agent), pick the exact
-                  accounts it can see, and grant only the groups it needs: <code>read</code>,
-                  <code>organise</code>, <code>draft</code>, <code>send</code>, or
-                  <code>appearance</code>.
+                  Use it with <code>Maildust.app</code> or install
+                  <a href="/download/cli">standalone CLI &amp; MCP</a> (<code>1.0 MB</code> archive,
+                  <code>2.7 MB</code> UI-less <code>Maildust Helper.app</code>, no Electron). The
+                  helper starts in <code>579 ms</code>, idles out to <code>0 MB</code> RAM, and
+                  hands off seamlessly if you later open <code>Maildust.app</code>.
                 </p>
               </li>
               <li>
-                <strong>5 ms native Rust CLI &amp; MCP binary</strong>
+                <strong>2.3 ms native Rust CLI &amp; MCP binary</strong>
                 <p>
-                  <code>maildust</code> and <code>maildust mcp</code> run from a single 653 KB
-                  native arm64 binary with 3.6 MB peak footprint. It lists only the tools your
-                  connection allows, starts Maildust quietly if closed, and logs every call in the
-                  in-app activity feed.
+                  <code>maildust</code> and <code>maildust mcp</code> run from a single native arm64
+                  binary with <code>2.9 MB</code> peak footprint. Run <code>maildust init</code> in
+                  your terminal (or <kbd>⌘K</kbd> → Connect an agent) to create a token scoped to
+                  exact accounts and groups (<code>read</code>, <code>organise</code>,
+                  <code>draft</code>, <code>send</code>, <code>appearance</code>).
                 </p>
               </li>
               <li>
@@ -1572,15 +1574,17 @@
                   id="panel-cli"
                   role="tabpanel"
                   aria-labelledby="tab-cli"
-                ><span class="tok-dim"># Inspect your scoped connection and unread inbox</span>
+                ><span class="tok-dim"># First-time standalone setup (or use ⌘K → Connect an agent)</span>
+<span class="tok-hi">maildust</span> init
+<span class="tok-hi">maildust</span> status
+
+<span class="tok-dim"># Inspect your scoped connection and unread inbox</span>
 <span class="tok-hi">maildust</span> overview
 <span class="tok-hi">maildust</span> list <span class="tok-flag">--unread</span> --after 2026-12-01T00:00:00Z
 <span class="tok-hi">maildust</span> search <span class="tok-flag">'lease renewal'</span>
 
-<span class="tok-dim"># Preview a triage action, then draft a reply in the app</span>
-<span class="tok-hi">maildust</span> update c7k2mzq4wde <span class="tok-flag">--action</span> settle --dry-run
-echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | \
-  <span class="tok-hi">maildust</span> draft reply --conversation c7k2mzq4wde --body -</pre>
+<span class="tok-dim"># Preview a triage action before applying it</span>
+<span class="tok-hi">maildust</span> update c7k2mzq4wde <span class="tok-flag">--action</span> settle --dry-run</pre>
 
                 <pre
                   class="code-panel"
@@ -1592,10 +1596,7 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
   <span class="tok-hi">"mcpServers"</span>: {
     <span class="tok-hi">"maildust"</span>: {
       <span class="tok-hi">"command"</span>: <span class="tok-flag">"/Users/you/.local/bin/maildust"</span>,
-      <span class="tok-hi">"args"</span>: [<span class="tok-flag">"mcp"</span>],
-      <span class="tok-hi">"env"</span>: {
-        <span class="tok-hi">"MAILDUST_ACCESS_TOKEN"</span>: <span class="tok-flag">"mdc_..."</span>
-      }
+      <span class="tok-hi">"args"</span>: [<span class="tok-flag">"mcp"</span>]
     }
   }
 }</pre>
@@ -1974,9 +1975,10 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
                 </svg>
               </summary>
               <p>
-                Local connections are opt-in and loopback-only. You create a named token in
-                Maildust, choose which accounts and capability groups it gets, and can revoke it or
-                inspect its activity log at any time.
+                Local connections are opt-in and loopback-only. Create a named token inside Maildust
+                or interactively via <code>maildust init</code> when using standalone
+                <code>Maildust Helper.app</code>, choose which accounts and capability groups it
+                gets, and revoke it or inspect its activity log at any time.
               </p>
             </details>
             <details>

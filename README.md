@@ -39,12 +39,14 @@
 
 Maildust has no accounts or servers of its own. Apple Mail stays signed in and syncs quietly in the background; Maildust reads Mail's local store directly in milliseconds and hands every write back through Mail. Press `⌘K` inside the app for commands, themes, and the shortcuts reference.
 
-| Metric (116,000 messages, Apple silicon) |        Maildust | Apple Mail |
-| ---------------------------------------- | --------------: | ---------: |
-| Memory footprint (background / open)     | **99 / 243 MB** |   1,080 MB |
-| Read and parse a message                 |     **0.05 ms** |   1,567 ms |
-| Unified inbox (100 threads)              |      **9.0 ms** |      >15 s |
-| Subject search                           |      **8.0 ms** |      >15 s |
+| Metric (116,000 messages, Apple silicon)   |            Maildust | Apple Mail |
+| ------------------------------------------ | ------------------: | ---------: |
+| Memory footprint (helper idle / bg / open) | **0 / 99 / 243 MB** |   1,080 MB |
+| Native Rust CLI startup / peak footprint   | **2.3 ms / 2.9 MB** |          — |
+| Standalone CLI & MCP download / helper     | **1.0 MB / 2.7 MB** |          — |
+| Read and parse a message                   |         **0.05 ms** |   1,567 ms |
+| Unified inbox (100 threads)                |          **9.0 ms** |      >15 s |
+| Subject search                             |          **8.0 ms** |      >15 s |
 
 ## Install
 
@@ -59,8 +61,8 @@ Requires a Mac with Apple silicon and Apple Mail set up with your accounts (buil
 Use `maildust` with the desktop app or completely standalone without Electron:
 
 - **With `Maildust.app`:** run `⌘K → Install command line tool`, then create a scoped token via `⌘K → Connect an agent`.
-- **Standalone CLI / MCP only (no desktop app):** download `maildust-cli-arm64.tar.gz` from the [latest release](https://github.com/Stoffbergie/maildust/releases/latest) (`2.7 MB`, looks for Node.js `22.13+` in `/opt/homebrew/bin/node`, `/usr/local/bin/node`, or `/opt/local/bin/node`), run `./install.sh` to install `Maildust Helper.app` and symlink `~/.local/bin/maildust`, grant **Full Disk Access** to `Maildust Helper.app`, then run `maildust init` in your terminal.
-- **Seamless migration:** `Maildust Helper.app` starts on demand (`~38 MB` server, no Electron/GPU/renderer) and exits cleanly to `0 MB` after 5 minutes idle. If you later open `Maildust.app`, it takes over the local endpoint automatically with the same tokens and handles; quitting `Maildust.app` falls back to `Maildust Helper.app` transparently.
+- **Standalone CLI / MCP only (no desktop app):** download [`maildust-cli-arm64.tar.gz`](https://maildust.stoff.dev/download/cli) (`1.0 MB` archive, `2.7 MB` `Maildust Helper.app`, looks for Node.js `22.13+` in `/opt/homebrew/bin/node`, `/usr/local/bin/node`, or `/opt/local/bin/node`), run `./install.sh` to install `Maildust Helper.app` and symlink `~/.local/bin/maildust`, grant **Full Disk Access** to `Maildust Helper.app`, then run `maildust init` in your terminal.
+- **Seamless migration:** `Maildust Helper.app` cold-starts in `579 ms` (`1.4 MB` launcher memory footprint, `0.0%` idle CPU, `0` idle wakeups, no Electron/GPU/renderer) and exits cleanly to `0 MB` after 5 minutes idle. If you later open `Maildust.app`, it takes over the local endpoint automatically with the same tokens and handles; quitting `Maildust.app` falls back to `Maildust Helper.app` transparently.
 
 ```sh
 maildust init          # create, update, or revoke your local token interactively
@@ -71,7 +73,7 @@ maildust search 'lease renewal'
 maildust update <handle> --action settle --dry-run
 ```
 
-For MCP clients (`3.6 MB` peak native Rust binary, `5 ms` CLI startup):
+For MCP clients (`2.9 MB` peak native Rust binary, `2.3 ms` CLI startup):
 
 ```json
 {
