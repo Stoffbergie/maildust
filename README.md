@@ -39,13 +39,12 @@
 
 Maildust has no accounts or servers of its own. Apple Mail stays signed in and syncs quietly in the background; Maildust reads Mail's local store directly in milliseconds and hands every write back through Mail. Press `⌘K` inside the app for commands, themes, and the shortcuts reference.
 
-| Metric (116,000 messages, Apple silicon) | Measured            |
-| ---------------------------------------- | ------------------- |
-| Background memory / open                 | **99 / 243 MB**     |
-| Foreground idle CPU & wakeups (10 s)     | **0.0% / 0**        |
-| Native Rust CLI & MCP (`maildust`)       | **5.1 ms / 3.6 MB** |
-| Open 10 MB PDF email (lazy MIME)         | **9.5 ms**          |
-| Unified inbox (100 threads)              | **9.0 ms**          |
+| Metric (116,000 messages, Apple silicon) |        Maildust | Apple Mail |
+| ---------------------------------------- | --------------: | ---------: |
+| Memory footprint (background / open)     | **99 / 243 MB** |   1,080 MB |
+| Read and parse a message                 |     **0.05 ms** |   1,567 ms |
+| Unified inbox (100 threads)              |      **9.0 ms** |      >15 s |
+| Subject search                           |      **8.0 ms** |      >15 s |
 
 ## Install
 
