@@ -94,6 +94,7 @@ export interface MailProcessState {
   readonly hidden: boolean;
   /** Started with no Dock icon: Launch Services lists it as a UI element. */
   readonly quiet: boolean;
+  readonly pid: number | null;
 }
 
 /**

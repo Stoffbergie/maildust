@@ -8,6 +8,7 @@ import { setToastDismisser } from "~/state/compose";
 import { startComposingFromMac } from "~/state/composeFromMac";
 import { startWarming } from "~/state/warming";
 import { startDraftPersistence } from "~/state/draftPersistence";
+import { refreshEngineStatus } from "~/state/engine";
 import { listStateFamily } from "~/state/lists";
 import { engineStatusAtom, mailChangesAtom } from "~/state/mail";
 import { splitsAtom } from "~/state/places";
@@ -44,6 +45,10 @@ function useAppServices() {
   useEffect(() => {
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, []);
+  useEffect(() => {
+    window.addEventListener("focus", refreshEngineStatus);
+    return () => window.removeEventListener("focus", refreshEngineStatus);
   }, []);
 }
 
