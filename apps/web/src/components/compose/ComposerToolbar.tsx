@@ -25,7 +25,6 @@ import { Button } from "../ui/button";
 import { ICON } from "../ui/icons";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
-import { StableLabel } from "../ui/stable-label";
 import { Tooltip } from "../ui/tooltip";
 
 /**
@@ -110,7 +109,7 @@ export function ComposerToolbar({
   const keepFocus = (event: React.PointerEvent) => event.preventDefault();
   return (
     <div
-      className="flex h-toolbar shrink-0 items-center gap-0.5 border-t border-composer-divider pr-3 pl-3.5"
+      className="flex h-toolbar shrink-0 items-center gap-0.5 border-t border-composer-divider px-3"
       data-compose-toolbar=""
     >
       <IconButton
@@ -206,11 +205,7 @@ export function ComposerToolbar({
           data-send-button=""
         >
           <SendIcon size={14} strokeWidth={2.2} aria-hidden="true" />
-          <StableLabel
-            labels={["Send", "Send anyway", "Try again"]}
-            shown={failure === null ? sendLabel : "Try again"}
-            className="text-center"
-          />
+          {failure === null ? sendLabel : "Try again"}
         </Button>
       )}
     </div>

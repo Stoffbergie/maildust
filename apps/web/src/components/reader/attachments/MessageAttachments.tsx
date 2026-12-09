@@ -89,7 +89,7 @@ function OpenCover({ attachment, onOpen }: Omit<FileProps, "message">) {
       onClick={onOpen}
       onKeyDown={onKeyDown}
       aria-label={`Preview ${displayFileName(attachment.fileName)}`}
-      className="absolute inset-0 rounded-[inherit] outline-none focus-visible:outline-2"
+      className="absolute inset-0 rounded-[inherit]"
       data-attachment-open={attachment.id}
     />
   );
@@ -398,7 +398,7 @@ function PictureTile({
   const known = pictureRatio(attachment) !== null;
   return (
     <div
-      className="relative flex min-w-0 flex-col gap-2"
+      className="relative flex min-w-0 flex-col gap-2 rounded-row"
       data-attachment="picture"
       {...attachmentDragProps(message, attachment.id)}
     >

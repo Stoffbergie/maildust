@@ -6,6 +6,7 @@ import type {
   MessageSummary,
 } from "@maildust/contracts";
 import { headerDisplayText } from "@maildust/shared/encodedWords";
+import { ChevronDownIcon } from "lucide-react";
 import { useContext, useLayoutEffect, useState } from "react";
 
 import { displayName, formatAddress } from "~/lib/addresses";
@@ -71,19 +72,29 @@ function RecipientLine({
   const [open, setOpen] = useState(false);
   const phrase = recipientsPhrase(detail, own);
   const summaryLine = accountName === null ? phrase : `${phrase}, at ${accountName}`;
-  if (!open) {
-    return (
-      <button
-        type="button"
-        aria-expanded={false}
-        onClick={() => setOpen(true)}
-        className="w-fit max-w-full truncate text-left text-label text-secondary hover:text-fg-read"
-        data-recipient-line=""
-      >
-        {summaryLine}
-      </button>
-    );
-  }
+  const toggleButton = (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={() => setOpen(!open)}
+      className="group inline-flex w-fit max-w-full items-center gap-1 rounded-[4px] text-left text-label text-secondary hover:text-fg-read"
+      data-recipient-line=""
+    >
+      <span className="min-w-0 truncate">{summaryLine}</span>
+      <ChevronDownIcon
+        size={13}
+        strokeWidth={2.2}
+        aria-hidden="true"
+        className={cn(
+          "shrink-0 transition-[opacity,transform] duration-150 ease-(--ease-out-quick)",
+          open
+            ? "rotate-180 opacity-100"
+            : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
+        )}
+      />
+    </button>
+  );
+  if (!open) return toggleButton;
   const rows: Array<readonly [string, string]> = [
     ["From", formatAddress(detail.summary.from)],
     ["To", detail.to.map(formatAddress).join(", ")],
@@ -96,17 +107,9 @@ function RecipientLine({
   rows.push(["Date", formatLongDate(detail.sentAt ?? detail.summary.receivedAt)]);
   return (
     <div className="flex min-w-0 flex-col">
-      <button
-        type="button"
-        aria-expanded={true}
-        onClick={() => setOpen(false)}
-        className="w-fit max-w-full truncate text-left text-label text-secondary hover:text-fg-read"
-        data-recipient-line=""
-      >
-        {summaryLine}
-      </button>
+      {toggleButton}
       <dl
-        className="grid select-text grid-cols-[auto_minmax(0,1fr)] gap-x-3 pt-1 text-label"
+        className="grid select-text grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 pt-2 text-label"
         data-recipient-details=""
       >
         {rows.map(([label, value]) => (

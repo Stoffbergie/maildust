@@ -221,7 +221,7 @@ function StripTile({
       aria-label={displayFileName(attachment.fileName)}
       aria-current={current ? "true" : undefined}
       className={cn(
-        "flex h-strip-tile-tall w-strip-tile shrink-0 items-center justify-center overflow-hidden rounded-button border-2 bg-soft outline-none transition-[scale,border-color] duration-120 ease-(--ease-out-quick) focus-visible:outline-2 active:[scale:var(--motion-press-scale)]",
+        "flex h-strip-tile-tall w-strip-tile shrink-0 items-center justify-center overflow-hidden rounded-button border-2 bg-soft transition-[scale,border-color] duration-120 ease-(--ease-out-quick) active:[scale:var(--motion-press-scale)]",
         current ? "border-fg" : "border-transparent hover:border-hairline-strong",
       )}
       data-strip-tile={attachment.id}
@@ -323,12 +323,12 @@ function PreviewLayer({
   return (
     <div
       ref={layer}
-      className="absolute inset-0 z-20 flex flex-col bg-ground"
+      className="@container absolute inset-0 z-20 flex flex-col bg-ground"
       role="dialog"
       aria-label={displayFileName(attachment.fileName)}
       data-attachment-preview=""
     >
-      <div className="app-drag flex h-topline shrink-0 items-center gap-3.5 border-b border-hairline px-actions pt-topline-pad pb-0">
+      <div className="app-drag flex h-topline shrink-0 items-center gap-3.5 border-b border-hairline px-actions pt-topline-pad pb-0 @max-[520px]:gap-2 @max-[520px]:px-4">
         <IconButton label="Back to the message" onClick={closeAttachmentPreview}>
           <ArrowLeftIcon {...ICON} />
         </IconButton>
@@ -352,47 +352,49 @@ function PreviewLayer({
             />
           )}
         </div>
-        {count > 1 ? (
-          <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-2 @max-[520px]:gap-1.5">
+          {count > 1 ? (
+            <div className="flex shrink-0 items-center gap-1 @max-[520px]:gap-0">
+              <IconButton
+                label="Previous file"
+                disabled={state.index === 0}
+                onClick={() => stepAttachmentPreview(-1)}
+              >
+                <ChevronLeftIcon {...ICON} />
+              </IconButton>
+              <span
+                className="tabular shrink-0 whitespace-nowrap text-center text-label text-secondary"
+                style={{ minWidth: `${String(count).length * 2 + 4}ch` }}
+                data-preview-position=""
+              >
+                {state.index + 1} of {count}
+              </span>
+              <IconButton
+                label="Next file"
+                disabled={state.index === count - 1}
+                onClick={() => stepAttachmentPreview(1)}
+              >
+                <ChevronRightIcon {...ICON} />
+              </IconButton>
+            </div>
+          ) : null}
+          {count > 1 ? <span className="h-5 w-px shrink-0 bg-hairline-strong" /> : null}
+          <div className="flex shrink-0 items-center gap-0.5">
             <IconButton
-              label="Previous file"
-              disabled={state.index === 0}
-              onClick={() => stepAttachmentPreview(-1)}
+              label="Save to Downloads"
+              disabled={!attachment.isDownloaded}
+              onClick={() => void saveAttachments(message, [attachment])}
             >
-              <ChevronLeftIcon {...ICON} />
+              <DownloadIcon {...ICON} />
             </IconButton>
-            <span
-              className="tabular shrink-0 whitespace-nowrap text-center text-label text-secondary"
-              style={{ minWidth: `${String(count).length * 2 + 4}ch` }}
-              data-preview-position=""
-            >
-              {state.index + 1} of {count}
-            </span>
             <IconButton
-              label="Next file"
-              disabled={state.index === count - 1}
-              onClick={() => stepAttachmentPreview(1)}
+              label="Open in another app"
+              disabled={!attachment.isDownloaded}
+              onClick={() => void openInAnotherApp(message, attachment)}
             >
-              <ChevronRightIcon {...ICON} />
+              <ArrowUpRightIcon {...ICON} />
             </IconButton>
           </div>
-        ) : null}
-        {count > 1 ? <span className="h-5 w-px shrink-0 bg-hairline-strong" /> : null}
-        <div className="flex shrink-0 items-center gap-0.5">
-          <IconButton
-            label="Save to Downloads"
-            disabled={!attachment.isDownloaded}
-            onClick={() => void saveAttachments(message, [attachment])}
-          >
-            <DownloadIcon {...ICON} />
-          </IconButton>
-          <IconButton
-            label="Open in another app"
-            disabled={!attachment.isDownloaded}
-            onClick={() => void openInAnotherApp(message, attachment)}
-          >
-            <ArrowUpRightIcon {...ICON} />
-          </IconButton>
         </div>
       </div>
       <div className="min-h-0 flex-1" data-preview-for={attachment.id}>
@@ -405,7 +407,7 @@ function PreviewLayer({
       </div>
       {count > 1 ? (
         <div
-          className="flex h-strip shrink-0 items-center justify-center-safe gap-2.5 overflow-x-auto overscroll-x-contain border-t border-hairline px-reader"
+          className="flex h-strip shrink-0 items-center justify-center-safe gap-2.5 overflow-x-auto overscroll-x-contain border-t border-hairline px-reader @max-[520px]:px-4"
           data-preview-strip=""
         >
           {state.attachments.map((file, index) => (

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { SearchIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { APP_COMMANDS, isCommandAvailable } from "~/commands";
 import { mailboxName, orderedMailboxes } from "~/lib/mailboxOrder";
@@ -178,9 +178,14 @@ function useCommandItems(): ReadonlyArray<PaletteItem> {
   return items;
 }
 
+function hasOverflowBelow(el: HTMLElement): boolean {
+  return el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+}
+
 function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
+  const [hasMoreBelow, setHasMoreBelow] = useState(false);
   const listboxRef = useRef<HTMLDivElement>(null);
   const keyboardNav = useRef(false);
   const commandItems = useCommandItems();
@@ -205,6 +210,15 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
   const shown = items.filter((item) => matches(item, query));
   const active = Math.min(highlight, Math.max(0, shown.length - 1));
   const activeId = shown[active]?.id ?? null;
+
+  useLayoutEffect(() => {
+    const el = listboxRef.current;
+    if (el === null || shown.length === 0) {
+      setHasMoreBelow(false);
+      return;
+    }
+    setHasMoreBelow(hasOverflowBelow(el));
+  }, [shown.length]);
 
   useEffect(() => {
     if (activeId === null || !keyboardNav.current) return;
@@ -251,50 +265,67 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
           className="h-full min-w-0 flex-1 select-text bg-transparent text-fg outline-none placeholder:text-secondary"
         />
       </div>
-      <div
-        ref={listboxRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5 [scrollbar-gutter:stable]"
-        role="listbox"
-      >
-        {shown.length === 0 ? (
-          <p className="flex h-option items-center px-4 text-secondary">
-            <span className="min-w-0 truncate">
-              {query.trim() === "" ? words.empty : `Nothing matches “${query}”.`}
-            </span>
-          </p>
-        ) : null}
-        {shown.map((item, index) => {
-          const previous = shown[index - 1];
-          const showSection = previous === undefined || previous.section !== item.section;
-          return (
-            <div key={item.id}>
-              {showSection ? (
-                <div className="px-4 pt-3 pb-1 text-label text-secondary first:pt-2">
-                  {item.section}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={listboxRef}
+          onScroll={(event) => {
+            setHasMoreBelow(hasOverflowBelow(event.currentTarget));
+          }}
+          className="min-h-0 flex-1 scroll-pb-6 overflow-y-auto overscroll-contain p-1.5 [scrollbar-gutter:stable]"
+          role="listbox"
+        >
+          {shown.length === 0 ? (
+            <p className="flex h-option items-center px-4 text-secondary">
+              <span className="min-w-0 truncate">
+                {query.trim() === "" ? words.empty : `Nothing matches “${query}”.`}
+              </span>
+            </p>
+          ) : null}
+          {shown.map((item, index) => {
+            const previous = shown[index - 1];
+            const showSection = previous === undefined || previous.section !== item.section;
+            return (
+              <div key={item.id}>
+                {showSection ? (
+                  <div
+                    className={cn(
+                      "px-4 pb-1 text-label text-secondary",
+                      index === 0 ? "pt-2" : "pt-3.5",
+                    )}
+                  >
+                    {item.section}
+                  </div>
+                ) : null}
+                <div
+                  role="option"
+                  aria-selected={index === active}
+                  data-palette-item={item.id}
+                  onPointerMove={() => {
+                    keyboardNav.current = false;
+                    if (index !== active) setHighlight(index);
+                  }}
+                  onClick={() => choose(item)}
+                  className={cn(
+                    "flex h-option items-center gap-2 rounded-row px-4",
+                    index === active && "bg-popover-chosen",
+                  )}
+                >
+                  <span className="min-w-0 flex-1 truncate text-fg">{item.title}</span>
+                  {item.detail === undefined ? null : (
+                    <span className="max-w-[45%] shrink-0 truncate text-icon">{item.detail}</span>
+                  )}
                 </div>
-              ) : null}
-              <div
-                role="option"
-                aria-selected={index === active}
-                data-palette-item={item.id}
-                onPointerMove={() => {
-                  keyboardNav.current = false;
-                  if (index !== active) setHighlight(index);
-                }}
-                onClick={() => choose(item)}
-                className={cn(
-                  "flex h-option items-center gap-2 rounded-row px-4",
-                  index === active && "bg-popover-chosen",
-                )}
-              >
-                <span className="min-w-0 flex-1 truncate text-fg">{item.title}</span>
-                {item.detail === undefined ? null : (
-                  <span className="max-w-[45%] shrink-0 truncate text-icon">{item.detail}</span>
-                )}
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-composer to-transparent transition-opacity duration-150",
+            hasMoreBelow ? "opacity-100" : "opacity-0",
+          )}
+        />
       </div>
     </div>
   );
