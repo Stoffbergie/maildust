@@ -1,7 +1,7 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { useEffect } from "react";
 
-import { handleGlobalKeyDown } from "~/keyboard";
+import { handleGlobalKeyDown, handleGlobalKeyUp } from "~/keyboard";
 import { toastManager } from "~/lib/toasts";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { openDraftIdAtom, setToastDismisser } from "~/state/compose";
@@ -20,7 +20,7 @@ import { startReportingWindowKeepAlive } from "~/state/windowKeepAlive";
 import { startFollowingMessageLinks } from "~/state/messageLinks";
 import { startNotificationBridge } from "~/state/notifications";
 import { listKeyFor } from "~/state/scopes";
-import { startKeepingConversationOpen } from "~/state/selection";
+import { flushDeferredOpen, startKeepingConversationOpen } from "~/state/selection";
 import { paletteAtom, shortcutsOpenAtom, sidebarCollapsedAtom } from "~/state/ui";
 
 import { EngineGate } from "./EngineGate";
@@ -110,7 +110,13 @@ function useAppServices() {
   }, []);
   useEffect(() => {
     window.addEventListener("keydown", handleGlobalKeyDown);
-    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+    window.addEventListener("keyup", handleGlobalKeyUp);
+    window.addEventListener("blur", flushDeferredOpen);
+    return () => {
+      window.removeEventListener("keydown", handleGlobalKeyDown);
+      window.removeEventListener("keyup", handleGlobalKeyUp);
+      window.removeEventListener("blur", flushDeferredOpen);
+    };
   }, []);
   useEffect(() => {
     window.addEventListener("focus", refreshEngineStatus);

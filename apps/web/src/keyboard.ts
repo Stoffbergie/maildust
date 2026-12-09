@@ -10,8 +10,10 @@ import { searchAtom } from "./state/search";
 import { searchChipsAtom } from "./state/searchChips";
 import {
   clearPicked,
+  flushDeferredOpen,
   hasPicked,
   leaveSearch,
+  moveFocus,
   openRowId,
   resolvedSelectionAtom,
 } from "./state/selection";
@@ -52,7 +54,22 @@ function revealFocusedRow() {
   revealListRow(appAtomRegistry.get(resolvedSelectionAtom).focusIndex);
 }
 
+function moveStep(event: KeyboardEvent, delta: number) {
+  event.preventDefault();
+  moveFocus(delta, false, { repeat: event.repeat });
+  revealFocusedRow();
+}
+
 function run(event: KeyboardEvent, commandId: string) {
+  if (commandId === "next") {
+    moveStep(event, 1);
+    return;
+  }
+  if (commandId === "previous") {
+    moveStep(event, -1);
+    return;
+  }
+  flushDeferredOpen();
   const command = commandById(commandId);
   if (command === undefined) return;
   if (!isCommandAvailable(command)) return;
@@ -161,6 +178,7 @@ function handleEnter(event: KeyboardEvent): boolean {
     event.preventDefault();
     return true;
   }
+  flushDeferredOpen();
   const { focus } = appAtomRegistry.get(resolvedSelectionAtom);
   const focusIsOpen = focus === null || focus.conversationId === openRowId();
   run(event, focusIsOpen ? "reply-all" : "open");
@@ -190,6 +208,7 @@ function isSentenceStart(event: KeyboardEvent): boolean {
 
 function handleTypeToReply(event: KeyboardEvent): boolean {
   if (!isSentenceStart(event)) return false;
+  flushDeferredOpen();
   if (hasPicked() || !hasConversationTarget()) return false;
   event.preventDefault();
   beginTypeAhead(event.key);
@@ -259,4 +278,11 @@ export function handleGlobalKeyDown(event: KeyboardEvent) {
   const commandId = PLAIN_KEYS[event.key] ?? (event.shiftKey ? undefined : PLAIN_KEYS[key]);
   if (commandId === undefined) return;
   run(event, commandId);
+}
+
+const NAVIGATION_KEYS = new Set(["ArrowDown", "ArrowUp", "j", "J", "k", "K"]);
+
+/** Commits a deferred conversation open the moment a held navigation key is released. */
+export function handleGlobalKeyUp(event: KeyboardEvent) {
+  if (NAVIGATION_KEYS.has(event.key)) flushDeferredOpen();
 }
