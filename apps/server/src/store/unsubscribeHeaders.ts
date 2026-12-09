@@ -1,18 +1,18 @@
 import type { UnsubscribeOffer } from "@maildust/contracts";
-import type { ParsedMail } from "mailparser";
 
 import { readUnsubscribeOffer } from "../unsubscribe/unsubscribeOffer.ts";
+import type { ParsedMessageMail } from "./emlxMessage.ts";
 
 /** The `unsubscribe` field of a message's detail, read from its parsed file. */
 export function unsubscribeOfferOf(
-  mail: ParsedMail,
+  mail: ParsedMessageMail,
   fromAddress: string,
 ): { readonly unsubscribe?: UnsubscribeOffer } {
   const offer = readUnsubscribeOffer({
-    headerLines: mail.headerLines.map((header) => header.line),
+    headerLines: mail.headerLines,
     fromAddress,
-    html: typeof mail.html === "string" ? mail.html : null,
-    text: typeof mail.text === "string" ? mail.text : null,
+    html: mail.html,
+    text: mail.text,
   });
   return offer === null ? {} : { unsubscribe: offer };
 }

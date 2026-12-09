@@ -7,6 +7,7 @@ import { AccountId } from "@maildust/contracts";
 import { parseBuffer } from "bplist-parser";
 
 import { htmlToPlainText, sanitizeMessageHtml } from "../store/messageHtml.ts";
+import { decodeMimeAttachment, parseMimeMessage } from "../store/mimeMessage.ts";
 
 type PlistValue = string | number | boolean | ReadonlyArray<PlistValue> | PlistDictionary;
 interface PlistDictionary {
@@ -189,19 +190,19 @@ async function readSignatureBody(path: string): Promise<{ html: string; text: st
   } catch {
     return null;
   }
-  const { simpleParser } = await import("mailparser");
-  const parsed = await simpleParser(raw, { skipTextToHtml: true, skipTextLinks: true });
+  const parsed = parseMimeMessage(raw);
   const images = new Map<string, string>();
   for (const attachment of parsed.attachments) {
-    const contentId = attachment.contentId?.replace(/^<|>$/g, "");
-    if (contentId === undefined || !attachment.contentType.startsWith("image/")) continue;
+    const contentId = attachment.cid;
+    if (contentId === null || !attachment.contentType.startsWith("image/")) continue;
+    const decoded = decodeMimeAttachment(attachment);
     images.set(
       contentId,
-      `data:${attachment.contentType};base64,${attachment.content.toString("base64")}`,
+      `data:${attachment.contentType};base64,${Buffer.from(decoded).toString("base64")}`,
     );
   }
-  const rawHtml = typeof parsed.html === "string" ? parsed.html : null;
-  const rawText = typeof parsed.text === "string" ? parsed.text.trim() : "";
+  const rawHtml = parsed.html;
+  const rawText = parsed.text === null ? "" : parsed.text.trim();
   const sanitized =
     rawHtml === null ? null : sanitizeMessageHtml(rawHtml, { inlineImages: images });
   if (sanitized === null) {

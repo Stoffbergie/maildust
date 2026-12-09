@@ -18,14 +18,12 @@
     "bplist-parser": "catalog:",
     "effect": "catalog:",
     "htmlparser2": "catalog:",
-    "mailparser": "catalog:",
     "marked": "catalog:",
     "nodemailer": "catalog:",
     "parse5": "catalog:",
     "tldts": "catalog:"
   },
   "devDependencies": {
-    "@types/mailparser": "catalog:",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
   }
