@@ -495,23 +495,6 @@
         flex-wrap: wrap;
         gap: 10px;
       }
-      .fine {
-        margin: 0;
-        min-height: 21px;
-        font-size: 13px;
-        color: var(--muted);
-        font-variant-numeric: tabular-nums;
-      }
-      .fine a {
-        color: var(--secondary);
-        text-decoration: none;
-      }
-      @media (hover: hover) and (pointer: fine) {
-        .fine a:hover {
-          color: var(--text);
-          text-decoration: underline;
-        }
-      }
 
       .hero-stage {
         margin-top: 52px;
@@ -613,6 +596,9 @@
         grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
         gap: 16px 48px;
         align-items: start;
+      }
+      .section-head .section-lede {
+        padding-top: 6px;
       }
       h2 {
         margin: 0;
@@ -1080,6 +1066,9 @@
         .split.flip .split-text {
           order: 0;
         }
+        .section-head .section-lede {
+          padding-top: 0;
+        }
         .closing-right {
           align-items: flex-start;
         }
@@ -1240,12 +1229,6 @@
                   View source
                 </a>
               </div>
-              <p class="fine" data-download-meta>
-                <a href="https://github.com/Stoffbergie/maildust/releases/latest" data-version
-                  >v0.2.5</a
-                >
-                · Apple silicon · Free &amp; MIT · Needs Apple Mail
-              </p>
             </div>
           </div>
 
@@ -2041,12 +2024,6 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
                   >GitHub</a
                 >
               </div>
-              <p class="fine" data-download-meta>
-                <a href="https://github.com/Stoffbergie/maildust/releases/latest" data-version
-                  >v0.2.5</a
-                >
-                · Apple silicon · Free &amp; MIT · Needs Apple Mail
-              </p>
             </div>
           </div>
         </div>
@@ -2164,33 +2141,6 @@ echo <span class="tok-flag">'Works for me, sending the draft tonight.'</span> | 
             copyBtn.textContent = "Copy";
           }, 1600);
         });
-
-        function formatSize(bytes) {
-          return Math.round(bytes / 1048576) + " MB";
-        }
-        fetch("https://api.github.com/repos/Stoffbergie/maildust/releases/latest", {
-          headers: { Accept: "application/vnd.github+json" },
-        })
-          .then(function (response) {
-            return response.ok ? response.json() : null;
-          })
-          .then(function (release) {
-            if (!release || !release.tag_name) return;
-            var dmg = (release.assets || []).find(function (asset) {
-              return /\.dmg$/.test(asset.name);
-            });
-            document.querySelectorAll("[data-download-meta]").forEach(function (node) {
-              var tag = release.tag_name;
-              var sizePart = dmg ? " · " + formatSize(dmg.size) : "";
-              node.innerHTML =
-                '<a href="https://github.com/Stoffbergie/maildust/releases/latest" data-version>' +
-                tag +
-                "</a>" +
-                sizePart +
-                " · Apple silicon · Free &amp; MIT · Needs Apple Mail";
-            });
-          })
-          .catch(function () {});
       })();
     </script>
   </body>
