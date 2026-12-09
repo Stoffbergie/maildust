@@ -42,6 +42,8 @@ jobs:
 
       - run: pnpm run build:desktop
 
+      - run: pnpm run build:helper -- --skip-build
+
       - name: Pack the disk image
         run: |
           mkdir dmg
@@ -50,10 +52,20 @@ jobs:
           hdiutil create -volname Maildust -srcfolder dmg -fs APFS -format ULFO Maildust-arm64.dmg
           hdiutil verify Maildust-arm64.dmg
 
+      - name: Pack the standalone CLI and MCP helper archive
+        run: |
+          mkdir cli-bundle
+          ditto "release/mac-arm64/Maildust Helper.app" "cli-bundle/Maildust Helper.app"
+          cp release/mac-arm64/install-helper.sh cli-bundle/install.sh
+          chmod 755 cli-bundle/install.sh
+          COPYFILE_DISABLE=1 tar -czf maildust-cli-arm64.tar.gz -C cli-bundle "Maildust Helper.app" install.sh
+
       - uses: actions/upload-artifact@v7
         with:
           name: Maildust-arm64
-          path: Maildust-arm64.dmg
+          path: |
+            Maildust-arm64.dmg
+            maildust-cli-arm64.tar.gz
           if-no-files-found: error
 
   publish:
@@ -65,11 +77,12 @@ jobs:
         with:
           name: Maildust-arm64
 
-      - run: sha256sum Maildust-arm64.dmg > SHA256SUMS
+      - run: sha256sum Maildust-arm64.dmg maildust-cli-arm64.tar.gz > SHA256SUMS
 
       - uses: softprops/action-gh-release@v3
         with:
           files: |
             Maildust-arm64.dmg
+            maildust-cli-arm64.tar.gz
             SHA256SUMS
           generate_release_notes: true

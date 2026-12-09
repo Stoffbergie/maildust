@@ -12,6 +12,7 @@ import { hasLaunchToken } from "./auth/launchToken.ts";
 import * as BlockedMail from "./blocking/BlockedMail.ts";
 import * as BlockList from "./blocking/BlockList.ts";
 import * as ServerConfig from "./config.ts";
+import { ServerActivity } from "./serverActivity.ts";
 import * as MailEngine from "./engine/MailEngine.ts";
 import * as IdentityHistory from "./identity/IdentityHistory.ts";
 import { makeDetailWithInsights } from "./insights/detailWithInsights.ts";
@@ -136,6 +137,7 @@ const RPC_SERVER_OPTIONS = {
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
+    const serverActivity = yield* ServerActivity;
     const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
     yield* RpcServer.make(MailRpcGroup, RPC_SERVER_OPTIONS).pipe(
       Effect.provideService(RpcServer.Protocol, protocol),
@@ -144,14 +146,16 @@ export const layer = Layer.unwrap(
     return HttpRouter.add(
       "GET",
       SOCKET_PATH,
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        const url = HttpServerRequest.toURL(request);
-        if (Option.isNone(url) || !hasLaunchToken(url.value, Redacted.value(config.token))) {
-          return HttpServerResponse.empty({ status: 401 });
-        }
-        return yield* httpEffect;
-      }),
+      serverActivity.track(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const url = HttpServerRequest.toURL(request);
+          if (Option.isNone(url) || !hasLaunchToken(url.value, Redacted.value(config.token))) {
+            return HttpServerResponse.empty({ status: 401 });
+          }
+          return yield* httpEffect;
+        }),
+      ),
     );
   }),
 ).pipe(Layer.provide(layerHandlers), Layer.provide(RpcSerialization.layerJson));

@@ -1,4 +1,6 @@
 mod cli;
+mod init;
+mod node_runtime;
 mod render;
 
 use serde_json::{Value, json};
@@ -22,7 +24,7 @@ const START_TIMEOUT: Duration = Duration::from_secs(30);
 const START_POLL_INTERVAL: Duration = Duration::from_millis(150);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(180);
-const OTHERS_MAY_READ: u32 = 0o077;
+pub(crate) const OTHERS_MAY_READ: u32 = 0o077;
 
 const INSTRUCTIONS: &str = "Maildust gives you the owner's email through the Maildust app on this Mac, limited to the accounts and actions the owner allowed this connection.
 
@@ -79,11 +81,22 @@ struct McpReply {
 
 pub(crate) type ToolError = (String, String, String);
 
-fn home_dir() -> Option<PathBuf> {
+pub(crate) struct EndpointInfo {
+    pub(crate) endpoint: Endpoint,
+    pub(crate) pid: Option<i64>,
+    pub(crate) owner: Option<String>,
+}
+
+pub(crate) struct HealthDetail {
+    pub(crate) owner: Option<String>,
+    pub(crate) pid: Option<i64>,
+}
+
+pub(crate) fn home_dir() -> Option<PathBuf> {
     env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-fn is_fake_mode() -> bool {
+pub(crate) fn is_fake_mode() -> bool {
     env::var("MAILDUST_MODE").map(|v| v == "fake").unwrap_or(false)
 }
 
@@ -171,9 +184,14 @@ fn parse_loopback_endpoint(raw: &str) -> Option<Endpoint> {
     })
 }
 
-pub(crate) fn read_endpoint() -> Option<Endpoint> {
+pub(crate) fn read_endpoint_info() -> Option<EndpointInfo> {
     if let Some(url) = env_url_override() {
-        return parse_loopback_endpoint(&url);
+        let endpoint = parse_loopback_endpoint(&url)?;
+        return Some(EndpointInfo {
+            endpoint,
+            pid: None,
+            owner: None,
+        });
     }
     let home = home_dir()?;
     let file_name = if is_fake_mode() {
@@ -187,7 +205,62 @@ pub(crate) fn read_endpoint() -> Option<Endpoint> {
     let content = fs::read_to_string(path).ok()?;
     let parsed: Value = serde_json::from_str(&content).ok()?;
     let url = parsed.get("url")?.as_str()?;
-    parse_loopback_endpoint(url)
+    let endpoint = parse_loopback_endpoint(url)?;
+    let pid = parsed.get("pid").and_then(Value::as_i64);
+    let owner = parsed
+        .get("owner")
+        .and_then(Value::as_str)
+        .map(ToString::to_string);
+    Some(EndpointInfo {
+        endpoint,
+        pid,
+        owner,
+    })
+}
+
+pub(crate) fn read_endpoint() -> Option<Endpoint> {
+    read_endpoint_info().map(|info| info.endpoint)
+}
+
+fn ancestor_app_bundle() -> Option<PathBuf> {
+    let exe = env::current_exe().ok()?;
+    let canonical = fs::canonicalize(&exe).unwrap_or(exe);
+    for ancestor in canonical.ancestors() {
+        if ancestor.extension().and_then(|s| s.to_str()) == Some("app") {
+            return Some(ancestor.to_path_buf());
+        }
+    }
+    None
+}
+
+pub(crate) fn app_bundle_candidates() -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut push_if_exists = |path: PathBuf| {
+        if path.exists() && !found.contains(&path) {
+            found.push(path);
+        }
+    };
+    if let Some(ancestor) = ancestor_app_bundle() {
+        push_if_exists(ancestor);
+    }
+    let home = home_dir();
+    for name in ["Maildust.app", "Maildust Helper.app"] {
+        push_if_exists(PathBuf::from("/Applications").join(name));
+        if let Some(ref h) = home {
+            push_if_exists(h.join("Applications").join(name));
+        }
+    }
+    for prefix in ["/opt/homebrew/opt/maildust", "/usr/local/opt/maildust"] {
+        push_if_exists(PathBuf::from(prefix).join("Maildust Helper.app"));
+    }
+    found
+}
+
+fn is_helper_bundle(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|s| s.to_str())
+        .map(|name| name == "Maildust Helper.app" || name == "maildust-helper")
+        .unwrap_or(false)
 }
 
 fn app_bundle_path() -> Option<PathBuf> {
@@ -200,14 +273,10 @@ fn app_bundle_path() -> Option<PathBuf> {
             }
         }
     }
-    let exe = env::current_exe().ok()?;
-    let canonical = fs::canonicalize(&exe).unwrap_or(exe);
-    for ancestor in canonical.ancestors() {
-        if ancestor.extension().and_then(|s| s.to_str()) == Some("app") {
-            return Some(ancestor.to_path_buf());
-        }
+    if let Some(ancestor) = ancestor_app_bundle() {
+        return Some(ancestor);
     }
-    None
+    app_bundle_candidates().into_iter().next()
 }
 
 pub(crate) fn http_request(
@@ -324,11 +393,26 @@ fn decode_chunked(mut bytes: &[u8]) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+pub(crate) fn check_health_detail(endpoint: &Endpoint) -> Option<HealthDetail> {
+    let resp = http_request(endpoint, "GET", "/health", None, None, Duration::from_secs(1)).ok()?;
+    if !(200..300).contains(&resp.status) {
+        return None;
+    }
+    let parsed = serde_json::from_str::<Value>(&resp.body).ok();
+    let owner = parsed
+        .as_ref()
+        .and_then(|v| v.get("owner"))
+        .and_then(Value::as_str)
+        .map(ToString::to_string);
+    let pid = parsed
+        .as_ref()
+        .and_then(|v| v.get("pid"))
+        .and_then(Value::as_i64);
+    Some(HealthDetail { owner, pid })
+}
+
 fn check_health(endpoint: &Endpoint) -> bool {
-    matches!(
-        http_request(endpoint, "GET", "/health", None, None, Duration::from_secs(1)),
-        Ok(resp) if (200..300).contains(&resp.status)
-    )
+    check_health_detail(endpoint).is_some()
 }
 
 fn claim_start(claim_path: &Path) -> bool {
@@ -419,27 +503,63 @@ pub(crate) fn ensure_app_running() -> Result<Endpoint, ToolError> {
     };
 
     let started_by_us;
+    let is_helper = is_helper_bundle(&bundle);
     let claim_path = home.join(".config/maildust/starting");
+    let helper_err_path = home.join(".config/maildust/helper-error.log");
     let mut claimed = false;
 
-    if app_holds_folder(&home) {
+    if !is_helper && app_holds_folder(&home) {
         started_by_us = false;
     } else {
         claimed = claim_start(&claim_path);
-        if claimed && !app_holds_folder(&home) {
-            let mut cmd = Command::new("/usr/bin/open");
-            cmd.env_clear()
-                .args(["-n", "-g", "-a"])
-                .arg(&bundle);
-            for var in ["HOME", "MAILDUST_MODE"] {
-                if let Ok(val) = env::var(var) {
-                    cmd.args(["--env", &format!("{var}={val}")]);
-                }
+        if claimed && (is_helper || !app_holds_folder(&home)) {
+            if is_helper {
+                let _ = fs::remove_file(&helper_err_path);
             }
-            cmd.args(["--args", "--background"])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            let ok = cmd.status().map(|s| s.success()).unwrap_or(false);
+            let ok = if bundle.is_file() {
+                Command::new(&bundle)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .is_ok()
+            } else if is_helper {
+                let mut cmd = Command::new("/usr/bin/open");
+                cmd.env_clear().args(["-g", "-j", "-a"]).arg(&bundle);
+                #[allow(unused_mut)]
+                let mut forwarded = vec!["HOME", "MAILDUST_MODE", "MAILDUST_IDLE_EXIT_SECONDS"];
+                #[cfg(feature = "test-overrides")]
+                {
+                    forwarded.push("MAILDUST_NODE_BIN");
+                    forwarded.push("MAILDUST_SERVER_ENTRY");
+                }
+                for var in forwarded {
+                    if let Ok(val) = env::var(var) {
+                        cmd.args(["--env", &format!("{var}={val}")]);
+                    }
+                }
+                cmd.stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false)
+            } else {
+                let mut cmd = Command::new("/usr/bin/open");
+                cmd.env_clear()
+                    .args(["-n", "-g", "-a"])
+                    .arg(&bundle);
+                for var in ["HOME", "MAILDUST_MODE"] {
+                    if let Ok(val) = env::var(var) {
+                        cmd.args(["--env", &format!("{var}={val}")]);
+                    }
+                }
+                cmd.args(["--args", "--background"])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false)
+            };
             if !ok {
                 let _ = fs::remove_file(&claim_path);
                 return Err((
@@ -463,6 +583,21 @@ pub(crate) fn ensure_app_running() -> Result<Endpoint, ToolError> {
                 break;
             }
         }
+        if is_helper {
+            if let Ok(err_msg) = fs::read_to_string(&helper_err_path) {
+                let trimmed = err_msg.trim();
+                if !trimmed.is_empty() {
+                    if claimed {
+                        let _ = fs::remove_file(&claim_path);
+                    }
+                    return Err((
+                        "notRunning".into(),
+                        format!("Maildust Helper could not start: {trimmed}"),
+                        "Run `maildust status` to check the Node.js 22.13+ runtime and helper bundle.".into(),
+                    ));
+                }
+            }
+        }
         thread::sleep(START_POLL_INTERVAL);
     }
 
@@ -472,7 +607,11 @@ pub(crate) fn ensure_app_running() -> Result<Endpoint, ToolError> {
 
     if let Some(ep) = found {
         if started_by_us {
-            eprintln!("Maildust was not running, so it was started in the background.");
+            if is_helper {
+                eprintln!("Maildust Helper was not running, so it was started in the background.");
+            } else {
+                eprintln!("Maildust was not running, so it was started in the background.");
+            }
         }
         Ok(ep)
     } else {
