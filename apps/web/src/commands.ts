@@ -674,7 +674,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     title: "Inbox: start from zero",
     group: "App",
     keys: [],
-    run: () => void changeInboxStart(freshStartTime(), "The inbox keeps the last 7 days"),
+    run: () => void changeInboxStart(freshStartTime(), "The inbox starts from now"),
   },
   {
     id: "inbox-show-everything",

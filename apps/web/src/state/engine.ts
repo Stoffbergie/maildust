@@ -71,15 +71,22 @@ export function toggleAppleMail(): void {
   });
 }
 
-async function hideAppleMail(): Promise<void> {
+/** Puts Apple Mail in the background with no Dock icon. Resolves to null on success, else why not. */
+export async function runHideAppleMail(): Promise<string | null> {
   const exit = await runMail(
     MailClient.MailClient.use((client) => client[MAIL_METHODS.engineHideMail]({})),
   );
-  if (Exit.isSuccess(exit)) return;
+  if (Exit.isSuccess(exit)) return null;
   const error = failureOf(exit);
+  return isControllerUnavailable(error) ? error.message : "Try again in a moment.";
+}
+
+async function hideAppleMail(): Promise<void> {
+  const problem = await runHideAppleMail();
+  if (problem === null) return;
   showToast({
     title: "Couldn't put Apple Mail in the background",
-    description: isControllerUnavailable(error) ? error.message : "Try again in a moment.",
+    description: problem,
     tone: "error",
   });
 }
