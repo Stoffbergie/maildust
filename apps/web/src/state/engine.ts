@@ -103,3 +103,34 @@ async function showAppleMail(): Promise<void> {
     tone: "error",
   });
 }
+
+let isRestartingAppleMail = false;
+
+/** Whether Apple Mail can be restarted quietly from the command palette right now. */
+export function canRestartAppleMail(): boolean {
+  const status = appAtomRegistry.get(engineStatusAtom);
+  if (status._tag !== "Success") return false;
+  return status.value.mode === "live" && status.value.mail.running;
+}
+
+/** Politely quits Apple Mail and starts it again quietly in the background to reclaim memory. */
+export function restartAppleMail(): void {
+  if (isRestartingAppleMail) return;
+  isRestartingAppleMail = true;
+  void runMail(MailClient.MailClient.use((client) => client[MAIL_METHODS.engineRestartMail]({})))
+    .then((exit) => {
+      if (Exit.isSuccess(exit)) {
+        showToast({ title: "Apple Mail restarted in the background" });
+        return;
+      }
+      const error = failureOf(exit);
+      showToast({
+        title: "Couldn't restart Apple Mail",
+        description: isControllerUnavailable(error) ? error.message : "Try again in a moment.",
+        tone: "error",
+      });
+    })
+    .finally(() => {
+      isRestartingAppleMail = false;
+    });
+}

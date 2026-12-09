@@ -146,6 +146,13 @@ const make = Effect.gen(function* () {
     Effect.withSpan("MailEngineReal.hideMail"),
   );
 
+  const restartMail = scripting.restartMailQuietly.pipe(
+    Effect.mapError(MailScripting.hideFailureToControllerUnavailable),
+    Effect.ensuring(refresh),
+    Effect.asVoid,
+    Effect.withSpan("MailEngineReal.restartMail"),
+  );
+
   const checkMail = scripting
     .run(checkForNewMailScript())
     .pipe(
@@ -160,6 +167,7 @@ const make = Effect.gen(function* () {
     ensureMailRunning,
     showMail,
     hideMail,
+    restartMail,
     checkMail,
   });
 });

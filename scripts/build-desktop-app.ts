@@ -4,10 +4,11 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { signBundleWithLocalIdentity } from "./lib/signing.ts";
+
 const PRODUCT_NAME = "Maildust";
 const APP_ID = "app.mailbridge.desktop";
 const ICON_SIZES = [16, 32, 128, 256, 512] as const;
-const LOCAL_SIGNING_IDENTITY = process.env.MAILDUST_SIGNING_IDENTITY ?? "Mailbridge Local Signing";
 
 /**
  * Runs after the app is assembled and before it is signed: removes Electron's own demo app, which
@@ -59,34 +60,6 @@ function buildIcns(sourcePng: string, targetIcns: string): void {
   }
   run("icns", "iconutil", ["-c", "icns", iconset, "-o", targetIcns]);
   NodeFS.rmSync(iconset, { recursive: true, force: true });
-}
-
-function hasSigningIdentity(name: string): boolean {
-  const result = NodeChildProcess.spawnSync("security", ["find-identity", "-p", "codesigning"], {
-    encoding: "utf8",
-  });
-  return result.status === 0 && result.stdout.includes(`"${name}"`);
-}
-
-/**
- * Signs the app with the local signing certificate when the keychain has one. macOS ties Full
- * Disk Access and Automation grants to an app's signature: an ad hoc signature changes with every
- * build, so each build would need its grants again, while a certificate keeps them.
- */
-function signWithLocalIdentity(appPath: string): void {
-  if (!hasSigningIdentity(LOCAL_SIGNING_IDENTITY)) {
-    console.log(
-      `[build:desktop] No "${LOCAL_SIGNING_IDENTITY}" certificate in the keychain; the app stays signed ad hoc.`,
-    );
-    return;
-  }
-  run(`sign with "${LOCAL_SIGNING_IDENTITY}"`, "codesign", [
-    "--force",
-    "--deep",
-    "--sign",
-    LOCAL_SIGNING_IDENTITY,
-    appPath,
-  ]);
 }
 
 /**
@@ -200,7 +173,10 @@ function main(): void {
     .find((entry) => NodeFS.existsSync(NodePath.join(packDirectory, entry, `${PRODUCT_NAME}.app`)));
   NodeFS.rmSync(stageDirectory, { recursive: true, force: true });
   if (packedIn === undefined) throw new Error("electron-builder did not produce Maildust.app.");
-  signWithLocalIdentity(NodePath.join(packDirectory, packedIn, `${PRODUCT_NAME}.app`));
+  signBundleWithLocalIdentity(
+    NodePath.join(packDirectory, packedIn, `${PRODUCT_NAME}.app`),
+    "build:desktop",
+  );
   const appPath = NodePath.join(releaseDirectory, packedIn, `${PRODUCT_NAME}.app`);
   NodeFS.mkdirSync(NodePath.dirname(appPath), { recursive: true });
   run("move the app into release", "ditto", [

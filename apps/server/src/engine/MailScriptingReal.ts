@@ -27,6 +27,7 @@ import {
 import {
   MAIL_TARGET,
   putBackQuietly,
+  restartQuietly,
   showNormally,
   startInBackground,
   type QuietTarget,
@@ -362,6 +363,10 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     .withPermits(1)(putBackQuietly(spawner, target, processState))
     .pipe(Effect.uninterruptible);
 
+  const restartMailQuietly = lock
+    .withPermits(1)(restartQuietly(spawner, target, processState))
+    .pipe(Effect.uninterruptible);
+
   const checkAutomation = spawner
     .string(ChildProcess.make("osascript", ["-l", "JavaScript", "-e", AUTOMATION_CHECK_SOURCE]))
     .pipe(
@@ -402,6 +407,7 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     keepMailOutOfSight,
     showMail,
     hideMail,
+    restartMailQuietly,
     automationAccess,
     readOnly: false,
   });

@@ -32,6 +32,10 @@ const make = Effect.gen(function* () {
     Effect.andThen(Effect.fail(readOnlyRefusal("hideMail"))),
   );
 
+  const restartMailQuietly = Effect.logInfo(
+    "Refused to restart Mail in the background: read-only mode.",
+  ).pipe(Effect.andThen(Effect.fail(readOnlyRefusal("restartMail"))));
+
   return MailScripting.of({
     run,
     processState: readMailProcessState(spawner),
@@ -39,6 +43,7 @@ const make = Effect.gen(function* () {
     keepMailOutOfSight,
     showMail,
     hideMail,
+    restartMailQuietly,
     automationAccess: Effect.succeed("unknown"),
     readOnly: true,
   });

@@ -15,7 +15,12 @@ import { isMac } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { undoLastAction } from "./state/actions";
 import { openDraftIdAtom, startNewMessage, startReply } from "./state/compose";
-import { appleMailState, toggleAppleMail } from "./state/engine";
+import {
+  appleMailState,
+  canRestartAppleMail,
+  restartAppleMail,
+  toggleAppleMail,
+} from "./state/engine";
 import { visibleMailboxesAtom } from "./state/mail";
 import { findMailboxByRole } from "./state/mailData";
 import { accountsMissing, missingMailboxSentence } from "./state/missingMailboxes";
@@ -690,6 +695,14 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     keys: [],
     state: appleMailState,
     run: toggleAppleMail,
+  },
+  {
+    id: "restart-apple-mail",
+    title: "Restart Apple Mail in background",
+    group: "App",
+    keys: [],
+    available: canRestartAppleMail,
+    run: restartAppleMail,
   },
   {
     id: "palette",

@@ -91,6 +91,7 @@ export const MAIL_METHODS = {
   engineStartMail: "engine.startMail",
   engineShowMail: "engine.showMail",
   engineHideMail: "engine.hideMail",
+  engineRestartMail: "engine.restartMail",
   engineCheckMail: "engine.checkMail",
   accountsList: "accounts.list",
   mailboxesList: "mailboxes.list",
@@ -172,6 +173,16 @@ export const EngineShowMailRpc = Rpc.make(MAIL_METHODS.engineShowMail, {
  * as it is.
  */
 export const EngineHideMailRpc = Rpc.make(MAIL_METHODS.engineHideMail, {
+  payload: Schema.Struct({}),
+  success: EngineStatus,
+  error: MailControllerUnavailableError,
+});
+
+/**
+ * Restarts a running Mail in the background with no Dock icon: quits it politely, waits for it to
+ * exit and starts it again quietly. Only run when the person explicitly asks for it.
+ */
+export const EngineRestartMailRpc = Rpc.make(MAIL_METHODS.engineRestartMail, {
   payload: Schema.Struct({}),
   success: EngineStatus,
   error: MailControllerUnavailableError,
@@ -528,6 +539,7 @@ export const MailRpcGroup = RpcGroup.make(
   EngineStartMailRpc,
   EngineShowMailRpc,
   EngineHideMailRpc,
+  EngineRestartMailRpc,
   EngineCheckMailRpc,
   AccountsListRpc,
   MailboxesListRpc,
