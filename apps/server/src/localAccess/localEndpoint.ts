@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   LOCAL_ACCESS_PATH,
+  LOCAL_GROUPS_PATH,
   LocalAccessError,
   LocalCaller,
   LocalCallerAuth,
@@ -10,6 +11,7 @@ import {
   type ActionGroup,
   type LocalActivityOutcome,
   type LocalConnection,
+  type LocalGroupsResponse,
 } from "@maildust/contracts";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
@@ -178,13 +180,14 @@ const RPC_SERVER_OPTIONS = {
  */
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
+    const connections = yield* LocalConnections;
     const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffect();
     yield* RpcServer.make(LocalRpcGroup, RPC_SERVER_OPTIONS).pipe(
       Effect.provideService(RpcServer.Protocol, protocol),
       Effect.forkScoped,
     );
     yield* publishEndpoint;
-    return HttpRouter.add(
+    const rpcRoute = HttpRouter.add(
       "POST",
       LOCAL_ACCESS_PATH,
       Effect.gen(function* () {
@@ -195,6 +198,29 @@ export const layer = Layer.unwrap(
         return yield* httpEffect;
       }),
     );
+    const groupsRoute = HttpRouter.add(
+      "GET",
+      LOCAL_GROUPS_PATH,
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        if (request.headers["origin"] !== undefined) {
+          return HttpServerResponse.empty({ status: 403 });
+        }
+        const authorization = request.headers["authorization"] ?? "";
+        if (!authorization.startsWith(BEARER_PREFIX)) {
+          return HttpServerResponse.empty({ status: 401 });
+        }
+        const connection = yield* connections.authenticate(
+          authorization.slice(BEARER_PREFIX.length).trim(),
+        );
+        if (connection === undefined) {
+          return HttpServerResponse.empty({ status: 401 });
+        }
+        const response: LocalGroupsResponse = { groups: connection.groups };
+        return HttpServerResponse.jsonUnsafe(response);
+      }),
+    );
+    return Layer.mergeAll(rpcRoute, groupsRoute);
   }),
 ).pipe(
   Layer.provide(LocalHandlers.layer),
