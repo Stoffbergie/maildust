@@ -98,7 +98,7 @@ function run(name: string, command: string, args: ReadonlyArray<string>): void {
 }
 
 function isRunning(bundleId: string): boolean {
-  const result = NodeChildProcess.spawnSync("lsappinfo", ["info", "-only", "pid", bundleId], {
+  const result = NodeChildProcess.spawnSync("lsappinfo", ["info", "-long", bundleId], {
     encoding: "utf8",
   });
   return result.status === 0 && /"pid"\s*=\s*\d+/.test(result.stdout);
