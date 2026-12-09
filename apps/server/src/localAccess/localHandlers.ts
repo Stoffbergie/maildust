@@ -261,17 +261,24 @@ export const layer = LocalRpcGroup.toLayer(
         const allowed = new Set<string>(caller.accountIds);
         const timeZone = DateTime.zoneMakeLocal();
         const now = DateTime.setZone(yield* DateTime.now, timeZone);
-        const status = yield* engine.status;
-        const accounts = allowed.size === 0 ? [] : yield* store.listAccounts;
+        const [status, accounts, allMailboxes] = yield* Effect.all(
+          [
+            engine.status,
+            allowed.size === 0 ? Effect.succeed([]) : store.listAccounts,
+            allowed.size === 0 ? Effect.succeed([]) : store.listMailboxes,
+          ],
+          { concurrency: "unbounded" },
+        );
         const ownAccounts = accounts.filter((account) => allowed.has(account.id));
-        const allMailboxes = allowed.size === 0 ? [] : yield* store.listMailboxes;
         const mailboxes = allMailboxes.filter((mailbox) => allowed.has(mailbox.accountId));
         const mailboxHandles = yield* handles.remember(
           mailboxes.map((mailbox) =>
             mailboxEntry({ accountId: mailbox.accountId, id: mailbox.id }),
           ),
         );
-        const counts = yield* Effect.forEach(ownAccounts, (account) => accountCounts(account.id));
+        const counts = yield* Effect.forEach(ownAccounts, (account) => accountCounts(account.id), {
+          concurrency: 4,
+        });
         return {
           connection: { name: caller.name, groups: caller.groups, sendTo: caller.sendTo },
           accounts: ownAccounts.map((account) => ({

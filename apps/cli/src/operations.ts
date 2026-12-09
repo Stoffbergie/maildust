@@ -96,9 +96,9 @@ function infoOf(rpc: AnyRpc): OperationInfo {
 }
 
 /** Every operation as the CLI and MCP name it, with its group and its input and output schemas. */
-export const operationInfos: ReadonlyArray<OperationInfo> = [
-  ...LocalRpcGroup.requests.values(),
-].map(infoOf);
+export function makeOperationInfos(): ReadonlyArray<OperationInfo> {
+  return [...LocalRpcGroup.requests.values()].map(infoOf);
+}
 
 const jsonFlag = Flag.Boolean("json").pipe(
   Flag.withDescription("Print the result as JSON instead of text."),
@@ -264,10 +264,10 @@ const followFlag = Flag.Boolean("follow").pipe(
 );
 
 function waitCommand(rpc: AnyRpc, fields: Record<string, CommandField>) {
-  const info = infoOf(rpc);
-  return Command.make(info.command, { fields, json: jsonFlag, follow: followFlag }).pipe(
-    Command.withDescription(`${info.description} Needs the ${info.group} group.`),
-    Command.withExamples(EXAMPLES[info.tag] ?? []),
+  const operation = Option.getOrThrow(Context.getOption(rpc.annotations, LocalOperation));
+  return Command.make(kebab(rpc._tag), { fields, json: jsonFlag, follow: followFlag }).pipe(
+    Command.withDescription(`${operation.description} Needs the ${operation.group} group.`),
+    Command.withExamples(EXAMPLES[rpc._tag] ?? []),
     Command.withHandler((input) =>
       input.follow ? followWait(input.fields) : runOperation(rpc, input.fields, input.json),
     ),
@@ -277,7 +277,7 @@ function waitCommand(rpc: AnyRpc, fields: Record<string, CommandField>) {
 type CommandField = ReturnType<typeof flagFor> | ReturnType<typeof argumentFor>;
 
 function commandFor(rpc: AnyRpc) {
-  const info = infoOf(rpc);
+  const operation = Option.getOrThrow(Context.getOption(rpc.annotations, LocalOperation));
   const schema = inputSchemaOf(rpc);
   const properties = Object.entries(schema?.properties ?? {});
   const required = schema?.required ?? [];
@@ -289,12 +289,14 @@ function commandFor(rpc: AnyRpc) {
     fields[name] = flagFor(name, property, required.includes(name));
   }
   if (rpc._tag === WaitOperation._tag) return waitCommand(rpc, fields);
-  return Command.make(info.command, { fields, json: jsonFlag }).pipe(
-    Command.withDescription(`${info.description} Needs the ${info.group} group.`),
-    Command.withExamples(EXAMPLES[info.tag] ?? []),
+  return Command.make(kebab(rpc._tag), { fields, json: jsonFlag }).pipe(
+    Command.withDescription(`${operation.description} Needs the ${operation.group} group.`),
+    Command.withExamples(EXAMPLES[rpc._tag] ?? []),
     Command.withHandler((input) => runOperation(rpc, input.fields, input.json)),
   );
 }
 
 /** One command per operation, generated from the same contract the server checks. */
-export const operationCommands = [...LocalRpcGroup.requests.values()].map(commandFor);
+export function makeOperationCommands() {
+  return [...LocalRpcGroup.requests.values()].map(commandFor);
+}

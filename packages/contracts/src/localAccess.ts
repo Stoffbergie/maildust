@@ -97,6 +97,14 @@ export class LocalConnectionsNotSavedError extends Schema.TaggedError<LocalConne
 
 /** The path on the app's local server that MCP clients and the CLI call. */
 export const LOCAL_ACCESS_PATH = "/local/rpc";
+/** The path on the app's local server that returns a connection's allowed action groups. */
+export const LOCAL_GROUPS_PATH = "/local/groups";
+
+/** The groups a connection may use, returned by the lightweight groups check. */
+export const LocalGroupsResponse = Schema.Struct({
+  groups: Schema.Array(ActionGroup),
+});
+export type LocalGroupsResponse = typeof LocalGroupsResponse.Type;
 
 /** Where the running app's local server listens. Holds no token. */
 export const LocalEndpoint = Schema.Struct({

@@ -15,8 +15,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 
@@ -166,10 +166,16 @@ const make = Effect.gen(function* () {
     const entry = decodeLine(line);
     if (Option.isSome(entry)) entries.set(entry.value.handle, entry.value);
   }
-  const writes = yield* Semaphore.make(1);
+  const pending = yield* Queue.unbounded<ReadonlyArray<HandleEntry>>();
+  let directoryReady = false;
+  const ensureDirectory = Effect.fn("LocalHandles.ensureDirectory")(function* () {
+    if (directoryReady) return;
+    yield* fileSystem.makeDirectory(directory, { recursive: true });
+    directoryReady = true;
+  });
   const append = Effect.fn("LocalHandles.append")(
     function* (batch: ReadonlyArray<HandleEntry>) {
-      yield* fileSystem.makeDirectory(directory, { recursive: true });
+      yield* ensureDirectory();
       const text = batch.map((entry) => `${encodeLine(entry)}\n`).join("");
       yield* fileSystem.writeFileString(path, text, { flag: "a", mode: OWNER_ONLY });
     },
@@ -177,7 +183,7 @@ const make = Effect.gen(function* () {
   );
   const rewrite = Effect.fn("LocalHandles.rewrite")(
     function* () {
-      yield* fileSystem.makeDirectory(directory, { recursive: true });
+      yield* ensureDirectory();
       const text = [...entries.values()].map((entry) => `${encodeLine(entry)}\n`).join("");
       const temporary = `${path}.tmp`;
       yield* fileSystem.writeFileString(temporary, text, { mode: OWNER_ONLY });
@@ -193,33 +199,42 @@ const make = Effect.gen(function* () {
     linesOnDisk = entries.size;
   }
 
+  const persistBatch = Effect.fn("LocalHandles.persistBatch")(function* (
+    batch: ReadonlyArray<HandleEntry>,
+  ) {
+    if (batch.length === 0) return;
+    if (linesOnDisk + batch.length > KEPT_ENTRIES * 2) {
+      yield* rewrite();
+      linesOnDisk = entries.size;
+      return;
+    }
+    yield* append(batch);
+    linesOnDisk += batch.length;
+  }, Effect.uninterruptible);
+
+  yield* Effect.addFinalizer(() =>
+    Queue.clear(pending).pipe(Effect.flatMap((left) => persistBatch(left.flat()))),
+  );
+  yield* Effect.forkScoped(Effect.forever(Queue.take(pending).pipe(Effect.flatMap(persistBatch))));
+
   const remember = Effect.fn("LocalHandles.remember")(function* (
     batch: ReadonlyArray<HandleEntry>,
   ) {
-    yield* writes.withPermits(1)(
-      Effect.gen(function* () {
-        const unique = new Map(batch.map((entry) => [entry.handle, entry]));
-        const fresh = [...unique.values()].flatMap((entry) => {
-          const known = entries.get(entry.handle);
-          if (known === undefined) return [entry];
-          const merged = withKeysOf(known, entry);
-          return merged === known ? [] : [merged];
-        });
-        if (fresh.length === 0) return;
-        for (const entry of fresh) entries.set(entry.handle, entry);
-        for (const oldest of entries.keys()) {
-          if (entries.size <= KEPT_ENTRIES) break;
-          entries.delete(oldest);
-        }
-        if (linesOnDisk + fresh.length > KEPT_ENTRIES * 2) {
-          yield* rewrite();
-          linesOnDisk = entries.size;
-          return;
-        }
-        yield* append(fresh);
-        linesOnDisk += fresh.length;
-      }),
-    );
+    const unique = new Map(batch.map((entry) => [entry.handle, entry]));
+    const fresh = [...unique.values()].flatMap((entry) => {
+      const known = entries.get(entry.handle);
+      if (known === undefined) return [entry];
+      const merged = withKeysOf(known, entry);
+      return merged === known ? [] : [merged];
+    });
+    if (fresh.length > 0) {
+      for (const entry of fresh) entries.set(entry.handle, entry);
+      for (const oldest of entries.keys()) {
+        if (entries.size <= KEPT_ENTRIES) break;
+        entries.delete(oldest);
+      }
+      yield* Queue.offer(pending, fresh);
+    }
     return batch.map((entry) => entry.handle);
   });
 

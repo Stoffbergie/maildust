@@ -15,7 +15,7 @@ import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
 
-import { callIfRunning, callOperation } from "./client.ts";
+import { callOperation, fetchGroupsIfRunning } from "./client.ts";
 
 const REFRESH_EVERY = Duration.seconds(30);
 /** While Maildust is closed, a tool call may start it; its tools are listed soon after. */
@@ -90,9 +90,6 @@ function toolFor(rpc: AnyRpc) {
     .annotate(Tool.OpenWorld, OPEN_WORLD.has(rpc._tag));
 }
 
-const tools: ReadonlyArray<Tool.Any> = rpcs.map(toolFor);
-const MaildustToolkit = Toolkit.make(...tools);
-
 function invalidInput(rpc: AnyRpc, issue: Schema.SchemaError) {
   return new LocalAccessError({
     code: "invalid",
@@ -100,29 +97,6 @@ function invalidInput(rpc: AnyRpc, issue: Schema.SchemaError) {
     next: `Check the input against the ${rpc._tag} tool's schema, then try again.`,
   });
 }
-
-const handlers = Object.fromEntries(
-  rpcs.map((rpc) => [
-    rpc._tag,
-    (parameters: unknown) =>
-      Schema.decodeUnknownEffect(rpc.payloadSchema)(
-        parameters === undefined ? {} : parameters,
-      ).pipe(
-        Effect.mapError((issue) => invalidInput(rpc, issue)),
-        Effect.flatMap((payload) => callOperation(rpc._tag, payload)),
-        Effect.catchTag("LocalAccessError", (error) =>
-          Effect.fail(
-            new ToolFailure({ code: error.code, detail: error.detail, next: error.next }),
-          ),
-        ),
-      ),
-  ]),
-);
-
-/** Handlers call the app with the token and endpoint this process was started with. */
-const toolkitRegistrations: Layer.Layer<never, never, FileSystem.FileSystem> = McpServer.toolkit(
-  MaildustToolkit,
-).pipe(Layer.provide(MaildustToolkit.toLayer(handlers as never)));
 
 function sameGroups(left: ReadonlyArray<string> | null, right: ReadonlyArray<string> | null) {
   if (left === null || right === null) return left === right;
@@ -141,11 +115,8 @@ const makeGroups = () => {
     return known !== null && group !== undefined && known.includes(group);
   };
   const refresh = Effect.fn("mcp.refreshGroups")(function* () {
-    const groups = yield* callIfRunning(ALWAYS_LISTED, {}).pipe(
+    const groups = yield* fetchGroupsIfRunning().pipe(
       Effect.timeout(CHECK_WITHIN),
-      Effect.map(
-        (value) => (value as { connection: { groups: ReadonlyArray<string> } }).connection.groups,
-      ),
       Effect.catchTag("LocalAccessError", (error) =>
         Effect.succeed(LOSES_TOOLS.has(error.code) ? null : known),
       ),
@@ -159,39 +130,63 @@ const makeGroups = () => {
   return { visible, refresh, nextCheck };
 };
 
-const layerGroups = Layer.unwrap(
-  Effect.sync(() => {
-    const groups = makeGroups();
-    const visibility = McpServer.visibility(
-      ({ target }: McpServer.MiddlewareOptions) => Effect.succeed(groups.visible(target)),
-      { global: true },
-    );
-    const follow = Layer.effectDiscard(
-      Effect.gen(function* () {
-        const server = yield* McpServer.McpServer;
-        yield* groups.refresh();
-        yield* groups.refresh().pipe(
-          Effect.flatMap((changed) =>
-            changed ? server.notifications["notifications/tools/list_changed"]({}) : Effect.void,
-          ),
-          Effect.andThen(Effect.suspend(() => Effect.sleep(groups.nextCheck()))),
-          Effect.forever,
-          Effect.forkScoped,
-        );
-      }),
-    );
-    return Layer.mergeAll(visibility, follow);
-  }),
-);
-
 /**
- * The MCP server over stdio: one tool per operation, the same contract the CLI uses. The tools,
- * the filter and the first look at the connection are in place before the first request is read.
+ * Builds the MCP server layer lazily so plain CLI commands never construct MCP JSON Schemas.
+ * One tool per operation, using the same contract the CLI uses; the first look at the connection
+ * completes before the first request is read.
  */
-export const layerMcp = McpServer.layerStdio({
-  name: "maildust",
-  version: "0.1.0",
-  instructions: INSTRUCTIONS,
-  protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18],
-  registrations: Layer.mergeAll(toolkitRegistrations, layerGroups),
-});
+export function makeLayerMcp() {
+  const tools: ReadonlyArray<Tool.Any> = rpcs.map(toolFor);
+  const MaildustToolkit = Toolkit.make(...tools);
+  const handlers = Object.fromEntries(
+    rpcs.map((rpc) => [
+      rpc._tag,
+      (parameters: unknown) =>
+        Schema.decodeUnknownEffect(rpc.payloadSchema)(
+          parameters === undefined ? {} : parameters,
+        ).pipe(
+          Effect.mapError((issue) => invalidInput(rpc, issue)),
+          Effect.flatMap((payload) => callOperation(rpc._tag, payload)),
+          Effect.catchTag("LocalAccessError", (error) =>
+            Effect.fail(
+              new ToolFailure({ code: error.code, detail: error.detail, next: error.next }),
+            ),
+          ),
+        ),
+    ]),
+  );
+  const toolkitRegistrations: Layer.Layer<never, never, FileSystem.FileSystem> = McpServer.toolkit(
+    MaildustToolkit,
+  ).pipe(Layer.provide(MaildustToolkit.toLayer(handlers as never)));
+  const layerGroups = Layer.unwrap(
+    Effect.sync(() => {
+      const groups = makeGroups();
+      const visibility = McpServer.visibility(
+        ({ target }: McpServer.MiddlewareOptions) => Effect.succeed(groups.visible(target)),
+        { global: true },
+      );
+      const follow = Layer.effectDiscard(
+        Effect.gen(function* () {
+          const server = yield* McpServer.McpServer;
+          yield* groups.refresh();
+          yield* Effect.suspend(() => Effect.sleep(groups.nextCheck())).pipe(
+            Effect.andThen(groups.refresh()),
+            Effect.flatMap((changed) =>
+              changed ? server.notifications["notifications/tools/list_changed"]({}) : Effect.void,
+            ),
+            Effect.forever,
+            Effect.forkScoped,
+          );
+        }),
+      );
+      return Layer.mergeAll(visibility, follow);
+    }),
+  );
+  return McpServer.layerStdio({
+    name: "maildust",
+    version: "0.1.0",
+    instructions: INSTRUCTIONS,
+    protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18],
+    registrations: Layer.mergeAll(toolkitRegistrations, layerGroups),
+  });
+}

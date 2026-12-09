@@ -9,8 +9,8 @@ import { Argument, CliConfig, CliError, CliOutput, Command, GlobalFlag } from "e
 
 import { TOKEN_VARIABLE, URL_VARIABLE } from "./connection.ts";
 import { GUIDE } from "./guide.ts";
-import { layerMcp } from "./mcp.ts";
-import { ExitWith, operationCommands, operationInfos } from "./operations.ts";
+import { makeLayerMcp } from "./mcp.ts";
+import { ExitWith, makeOperationCommands, makeOperationInfos } from "./operations.ts";
 import { renderJson, renderJsonLine } from "./render.ts";
 
 const VERSION = "0.1.0";
@@ -33,10 +33,11 @@ const schemaCommand = Command.make("schema", {
   ),
   Command.withHandler(({ operation }) =>
     Effect.gen(function* () {
+      const infos = makeOperationInfos();
       if (operation._tag === "None") {
-        return yield* Console.log(renderJson(operationInfos));
+        return yield* Console.log(renderJson(infos));
       }
-      const found = operationInfos.find(
+      const found = infos.find(
         (info) => info.command === operation.value || info.tag === operation.value,
       );
       if (found === undefined) {
@@ -50,22 +51,16 @@ const schemaCommand = Command.make("schema", {
   ),
 );
 
+const serveMcp = () =>
+  Layer.launch(makeLayerMcp()).pipe(
+    Effect.provide(Logger.layer([Logger.withConsoleError(Logger.formatSimple)])),
+  );
+
 const mcpCommand = Command.make("mcp").pipe(
   Command.withDescription(
     "Serve every operation this connection may use as MCP tools over stdio, for an MCP client to start. The tool list follows the connection's groups as the owner changes them.",
   ),
-  Command.withHandler(() =>
-    Layer.launch(layerMcp).pipe(
-      Effect.provide(Logger.layer([Logger.withConsoleError(Logger.formatSimple)])),
-    ),
-  ),
-);
-
-const maildust = Command.make("maildust").pipe(
-  Command.withDescription(
-    `Read, organise, draft and send the owner's mail through the running Maildust app. Each command needs a connection token in ${TOKEN_VARIABLE} or ~/.config/maildust/token; ${URL_VARIABLE} points at another server. Results go to stdout, errors to stderr. Exit codes: 0 done, 2 invalid input, 3 Maildust not running, 4 bad token, 5 not permitted, 6 not found, 7 unavailable, 8 failed. Start with maildust guide.`,
-  ),
-  Command.withSubcommands([...operationCommands, schemaCommand, guideCommand, mcpCommand]),
+  Command.withHandler(serveMcp),
 );
 
 const isFalseLiteral = Schema.is(Schema.Literals(["false", "no", "off", "0", "n"]));
@@ -103,8 +98,19 @@ const onlyHelpAndVersion = Layer.succeed(CliConfig.CliConfig)(
   CliConfig.make({ builtIns: [GlobalFlag.Help, GlobalFlag.Version] }),
 );
 
-Command.run(maildust, { version: VERSION }).pipe(
-  Effect.catchIf(CliError.isCliError, () => Effect.fail(new ExitWith({ code: 2 }))),
-  Effect.provide([presenter, onlyHelpAndVersion, NodeServices.layer]),
-  NodeRuntime.runMain,
-);
+if (process.argv.length === 3 && process.argv[2] === "mcp") {
+  serveMcp().pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);
+} else {
+  const maildust = Command.make("maildust").pipe(
+    Command.withDescription(
+      `Read, organise, draft and send the owner's mail through the running Maildust app. Each command needs a connection token in ${TOKEN_VARIABLE} or ~/.config/maildust/token; ${URL_VARIABLE} points at another server. Results go to stdout, errors to stderr. Exit codes: 0 done, 2 invalid input, 3 Maildust not running, 4 bad token, 5 not permitted, 6 not found, 7 unavailable, 8 failed. Start with maildust guide.`,
+    ),
+    Command.withSubcommands([...makeOperationCommands(), schemaCommand, guideCommand, mcpCommand]),
+  );
+
+  Command.run(maildust, { version: VERSION }).pipe(
+    Effect.catchIf(CliError.isCliError, () => Effect.fail(new ExitWith({ code: 2 }))),
+    Effect.provide([presenter, onlyHelpAndVersion, NodeServices.layer]),
+    NodeRuntime.runMain,
+  );
+}

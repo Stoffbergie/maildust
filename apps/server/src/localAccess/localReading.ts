@@ -143,17 +143,17 @@ export const makeLocalReading = Effect.gen(function* () {
       key: summary.key,
       mailboxId: summary.mailboxId,
     });
-    const [handle = ""] = yield* handles.remember([messageEntry(summary)]);
     const attachments = shownAttachments(detail);
-    const attachmentHandles = yield* handles.remember(
-      attachments.map((attachment) =>
+    const [handle = "", ...attachmentHandles] = yield* handles.remember([
+      messageEntry(summary),
+      ...attachments.map((attachment) =>
         attachmentEntry({
           accountId: summary.accountId,
           key: summary.key,
           attachmentId: attachment.id,
         }),
       ),
-    );
+    ]);
     const message: LocalMessage = {
       handle,
       accountId: summary.accountId,
@@ -203,7 +203,9 @@ export const makeLocalReading = Effect.gen(function* () {
       maxChars: input.maxChars ?? LOCAL_CONVERSATION_CHARS,
       headers: false,
     };
-    const messages = yield* Effect.forEach(capped, (message) => messageOf(message, options));
+    const messages = yield* Effect.forEach(capped, (message) => messageOf(message, options), {
+      concurrency: 6,
+    });
     return {
       handle: resolved.handle,
       subject: resolved.messages.at(-1)?.subject ?? "",
