@@ -1,5 +1,5 @@
 import fc from "fast-check";
-import { type DefaultTreeAdapterMap, parse } from "parse5";
+import { type DefaultTreeAdapterMap, parse, serialize } from "parse5";
 import { describe, expect, it } from "vite-plus/test";
 
 import { htmlToPlainText, sanitizeMessageHtml } from "./messageHtml.ts";
@@ -118,6 +118,8 @@ const text = fc.constantFrom(
   "&",
   "&lt;script&gt;",
   "</style><script>alert(1)</script>",
+  "<\\/style><script>alert(1)<\\/script>",
+  "<\\2f style><img src=x onerror=alert(1)>",
   "<!--",
   "-->",
   "<![CDATA[",
@@ -269,6 +271,34 @@ describe("sanitizeMessageHtml", () => {
         expect(problemsInDocument(sanitized)).toEqual([]);
       }),
       { numRuns: 3000 },
+    );
+  });
+
+  it("never lets CSS escape stripping break out of a style element", () => {
+    const payloads = [
+      "<style>a{}<\\/style><script>alert(1)<\\/script></style>",
+      "<style>a{}<\\/style><img src=x onerror=alert(1)></style>",
+      "<style>a{}<\\/style><form action=https://evil.example></form></style>",
+    ];
+    for (const payload of payloads) {
+      const sanitized = sanitizeMessageHtml(payload, NO_IMAGES);
+      expect(sanitized).not.toBeNull();
+      expect(problemsInDocument(sanitized ?? "")).toEqual([]);
+      expect(sanitized).toMatch(/^<style>[^<]*<\/style>$/);
+    }
+  });
+
+  it("reparses to an identical tree inside the reader frame", () => {
+    fc.assert(
+      fc.property(markup, (html) => {
+        const sanitized = sanitizeMessageHtml(html, NO_IMAGES);
+        if (sanitized === null) return;
+        const frame = `<!doctype html><html><head></head><body>${sanitized}</body></html>`;
+        const firstTree = serialize(parse(frame, { scriptingEnabled: false }));
+        const secondTree = serialize(parse(firstTree, { scriptingEnabled: false }));
+        expect(secondTree).toBe(firstTree);
+      }),
+      { numRuns: 1000 },
     );
   });
 
