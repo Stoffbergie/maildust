@@ -569,6 +569,7 @@ const make = Effect.gen(function* () {
     running: app.running,
     hidden: app.hidden,
     quiet: app.running && app.quiet,
+    pid: null,
   }));
 
   const launchHidden = Effect.gen(function* () {

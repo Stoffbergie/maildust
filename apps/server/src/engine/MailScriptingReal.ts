@@ -145,10 +145,13 @@ function toAsciiJsonLine(value: unknown): Uint8Array {
 
 /** Reads Launch Services' record for Mail: present only while Mail runs. */
 export function parseLaunchServicesInfo(output: string): MailProcessState {
-  const running = /"pid"\s*=\s*\d+/.test(output);
+  const pidMatch = /"pid"\s*=\s*(\d+)/.exec(output);
+  const parsedPid = pidMatch === null ? null : Number(pidMatch[1]);
+  const pid = parsedPid !== null && parsedPid > 0 ? parsedPid : null;
+  const running = pid !== null;
   const hidden = /"Hidden"\s*=\s*true/.test(output);
   const quiet = /"ApplicationType"\s*=\s*"UIElement"/.test(output);
-  return { running, hidden: running && hidden, quiet: running && quiet };
+  return { running, hidden: running && hidden, quiet: running && quiet, pid };
 }
 
 /** Whether an app runs, is hidden and has no Dock icon, asked of Launch Services. Never an Apple event. */
@@ -160,7 +163,7 @@ export const readProcessState = (
     Effect.map(parseLaunchServicesInfo),
     Effect.catch((error) =>
       Effect.logWarning("Could not read Mail's process state.", error).pipe(
-        Effect.as<MailProcessState>({ running: false, hidden: false, quiet: false }),
+        Effect.as<MailProcessState>({ running: false, hidden: false, quiet: false, pid: null }),
       ),
     ),
   );

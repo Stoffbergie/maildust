@@ -32,6 +32,20 @@ export async function startMail(): Promise<void> {
   });
 }
 
+let isRefreshingEngineStatus = false;
+
+/** Asks the server to read Mail's state again now. The status stream reports any change. */
+export function refreshEngineStatus(): void {
+  if (isRefreshingEngineStatus) return;
+  isRefreshingEngineStatus = true;
+  const refreshed = runMail(
+    MailClient.MailClient.use((client) => client[MAIL_METHODS.engineGetStatus]({})),
+  );
+  void refreshed.finally(() => {
+    isRefreshingEngineStatus = false;
+  });
+}
+
 let isTogglingAppleMail = false;
 
 function isAppleMailShown(): boolean | null {
