@@ -1,9 +1,11 @@
 import fc from "fast-check";
-import { type DefaultTreeAdapterMap, parse, parseFragment } from "parse5";
+import { type DefaultTreeAdapterMap, parseFragment } from "parse5";
 import { describe, expect, it } from "vite-plus/test";
 
-import { repairedHtml } from "./htmlRepair.ts";
+import { parseRepairedDocument } from "./htmlRepair.ts";
 import { sanitizeMessageHtml } from "./messageHtml.ts";
+
+const NO_IMAGES = { inlineImages: new Map<string, string>() };
 
 type Node = DefaultTreeAdapterMap["node"];
 
@@ -29,13 +31,16 @@ const preText = fc
 
 const blockText = fc.stringMatching(/^[a-z ]{1,12}$/);
 
-describe("repairedHtml", () => {
+describe("parseRepairedDocument", () => {
   it("keeps the text of preformatted blocks, leading blank lines included", () => {
     fc.assert(
       fc.property(preText, (text) => {
         const html = `<pre>${text}</pre>`;
         const before = firstElement(parseFragment(html), "pre");
-        const after = firstElement(parseFragment(repairedHtml(html) ?? ""), "pre");
+        const after = firstElement(
+          parseFragment(sanitizeMessageHtml(html, NO_IMAGES) ?? ""),
+          "pre",
+        );
         expect(after && textOf(after)).toBe(before && textOf(before));
       }),
     );
@@ -50,8 +55,8 @@ describe("repairedHtml", () => {
         }),
         (parts) => {
           const html = parts.map(([tag, text]) => `<${tag}>${text}</${tag}>`).join("");
-          const repaired = repairedHtml(html) ?? "";
-          expect(repaired).not.toMatch(/<(html|head|body)[\s>]/);
+          const sanitized = sanitizeMessageHtml(html, NO_IMAGES) ?? "";
+          expect(sanitized).not.toMatch(/<(html|head|body)[\s>]/);
         },
       ),
     );
@@ -60,9 +65,10 @@ describe("repairedHtml", () => {
   it("keeps a body's own attributes when the message has a body", () => {
     fc.assert(
       fc.property(fc.constantFrom("dark", "mail", "x1"), blockText, (className, text) => {
-        const repaired = repairedHtml(`<body class="${className}"><p>${text}</p></body>`) ?? "";
-        const body = firstElement(parse(repaired), "body");
-        expect(body !== undefined && "attrs" in body ? body.attrs : []).toEqual([
+        const sanitized =
+          sanitizeMessageHtml(`<body class="${className}"><p>${text}</p></body>`, NO_IMAGES) ?? "";
+        const wrapper = firstElement(parseFragment(sanitized), "div");
+        expect(wrapper !== undefined && "attrs" in wrapper ? wrapper.attrs : []).toEqual([
           { name: "class", value: className },
         ]);
       }),
@@ -76,8 +82,8 @@ describe("repairedHtml", () => {
         fc.constantFrom("div", "b", "span", "blockquote"),
         (depth, tag) => {
           const html = `<${tag}>`.repeat(depth);
-          expect(repairedHtml(html)).toBeNull();
-          expect(sanitizeMessageHtml(html, { inlineImages: new Map() })).toBeNull();
+          expect(parseRepairedDocument(html)).toBeNull();
+          expect(sanitizeMessageHtml(html, NO_IMAGES)).toBeNull();
         },
       ),
       { numRuns: 20 },

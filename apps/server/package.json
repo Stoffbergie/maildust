@@ -22,13 +22,11 @@
     "marked": "catalog:",
     "nodemailer": "catalog:",
     "parse5": "catalog:",
-    "sanitize-html": "catalog:",
     "tldts": "catalog:"
   },
   "devDependencies": {
     "@types/mailparser": "catalog:",
     "@types/node": "catalog:",
-    "@types/sanitize-html": "catalog:",
     "vite-plus": "catalog:"
   }
 }

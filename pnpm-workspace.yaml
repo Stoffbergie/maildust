@@ -28,7 +28,6 @@ catalog:
   "@types/node": 24.19.4
   "@types/react": ~19.3.0
   "@types/react-dom": ~19.3.0
-  "@types/sanitize-html": 2.16.2
   "@types/culori": 4.0.1
   bplist-parser: 0.7.0
   culori: 4.0.2
@@ -41,7 +40,6 @@ catalog:
   parse5: 8.1.1
   react: 19.3.1
   react-dom: 19.3.1
-  sanitize-html: 2.18.2
   tailwindcss: 4.3.5
   tldts: 7.6.4
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
