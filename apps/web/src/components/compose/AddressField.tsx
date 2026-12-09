@@ -185,7 +185,7 @@ export function AddressField({
               initialFocus={false}
               finalFocus={false}
               role="listbox"
-              className="app-no-drag flex max-h-80 w-[min(20rem,calc(100vw-32px))] flex-col gap-0.5 overflow-y-auto overscroll-contain rounded-popover border border-popover-border bg-popover p-1 shadow-popover outline-none"
+              className="app-no-drag flex max-h-80 w-[min(20rem,calc(100vw-32px))] origin-(--transform-origin) flex-col gap-0.5 overflow-y-auto overscroll-contain rounded-popover border border-popover-border bg-popover p-1 shadow-popover outline-none transition-[opacity,scale] duration-100 ease-(--ease-out-quick) data-starting-style:[scale:var(--motion-popover-scale)] data-starting-style:opacity-0 data-ending-style:[scale:var(--motion-popover-scale)] data-ending-style:opacity-0 data-ending-style:pointer-events-none"
               data-address-suggestions={label}
             >
               {suggestions.map((suggestion, index) => (

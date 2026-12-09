@@ -7,7 +7,7 @@ import { EllipsisIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
-import { formatFileSize, isMac } from "~/lib/utils";
+import { cn, formatFileSize, isMac } from "~/lib/utils";
 import {
   type ComposeDraft,
   addFilesToDraft,
@@ -514,11 +514,15 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           sendLabel={sendLabelFor(shownConcerns !== null, altHeld && settles)}
         />
       )}
-      {dragging ? (
-        <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-row border-2 border-hairline-strong border-dashed bg-composer/90 text-secondary">
-          Drop files to attach them
-        </div>
-      ) : null}
+      <div
+        aria-hidden={!dragging}
+        className={cn(
+          "pointer-events-none absolute inset-2 flex items-center justify-center rounded-row border-2 border-hairline-strong border-dashed bg-composer/90 text-secondary transition-opacity duration-150 ease-(--ease-out-quick)",
+          dragging ? "opacity-100" : "opacity-0",
+        )}
+      >
+        Drop files to attach them
+      </div>
     </div>
   );
 }

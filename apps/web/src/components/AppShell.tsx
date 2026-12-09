@@ -85,7 +85,7 @@ export function AppShell() {
   useAtomMount(mailChangesAtom);
   useAtomMount(engineStatusAtom);
   return (
-    <TooltipProvider delay={600}>
+    <TooltipProvider delay={450} closeDelay={0} timeout={400}>
       <Toaster>
         <EngineGate>
           <Panes />

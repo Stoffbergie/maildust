@@ -36,6 +36,11 @@
   --shadow-popover-value: 0 16px 40px rgb(23 23 23 / 14%);
   --scrollbar-thumb: rgb(23 23 23 / 16%);
   --scrollbar-thumb-hover: rgb(23 23 23 / 28%);
+  --motion-modal-scale: 0.98;
+  --motion-viewer-scale: 0.97;
+  --motion-popover-scale: 0.97;
+  --motion-dialog-y: 4px;
+  --motion-toast-y: 100%;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -161,7 +166,7 @@
   --radius-type-label: 5px;
   --radius-page: 4px;
 
-  --ease-out-quick: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out-quick: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @theme inline {
@@ -215,6 +220,11 @@
     overflow: hidden;
   }
 
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+
   body {
     @apply bg-ground font-sans text-ui text-fg antialiased;
     background-image: var(--grain);
@@ -223,6 +233,7 @@
     user-select: none;
     cursor: default;
     caret-color: var(--fg);
+    font-optical-sizing: auto;
     font-synthesis: none;
   }
 
@@ -373,10 +384,17 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-modal-scale: 1;
+    --motion-viewer-scale: 1;
+    --motion-popover-scale: 1;
+    --motion-dialog-y: 0px;
+    --motion-toast-y: 0%;
+  }
+
   *,
   ::before,
   ::after {
-    transition-duration: 0ms !important;
     animation-duration: 0ms !important;
   }
 }

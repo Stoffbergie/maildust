@@ -322,6 +322,7 @@ export function CommandPalette() {
       }}
     >
       <DialogPopup
+        instant
         className="max-h-[min(30rem,72vh)] w-[min(560px,calc(100vw-32px))]"
         data-palette-dialog=""
       >

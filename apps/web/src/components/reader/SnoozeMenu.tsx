@@ -124,7 +124,8 @@ export function SnoozeMenu({
   const deadlineIsTargets =
     onlyTarget !== undefined && detail?.summary.conversationId === onlyTarget.conversationId;
   const dueOn = deadlineIsTargets ? (detail.deadline?.dueOn ?? null) : null;
-  const options = open ? optionsFor(query, openedAt, dueOn, areSnoozed(targets)) : [];
+  const options =
+    menu.openedAt === 0 ? [] : optionsFor(query, openedAt, dueOn, areSnoozed(targets));
   const active = Math.min(highlight, Math.max(0, options.length - 1));
 
   function setOpen(next: boolean) {
@@ -159,7 +160,11 @@ export function SnoozeMenu({
           className="z-[130]"
         >
           <Popover.Popup
-            className="app-no-drag w-[min(292px,calc(100vw-24px))] rounded-popover border border-popover-border bg-popover p-1 text-fg shadow-popover outline-none transition-opacity duration-100 data-ending-style:opacity-0 data-starting-style:opacity-0"
+            className={cn(
+              "app-no-drag w-[min(292px,calc(100vw-24px))] rounded-popover border border-popover-border bg-popover p-1 text-fg shadow-popover outline-none",
+              !menu.instant &&
+                "origin-(--transform-origin) transition-[opacity,scale] duration-150 ease-(--ease-out-quick) data-starting-style:[scale:var(--motion-popover-scale)] data-starting-style:opacity-0 data-ending-style:duration-100 data-ending-style:[scale:var(--motion-popover-scale)] data-ending-style:opacity-0 data-ending-style:pointer-events-none",
+            )}
             finalFocus={false}
             data-snooze-menu=""
           >

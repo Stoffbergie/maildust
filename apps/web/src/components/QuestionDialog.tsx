@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type * as React from "react";
 
 import { pluralize } from "~/lib/utils";
@@ -116,12 +116,15 @@ const PRESSING_KEYS = new Set(["Enter", " "]);
  */
 export function QuestionDialog() {
   const question = useAtomValue(questionAtom);
+  const [lastShown, setLastShown] = useState<Question | null>(question);
+  if (question !== null && question !== lastShown) setLastShown(question);
+  const shown = question ?? lastShown;
   const mainButton = useRef<HTMLButtonElement>(null);
   const pressedHere = useRef<{ readonly question: Question | null; readonly keys: Set<string> }>({
     question: null,
     keys: new Set(),
   });
-  const wording = question === null ? null : wordingFor(question);
+  const wording = shown === null ? null : wordingFor(shown);
   const keysPressedHere = () => {
     if (pressedHere.current.question !== question) {
       pressedHere.current = { question, keys: new Set() };
@@ -146,6 +149,9 @@ export function QuestionDialog() {
       onOpenChange={(open) => {
         if (!open) closeQuestion();
       }}
+      onOpenChangeComplete={(open) => {
+        if (!open) setLastShown(null);
+      }}
     >
       <QuestionPopup
         initialFocus={mainButton}
@@ -153,9 +159,9 @@ export function QuestionDialog() {
         onKeyUpCapture={onKeyUpCapture}
         data-question-dialog=""
       >
-        {question === null || wording === null ? null : (
+        {shown === null || wording === null ? null : (
           <>
-            <QuestionBody question={question} />
+            <QuestionBody question={shown} />
             <div className="flex flex-wrap justify-end gap-2 pt-5">
               {wording.plain === null ? null : (
                 <Button onClick={wording.plain.run} data-answer="plain">

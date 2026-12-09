@@ -181,7 +181,7 @@ function useSettledListKey(listKey: ListKey): ListKey {
 function SkeletonRows() {
   return (
     <div
-      className="flex flex-col opacity-100 transition-opacity delay-200 duration-150 starting:opacity-0"
+      className="flex flex-col opacity-100 transition-opacity delay-300 duration-150 ease-(--ease-out-quick) starting:opacity-0"
       aria-hidden="true"
       data-list-loading=""
     >

@@ -19,20 +19,23 @@ import { currentListKeyAtom, stepPastRows, targetListKey, targetRows } from "./s
  * Whether the snooze menu is open, so H can open it from anywhere, and when it opened: its times
  * are worked out from that moment.
  */
-export const snoozeMenuAtom = Atom.make({ open: false, openedAt: 0, targetKey: "" }).pipe(
-  Atom.keepAlive,
-);
+export const snoozeMenuAtom = Atom.make({
+  open: false,
+  openedAt: 0,
+  targetKey: "",
+  instant: false,
+}).pipe(Atom.keepAlive);
 
 /** Conversations as one key, to notice when what the menu would snooze changes. */
 export function targetKeyOf(rows: ReadonlyArray<ConversationSummary>): string {
   return rows.map((row) => row.conversationId).join(",");
 }
 
-export function setSnoozeMenuOpen(open: boolean) {
+export function setSnoozeMenuOpen(open: boolean, instant = false) {
   appAtomRegistry.update(snoozeMenuAtom, (current) => {
     if (current.open === open) return current;
     if (!open) return { ...current, open };
-    return { open, openedAt: Date.now(), targetKey: targetKeyOf(targetRows()) };
+    return { open, openedAt: Date.now(), targetKey: targetKeyOf(targetRows()), instant };
   });
 }
 
