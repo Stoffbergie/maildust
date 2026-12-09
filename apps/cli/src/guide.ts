@@ -96,7 +96,7 @@ maildust choose-theme --theme solarized
 
 ## As an MCP server
 
-\`maildust mcp\` serves the same operations as MCP tools over stdio, under the same names, with the same inputs and outputs. Start it from the client's config with the absolute path of the \`maildust\` the owner linked, the args \`["mcp"]\`, and the token in ~/.config/maildust/token (or MAILDUST_ACCESS_TOKEN in the client's env). It lists only the tools the connection may use and tells the client when the owner changes that. While Maildust is closed, or when the connection lacks the read group, it lists only \`overview\`, which says what is missing.
+\`maildust mcp\` serves the same operations as MCP tools over stdio, under the same names, with the same inputs and outputs. Start it from the client's config with the absolute path of the \`maildust\` the owner linked, the args \`["mcp"]\`, and the token in ~/.config/maildust/token (or MAILDUST_ACCESS_TOKEN in the client's env). It lists only the tools the connection may use and refreshes the client's list when Maildust starts or on the next call after permissions change. While Maildust is closed, or when the connection lacks the read group, it lists only \`overview\`, which says what is missing.
 
 ## Output and errors
 
