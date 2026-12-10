@@ -1,4 +1,5 @@
 import {
+  formatSchemaDetail,
   LocalAccessError,
   MAX_THEME_BACKGROUND_BYTES,
   MAX_THEME_FILES,
@@ -99,7 +100,11 @@ function summaryOf(state: ThemeState): LocalThemes {
 }
 
 function refused(error: ThemeRefusedError, next: string): LocalAccessError {
-  return new LocalAccessError({ code: "invalid", detail: error.reason, next });
+  return new LocalAccessError({
+    code: "invalid",
+    detail: formatSchemaDetail(error.reason),
+    next,
+  });
 }
 
 /** Restyles the app through the same themes the owner picks from; nothing here reaches mail. */

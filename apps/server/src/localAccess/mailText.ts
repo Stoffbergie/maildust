@@ -209,12 +209,46 @@ function startsQuote(lines: ReadonlyArray<string>, index: number): boolean {
   return lines.slice(index + 1, index + 4).some((next) => FORWARDED_FIELD.test(next.trim()));
 }
 
+const TRAILER_START = /^(?:_{5,}|Sent from my |Get Outlook for )/i;
+
+function hasReplyBelowQuotedLines(lines: ReadonlyArray<string>, quoteIndex: number): boolean {
+  const opensAngleQuote =
+    (lines[quoteIndex] ?? "").startsWith(">") || (lines[quoteIndex + 1] ?? "").startsWith(">");
+  if (!opensAngleQuote) return false;
+  let sawAngleLine = false;
+  let sawBlankAfterQuote = false;
+  for (let i = quoteIndex; i < lines.length; i += 1) {
+    const trimmed = (lines[i] ?? "").trim();
+    if (trimmed === "--" || /^_{5,}$/.test(trimmed)) break;
+    if (trimmed === "") {
+      if (sawAngleLine) sawBlankAfterQuote = true;
+      continue;
+    }
+    if (trimmed.startsWith(">")) {
+      sawAngleLine = true;
+      sawBlankAfterQuote = false;
+      continue;
+    }
+    if (!sawAngleLine || !sawBlankAfterQuote) continue;
+    if (TRAILER_START.test(trimmed)) continue;
+    if (!isQuotedLine(lines, i)) return true;
+  }
+  return false;
+}
+
 /** What the writer wrote: the text before quoted mail or the signature delimiter. */
 function ownText(text: string): string {
   const lines = text.split("\n");
   const own: Array<string> = [];
   for (const [index, line] of lines.entries()) {
-    if (startsQuote(lines, index) || line.trim() === "--") break;
+    if (line.trim() === "--") break;
+    if (startsQuote(lines, index)) {
+      if (hasReplyBelowQuotedLines(lines, index)) {
+        const sigIndex = lines.findIndex((candidate, i) => i >= index && candidate.trim() === "--");
+        return (sigIndex === -1 ? lines : lines.slice(0, sigIndex)).join("\n").trim();
+      }
+      break;
+    }
     own.push(line);
   }
   return own.join("\n").trim();
@@ -241,15 +275,32 @@ export function mailText(
   body: { readonly html: string | null; readonly text: string | null },
   quotes: boolean,
 ): string {
-  const text =
-    body.html === null
-      ? tidy((body.text ?? "").replace(/\r\n?/g, "\n"))
-      : textOfHtml(body.html, quotes);
+  const plain = tidy((body.text ?? "").replace(/\r\n?/g, "\n"));
+  const rawHtml = body.html !== null && body.html.trim() !== "" ? body.html : null;
+  let cachedFullHtml: string | undefined;
+  const fullHtml = () => {
+    if (cachedFullHtml === undefined) {
+      cachedFullHtml = rawHtml === null ? "" : textOfHtml(rawHtml, true);
+    }
+    return cachedFullHtml;
+  };
+  let useHtml = false;
+  let text = plain;
+  if (rawHtml !== null) {
+    const htmlText = quotes ? fullHtml() : textOfHtml(rawHtml, false);
+    if (htmlText !== "") {
+      useHtml = true;
+      text = htmlText;
+    } else if (fullHtml() !== "" || plain === "") {
+      useHtml = true;
+      text = "";
+    }
+  }
   if (quotes) return text;
   const own = ownText(text);
-  const fullText = () => (body.html === null ? text : textOfHtml(body.html, true));
+  const fullText = () => (useHtml ? fullHtml() : plain);
   if (own === "" || FORWARD_MARKER.test(lastLineOf(own))) return fullText();
-  if (body.html !== null && !/forwarded message/i.test(body.html)) return own;
+  if (useHtml && !/forwarded message/i.test(rawHtml ?? "")) return own;
   const full = fullText();
   if (full.startsWith(own) && FORWARD_MARKER.test(firstLineOf(full.slice(own.length)))) {
     return full;

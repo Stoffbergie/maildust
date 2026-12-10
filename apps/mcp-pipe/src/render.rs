@@ -194,7 +194,7 @@ fn field_lines(key: &str, value: &Value, indent: &str) -> Vec<String> {
         let child_indent = format!("{indent}  ");
         let lines = object_lines(obj, &child_indent);
         if lines.is_empty() {
-            return vec![format!("{indent}{key}: none")];
+            return vec![format!("{indent}{key}: {{}}")];
         }
         let mut out = vec![format!("{indent}{key}:")];
         out.extend(lines);

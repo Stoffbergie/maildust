@@ -89,6 +89,34 @@ const refuseMismatchedHandle = Effect.fn("LocalAccess.refuseMismatchedHandle")(f
 export const invalid = (detail: string, next: string) =>
   new LocalAccessError({ code: "invalid", detail, next });
 
+export interface BatchFailure {
+  readonly handle: string;
+  readonly error: LocalAccessError;
+}
+
+/** Combines one or more resolution failures when every target in a batch failed. */
+export function allFailedError(
+  verb: string,
+  failures: readonly [BatchFailure, ...Array<BatchFailure>],
+): LocalAccessError {
+  const [first] = failures;
+  if (failures.length === 1) return first.error;
+  let code: LocalAccessError["code"] = "failed";
+  if (failures.every((entry) => entry.error.code === first.error.code)) {
+    code = first.error.code;
+  } else if (failures.some((entry) => entry.error.code === "invalid")) {
+    code = "invalid";
+  }
+  const reasons = failures
+    .map((entry) => `${entry.handle} (${entry.error.detail.replace(/\.$/, "")})`)
+    .join("; ");
+  return new LocalAccessError({
+    code,
+    detail: `None of the ${failures.length} conversations could be ${verb}: ${reasons}.`,
+    next: first.error.next,
+  });
+}
+
 export const unauthorized = new LocalAccessError({
   code: "unauthorized",
   detail: "This connection's token is wrong or the connection was revoked.",

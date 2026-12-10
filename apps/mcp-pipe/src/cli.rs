@@ -376,7 +376,19 @@ fn print_operation_help(op: &OperationSpec) {
         let choices = if arg.enum_values.is_empty() {
             String::new()
         } else {
-            format!(" ({})", arg.enum_values.join(" | "))
+            let formatted: Vec<String> = arg
+                .enum_values
+                .iter()
+                .map(|value| {
+                    let kebab = kebab_case(value);
+                    if kebab == *value {
+                        value.clone()
+                    } else {
+                        format!("{value} | {kebab}")
+                    }
+                })
+                .collect();
+            format!(" ({})", formatted.join(" | "))
         };
         out.push_str(&format!(
             "\n  {:<20} {}{}{}\n",
@@ -397,8 +409,12 @@ fn print_operation_help(op: &OperationSpec) {
                 }
             }
         };
-        let array_hint = if flag.kind == ArgKind::Array {
+        let value_hint = if flag.kind == ArgKind::Array {
             " Repeat for more, or give - to read them from stdin."
+        } else if flag.kind == ArgKind::String
+            && (flag.cli_name == "body" || flag.cli_name == "file")
+        {
+            " Or - to read from stdin."
         } else {
             ""
         };
@@ -406,7 +422,7 @@ fn print_operation_help(op: &OperationSpec) {
         let column = format!("--{}{}", flag.cli_name, meta);
         out.push_str(&format!(
             "\n  {:<26} {}{}{}",
-            column, flag.description, array_hint, req
+            column, flag.description, value_hint, req
         ));
     }
     if op.tag == "wait" {

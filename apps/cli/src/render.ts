@@ -113,7 +113,7 @@ function fieldLines(key: string, value: Json, indent: string): Array<string> {
   }
   if (isObject(value)) {
     const lines = objectLines(value, `${indent}  `);
-    if (lines.length === 0) return [`${indent}${key}: none`];
+    if (lines.length === 0) return [`${indent}${key}: {}`];
     return [`${indent}${key}:`, ...lines];
   }
   return [`${indent}${key}: ${JSON.stringify(value)}`];

@@ -1,4 +1,5 @@
 import {
+  formatSchemaDetail,
   LOCAL_MCP_INSTRUCTIONS,
   LocalAccessError,
   LocalOperation,
@@ -81,7 +82,7 @@ function toolFor(rpc: AnyRpc) {
 function invalidInput(rpc: AnyRpc, issue: Schema.SchemaError) {
   return new LocalAccessError({
     code: "invalid",
-    detail: `The input is not valid: ${issue.message.replaceAll(/\s*\n\s*/g, " ")}`,
+    detail: `The input is not valid: ${formatSchemaDetail(issue.message)}`,
     next: `Check the input against the ${rpc._tag} tool's schema, then try again.`,
   });
 }

@@ -1,6 +1,7 @@
 import {
   LOCAL_MCP_INSTRUCTIONS,
   LOCAL_MCP_PROTOCOL_VERSION,
+  formatSchemaDetail,
   LocalAccessError,
   LocalCaller,
   LocalOperation,
@@ -205,13 +206,11 @@ export const executeLocalOperation = Effect.fn("LocalAccess.executeLocalOperatio
     }
     const decoded = yield* Effect.result(Schema.decodeUnknownEffect(rpc.payloadSchema)(rawArgs));
     if (decoded._tag === "Failure") {
-      const reason = decoded.failure.message.replaceAll(/\s*\n\s*/g, " ").trim();
-      const suffix = /[.!?]$/.test(reason) ? "" : ".";
       return {
         ok: false,
         error: new LocalAccessError({
           code: "invalid",
-          detail: `The input is not valid: ${reason}${suffix}`,
+          detail: `The input is not valid: ${formatSchemaDetail(decoded.failure.message)}`,
           next: invalidNext(rpc._tag),
         }),
       };
