@@ -271,7 +271,13 @@ const resolveMessageLink = Effect.fn("LocalAccess.resolveMessageLink")(function*
   const store = yield* MailStore.MailStore;
   const allowed = yield* allowedAccounts;
   const fields = parseMessageLink(link);
-  if (fields === null || !allowed.has(fields.accountId)) return yield* notFound(what);
+  if (fields === null) {
+    return yield* invalid(
+      `Invalid maildust-link URL "${link}".`,
+      "Pass a handle returned by list or search, or a maildust-link://message?... URL copied from Maildust.",
+    );
+  }
+  if (!allowed.has(fields.accountId)) return yield* notFound(what);
   const [resolved] = yield* store.resolveMessages([
     {
       id: MessageId.make(fields.messageId),

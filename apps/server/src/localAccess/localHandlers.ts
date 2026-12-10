@@ -171,7 +171,8 @@ export const makeHandlers = Effect.gen(function* () {
     readonly limit: number | undefined;
     readonly after: number | undefined;
     readonly before: number | undefined;
-    readonly unreadOnly?: boolean;
+    readonly unread?: boolean | undefined;
+    readonly attachments?: boolean | undefined;
     /** Newest first after any pinned rows, so a page ending before `after` ends the list. */
     readonly newestFirst: boolean;
     /** Rows placed ahead of the rest, such as flagged ones at the top of the inbox. */
@@ -201,7 +202,10 @@ export const makeHandlers = Effect.gen(function* () {
       for (const read of page.conversations) {
         const row = yield* scopedRow(read, allowed, accountOf);
         if (row === undefined) continue;
-        if (options.unreadOnly === true && row.unreadCount === 0) continue;
+        if (options.unread === true && row.unreadCount === 0) continue;
+        if (options.unread === false && row.unreadCount > 0) continue;
+        if (options.attachments === true && !row.hasAttachments) continue;
+        if (options.attachments === false && row.hasAttachments) continue;
         const receivedAt = Date.parse(row.latest.receivedAt);
         if (options.after !== undefined && receivedAt < options.after) continue;
         if (options.before !== undefined && receivedAt >= options.before) continue;
@@ -393,7 +397,7 @@ export const makeHandlers = Effect.gen(function* () {
         limit: input.limit,
         after,
         before,
-        unreadOnly,
+        unread: input.unread,
         newestFirst: scope._tag !== "snoozed",
         pinned: (row) => inbox && inboxPlacementOf(row) !== "recent",
       });
@@ -410,8 +414,8 @@ export const makeHandlers = Effect.gen(function* () {
         input.account !== undefined ||
         input.place !== undefined ||
         input.mailbox !== undefined ||
-        input.attachments === true ||
-        input.unread === true ||
+        input.attachments !== undefined ||
+        input.unread !== undefined ||
         input.after !== undefined ||
         input.before !== undefined;
       if (input.query === undefined && !hasFilter) {
@@ -432,8 +436,8 @@ export const makeHandlers = Effect.gen(function* () {
       const filters = {
         ...(senders === undefined ? {} : { senders }),
         ...(accountId === undefined ? {} : { accountId }),
-        ...(input.attachments === undefined ? {} : { hasAttachment: input.attachments }),
-        ...(input.unread === undefined ? {} : { unread: input.unread }),
+        ...(input.attachments === true ? { hasAttachment: true } : {}),
+        ...(input.unread === true ? { unread: true } : {}),
         ...(input.after === undefined ? {} : { receivedAfter: input.after }),
         ...(input.before === undefined ? {} : { receivedBefore: input.before }),
       };
@@ -451,6 +455,8 @@ export const makeHandlers = Effect.gen(function* () {
         limit: input.limit,
         after,
         before,
+        unread: input.unread,
+        attachments: input.attachments,
         newestFirst: true,
         pinned: () => false,
       });

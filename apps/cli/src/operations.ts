@@ -134,8 +134,8 @@ function flagFor(name: string, property: Property, required: boolean) {
   if (property.type === "boolean") {
     return Flag.Boolean(kebab(name)).pipe(
       Flag.withDescription(description),
-      Flag.withDefault(false),
-      Flag.map((value): unknown => (value ? true : undefined)),
+      Flag.optional,
+      Flag.map((value): unknown => Option.getOrUndefined(value)),
     );
   }
   if (property.type === "array") {

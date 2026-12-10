@@ -581,7 +581,7 @@ fn parse_operation_args(
                     .iter()
                     .find(|f| f.cli_name == negated && f.kind == ArgKind::Boolean)
                 {
-                    payload.remove(&spec.name);
+                    payload.insert(spec.name.clone(), Value::Bool(false));
                     i += 1;
                     continue;
                 }
@@ -604,11 +604,7 @@ fn parse_operation_args(
                     if consumed {
                         i += 1;
                     }
-                    if value {
-                        payload.insert(spec.name.clone(), Value::Bool(true));
-                    } else {
-                        payload.remove(&spec.name);
-                    }
+                    payload.insert(spec.name.clone(), Value::Bool(value));
                 }
                 ArgKind::Integer => {
                     if payload.contains_key(&spec.name) {

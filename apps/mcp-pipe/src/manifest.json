@@ -269,7 +269,7 @@
           },
           "unread": {
             "type": "boolean",
-            "description": "Only unread conversations."
+            "description": "Filter by unread status: true for unread only, false for read only."
           },
           "after": {
             "type": "string",
@@ -408,7 +408,7 @@
           "kind": "boolean",
           "required": false,
           "enumValues": null,
-          "description": "Only unread conversations."
+          "description": "Filter by unread status: true for unread only, false for read only."
         },
         {
           "name": "after",
@@ -507,11 +507,11 @@
           },
           "attachments": {
             "type": "boolean",
-            "description": "Only mail with attachments."
+            "description": "Filter by attachments: true for with attachments, false for without."
           },
           "unread": {
             "type": "boolean",
-            "description": "Only unread mail."
+            "description": "Filter by unread status: true for unread only, false for read only."
           },
           "after": {
             "type": "string",
@@ -665,7 +665,7 @@
           "kind": "boolean",
           "required": false,
           "enumValues": null,
-          "description": "Only mail with attachments."
+          "description": "Filter by attachments: true for with attachments, false for without."
         },
         {
           "name": "unread",
@@ -673,7 +673,7 @@
           "kind": "boolean",
           "required": false,
           "enumValues": null,
-          "description": "Only unread mail."
+          "description": "Filter by unread status: true for unread only, false for read only."
         },
         {
           "name": "after",
