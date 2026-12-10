@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { buildIcns } from "./lib/icon.ts";
 import {
   configuredDeveloperIdentity,
   configuredNotaryCredentials,
@@ -15,7 +16,6 @@ const PRODUCT_NAME = "Maildust";
 const APP_ID = "app.mailbridge.desktop";
 const RELEASE_OWNER = "Stoffbergie";
 const RELEASE_REPO = "maildust";
-const ICON_SIZES = [16, 32, 128, 256, 512] as const;
 
 /**
  * Runs after the app is assembled and before it is signed: removes Electron's own demo app, which
@@ -52,22 +52,6 @@ function readJson(path: string): Record<string, unknown> {
 
 function writeJson(path: string, value: unknown): void {
   NodeFS.writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
-}
-
-/** Turns the 1024 px source icon into an `.icns` with `sips` and `iconutil`, as T3 Code does. */
-function buildIcns(sourcePng: string, targetIcns: string): void {
-  const iconset = NodePath.join(stageResources, "icon.iconset");
-  NodeFS.mkdirSync(iconset, { recursive: true });
-  for (const size of ICON_SIZES) {
-    for (const scale of [1, 2]) {
-      const pixels = String(size * scale);
-      const suffix = scale === 1 ? "" : "@2x";
-      const target = NodePath.join(iconset, `icon_${size}x${size}${suffix}.png`);
-      run(`icon ${size}${suffix}`, "sips", ["-z", pixels, pixels, sourcePng, "--out", target]);
-    }
-  }
-  run("icns", "iconutil", ["-c", "icns", iconset, "-o", targetIcns]);
-  NodeFS.rmSync(iconset, { recursive: true, force: true });
 }
 
 function copyReleaseUpdaterArtifacts(packDirectory: string): void {
@@ -131,7 +115,12 @@ function main(): void {
     main: "dist-electron/main.cjs",
   });
   const icon = NodePath.join(stageResources, "icon.icns");
-  buildIcns(NodePath.join(desktopDirectory, "resources/icon.png"), icon);
+  buildIcns(
+    NodePath.join(desktopDirectory, "resources/icon.png"),
+    icon,
+    stageResources,
+    "build:desktop",
+  );
   const packDirectory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "maildust-pack-"));
   const afterPackPath = NodePath.join(stageDirectory, "after-pack.cjs");
   NodeFS.writeFileSync(afterPackPath, AFTER_PACK_SOURCE);

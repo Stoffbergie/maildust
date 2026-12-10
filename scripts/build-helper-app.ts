@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { buildIcns } from "./lib/icon.ts";
 import {
   configuredDeveloperIdentity,
   notarizeAndStapleApp,
@@ -51,6 +52,8 @@ function infoPlist(version: string): string {
   <string>en</string>
   <key>CFBundleExecutable</key>
   <string>maildust-helper</string>
+  <key>CFBundleIconFile</key>
+  <string>icon.icns</string>
   <key>CFBundleIdentifier</key>
   <string>${escapeXml(HELPER_BUNDLE_ID)}</string>
   <key>CFBundleInfoDictionaryVersion</key>
@@ -201,6 +204,14 @@ function main(): void {
     NodeFS.copyFileSync(cliBinary, NodePath.join(cliDir, "maildust"));
     NodeFS.chmodSync(NodePath.join(cliDir, "maildust"), 0o755);
     copyServerResources(serverDir);
+    if (process.platform === "darwin") {
+      buildIcns(
+        NodePath.join(desktopDirectory, "resources/icon.png"),
+        NodePath.join(resourcesDir, "icon.icns"),
+        stageDir,
+        "build:helper",
+      );
+    }
     NodeFS.copyFileSync(NodePath.join(repoRoot, "LICENSE"), NodePath.join(resourcesDir, "LICENSE"));
 
     signHelperBundle(stagedApp);
