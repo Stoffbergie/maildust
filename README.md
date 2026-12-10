@@ -53,9 +53,15 @@ Maildust has no accounts or servers of its own. Apple Mail stays signed in and s
 
 Requires a Mac with Apple silicon and Apple Mail set up with your accounts (built and tested on macOS 27).
 
-1. Install via Homebrew (`brew install stoffbergie/tap/maildust`) or [download the latest release](https://maildust.stoff.dev/download) (signed and notarised by Apple) and drag Maildust to Applications.
-2. Follow onboarding to grant **Full Disk Access** (read-only mail store) and **Automation** (mark, move, send via Mail).
-3. Updates download quietly in the background and install in-app (or next time you quit) without resetting your macOS permissions.
+```sh
+brew install stoffbergie/tap/maildust      # desktop app (signed and notarised)
+brew install stoffbergie/tap/maildust-cli  # standalone CLI & MCP helper only
+```
+
+Or [download the DMG directly](https://maildust.stoff.dev/download) and drag Maildust to Applications.
+
+1. Follow onboarding to grant **Full Disk Access** (read-only mail store) and **Automation** (mark, move, send via Mail).
+2. Updates download quietly in the background and install in-app (or next time you quit) without resetting your macOS permissions.
 
 ## CLI and MCP
 
@@ -74,7 +80,7 @@ maildust search 'lease renewal'
 maildust update <handle> --action settle --dry-run
 ```
 
-For MCP clients (`2.9 MB` peak native Rust binary, `2.3 ms` CLI startup):
+For MCP clients (`2.9 MB` peak native Rust binary, `2.3 ms` CLI startup; use `/opt/homebrew/bin/maildust` if you installed `maildust-cli` via Homebrew):
 
 ```json
 {

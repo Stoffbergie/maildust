@@ -153,21 +153,51 @@ tabList?.addEventListener("keydown", (event) => {
 const copyButton = document.getElementById("copy-code-btn");
 const copyStatus = document.getElementById("copy-status");
 let copyReset: number | undefined;
+let statusReset: number | undefined;
 
-copyButton?.addEventListener("click", () => {
-  const text = panels[activeTab]?.textContent ?? "";
+function writeClipboard(text: string) {
   if (navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(text).catch(() => undefined);
   }
-  copyButton.textContent = "Copied";
-  if (copyStatus) {
-    copyStatus.textContent = "Copied code snippet to clipboard";
+}
+
+function announceCopy(message: string) {
+  if (!copyStatus) {
+    return;
   }
+  copyStatus.textContent = message;
+  window.clearTimeout(statusReset);
+  statusReset = window.setTimeout(() => {
+    copyStatus.textContent = "";
+  }, 1600);
+}
+
+copyButton?.addEventListener("click", () => {
+  const text = panels[activeTab]?.textContent ?? "";
+  writeClipboard(text);
+  copyButton.textContent = "Copied";
+  announceCopy("Copied code snippet to clipboard");
   window.clearTimeout(copyReset);
   copyReset = window.setTimeout(() => {
     copyButton.textContent = "Copy";
-    if (copyStatus) {
-      copyStatus.textContent = "";
-    }
   }, 1600);
 });
+
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy]")) {
+  let resetTimer: number | undefined;
+  button.addEventListener("click", () => {
+    const text = button.dataset.copy ?? "";
+    const label = button.querySelector<HTMLElement>("[data-copy-label]");
+    writeClipboard(text);
+    if (label) {
+      label.textContent = "Copied";
+    }
+    announceCopy(`Copied ${text} to clipboard`);
+    window.clearTimeout(resetTimer);
+    resetTimer = window.setTimeout(() => {
+      if (label) {
+        label.textContent = "Copy";
+      }
+    }, 1600);
+  });
+}

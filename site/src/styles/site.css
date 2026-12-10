@@ -334,6 +334,7 @@ h1 {
   align-items: flex-start;
   gap: 20px;
   padding-top: 8px;
+  min-width: 0;
 }
 .lede {
   margin: 0;
@@ -347,6 +348,61 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+.brew-cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--read);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 150ms var(--ease-out);
+}
+.brew-cmd:active {
+  transform: scale(0.98);
+}
+@media (hover: hover) and (pointer: fine) {
+  .brew-cmd:hover {
+    background: var(--fill);
+    color: var(--text);
+  }
+}
+.brew-cmd code {
+  min-width: 0;
+  font-family: inherit;
+  font-size: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.brew-prompt {
+  color: var(--muted);
+  user-select: none;
+}
+.brew-copy {
+  flex-shrink: 0;
+  min-width: 46px;
+  text-align: right;
+  font-family: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--secondary);
+}
+.closing-band .brew-cmd {
+  background: var(--ground);
 }
 
 .hero-stage {
@@ -1110,6 +1166,8 @@ h2 {
   flex-direction: column;
   align-items: flex-end;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 footer {
@@ -1191,7 +1249,7 @@ footer {
   .agents-grid,
   .faq-layout,
   .guarantees {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .bench-strip > div,
   .guarantees > div {
@@ -1283,6 +1341,7 @@ footer {
   .appearance-thumb,
   .button,
   .icon-btn,
+  .brew-cmd,
   .faq summary svg {
     transition-property: opacity, background-color, border-color, color;
     transition-duration: 140ms;
