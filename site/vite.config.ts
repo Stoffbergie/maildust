@@ -53,10 +53,14 @@ function inlineAssetsAndCsp(): Plugin {
           },
         );
 
+        if (/<script[^>]*\bsrc=/.test(html)) {
+          this.error(`External <script src=...> was not inlined in ${item.fileName}`);
+        }
+
         for (const match of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
           const attrs = match[1] ?? "";
           const body = match[2] ?? "";
-          if (attrs.includes("application/ld+json") || attrs.includes("src=")) {
+          if (attrs.includes("application/ld+json")) {
             continue;
           }
           scriptHashes.add(sha256Hash(body));
@@ -70,6 +74,9 @@ function inlineAssetsAndCsp(): Plugin {
       }
 
       const template = readFileSync(HEADERS_TEMPLATE_PATH, "utf8");
+      if (!template.includes(CSP_HASHES_TOKEN)) {
+        this.error(`Missing ${CSP_HASHES_TOKEN} placeholder in ${HEADERS_TEMPLATE_PATH}`);
+      }
       const hashes = Array.from(scriptHashes).join(" ");
       this.emitFile({
         type: "asset",

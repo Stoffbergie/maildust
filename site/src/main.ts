@@ -1,11 +1,10 @@
+import { initAgentsDemo } from "./demos/agents.ts";
+import { initArchitectureDemo } from "./demos/architecture.ts";
+import { initPaletteDemo } from "./demos/palette.ts";
+import { initPerformanceRace } from "./demos/performance.ts";
+import { initReplyDemo } from "./demos/reply.ts";
+
 type Theme = "dark" | "light";
-
-const TAB_KEYS = ["cli", "mcp", "theme"] as const;
-type TabKey = (typeof TAB_KEYS)[number];
-
-function isTabKey(value: string | undefined): value is TabKey {
-  return value !== undefined && TAB_KEYS.some((key) => key === value);
-}
 
 const root = document.documentElement;
 const nav = document.getElementById("nav");
@@ -86,88 +85,8 @@ for (const button of themeButtons) {
   });
 }
 
-const tabList = document.querySelector<HTMLElement>(".code-tabs");
-const tabButtons = Array.from(
-  document.querySelectorAll<HTMLButtonElement>(".code-tabs [data-tab]"),
-);
-const panels: Record<TabKey, HTMLElement | null> = {
-  cli: document.getElementById("panel-cli"),
-  mcp: document.getElementById("panel-mcp"),
-  theme: document.getElementById("panel-theme"),
-};
-let activeTab: TabKey = "cli";
-
-function activateTab(button: HTMLButtonElement, moveFocus: boolean) {
-  const next = button.dataset.tab;
-  if (!isTabKey(next)) {
-    return;
-  }
-  activeTab = next;
-  for (const item of tabButtons) {
-    const selected = item === button;
-    item.setAttribute("aria-selected", String(selected));
-    item.tabIndex = selected ? 0 : -1;
-  }
-  for (const key of TAB_KEYS) {
-    const panel = panels[key];
-    if (panel) {
-      panel.hidden = key !== activeTab;
-    }
-  }
-  if (moveFocus) {
-    button.focus();
-  }
-}
-
-for (const button of tabButtons) {
-  button.addEventListener("click", () => {
-    activateTab(button, false);
-  });
-}
-
-tabList?.addEventListener("keydown", (event) => {
-  const index = tabButtons.indexOf(document.activeElement as HTMLButtonElement);
-  if (index === -1) {
-    return;
-  }
-  let nextIndex: number | null = null;
-  if (event.key === "ArrowRight") {
-    nextIndex = (index + 1) % tabButtons.length;
-  } else if (event.key === "ArrowLeft") {
-    nextIndex = (index - 1 + tabButtons.length) % tabButtons.length;
-  } else if (event.key === "Home") {
-    nextIndex = 0;
-  } else if (event.key === "End") {
-    nextIndex = tabButtons.length - 1;
-  }
-  if (nextIndex === null) {
-    return;
-  }
-  event.preventDefault();
-  const target = tabButtons[nextIndex];
-  if (target) {
-    activateTab(target, true);
-  }
-});
-
-const copyButton = document.getElementById("copy-code-btn");
-const copyStatus = document.getElementById("copy-status");
-let copyReset: number | undefined;
-
-copyButton?.addEventListener("click", () => {
-  const text = panels[activeTab]?.textContent ?? "";
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(text).catch(() => undefined);
-  }
-  copyButton.textContent = "Copied";
-  if (copyStatus) {
-    copyStatus.textContent = "Copied code snippet to clipboard";
-  }
-  window.clearTimeout(copyReset);
-  copyReset = window.setTimeout(() => {
-    copyButton.textContent = "Copy";
-    if (copyStatus) {
-      copyStatus.textContent = "";
-    }
-  }, 1600);
-});
+initPerformanceRace();
+initReplyDemo();
+initPaletteDemo();
+initAgentsDemo();
+initArchitectureDemo();
