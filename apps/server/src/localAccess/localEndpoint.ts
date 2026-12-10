@@ -71,10 +71,10 @@ const TARGET_FIELDS = [
   "theme",
 ];
 /**
- * MCP clients check overview every half minute to see what they may do, and agents wait in a
- * loop, so neither is logged.
+ * MCP clients check overview every half minute to see what they may do, agents wait in a loop,
+ * and paging activity must not shift its own log, so these are not logged.
  */
-const NOT_LOGGED = new Set(["overview", "wait"]);
+const NOT_LOGGED = new Set(["overview", "wait", "activity"]);
 
 function targetsOf(payload: unknown): number {
   if (!Predicate.isObject(payload)) return 0;

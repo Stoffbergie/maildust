@@ -25,6 +25,7 @@ import { pdfFile } from "./fakeFiles.ts";
 import type { BehaviourRole } from "../store/appleAccounts.ts";
 import { assignRoles } from "../store/mailboxCatalog.ts";
 import type { RoleHints } from "../store/mailboxRoleHints.ts";
+import { htmlToPlainText } from "../store/messageHtml.ts";
 import { readableName } from "../store/messageRows.ts";
 
 export interface FakeAttachment {
@@ -529,7 +530,7 @@ function buildMessage(random: Random, draft: MessageDraft): FakeMessage {
         subject,
       }),
       receivedAt: isoAt(draft.receivedAtMillis),
-      snippet: snippetText(draft.body).slice(0, 140),
+      snippet: snippetText(text.trim() !== "" ? text : htmlToPlainText(html)).slice(0, 140),
       isRead: draft.isRead,
       isFlagged: draft.isFlagged,
       hasAttachments: attachments.length > 0,

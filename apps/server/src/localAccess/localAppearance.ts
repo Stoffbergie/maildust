@@ -5,10 +5,9 @@ import {
   THEME_BACKGROUND_TYPES,
   THEME_BACKGROUND_VARIABLE,
   THEME_CSS_MAX_LENGTH,
-  type LocalChooseThemeInput,
-  type LocalPublishThemeInput,
   type LocalTheme,
-  type LocalThemeBackgroundInput,
+  type LocalThemeInput,
+  type LocalThemeResult,
   type LocalThemes,
   type ThemeRefusedError,
   type ThemeState,
@@ -64,7 +63,7 @@ Every text colour keeps at least ${READABLE}:1 against each fill it can sit on. 
 
 ${hooks}
 
-A background image published with themeBackground is in the CSS variable \`${THEME_BACKGROUND_VARIABLE}\` as a url(), for example \`[data-panes] { background: var(${THEME_BACKGROUND_VARIABLE}) center / cover; }\`.
+A background image published with \`theme\` (\`action: "background"\`) is in the CSS variable \`${THEME_BACKGROUND_VARIABLE}\` as a url(), for example \`[data-panes] { background: var(${THEME_BACKGROUND_VARIABLE}) center / cover; }\`.
 
 CSS may not load anything: no @import, image-set() or src(), no url() other than data: or #id, and no backslash escapes outside strings. A theme with any of these is refused with the reason.
 
@@ -76,11 +75,11 @@ CSS may not load anything: no @import, image-set() or src(), no url() other than
 
 ## Steps
 
-1. \`themes\` shows every theme and the current choice; \`theme\` returns one theme's file to start from.
-2. \`publishTheme\` checks and saves your file under an id. A refusal says what to fix.
-3. \`themeBackground\` adds an image to it, if you want one.
-4. \`chooseTheme\` uses it in every window at once, for light, dark or both, and \`mode\` sets whether the app follows the system. Choosing \`${DEFAULT_THEME_ID}\` always works and undoes everything.
-5. \`removeTheme\` deletes a theme you published.
+1. \`theme\` with \`action: "list"\` shows every theme and the current choice; \`action: "get"\` returns one theme's file to start from.
+2. \`action: "publish"\` checks and saves your file under an id. A refusal says what to fix.
+3. \`action: "background"\` adds or removes a background image.
+4. \`action: "choose"\` uses it in every window at once, for light, dark or both, and \`mode\` sets whether the app follows the system. Choosing \`${DEFAULT_THEME_ID}\` always works and undoes everything.
+5. \`action: "remove"\` deletes a theme you published.
 `;
 }
 
@@ -94,7 +93,7 @@ function summaryOf(state: ThemeState): LocalThemes {
       name: theme.file.name,
       source: theme.source,
       appearances: themeAppearances(theme.file),
-      background: theme.background !== undefined,
+      ...(theme.background === undefined ? {} : { background: true as const }),
     })),
   };
 }
@@ -137,26 +136,34 @@ export const makeLocalAppearance = Effect.gen(function* () {
 
   const current = themes.state.pipe(Effect.map(summaryOf));
 
-  const theme = Effect.fn("LocalAccess.theme")(function* (themeId: string) {
+  const requireThemeId = (themeId: string | undefined, action: string) =>
+    themeId === undefined
+      ? invalid(`theme ${action} needs a theme id.`, "Pass theme with a theme id from theme list.")
+      : Effect.succeed(themeId);
+
+  const getTheme = Effect.fn("LocalAccess.theme.get")(function* (themeId: string) {
     const state = yield* themes.state;
     const found = state.themes.find((candidate) => candidate.id === themeId);
     if (found === undefined) {
       return yield* new LocalAccessError({
         code: "notFound",
         detail: `There is no theme "${themeId}".`,
-        next: "Run themes to see every theme's id.",
+        next: "Call theme with action list to see every theme's id.",
       });
     }
     const result: LocalTheme = {
       id: found.id,
       source: found.source,
       file: found.file,
-      background: found.background !== undefined,
+      ...(found.background === undefined ? {} : { background: true as const }),
     };
     return result;
   });
 
-  const publish = Effect.fn("LocalAccess.publishTheme")(function* (input: LocalPublishThemeInput) {
+  const publish = Effect.fn("LocalAccess.theme.publish")(function* (
+    themeId: string,
+    input: LocalThemeInput,
+  ) {
     if ((input.file === undefined) === (input.path === undefined)) {
       return yield* invalid(
         "Give the theme file as file or as path, one of them.",
@@ -173,12 +180,12 @@ export const makeLocalAppearance = Effect.gen(function* () {
           new LocalAccessError({
             code: "invalid",
             detail: "The theme file is not JSON.",
-            next: "Fix the JSON and publish again; themeGuide shows the format.",
+            next: "Fix the JSON and publish again; theme with action guide shows the format.",
           }),
       ),
     );
     const fromPath = input.path;
-    const state = yield* themes.publish({ themeId: input.theme, file: parsed }).pipe(
+    const state = yield* themes.publish({ themeId, file: parsed }).pipe(
       Effect.mapError((error) => {
         if (fromPath === undefined) {
           return refused(error, "Fix the theme file as the reason says, then publish again.");
@@ -186,26 +193,31 @@ export const makeLocalAppearance = Effect.gen(function* () {
         return new LocalAccessError({
           code: "invalid",
           detail: `The file at ${fromPath} is not a theme Maildust can use.`,
-          next: "Publish its JSON as file to see the reason; themeGuide shows the format.",
+          next: "Publish its JSON as file to see the reason; theme with action guide shows the format.",
         });
       }),
     );
     return summaryOf(state);
   });
 
-  const background = Effect.fn("LocalAccess.themeBackground")(function* (
-    input: LocalThemeBackgroundInput,
+  const background = Effect.fn("LocalAccess.theme.background")(function* (
+    themeId: string,
+    imagePath: string | undefined,
   ) {
-    if (input.path === undefined) {
+    if (imagePath === undefined) {
       const state = yield* themes
-        .setBackground({ themeId: input.theme })
-        .pipe(Effect.mapError((error) => refused(error, "Run themes to see published themes.")));
+        .setBackground({ themeId })
+        .pipe(
+          Effect.mapError((error) =>
+            refused(error, "Call theme with action list to see published themes."),
+          ),
+        );
       return summaryOf(state);
     }
-    const extension = path.extname(input.path).slice(1).toLowerCase();
-    const bytes = yield* readFile(input.path, MAX_THEME_BACKGROUND_BYTES);
+    const extension = path.extname(imagePath).slice(1).toLowerCase();
+    const bytes = yield* readFile(imagePath, MAX_THEME_BACKGROUND_BYTES);
     const state = yield* themes
-      .setBackground({ themeId: input.theme, image: { bytes, extension } })
+      .setBackground({ themeId, image: { bytes, extension } })
       .pipe(
         Effect.mapError((error) =>
           refused(error, "Use a webp, png or jpeg image of a theme you published."),
@@ -214,14 +226,17 @@ export const makeLocalAppearance = Effect.gen(function* () {
     return summaryOf(state);
   });
 
-  const choose = Effect.fn("LocalAccess.chooseTheme")(function* (input: LocalChooseThemeInput) {
+  const choose = Effect.fn("LocalAccess.theme.choose")(function* (input: LocalThemeInput) {
     if (input.theme === undefined && input.mode === undefined) {
-      return yield* invalid("Give a theme, a mode, or both.", "Run themes to see the choices.");
+      return yield* invalid(
+        "Give a theme, a mode, or both.",
+        "Call theme with action list to see the choices.",
+      );
     }
     if (input.theme === undefined && input.for !== undefined) {
       return yield* invalid("for needs a theme.", "Pass the theme to use for that appearance.");
     }
-    const next = "Run themes to see every theme and the appearances it has.";
+    const next = "Call theme with action list to see every theme and the appearances it has.";
     if (input.theme !== undefined) {
       yield* themes
         .select({
@@ -238,12 +253,39 @@ export const makeLocalAppearance = Effect.gen(function* () {
     return yield* current;
   });
 
-  const remove = Effect.fn("LocalAccess.removeTheme")(function* (themeId: string) {
+  const remove = Effect.fn("LocalAccess.theme.remove")(function* (themeId: string) {
     const state = yield* themes
       .remove(themeId)
-      .pipe(Effect.mapError((error) => refused(error, "Run themes to see published themes.")));
+      .pipe(
+        Effect.mapError((error) =>
+          refused(error, "Call theme with action list to see published themes."),
+        ),
+      );
     return summaryOf(state);
   });
 
-  return { guide: themeGuide(), current, theme, publish, background, choose, remove };
+  const guide = themeGuide();
+
+  const run = Effect.fn("LocalAccess.theme")(function* (
+    input: LocalThemeInput,
+  ): Effect.fn.Return<LocalThemeResult, LocalAccessError> {
+    switch (input.action) {
+      case "guide":
+        return { guide };
+      case "list":
+        return yield* current;
+      case "get":
+        return yield* getTheme(yield* requireThemeId(input.theme, "get"));
+      case "publish":
+        return yield* publish(yield* requireThemeId(input.theme, "publish"), input);
+      case "background":
+        return yield* background(yield* requireThemeId(input.theme, "background"), input.path);
+      case "choose":
+        return yield* choose(input);
+      case "remove":
+        return yield* remove(yield* requireThemeId(input.theme, "remove"));
+    }
+  });
+
+  return { run };
 });

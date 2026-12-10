@@ -47,7 +47,7 @@ fn is_scalar(value: &Value) -> bool {
 
 fn inline(value: &Value) -> Option<String> {
     match value {
-        Value::String(s) => Some(s.clone()),
+        Value::String(s) => Some(sanitize_inline(s)),
         Value::Number(n) => Some(n.to_string()),
         Value::Array(items) if items.iter().all(is_scalar) => {
             if items.is_empty() {
@@ -76,7 +76,7 @@ fn content_lines(content: &Map<String, Value>, indent: &str) -> Vec<String> {
     }
     if content.get("truncated").and_then(Value::as_bool) == Some(true) {
         let offset = content.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
-        let shown = offset + text.encode_utf16().count();
+        let end = offset + text.encode_utf16().count();
         let total = content
             .get("totalChars")
             .map(|v| match v {
@@ -89,7 +89,12 @@ fn content_lines(content: &Map<String, Value>, indent: &str) -> Vec<String> {
             Some(s) => format!(" {s}"),
             None => String::new(),
         };
-        lines.push(format!("{indent}  (showing {shown} of {total} characters.{read_on})"));
+        let range = if offset > 0 {
+            format!("showing chars {}-{end} of {total}", offset + 1)
+        } else {
+            format!("showing {end} of {total} characters")
+        };
+        lines.push(format!("{indent}  ({range}.{read_on})"));
     }
     lines
 }

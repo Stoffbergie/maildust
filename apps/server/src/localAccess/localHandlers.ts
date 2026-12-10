@@ -26,6 +26,7 @@ import * as MailEngine from "../engine/MailEngine.ts";
 import * as Triage from "../snooze/Triage.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { LocalActivity } from "./LocalActivity.ts";
+import { LocalDrafts } from "./LocalDrafts.ts";
 import { makeLocalCursors } from "./localCursors.ts";
 import { makeLocalAppearance } from "./localAppearance.ts";
 import { makeLocalDrafting } from "./localDrafting.ts";
@@ -111,6 +112,7 @@ export const makeHandlers = Effect.gen(function* () {
   const drafting = yield* makeLocalDrafting;
   const sending = yield* makeLocalSending;
   const activity = yield* LocalActivity;
+  const drafts = yield* LocalDrafts;
   const waiting = yield* makeLocalWaiting;
   const appearance = yield* makeLocalAppearance;
   const services = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -231,6 +233,40 @@ export const makeHandlers = Effect.gen(function* () {
       .listConversations(request, options)
       .pipe(Effect.flatMap((page) => blockedMail.hideFromInbox(request, page)));
 
+  const SIMPLE_EMAIL = /^[^\s@<>,;:]+@[^\s@<>,;:]+$/;
+
+  const normalizeFromAddresses = Effect.fn("LocalAccess.normalizeFromAddresses")(function* (
+    raw: ReadonlyArray<string> | undefined,
+  ) {
+    if (raw === undefined || raw.length === 0) return undefined;
+    const normalized: Array<string> = [];
+    for (const entry of raw) {
+      const trimmed = entry.trim();
+      const angle = /^[^<>]*<([^<>]+)>$/.exec(trimmed);
+      const address = (angle === null ? trimmed : (angle[1] ?? "")).trim().toLowerCase();
+      if (!SIMPLE_EMAIL.test(address)) {
+        return yield* invalid(
+          `Invalid sender address "${entry}" in from.`,
+          'Pass email addresses (e.g. name@example.com or "Name <name@example.com>"), call people to look up an address, or search by name in query.',
+        );
+      }
+      normalized.push(address);
+    }
+    return [...new Set(normalized)];
+  });
+
+  const checkDateOrder = Effect.fn("LocalAccess.checkDateOrder")(function* (
+    after: number | undefined,
+    before: number | undefined,
+  ) {
+    if (after !== undefined && before !== undefined && after > before) {
+      return yield* invalid(
+        "after must be earlier than before.",
+        "Swap after and before, or check the date range.",
+      );
+    }
+  });
+
   const scopeOf = Effect.fn("LocalAccess.scopeOf")(function* (input: {
     readonly place?: LocalPlace;
     readonly mailbox?: string;
@@ -239,14 +275,17 @@ export const makeHandlers = Effect.gen(function* () {
     if (input.place !== undefined && input.mailbox !== undefined) {
       return yield* invalid(
         "Pass either place or mailbox, not both.",
-        "Omit place when listing a mailbox handle, or omit mailbox when listing a place.",
+        "Omit place when passing a mailbox handle, or omit mailbox when passing a place.",
       );
     }
     const accountId = yield* narrowedAccount(input.account);
     if (input.mailbox === undefined) return placeScope(input.place ?? "inbox", accountId);
     const mailbox = yield* services(resolveMailbox(input.mailbox));
     if (input.account !== undefined && mailbox.accountId !== input.account) {
-      return yield* notFound("mailbox");
+      return yield* invalid(
+        `That mailbox belongs to account ${mailbox.accountId}, not ${input.account}.`,
+        "Omit account when filtering by mailbox, or pass its own account.",
+      );
     }
     const scope: ListScope = { _tag: "mailbox", mailboxId: mailbox.id };
     return scope;
@@ -270,22 +309,26 @@ export const makeHandlers = Effect.gen(function* () {
         if (!allowed.has(accountId)) return yield* notFound("account");
       }
       const selected = new Set<string>(input.accounts ?? caller.accountIds);
-      const mailboxScope = input.mailboxes ?? "all";
+      const mailboxScope = input.mailboxes ?? "custom";
       const timeZone = DateTime.zoneMakeLocal();
       const now = DateTime.setZone(yield* DateTime.now, timeZone);
-      const [status, accounts, allMailboxes] = yield* Effect.all(
+      const [status, accounts, allMailboxes, windowOpen] = yield* Effect.all(
         [
           engine.status,
           selected.size === 0 ? Effect.succeed([]) : store.listAccounts,
           selected.size === 0 || mailboxScope === "none" ? Effect.succeed([]) : store.listMailboxes,
+          drafts.hasWindow,
         ],
         { concurrency: "unbounded" },
       );
       const ownAccounts = accounts.filter((account) => selected.has(account.id));
-      const mailboxes = allMailboxes.filter(
-        (mailbox) =>
-          selected.has(mailbox.accountId) && (mailboxScope === "all" || mailbox.role !== "other"),
-      );
+      const mailboxes = allMailboxes.filter((mailbox) => {
+        if (!selected.has(mailbox.accountId)) return false;
+        if (mailboxScope === "all") return true;
+        if (mailboxScope === "roles") return mailbox.role !== "other";
+        if (mailboxScope === "custom") return mailbox.role === "other";
+        return false;
+      });
       const mailboxHandles = yield* handles.remember(
         mailboxes.map((mailbox) => mailboxEntry({ accountId: mailbox.accountId, id: mailbox.id })),
       );
@@ -326,6 +369,7 @@ export const makeHandlers = Effect.gen(function* () {
               : { mailboxes: accountMailboxes }),
           };
         }),
+        windowOpen,
         ...(problems.length === 0 ? {} : { problems }),
         now: wholeSeconds(DateTime.formatIsoOffset(now)),
         timeZone: DateTime.zoneToString(timeZone),
@@ -335,6 +379,7 @@ export const makeHandlers = Effect.gen(function* () {
       const scope = yield* scopeOf(input);
       const after = yield* timeInput("after", input.after);
       const before = yield* timeInput("before", input.before);
+      yield* checkDateOrder(after, before);
       const unreadOnly = input.unread === true;
       const listOptions: MailStore.InboxStartOptions = {
         ...(input.after === undefined ? {} : { receivedSince: input.after }),
@@ -367,6 +412,7 @@ export const makeHandlers = Effect.gen(function* () {
         (input.from !== undefined && input.from.length > 0) ||
         input.account !== undefined ||
         input.place !== undefined ||
+        input.mailbox !== undefined ||
         input.attachments === true ||
         input.unread === true ||
         input.after !== undefined ||
@@ -374,21 +420,26 @@ export const makeHandlers = Effect.gen(function* () {
       if (input.query === undefined && !hasFilter) {
         return yield* invalid(
           "Give a search query or at least one filter.",
-          "Pass words to search for, or filter with from, attachments, unread, account, place, after or before.",
+          "Pass words to search for, or filter with from, attachments, unread, account, place, mailbox, after or before.",
         );
       }
+      const senders = yield* normalizeFromAddresses(input.from);
       const accountId = yield* narrowedAccount(input.account);
       const after = yield* timeInput("after", input.after);
       const before = yield* timeInput("before", input.before);
+      yield* checkDateOrder(after, before);
+      const scope =
+        input.place === undefined && input.mailbox === undefined
+          ? {}
+          : { scope: yield* scopeOf(input) };
       const filters = {
-        ...(input.from === undefined ? {} : { senders: input.from }),
+        ...(senders === undefined ? {} : { senders }),
         ...(accountId === undefined ? {} : { accountId }),
         ...(input.attachments === undefined ? {} : { hasAttachment: input.attachments }),
         ...(input.unread === undefined ? {} : { unread: input.unread }),
         ...(input.after === undefined ? {} : { receivedAfter: input.after }),
         ...(input.before === undefined ? {} : { receivedBefore: input.before }),
       };
-      const scope = input.place === undefined ? {} : { scope: placeScope(input.place, accountId) };
       return yield* fillPage({
         request: { ...input, cursor: undefined, limit: undefined },
         read: (cursor, limit) =>
@@ -407,7 +458,6 @@ export const makeHandlers = Effect.gen(function* () {
         pinned: () => false,
       });
     }, Effect.mapError(localAccessError)),
-    conversation: (input) => reading.conversation(input).pipe(Effect.mapError(localAccessError)),
     conversations: (input) => reading.conversations(input).pipe(Effect.mapError(localAccessError)),
     message: (input) => reading.message(input).pipe(Effect.mapError(localAccessError)),
     attachment: (input) =>
@@ -422,16 +472,14 @@ export const makeHandlers = Effect.gen(function* () {
     send: (input) => sending.send(input).pipe(Effect.mapError(localAccessError)),
     sendStatus: (input) => sending.status(input).pipe(Effect.mapError(localAccessError)),
     wait: (input) => waiting.wait(input).pipe(Effect.mapError(localAccessError)),
-    themeGuide: () => Effect.succeed({ guide: appearance.guide }),
-    themes: () => appearance.current,
-    theme: (input) => appearance.theme(input.theme),
-    publishTheme: (input) => appearance.publish(input),
-    themeBackground: (input) => appearance.background(input),
-    chooseTheme: (input) => appearance.choose(input),
-    removeTheme: (input) => appearance.remove(input.theme),
+    theme: (input) => appearance.run(input),
     activity: Effect.fn("LocalAccess.activity")(function* (input) {
       const caller = yield* LocalCaller;
-      const page = yield* activity.forConnection(caller.id, input.limit ?? LOCAL_DEFAULT_PAGE);
+      const page = yield* activity.forConnection(
+        caller.id,
+        input.limit ?? LOCAL_DEFAULT_PAGE,
+        input.offset ?? 0,
+      );
       return {
         ...page,
         entries: page.entries.map((entry) => ({ ...entry, at: ownerTime(entry.at) })),

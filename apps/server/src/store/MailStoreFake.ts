@@ -181,7 +181,12 @@ function matchesQuery(message: FakeMessage, query: string, fields: ReadonlyArray
 function matchesFilters(message: FakeMessage, filters: SearchFilters | undefined): boolean {
   if (filters === undefined) return true;
   const senders = filters.senders ?? [];
-  if (senders.length > 0 && !senders.includes(message.summary.from.address)) return false;
+  if (
+    senders.length > 0 &&
+    !senders.some((sender) => sender.toLowerCase() === message.summary.from.address.toLowerCase())
+  ) {
+    return false;
+  }
   if (filters.accountId !== undefined && message.summary.accountId !== filters.accountId) {
     return false;
   }

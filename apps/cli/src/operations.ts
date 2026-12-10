@@ -243,6 +243,18 @@ const exitWith = (json: boolean) => (error: LocalAccessError) =>
     Effect.andThen(Effect.fail(new ExitWith({ code: EXIT_CODES[error.code] }))),
   );
 
+function failedBatchChange(rpcTag: string, result: unknown): boolean {
+  if (rpcTag !== "update" && rpcTag !== "sweep") return false;
+  if (typeof result !== "object" || result === null) return false;
+  const record = result as Record<string, unknown>;
+  return (
+    record["dryRun"] !== true &&
+    record["changed"] === 0 &&
+    Array.isArray(record["failed"]) &&
+    record["failed"].length > 0
+  );
+}
+
 /** Runs one operation and prints its result to stdout, or its error to stderr with its exit code. */
 export const runOperation = (rpc: AnyRpc, fields: Record<string, unknown>, json: boolean) =>
   Effect.gen(function* () {
@@ -250,6 +262,9 @@ export const runOperation = (rpc: AnyRpc, fields: Record<string, unknown>, json:
     const decoded = yield* decodePayload(rpc, payload);
     const result = yield* callOperation(rpc._tag, decoded);
     yield* Console.log(json ? renderJson(result) : renderText(result));
+    if (failedBatchChange(rpc._tag, result)) {
+      return yield* new ExitWith({ code: EXIT_CODES.failed });
+    }
   }).pipe(Effect.catchTag("LocalAccessError", exitWith(json)));
 
 const readWait = Schema.decodeUnknownEffect(LocalWait);

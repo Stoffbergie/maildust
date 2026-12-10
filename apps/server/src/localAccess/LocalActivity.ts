@@ -3,6 +3,7 @@ import {
   LOCAL_ACTIVITY_KEPT,
   LocalActivityEntry,
   type LocalActivity as LocalActivityList,
+  type LocalActivityItem,
   type LocalActivityPage,
   type LocalConnectionId,
 } from "@maildust/contracts";
@@ -33,6 +34,7 @@ export class LocalActivity extends Context.Service<
     readonly forConnection: (
       id: LocalConnectionId,
       limit: number,
+      offset?: number,
     ) => Effect.Effect<LocalActivityPage>;
   }
 >()("@maildust/server/localAccess/LocalActivity") {}
@@ -111,10 +113,22 @@ const make = Effect.gen(function* () {
 
   const newestFirst = Effect.map(Ref.get(entries), (kept) => [...kept].reverse());
 
-  const forConnection = (id: LocalConnectionId, limit: number) =>
+  const forConnection = (id: LocalConnectionId, limit: number, offset = 0) =>
     Effect.map(newestFirst, (all): LocalActivityPage => {
       const own = all.filter((entry) => entry.connectionId === id);
-      return { entries: own.slice(0, limit), hasMore: own.length > limit };
+      const slice = own.slice(offset, offset + limit);
+      const nextOffset = offset + slice.length < own.length ? offset + slice.length : undefined;
+      return {
+        entries: slice.map((entry): LocalActivityItem => ({
+          at: entry.at,
+          operation: entry.operation,
+          ...(entry.targets === 0 ? {} : { targets: entry.targets }),
+          ...(entry.dryRun ? { dryRun: true as const } : {}),
+          outcome: entry.outcome,
+          ...(entry.durationMillis === undefined ? {} : { durationMillis: entry.durationMillis }),
+        })),
+        ...(nextOffset === undefined ? {} : { nextOffset }),
+      };
     });
 
   return LocalActivity.of({

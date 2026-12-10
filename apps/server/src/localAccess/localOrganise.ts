@@ -379,7 +379,13 @@ export const makeLocalOrganise = Effect.gen(function* () {
       }
       if (input.action === "unsnooze") return snoozedNow(target) !== undefined;
       if (target.messages.some(facts.inInbox)) return true;
-      failed.push({ handle: target.handle, reason: "It is not in the inbox." });
+      const archivedFlagged = target.messages.some(
+        (message) => message.isFlagged && facts.byId.get(message.mailboxId)?.role === "archive",
+      );
+      const reason = archivedFlagged
+        ? "It is archived (shown in inbox only because it is flagged) and cannot be snoozed."
+        : "It is not in the inbox.";
+      failed.push({ handle: target.handle, reason });
       return false;
     });
     if (input.dryRun === true || eligible.length === 0) {
@@ -532,6 +538,7 @@ export const makeLocalOrganise = Effect.gen(function* () {
         dryRun,
         outcome: "wouldTry" as const,
         method: first._tag,
+        ...(first._tag === "page" ? { url: first.url } : {}),
         detail: `Would unsubscribe by ${first._tag}.`,
       };
     }

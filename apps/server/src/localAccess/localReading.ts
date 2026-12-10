@@ -8,8 +8,8 @@ import {
   MAX_PEOPLE_RESULTS,
   type LocalAttachment,
   type LocalConversation,
-  type LocalConversationInput,
   type LocalConversationsInput,
+  type LocalFailure,
   type LocalInsights,
   type LocalMailContent,
   type LocalMessage,
@@ -67,7 +67,7 @@ function contentOf(body: MessageBody, handle: string, options: ReadOptions): Loc
     ...(truncated
       ? {
           truncated: true as const,
-          readOn: `Call message with message ${handle}, offset ${end}${quotes}${format}.`,
+          readOn: `Continue with message ${handle}, offset ${end}${quotes}${format}.`,
         }
       : {}),
   };
@@ -230,10 +230,11 @@ export const makeLocalReading = Effect.gen(function* () {
     };
   });
 
-  const conversation = Effect.fn("LocalAccess.conversation")(function* (
-    input: LocalConversationInput,
+  const readConversation = Effect.fn("LocalAccess.conversation")(function* (
+    target: string,
+    input: Omit<LocalConversationsInput, "conversations">,
   ) {
-    const resolved = yield* services(resolveConversation(input.conversation));
+    const resolved = yield* services(resolveConversation(target));
     const unread = input.unreadOnly === true;
     const chosen = resolved.messages.filter((message) => !unread || !message.isRead);
     const latest = input.latestOnly === true ? chosen.slice(-1) : chosen;
@@ -266,32 +267,35 @@ export const makeLocalReading = Effect.gen(function* () {
   const conversations = Effect.fn("LocalAccess.conversations")(function* (
     input: LocalConversationsInput,
   ) {
+    const targets = [...new Set(input.conversations)];
     const results = yield* Effect.forEach(
-      input.conversations,
+      targets,
       (target) =>
-        conversation({
-          conversation: target,
-          ...(input.latestOnly === undefined ? {} : { latestOnly: input.latestOnly }),
-          ...(input.unreadOnly === undefined ? {} : { unreadOnly: input.unreadOnly }),
-          ...(input.quotes === undefined ? {} : { quotes: input.quotes }),
-          ...(input.maxChars === undefined ? {} : { maxChars: input.maxChars }),
-        }).pipe(
+        readConversation(target, input).pipe(
           Effect.map((found) => ({ _tag: "found" as const, conversation: found })),
           Effect.catchTag("LocalAccessError", (error) =>
-            error.code === "notFound"
-              ? Effect.succeed({ _tag: "missing" as const, target })
+            error.code === "notFound" || error.code === "invalid"
+              ? Effect.succeed({ _tag: "failed" as const, target, error })
               : Effect.fail(error),
           ),
         ),
       { concurrency: 4 },
     );
     const found: Array<LocalConversation> = [];
-    const missing: Array<string> = [];
+    const failed: Array<LocalFailure> = [];
+    let firstError: LocalAccessError | undefined;
     for (const result of results) {
-      if (result._tag === "found") found.push(result.conversation);
-      else missing.push(result.target);
+      if (result._tag === "found") {
+        found.push(result.conversation);
+      } else {
+        firstError ??= result.error;
+        failed.push({ handle: result.target, reason: result.error.detail });
+      }
     }
-    return { conversations: found, ...(missing.length === 0 ? {} : { missing }) };
+    if (found.length === 0 && firstError !== undefined) {
+      return yield* firstError;
+    }
+    return { conversations: found, ...(failed.length === 0 ? {} : { failed }) };
   });
 
   const message = Effect.fn("LocalAccess.message")(function* (input: LocalMessageInput) {
@@ -366,18 +370,19 @@ export const makeLocalReading = Effect.gen(function* () {
       const best = correspondent?.identities.find((usage) => usage.accountId !== null);
       if (best === undefined || best.accountId === null) continue;
       people.push({
-        name: person.name,
-        address: person.address,
+        person: formatAddress({ name: person.name, address: person.address }),
         ownAddress: best.address,
         accountId: best.accountId,
-        sentCount: person.sentCount,
-        receivedCount: person.receivedCount,
-        lastSentAt: person.lastSentAt === null ? null : ownerTime(person.lastSentAt),
-        lastReceivedAt: person.lastReceivedAt === null ? null : ownerTime(person.lastReceivedAt),
+        ...(person.sentCount === 0 ? {} : { sent: person.sentCount }),
+        ...(person.receivedCount === 0 ? {} : { received: person.receivedCount }),
+        ...(person.lastSentAt === null ? {} : { lastSentAt: ownerTime(person.lastSentAt) }),
+        ...(person.lastReceivedAt === null
+          ? {}
+          : { lastReceivedAt: ownerTime(person.lastReceivedAt) }),
       });
     }
     return { people: people.slice(0, input.limit ?? DEFAULT_PEOPLE) };
   });
 
-  return { conversation, conversations, message, attachment, people };
+  return { conversations, message, attachment, people };
 }).pipe(Effect.provide(NodeServices.layer));
