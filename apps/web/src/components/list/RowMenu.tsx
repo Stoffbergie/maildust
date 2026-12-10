@@ -4,8 +4,9 @@ import { useState } from "react";
 import type * as React from "react";
 
 import { askToDelete } from "~/state/blocking";
+import { mailboxes } from "~/state/mailData";
 import { detailAtomFor } from "~/state/reader";
-import { actOnRows } from "~/state/selection";
+import { actOnRows, canSettleRows, currentListKeyAtom } from "~/state/selection";
 import { openPalette } from "~/state/ui";
 import { askToUnsubscribeFrom } from "~/state/unsubscribe";
 
@@ -56,12 +57,17 @@ function UnsubscribeItem({ row }: { readonly row: ConversationSummary }) {
 }
 
 function RowMenuItems({ rows }: { readonly rows: ReadonlyArray<ConversationSummary> }) {
+  const listKey = useAtomValue(currentListKeyAtom);
+  const allMailboxes = useAtomValue(mailboxes.atom).value ?? [];
+  const canSettle = canSettleRows(rows, listKey, allMailboxes);
   const anyUnflagged = rows.some((row) => !row.isFlagged);
   const anyUnread = rows.some((row) => row.unreadCount > 0);
   const onlyRow = rows.length === 1 ? rows[0] : undefined;
   return (
     <>
-      <MenuItem onClick={() => actOnRows({ _tag: "archive" }, rows)}>Settle</MenuItem>
+      <MenuItem disabled={!canSettle} onClick={() => actOnRows({ _tag: "archive" }, rows)}>
+        Settle
+      </MenuItem>
       <MenuItem onClick={() => openPalette("move", rows)}>Move to mailbox…</MenuItem>
       {onlyRow === undefined ? null : (
         <UnsubscribeItem key={onlyRow.conversationId} row={onlyRow} />

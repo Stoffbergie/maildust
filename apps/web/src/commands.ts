@@ -67,6 +67,7 @@ import { startSearch } from "./state/search";
 import {
   acknowledgeOpenConversation,
   actOnRows,
+  canSettleTargets,
   currentListKeyAtom,
   clearPicked,
   extendPickedTo,
@@ -401,6 +402,7 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     group: "Conversations",
     keys: [["E"]],
     needsConversation: true,
+    available: canSettleTargets,
     run: () => actOnRows({ _tag: "archive" }),
   },
   {
