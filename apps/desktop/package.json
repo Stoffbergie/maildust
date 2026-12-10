@@ -14,7 +14,8 @@
     "@maildust/contracts": "workspace:*",
     "@maildust/shared": "workspace:*",
     "effect": "catalog:",
-    "electron": "45.6.1"
+    "electron": "45.6.1",
+    "electron-updater": "6.8.11"
   },
   "devDependencies": {
     "@types/node": "catalog:",

@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { APP_COMMANDS, isCommandAvailable } from "~/commands";
 import { mailboxName, orderedMailboxes } from "~/lib/mailboxOrder";
 import { cn } from "~/lib/utils";
+import { appUpdateAtom } from "~/state/appUpdates";
 import { draftTitle, draftsAtom, reopenDraft } from "~/state/compose";
 import { desktopSettingsAtom, refreshDesktopSettings } from "~/state/desktopSettings";
 import { engineStatusAtom, visibleMailboxesAtom } from "~/state/mail";
@@ -120,6 +121,7 @@ function useCommandItems(): ReadonlyArray<PaletteItem> {
   const splits = useAtomValue(splitsAtom);
   const drafts = useAtomValue(draftsAtom);
   useAtomValue(desktopSettingsAtom);
+  useAtomValue(appUpdateAtom);
   useAtomValue(engineStatusAtom);
   useEffect(() => refreshDesktopSettings(), []);
   const names = useAtomValue(accountNamesAtom);

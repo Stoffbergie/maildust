@@ -40,6 +40,7 @@ import {
 import { thoughtfulReplyKind } from "./state/replyKind";
 import { canCopyMessageLink, copyLinkToOpenMessage } from "./state/messageLinks";
 import { openDetailMight } from "./state/openMessage";
+import { appUpdateCommandState, checkForAppUpdates } from "./state/appUpdates";
 import {
   commandLineState,
   hasDesktopSettings,
@@ -646,6 +647,15 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     available: hasDesktopSettings,
     state: commandLineState,
     run: () => void linkCommandLineTool(),
+  },
+  {
+    id: "check-for-updates",
+    title: "Check for updates",
+    group: "App",
+    keys: [],
+    available: hasDesktopSettings,
+    state: appUpdateCommandState,
+    run: () => void checkForAppUpdates(),
   },
   {
     id: "connect-agent",
