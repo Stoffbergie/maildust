@@ -12,6 +12,8 @@ import {
   type SendState,
   type SendStatus,
 } from "@maildust/contracts";
+import { writtenText } from "@maildust/shared/quotedMail";
+import { snippetText } from "@maildust/shared/snippet";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -92,7 +94,7 @@ function fileSentCopy(
         address: draft.fromAddress,
       },
       receivedAt: isoAt(nowMillis),
-      snippet: draft.text.slice(0, 140),
+      snippet: snippetText(writtenText(draft.text).trim() || draft.text).slice(0, 140),
       isRead: true,
       isFlagged: false,
       hasAttachments: draft.attachments.length > 0,

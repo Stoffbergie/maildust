@@ -429,6 +429,7 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
         !malformedMsg.text.includes(". at [") &&
         badLinkMsg.isError &&
         badLinkMsg.text.startsWith("invalid:") &&
+        badLinkMsg.text.includes("conversations") &&
         malformedAtt.isError &&
         malformedAtt.text.includes("attachment handle (a...)") &&
         !malformedAtt.text.includes(". at [") &&
@@ -1166,6 +1167,30 @@ async function runMutationAndSystemChecks(
       action: "move",
       mailbox: otherMailbox,
     });
+    const crossAcctMoveDry = await ctx.mcp.callTool("update", {
+      conversations: [leaseHandle],
+      action: "move",
+      mailbox: otherMailbox,
+      dryRun: true,
+    });
+    const extraUntilOnRead = await ctx.mcp.callTool("update", {
+      conversations: [leaseHandle],
+      action: "read",
+      until: "2026-12-20T00:00:00Z",
+    });
+    const extraMailboxOnRead = await ctx.mcp.callTool("update", {
+      conversations: [leaseHandle],
+      action: "read",
+      mailbox: otherMailbox,
+    });
+    const sentList = await ctx.mcp.callTool("list", { place: "sent", limit: 5 });
+    const sentRows =
+      (sentList.data?.["conversations"] as ReadonlyArray<{ readonly snippet?: string }>) ?? [];
+    const sentSnippetsClean =
+      sentRows.length > 0 &&
+      sentRows.every(
+        (row) => !(row.snippet ?? "").includes("\n") && !(row.snippet ?? "").includes("wrote:"),
+      );
     return {
       passed:
         noUnknownPerson &&
@@ -1191,6 +1216,13 @@ async function runMutationAndSystemChecks(
         overviewHelp.stdout.includes("Alias: --account") &&
         crossAcctMove.isError &&
         crossAcctMove.text.startsWith("invalid:") &&
+        crossAcctMoveDry.isError &&
+        crossAcctMoveDry.text.startsWith("invalid:") &&
+        extraUntilOnRead.isError &&
+        extraUntilOnRead.text.includes("until only applies to snooze") &&
+        extraMailboxOnRead.isError &&
+        extraMailboxOnRead.text.includes("mailbox only applies to move") &&
+        sentSnippetsClean &&
         cliUpdateBadHandle.status === 2 &&
         cliUpdateBadHandle.stderr.startsWith("invalid:") &&
         undoBlockRes?.changed === 1 &&

@@ -6,7 +6,7 @@ description: Reads, organises, drafts and sends the owner's email through the Ma
 
 # Maildust
 
-Work with the owner's mail through the running Maildust app. Every call goes through one connection the owner made in Maildust, and that connection decides which accounts you see and what you may do: read, organise, draft or send.
+Work with the owner's mail through the running Maildust app. Every call goes through one connection the owner made in Maildust, and that connection decides which accounts you see and which groups it holds: read, organise, draft, send and appearance.
 
 ## Before you start
 

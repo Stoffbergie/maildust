@@ -432,6 +432,12 @@ export const makeLocalOrganise = Effect.gen(function* () {
   });
 
   const update = Effect.fn("LocalAccess.update")(function* (input: LocalUpdateInput) {
+    if (input.until !== undefined && input.action !== "snooze") {
+      return yield* invalid("until only applies to snooze.", "Omit until, or pass action snooze.");
+    }
+    if (input.mailbox !== undefined && input.action !== "move") {
+      return yield* invalid("mailbox only applies to move.", "Omit mailbox, or pass action move.");
+    }
     const { resolved, failed, failedErrors } = yield* resolveAll(input.conversations);
     const [firstFailure, ...restFailures] = failedErrors;
     if (resolved.length === 0 && firstFailure !== undefined) {
@@ -448,18 +454,24 @@ export const makeLocalOrganise = Effect.gen(function* () {
       }
       target = yield* services(resolveMailbox(input.mailbox));
     }
-    const singleResolved = resolved.length === 1 ? resolved[0] : undefined;
     if (
       target !== undefined &&
-      input.dryRun !== true &&
-      singleResolved !== undefined &&
+      resolved.length > 0 &&
       failed.length === 0 &&
-      !singleResolved.messages.some((message) => message.accountId === target.accountId)
+      resolved.every(
+        (conversation) =>
+          !conversation.messages.some((message) => message.accountId === target.accountId),
+      )
     ) {
-      return yield* invalid(
-        "That mailbox is in another account.",
-        "Pick a mailbox from overview in the same account as the conversation.",
-      );
+      const detail =
+        resolved.length === 1
+          ? "That mailbox is in another account."
+          : `None of the ${resolved.length} conversations are in that mailbox's account.`;
+      const next =
+        resolved.length === 1
+          ? "Pick a mailbox from overview in the same account as the conversation."
+          : "Pick a mailbox from overview in the same account as the conversations.";
+      return yield* invalid(detail, next);
     }
     const facts = yield* mailboxFacts;
     const picked = resolved.flatMap((conversation) => {
