@@ -398,6 +398,9 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
     });
     const wrongMsg = await ctx.mcp.callTool("message", { message: firstConv });
     const malformedMsg = await ctx.mcp.callTool("message", { message: "not-a-handle" });
+    const badLinkMsg = await ctx.mcp.callTool("message", {
+      message: "maildust-link://message?bad=1",
+    });
     const malformedAtt = await ctx.mcp.callTool("attachment", { attachment: "not-a-handle" });
     const mixedBatch = await ctx.mcp.callTool("conversations", {
       conversations: [firstConv, firstMsg, firstConv],
@@ -424,6 +427,8 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
         malformedMsg.isError &&
         malformedMsg.text.includes("message handle (m...)") &&
         !malformedMsg.text.includes(". at [") &&
+        badLinkMsg.isError &&
+        badLinkMsg.text.startsWith("invalid:") &&
         malformedAtt.isError &&
         malformedAtt.text.includes("attachment handle (a...)") &&
         !malformedAtt.text.includes(". at [") &&
@@ -432,7 +437,7 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
         batchFailed.length === 1 &&
         batchFailed[0]?.handle === firstMsg,
       detail:
-        "single and all-failed batches fail with all reasons, update rejects malformed handle as invalid, handle schemas name exact prefix without `. at [`",
+        "single and all-failed batches fail with all reasons, update/bad-link reject as invalid, handle schemas name exact prefix without `. at [`",
     };
   });
 
@@ -444,7 +449,26 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
     });
     const blankSearch = await ctx.mcp.callTool("search", { query: "   " });
     const emptySearch = await ctx.mcp.callTool("search", {});
-    const falseFilterSearch = await ctx.mcp.callTool("search", { attachments: false });
+    const noAttachmentsSearch = await ctx.mcp.callTool("search", {
+      query: "dinner",
+      attachments: false,
+      limit: 10,
+    });
+    const noAttachmentRows =
+      (noAttachmentsSearch.data?.["conversations"] as ReadonlyArray<{
+        readonly attachments?: boolean;
+      }>) ?? [];
+    const readOnlyList = await ctx.mcp.callTool("list", { unread: false, limit: 10 });
+    const readOnlyRows =
+      (readOnlyList.data?.["conversations"] as ReadonlyArray<{
+        readonly unread?: number;
+      }>) ?? [];
+    const cliNoAttachments = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly attachments?: boolean }>;
+    }>(["search", "dinner", "--no-attachments", "--limit", "10", "--json"]);
+    const cliReadOnly = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly unread?: number }>;
+    }>(["list", "--no-unread", "--limit", "10", "--json"]);
     const invertedDates = await ctx.mcp.callTool("list", {
       after: "2026-12-10T00:00:00Z",
       before: "2026-12-01T00:00:00Z",
@@ -463,14 +487,22 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
         blankSearch.text.includes("blank") &&
         emptySearch.isError &&
         emptySearch.text.includes("at least one filter") &&
-        falseFilterSearch.isError &&
-        falseFilterSearch.text.includes("at least one filter") &&
+        !noAttachmentsSearch.isError &&
+        noAttachmentRows.length >= 1 &&
+        noAttachmentRows.every((row) => row.attachments !== true) &&
+        !readOnlyList.isError &&
+        readOnlyRows.length >= 1 &&
+        readOnlyRows.every((row) => row.unread === undefined) &&
+        cliNoAttachments.conversations.length >= 1 &&
+        cliNoAttachments.conversations.every((row) => row.attachments !== true) &&
+        cliReadOnly.conversations.length >= 1 &&
+        cliReadOnly.conversations.every((row) => row.unread === undefined) &&
         invertedDates.isError &&
         invertedDates.text.includes("earlier than before") &&
         wrongAccountMailbox.isError &&
         wrongAccountMailbox.text.includes(firstAccountId),
       detail:
-        "place+mailbox, blank/empty/false-flag search, after>before, and cross-account mailbox rejected with hints",
+        "place+mailbox, blank/empty search, after>before, cross-account mailbox rejected; MCP and CLI enforce attachments:false and unread:false",
     };
   });
 
@@ -991,8 +1023,17 @@ async function runMutationAndSystemChecks(
     const peopleJson = ctx.runCliJson<{
       readonly people: ReadonlyArray<{ readonly person: string }>;
     }>(["people", "a", "--json"]);
+    const peopleDomain = ctx.runCliJson<{
+      readonly people: ReadonlyArray<{ readonly person: string }>;
+    }>(["people", "fastpost.example", "--json"]);
+    const peopleAtDomain = ctx.runCliJson<{
+      readonly people: ReadonlyArray<{ readonly person: string }>;
+    }>(["people", "@fastpost.example", "--json"]);
     const peopleText = ctx.runCli(["people", "lena"]);
-    const noUnknownPerson = peopleJson.people.every((p) => p.person.includes("@"));
+    const noUnknownPerson =
+      peopleJson.people.every((p) => p.person.includes("@")) &&
+      peopleDomain.people.some((p) => p.person.includes("fastpost.example")) &&
+      peopleAtDomain.people.some((p) => p.person.includes("fastpost.example"));
     const themeText = ctx.runCli(["theme", "get", "--theme", "grove"]);
     const badThemePath = NodePath.join(ctx.tmpHome, "bad-theme.json");
     const badThemeJson = JSON.stringify({

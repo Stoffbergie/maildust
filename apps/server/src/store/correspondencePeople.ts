@@ -375,11 +375,22 @@ function recency(lastSeconds: number, nowSeconds: number): number {
   return Math.pow(0.5, days / RECENCY_HALF_LIFE_DAYS);
 }
 
+function domainSuffixes(domain: string): ReadonlyArray<string> {
+  if (domain === "") return [];
+  const labels = domain.split(".");
+  return labels.map((_, index) => labels.slice(index).join("."));
+}
+
 function matchesQuery(person: PersonSummary, terms: ReadonlyArray<string>): boolean {
+  const atIndex = person.address.indexOf("@");
+  const domain = atIndex === -1 ? "" : person.address.slice(atIndex + 1);
+  const suffixes = domainSuffixes(domain);
   const words = [
     ...person.names.flatMap((name) => name.toLowerCase().split(/[\s,.'’()-]+/)),
     ...person.address.split(/[@._+-]/),
     person.address,
+    ...suffixes,
+    ...suffixes.map((suffix) => `@${suffix}`),
   ].filter((word) => word !== "");
   return terms.every((term) => words.some((word) => word.startsWith(term)));
 }

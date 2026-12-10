@@ -206,7 +206,7 @@ export const makeLocalAppearance = Effect.gen(function* () {
         return new LocalAccessError({
           code: "invalid",
           detail: `The file at ${fromPath} is not a theme Maildust can use.`,
-          next: "Publish its JSON via file to see the exact validation reason (paths never echo file contents); theme guide shows the format.",
+          next: "Pass the JSON inline instead of by path to see the exact validation reason (paths never echo file contents); theme guide shows the format.",
         });
       }),
     );

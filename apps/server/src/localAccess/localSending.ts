@@ -120,7 +120,7 @@ function sendFingerprint(input: LocalSendInput): string {
 function idempotencyMismatchError() {
   return invalid(
     "That idempotency key was already used for a different message.",
-    "Use a new idempotencyKey for a new message, or retry with the exact same message.",
+    "Use a new idempotency key for a new message, or retry with the exact same message.",
   );
 }
 
@@ -489,8 +489,8 @@ export const makeLocalSending = Effect.gen(function* () {
     const caller = yield* LocalCaller;
     if (input.idempotencyKey !== undefined && input.idempotencyKey.trim() === "") {
       return yield* invalid(
-        "idempotencyKey cannot be blank.",
-        "Pass a non-empty unique key, or omit idempotencyKey.",
+        "Idempotency key cannot be blank.",
+        "Pass a non-empty unique key, or omit it.",
       );
     }
     if (input.dryRun === true) {

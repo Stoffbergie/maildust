@@ -244,7 +244,7 @@ export const LocalListInput = Schema.Struct({
     description: "Filter to one account.",
   }),
   unread: Schema.optionalKey(Schema.Boolean).annotate({
-    description: "Only unread conversations.",
+    description: "Filter by unread status: true for unread only, false for read only.",
   }),
   ...DateRange,
   ...Paging,
@@ -266,9 +266,11 @@ export const LocalSearchInput = Schema.Struct({
     description: "Filter to a mailbox handle from overview (mutually exclusive with place).",
   }),
   attachments: Schema.optionalKey(Schema.Boolean).annotate({
-    description: "Only mail with attachments.",
+    description: "Filter by attachments: true for with attachments, false for without.",
   }),
-  unread: Schema.optionalKey(Schema.Boolean).annotate({ description: "Only unread mail." }),
+  unread: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "Filter by unread status: true for unread only, false for read only.",
+  }),
   ...DateRange,
   ...Paging,
 });
