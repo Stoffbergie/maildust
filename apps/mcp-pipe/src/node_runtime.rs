@@ -104,7 +104,13 @@ pub(crate) fn resolve_node_runtime(resources: Option<&Path>) -> Option<NodeRunti
     let mut candidates: Vec<PathBuf> = Vec::new();
     for fixed in [
         "/opt/homebrew/bin/node",
+        "/opt/homebrew/opt/node/bin/node",
+        "/opt/homebrew/opt/node@24/bin/node",
+        "/opt/homebrew/opt/node@22/bin/node",
         "/usr/local/bin/node",
+        "/usr/local/opt/node/bin/node",
+        "/usr/local/opt/node@24/bin/node",
+        "/usr/local/opt/node@22/bin/node",
         "/opt/local/bin/node",
     ] {
         let path = PathBuf::from(fixed);

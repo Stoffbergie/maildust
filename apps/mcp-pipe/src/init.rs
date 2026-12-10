@@ -1,9 +1,11 @@
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::node_runtime::resolve_node_runtime;
@@ -886,6 +888,62 @@ fn fetch_overview_if_possible(ep: &Endpoint, token: &str) -> Option<Value> {
     }
 }
 
+struct TokenHealth {
+    status: &'static str,
+    token: Option<String>,
+}
+
+fn find_bundle<'a>(bundles: &'a [PathBuf], name: &str) -> Option<&'a PathBuf> {
+    bundles
+        .iter()
+        .find(|p| p.file_name().and_then(|s| s.to_str()) == Some(name))
+}
+
+fn read_token_health(home: Option<&Path>) -> TokenHealth {
+    if let Ok(tok) = read_token() {
+        return TokenHealth {
+            status: "ok",
+            token: Some(tok),
+        };
+    }
+    let Some(h) = home else {
+        return TokenHealth {
+            status: "missing",
+            token: None,
+        };
+    };
+    let status = match fs::metadata(token_path(h)) {
+        Ok(meta) if (meta.mode() & OTHERS_MAY_READ) != 0 => "badPermissions",
+        Ok(_) => "empty",
+        Err(_) => "missing",
+    };
+    TokenHealth {
+        status,
+        token: None,
+    }
+}
+
+fn server_owner<'a>(
+    info: &'a crate::EndpointInfo,
+    health: &'a crate::HealthDetail,
+) -> &'a str {
+    health
+        .owner
+        .as_deref()
+        .or(info.owner.as_deref())
+        .unwrap_or("app")
+}
+
+fn format_node_runtime(rt: &crate::node_runtime::NodeRuntime) -> String {
+    if rt.run_as_node {
+        format!("{} (Electron runtime)", rt.path.display())
+    } else if let Some(ver) = &rt.version {
+        format!("{} ({ver})", rt.path.display())
+    } else {
+        rt.path.display().to_string()
+    }
+}
+
 pub(crate) fn run_status(
     args: &[String],
     write_stdout: &dyn Fn(&str) -> bool,
@@ -912,53 +970,31 @@ pub(crate) fn run_status(
     }
 
     let bundles = app_bundle_candidates();
-    let app_installed = bundles
-        .iter()
-        .find(|p| p.file_name().and_then(|s| s.to_str()) == Some("Maildust.app"))
-        .map(|p| p.display().to_string());
-    let helper_installed = bundles
-        .iter()
-        .find(|p| p.file_name().and_then(|s| s.to_str()) == Some("Maildust Helper.app"))
-        .map(|p| p.display().to_string());
+    let app_installed = find_bundle(&bundles, "Maildust.app").map(|p| p.display().to_string());
+    let helper_installed =
+        find_bundle(&bundles, "Maildust Helper.app").map(|p| p.display().to_string());
 
     let endpoint_info = read_endpoint_info();
     let live_health = endpoint_info
         .as_ref()
         .and_then(|info| check_health_detail(&info.endpoint));
 
-    let token_state = if let Ok(tok) = read_token() {
-        ("ok", Some(tok))
-    } else if let Some(home) = home_dir() {
-        let p = token_path(&home);
-        match fs::metadata(&p) {
-            Ok(meta) if (meta.mode() & OTHERS_MAY_READ) != 0 => ("badPermissions", None),
-            Ok(_) => ("empty", None),
-            Err(_) => ("missing", None),
-        }
-    } else {
-        ("missing", None)
-    };
+    let home = home_dir();
+    let token_health = read_token_health(home.as_deref());
 
-    let overview = match (&endpoint_info, &live_health, &token_state.1) {
+    let overview = match (&endpoint_info, &live_health, &token_health.token) {
         (Some(info), Some(_), Some(tok)) => fetch_overview_if_possible(&info.endpoint, tok),
         _ => None,
     };
 
     let helper_resources = find_helper_resources(&bundles);
-    let node_runtime = resolve_node_runtime(helper_resources.as_deref()).map(|rt| {
-        if rt.run_as_node {
-            format!("{} (Electron runtime)", rt.path.display())
-        } else if let Some(ver) = rt.version {
-            format!("{} ({ver})", rt.path.display())
-        } else {
-            rt.path.display().to_string()
-        }
-    });
+    let node_runtime =
+        resolve_node_runtime(helper_resources.as_deref()).map(|rt| format_node_runtime(&rt));
 
     let server_json = match (&endpoint_info, &live_health) {
         (Some(info), Some(health)) => json!({
             "running": true,
-            "owner": health.owner.as_deref().or(info.owner.as_deref()).unwrap_or("app"),
+            "owner": server_owner(info, health),
             "pid": health.pid.or(info.pid),
             "url": format!("http://{}:{}", info.endpoint.host, info.endpoint.port),
         }),
@@ -971,7 +1007,7 @@ pub(crate) fn run_status(
             "app": app_installed,
             "helper": helper_installed,
         },
-        "token": token_state.0,
+        "token": token_health.status,
         "nodeRuntime": node_runtime,
         "overview": overview,
     });
@@ -983,11 +1019,7 @@ pub(crate) fn run_status(
 
     let mut lines = Vec::new();
     if let (Some(info), Some(health)) = (&endpoint_info, &live_health) {
-        let owner = health
-            .owner
-            .as_deref()
-            .or(info.owner.as_deref())
-            .unwrap_or("app");
+        let owner = server_owner(info, health);
         let pid_str = health
             .pid
             .or(info.pid)
@@ -1008,7 +1040,7 @@ pub(crate) fn run_status(
         "Maildust Helper.app: {}",
         helper_installed.as_deref().unwrap_or("not installed")
     ));
-    lines.push(format!("Token: {}", token_state.0));
+    lines.push(format!("Token: {}", token_health.status));
     lines.push(format!(
         "Node runtime: {}",
         node_runtime.as_deref().unwrap_or(
@@ -1027,8 +1059,289 @@ pub(crate) fn run_status(
             .map(|a| a.len())
             .unwrap_or(0);
         lines.push(format!("Connection: {conn} ({accounts} account(s) visible)"));
-    } else if token_state.0 == "missing" {
+    } else if token_health.status == "missing" {
         lines.push("Next: run `maildust init` in your terminal to create a local CLI/MCP token.".to_string());
+    }
+    let _ = write_stdout(&lines.join("\n"));
+    0
+}
+
+fn run_small_command(program: &str, args: &[&str]) -> Option<String> {
+    let output = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if text.is_empty() { None } else { Some(text) }
+}
+
+fn read_bundle_short_version(bundle_path: &Path) -> Option<String> {
+    let plist = fs::read_to_string(bundle_path.join("Contents/Info.plist")).ok()?;
+    let key = "<key>CFBundleShortVersionString</key>";
+    let after_key = plist.split_once(key)?.1;
+    let after_open = after_key.split_once("<string>")?.1;
+    let version = after_open.split_once("</string>")?.0.trim();
+    if version.is_empty() {
+        None
+    } else {
+        Some(version.to_string())
+    }
+}
+
+fn read_helper_error_log(home: &Path) -> Option<String> {
+    let raw = fs::read_to_string(home.join(".config/maildust/helper-error.log")).ok()?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(500).collect())
+}
+
+fn probe_mail_store(home: &Path) -> (&'static str, Option<String>) {
+    let mail_root = home.join("Library/Mail");
+    let entries = match fs::read_dir(&mail_root) {
+        Ok(entries) => entries,
+        Err(err) => {
+            return match err.kind() {
+                ErrorKind::PermissionDenied => ("permissionDenied", None),
+                ErrorKind::NotFound => ("notFound", None),
+                _ => ("unreadable", None),
+            };
+        }
+    };
+    let mut versions: Vec<(u32, String)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if let Some(rest) = name.strip_prefix('V')
+            && let Ok(num) = rest.parse::<u32>()
+        {
+            versions.push((num, name));
+        }
+    }
+    versions.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, name) in versions {
+        let index_path = mail_root.join(&name).join("MailData/Envelope Index");
+        match fs::metadata(&index_path) {
+            Ok(_) => return ("readable", Some(name)),
+            Err(err) if err.kind() == ErrorKind::PermissionDenied => {
+                return ("permissionDenied", Some(name));
+            }
+            Err(_) => continue,
+        }
+    }
+    ("notFound", None)
+}
+
+pub(crate) fn run_doctor(
+    args: &[String],
+    write_stdout: &dyn Fn(&str) -> bool,
+    print_err: &dyn Fn(&str, &str, &str, bool) -> i32,
+) -> i32 {
+    let mut json_mode = false;
+    for arg in args {
+        if arg == "-h" || arg == "--help" {
+            let _ = write_stdout(
+                "Print a redacted compatibility and health report safe to share in bug reports (contains no mail content, addresses or tokens).\n\n\
+                 USAGE\n  maildust doctor [--json]",
+            );
+            return 0;
+        } else if arg == "--json" {
+            json_mode = true;
+        } else {
+            return print_err(
+                "invalid",
+                &format!("Unknown argument '{arg}'."),
+                "Run maildust doctor --help.",
+                json_mode,
+            );
+        }
+    }
+
+    let os_version = if cfg!(target_os = "macos") {
+        run_small_command("/usr/bin/sw_vers", &["-productVersion"])
+    } else {
+        run_small_command("uname", &["-r"])
+    };
+    let os_build = if cfg!(target_os = "macos") {
+        run_small_command("/usr/bin/sw_vers", &["-buildVersion"])
+    } else {
+        None
+    };
+
+    let bundles = app_bundle_candidates();
+    let app_path = find_bundle(&bundles, "Maildust.app");
+    let helper_path = find_bundle(&bundles, "Maildust Helper.app");
+    let app_version = app_path.and_then(|p| read_bundle_short_version(p));
+    let helper_version = helper_path.and_then(|p| read_bundle_short_version(p));
+
+    let helper_resources = find_helper_resources(&bundles);
+    let node_runtime = resolve_node_runtime(helper_resources.as_deref());
+    let node_runtime_json = node_runtime.as_ref().map(|rt| {
+        json!({
+            "path": rt.path.display().to_string(),
+            "version": rt.version,
+            "electronRuntime": rt.run_as_node,
+        })
+    });
+
+    let home = home_dir();
+    let helper_error = home.as_deref().and_then(read_helper_error_log);
+    let (store_state, store_version) = match home.as_deref() {
+        Some(h) => probe_mail_store(h),
+        None => ("unreadable", None),
+    };
+
+    let endpoint_info = read_endpoint_info();
+    let live_health = endpoint_info
+        .as_ref()
+        .and_then(|info| check_health_detail(&info.endpoint));
+
+    let token_health = read_token_health(home.as_deref());
+
+    let overview = match (&endpoint_info, &live_health, &token_health.token) {
+        (Some(info), Some(_), Some(tok)) => fetch_overview_if_possible(&info.endpoint, tok),
+        _ => None,
+    };
+
+    let live_redacted = overview.as_ref().map(|ov| {
+        let accounts = ov
+            .get("accounts")
+            .and_then(Value::as_array)
+            .map(|a| a.as_slice())
+            .unwrap_or(&[]);
+        let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+        for account in accounts {
+            let kind = account
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("other")
+                .to_string();
+            *kinds.entry(kind).or_insert(0) += 1;
+        }
+        let mailbox_count = ov
+            .get("mailboxes")
+            .and_then(Value::as_array)
+            .map(|m| m.len())
+            .unwrap_or(0);
+        let problems = ov
+            .get("problems")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let time_zone = ov.get("timeZone").and_then(Value::as_str);
+        json!({
+            "accountCount": accounts.len(),
+            "accountKinds": kinds,
+            "mailboxCount": mailbox_count,
+            "problems": problems,
+            "timeZone": time_zone,
+        })
+    });
+
+    let server_json = match (&endpoint_info, &live_health) {
+        (Some(info), Some(health)) => json!({
+            "running": true,
+            "owner": server_owner(info, health),
+            "pid": health.pid.or(info.pid),
+        }),
+        _ => json!({ "running": false }),
+    };
+
+    let report = json!({
+        "platform": {
+            "os": env::consts::OS,
+            "arch": env::consts::ARCH,
+            "osVersion": os_version,
+            "osBuild": os_build,
+        },
+        "installed": {
+            "app": app_path.map(|p| p.display().to_string()),
+            "appVersion": app_version,
+            "helper": helper_path.map(|p| p.display().to_string()),
+            "helperVersion": helper_version,
+        },
+        "nodeRuntime": node_runtime_json,
+        "helperError": helper_error,
+        "mailStore": {
+            "state": store_state,
+            "version": store_version,
+        },
+        "token": token_health.status,
+        "server": server_json,
+        "live": live_redacted,
+    });
+
+    if json_mode {
+        let _ = write_stdout(&render_json(&report));
+        return 0;
+    }
+
+    let mut lines = Vec::new();
+    let platform_desc = match (&os_version, &os_build) {
+        (Some(v), Some(b)) => format!("{} {} ({b}, {})", env::consts::OS, v, env::consts::ARCH),
+        (Some(v), None) => format!("{} {} ({})", env::consts::OS, v, env::consts::ARCH),
+        _ => format!("{} ({})", env::consts::OS, env::consts::ARCH),
+    };
+    lines.push(format!("Platform: {platform_desc}"));
+    lines.push(format!(
+        "Maildust.app: {}",
+        match (app_path, &app_version) {
+            (Some(p), Some(v)) => format!("{} (v{v})", p.display()),
+            (Some(p), None) => p.display().to_string(),
+            (None, _) => "not installed".to_string(),
+        }
+    ));
+    lines.push(format!(
+        "Maildust Helper.app: {}",
+        match (helper_path, &helper_version) {
+            (Some(p), Some(v)) => format!("{} (v{v})", p.display()),
+            (Some(p), None) => p.display().to_string(),
+            (None, _) => "not installed".to_string(),
+        }
+    ));
+    let node_desc = node_runtime
+        .as_ref()
+        .map(format_node_runtime)
+        .unwrap_or_else(|| {
+            "not found (install Node.js 22.13+ via Homebrew: `brew install node`)".to_string()
+        });
+    lines.push(format!("Node runtime: {node_desc}"));
+    let store_desc = match &store_version {
+        Some(v) => format!("{store_state} ({v})"),
+        None => store_state.to_string(),
+    };
+    lines.push(format!("Mail store (terminal probe): {store_desc}"));
+    lines.push(format!("Token: {}", token_health.status));
+    if let (Some(info), Some(health)) = (&endpoint_info, &live_health) {
+        lines.push(format!("Server: running via {}", server_owner(info, health)));
+    } else {
+        lines.push("Server: stopped".to_string());
+    }
+    if let Some(live) = &live_redacted {
+        let count = live
+            .get("accountCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let mailboxes = live
+            .get("mailboxCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        lines.push(format!("Live summary: {count} account(s), {mailboxes} mailbox(es)"));
+        if let Some(problems) = live.get("problems").and_then(Value::as_array) {
+            for problem in problems {
+                if let Some(text) = problem.as_str() {
+                    lines.push(format!("Problem: {text}"));
+                }
+            }
+        }
+    }
+    if let Some(err) = &helper_error {
+        lines.push(format!("Last helper error: {err}"));
     }
     let _ = write_stdout(&lines.join("\n"));
     0

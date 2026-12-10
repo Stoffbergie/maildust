@@ -31,8 +31,8 @@ const REQUIRED_COLUMNS: ReadonlyArray<readonly [table: string, columns: Readonly
   ["properties", ["key", "value"]],
 ];
 
-/** Indexes the queries name with `INDEXED BY`; a missing one would fail every such query. */
-const REQUIRED_INDEXES: ReadonlyArray<string> = [
+/** Indexes queries hint with `INDEXED BY`; missing ones are stripped dynamically on open. */
+const EXPECTED_INDEXES: ReadonlyArray<string> = [
   "messages_deleted_date_received_index",
   "messages_mailbox_date_received_index",
   "messages_flagged_index",
@@ -40,23 +40,54 @@ const REQUIRED_INDEXES: ReadonlyArray<string> = [
   "messages_message_id_mailbox_index",
   "messages_global_message_id_mailbox_index",
   "messages_read_deleted_global_message_id_mailbox_read0_deleted0_index",
+  "messages_sender_index",
+  "recipients_address_index",
 ];
 
-export function hasSupportedSchema(database: DatabaseSync): boolean {
+const INDEXED_BY_PATTERN = /\bINDEXED\s+BY\s+([A-Za-z_][A-Za-z0-9_]*)\b/gi;
+
+export interface SchemaInspection {
+  readonly supported: boolean;
+  readonly missingColumns: ReadonlyArray<string>;
+  readonly missingIndexes: ReadonlyArray<string>;
+  readonly availableIndexes: ReadonlySet<string>;
+}
+
+/**
+ * Inspects Apple Mail's Envelope Index for required tables/columns and optional query indexes.
+ * Missing indexes do not reject the store: statement preparation strips missing `INDEXED BY` hints.
+ */
+export function inspectSchema(database: DatabaseSync): SchemaInspection {
   const columnsOf = database.prepare("SELECT name FROM pragma_table_info(?)");
+  const missingColumns: Array<string> = [];
   for (const [table, columns] of REQUIRED_COLUMNS) {
     const present = new Set(columnsOf.all(table).map((row) => row.name));
     for (const column of columns) {
-      if (!present.has(column)) return false;
+      if (!present.has(column)) missingColumns.push(`${table}.${column}`);
     }
   }
-  const indexNames = new Set(
-    database
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
-      .all()
-      .map((row) => row.name),
+  const availableIndexes = new Set<string>();
+  for (const row of database.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all()) {
+    if (typeof row.name === "string") availableIndexes.add(row.name);
+  }
+  const missingIndexes = EXPECTED_INDEXES.filter((index) => !availableIndexes.has(index));
+  return {
+    supported: missingColumns.length === 0,
+    missingColumns,
+    missingIndexes,
+    availableIndexes,
+  };
+}
+
+export function hasSupportedSchema(database: DatabaseSync): boolean {
+  return inspectSchema(database).supported;
+}
+
+/** Removes `INDEXED BY <name>` clauses for indexes absent on the current macOS Mail store. */
+export function stripMissingIndexHints(sql: string, availableIndexes: ReadonlySet<string>): string {
+  return sql.replace(INDEXED_BY_PATTERN, (match, indexName: string) =>
+    availableIndexes.has(indexName) ? match : "",
   );
-  return REQUIRED_INDEXES.every((index) => indexNames.has(index));
 }
 
 /** Maildust's own full-text index, kept in its application support folder. */
