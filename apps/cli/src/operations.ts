@@ -1,4 +1,5 @@
 import {
+  formatSchemaDetail,
   LocalAccessError,
   LocalOperation,
   LocalRpcGroup,
@@ -146,7 +147,13 @@ function flagFor(name: string, property: Property, required: boolean) {
       Flag.map((values): unknown => (values.length === 0 ? undefined : values)),
     );
   }
-  const described = singleFlag(name, property).pipe(Flag.withDescription(description));
+  const stdinHint =
+    property.type === "string" && (name === "body" || name === "file")
+      ? " Or - to read from stdin."
+      : "";
+  const described = singleFlag(name, property).pipe(
+    Flag.withDescription(`${description}${stdinHint}`.trim()),
+  );
   if (required) return described;
   return described.pipe(
     Flag.optional,
@@ -229,11 +236,9 @@ const printError = (error: LocalAccessError, json: boolean) =>
 const decodePayload = (rpc: AnyRpc, payload: unknown) =>
   Schema.decodeUnknownEffect(rpc.payloadSchema)(payload).pipe(
     Effect.mapError((issue) => {
-      const reason = issue.message.replaceAll(/\s*\n\s*/g, " ").trim();
-      const suffix = /[.!?]$/.test(reason) ? "" : ".";
       return new LocalAccessError({
         code: "invalid",
-        detail: `The input is not valid: ${reason}${suffix}`,
+        detail: `The input is not valid: ${formatSchemaDetail(issue.message)}`,
         next: `Run maildust ${kebab(rpc._tag)} --help, or maildust schema ${kebab(rpc._tag)}.`,
       });
     }),

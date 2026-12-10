@@ -30,6 +30,7 @@ import * as MailStore from "../store/MailStore.ts";
 import { LocalHandles, attachmentEntry, messageEntry } from "./LocalHandles.ts";
 import { mailText } from "./mailText.ts";
 import {
+  allFailedError,
   formatAddress,
   ownerTime,
   parseAddressInput,
@@ -284,17 +285,18 @@ export const makeLocalReading = Effect.gen(function* () {
     );
     const found: Array<LocalConversation> = [];
     const failed: Array<LocalFailure> = [];
-    let firstError: LocalAccessError | undefined;
+    const failedErrors: Array<{ readonly handle: string; readonly error: LocalAccessError }> = [];
     for (const result of results) {
       if (result._tag === "found") {
         found.push(result.conversation);
       } else {
-        firstError ??= result.error;
+        failedErrors.push({ handle: result.target, error: result.error });
         failed.push({ handle: result.target, reason: result.error.detail });
       }
     }
-    if (targets.length === 1 && found.length === 0 && firstError !== undefined) {
-      return yield* firstError;
+    const [firstFailure, ...restFailures] = failedErrors;
+    if (found.length === 0 && firstFailure !== undefined) {
+      return yield* allFailedError("read", [firstFailure, ...restFailures]);
     }
     return { conversations: found, ...(failed.length === 0 ? {} : { failed }) };
   });

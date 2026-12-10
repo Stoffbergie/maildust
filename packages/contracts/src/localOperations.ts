@@ -59,21 +59,40 @@ function operation<
   });
 }
 
+const HANDLE_PATTERN = /^[a-z][a-z2-7]{10}$/;
+
+function handleSchema(message: string) {
+  return Schema.String.check(Schema.isPattern(HANDLE_PATTERN, { message }));
+}
+
+/**
+ * Normalizes multi-line schema validation messages into one clean sentence without stray
+ * punctuation before `at [...]`.
+ */
+export function formatSchemaDetail(message: string): string {
+  const cleaned = message
+    .replaceAll(/\s*\n\s*/g, " ")
+    .replaceAll(/\.\s+(at \[)/g, " $1")
+    .trim();
+  return /[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`;
+}
+
 /**
  * A short name for one conversation, message or mailbox, safe to paste unquoted. It stays valid
  * after the item moves and across restarts of the app.
  */
-export const LocalHandle = Schema.String.check(
-  Schema.isPattern(/^[a-z][a-z2-7]{10}$/, {
-    message: "Expected a Maildust handle (e.g. c..., m..., b..., a...).",
-  }),
-);
+export const LocalHandle = handleSchema("Expected a Maildust handle (e.g. c..., m..., b..., a...)");
 export type LocalHandle = typeof LocalHandle.Type;
+
+export const LocalConversationHandle = handleSchema("Expected a conversation handle (c...)");
+export const LocalMessageHandle = handleSchema("Expected a message handle (m...)");
+export const LocalMailboxHandle = handleSchema("Expected a mailbox handle (b...)");
+export const LocalAttachmentHandle = handleSchema("Expected an attachment handle (a...)");
 
 /** A short handle or a `maildust-link://message?…` URL copied from Maildust. */
 export const LocalMessageTarget = Schema.String.check(
   Schema.isPattern(/^(?:[a-z][a-z2-7]{10}|maildust-link:\/\/message\?.+)$/, {
-    message: "Expected a Maildust handle (c.../m...) or maildust-link://message?... URL.",
+    message: "Expected a message handle (m...) or maildust-link://message?... URL",
   }),
 );
 export type LocalMessageTarget = typeof LocalMessageTarget.Type;
@@ -218,7 +237,7 @@ export const LocalListInput = Schema.Struct({
   place: Schema.optionalKey(LocalPlace).annotate({
     description: "Place to list (default: inbox).",
   }),
-  mailbox: Schema.optionalKey(LocalHandle).annotate({
+  mailbox: Schema.optionalKey(LocalMailboxHandle).annotate({
     description: "Mailbox handle from overview (mutually exclusive with place).",
   }),
   account: Schema.optionalKey(AccountId).annotate({
@@ -243,7 +262,7 @@ export const LocalSearchInput = Schema.Struct({
   place: Schema.optionalKey(LocalPlace).annotate({
     description: "Filter to a place (mutually exclusive with mailbox).",
   }),
-  mailbox: Schema.optionalKey(LocalHandle).annotate({
+  mailbox: Schema.optionalKey(LocalMailboxHandle).annotate({
     description: "Filter to a mailbox handle from overview (mutually exclusive with place).",
   }),
   attachments: Schema.optionalKey(Schema.Boolean).annotate({
@@ -423,7 +442,7 @@ export const LocalMessageInput = Schema.Struct({
 export type LocalMessageInput = typeof LocalMessageInput.Type;
 
 export const LocalAttachmentInput = Schema.Struct({
-  attachment: LocalHandle.annotate({
+  attachment: LocalAttachmentHandle.annotate({
     description: "Attachment handle from conversations/message.",
   }),
 });
@@ -503,9 +522,13 @@ export type LocalUpdateAction = typeof LocalUpdateAction.Type;
 export const LocalUpdateInput = Schema.Struct({
   conversations: Schema.Array(NonEmptyString)
     .check(Schema.isMinLength(1), Schema.isMaxLength(LOCAL_MAX_BATCH))
-    .annotate({ description: `1 to ${LOCAL_MAX_BATCH} conversation handles.` }),
-  action: LocalUpdateAction,
-  mailbox: Schema.optionalKey(LocalHandle).annotate({
+    .annotate({
+      description: `1 to ${LOCAL_MAX_BATCH} conversation handles or maildust-link://message?... URLs.`,
+    }),
+  action: LocalUpdateAction.annotate({
+    description: "Action: read, unread, flag, unflag, settle, move, trash, snooze, or unsnooze.",
+  }),
+  mailbox: Schema.optionalKey(LocalMailboxHandle).annotate({
     description: "For move: mailbox handle from overview.",
   }),
   until: Schema.optionalKey(IsoDateTime).annotate({
@@ -517,7 +540,7 @@ export type LocalUpdateInput = typeof LocalUpdateInput.Type;
 
 export const LocalChange = Schema.Struct({
   dryRun: Schema.Boolean,
-  /** Conversations changed, or that would change in a dry run. */
+  /** Conversations (or senders, for undo of a block) changed, or that would change in a dry run. */
   changed: NonNegativeInt,
   /** Messages changed, or that would change (omitted for conversation-only actions like snooze). */
   messages: Schema.optionalKey(NonNegativeInt),
@@ -528,7 +551,7 @@ export const LocalChange = Schema.Struct({
 export type LocalChange = typeof LocalChange.Type;
 
 export const LocalSweepInput = Schema.Struct({
-  conversation: LocalHandle.annotate({
+  conversation: LocalConversationHandle.annotate({
     description: "Conversation handle from the sender to sweep.",
   }),
   dryRun: DryRunCount,
@@ -542,7 +565,7 @@ export const LocalSweep = Schema.Struct({
 export type LocalSweep = typeof LocalSweep.Type;
 
 export const LocalSenderInput = Schema.Struct({
-  conversation: LocalHandle.annotate({
+  conversation: LocalConversationHandle.annotate({
     description: "Conversation handle from the sender/list.",
   }),
   dryRun: DryRunCheck,
@@ -584,10 +607,10 @@ export const LocalDraftInput = Schema.Struct({
   kind: LocalDraftKind.annotate({
     description: "Message kind: new, reply, replyAll, or forward.",
   }),
-  conversation: Schema.optionalKey(LocalHandle).annotate({
+  conversation: Schema.optionalKey(LocalConversationHandle).annotate({
     description: "For reply/replyAll/forward: conversation handle (answers newest message).",
   }),
-  message: Schema.optionalKey(LocalHandle).annotate({
+  message: Schema.optionalKey(LocalMessageHandle).annotate({
     description: "For reply/replyAll/forward: specific message handle to answer.",
   }),
   from: Schema.optionalKey(EmailAddress).annotate({
@@ -624,7 +647,7 @@ export type LocalDraft = typeof LocalDraft.Type;
 /** Names one send, to ask how it went. */
 export const LocalSendId = Schema.String.check(
   Schema.isPattern(/^s[a-z2-7]{10}$/, {
-    message: "Expected a send id (s...) returned by send.",
+    message: "Expected a send id (s...) returned by send",
   }),
 );
 export type LocalSendId = typeof LocalSendId.Type;

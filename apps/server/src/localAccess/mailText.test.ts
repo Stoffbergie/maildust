@@ -122,6 +122,43 @@ describe("mailText", () => {
     expect(mailText({ html: ordinaryReply, text: null }, false)).toBe("Thanks!");
   });
 
+  it("falls back to plain text when html is empty and preserves quoted forwards and inline replies", () => {
+    const quotedForward =
+      "\n> The meter will be read on Friday morning.\n> Please leave the gate open.";
+    expect(mailText({ html: "", text: quotedForward }, false)).toContain(
+      "The meter will be read on Friday morning.",
+    );
+    expect(mailText({ html: "", text: quotedForward }, true)).toContain(
+      "Please leave the gate open.",
+    );
+    expect(mailText({ html: "<div></div>", text: quotedForward }, false)).toContain(
+      "The meter will be read on Friday morning.",
+    );
+
+    const inlineReply =
+      "Answers below.\n\nOn Tue, Dec 1, 2026, Alex Rivera <alex.rivera@example.com> wrote:\n> Can I paint the hallway?\n> Any colour?\n\nYes, any colour you like, as long as it goes back to white when you move out.\n\nLena";
+    expect(mailText({ html: "", text: inlineReply }, false)).toContain(
+      "Yes, any colour you like, as long as it goes back to white when you move out.",
+    );
+    expect(mailText({ html: "", text: inlineReply }, true)).toContain("Can I paint the hallway?");
+
+    const topPostReply =
+      "Thanks!\n\nOn Tue, Dec 1, 2026, Alex Rivera <alex.rivera@example.com> wrote:\n> Can I paint the hallway?\n> Any colour?\n\n--\nAlex";
+    expect(mailText({ html: "", text: topPostReply }, false)).toBe("Thanks!");
+
+    const listFooterReply =
+      "Thanks!\n\nOn Tue, Dec 1, 2026, Alex Rivera <alex.rivera@example.com> wrote:\n> Can I paint?\n\n_______________________________________________\nhouse mailing list";
+    expect(mailText({ html: "", text: listFooterReply }, false)).toBe("Thanks!");
+
+    const hardWrappedQuote =
+      "Thanks!\n\nOn Tue, Dec 1, 2026, Alex Rivera <alex.rivera@example.com> wrote:\n> Can I paint the hallway this weekend or\nshould I wait?\n> Any colour?";
+    expect(mailText({ html: "", text: hardWrappedQuote }, false)).toBe("Thanks!");
+
+    const mobileTrailerReply =
+      "Thanks!\n\nOn Tue, Dec 1, 2026, Alex Rivera <alex.rivera@example.com> wrote:\n> Can I paint?\n\nSent from my iPhone";
+    expect(mailText({ html: "", text: mobileTrailerReply }, false)).toBe("Thanks!");
+  });
+
   it("keeps every non-empty cell separated in arbitrary tables", () => {
     const cellWord = fc.stringMatching(/^[A-Za-z0-9]{1,12}$/);
     const rowArb = fc.array(cellWord, { minLength: 1, maxLength: 5 });

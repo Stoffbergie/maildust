@@ -392,8 +392,13 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
     const bothFailedBatch = await ctx.mcp.callTool("conversations", {
       conversations: [firstMsg, firstMailbox],
     });
+    const updateMalformed = await ctx.mcp.callTool("update", {
+      conversations: ["not-a-handle"],
+      action: "read",
+    });
     const wrongMsg = await ctx.mcp.callTool("message", { message: firstConv });
-    const malformedMsg = await ctx.mcp.callTool("message", { message: "c0000000000" });
+    const malformedMsg = await ctx.mcp.callTool("message", { message: "not-a-handle" });
+    const malformedAtt = await ctx.mcp.callTool("attachment", { attachment: "not-a-handle" });
     const mixedBatch = await ctx.mcp.callTool("conversations", {
       conversations: [firstConv, firstMsg, firstConv],
     });
@@ -403,26 +408,31 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
         readonly handle: string;
         readonly reason: string;
       }>) ?? [];
-    const bothFailed = (bothFailedBatch.data?.["failed"] as ReadonlyArray<unknown>) ?? [];
     return {
       passed:
         wrongConvSingle.isError &&
         wrongConvSingle.text.includes("message handle") &&
         malformedConvSingle.isError &&
         malformedConvSingle.text.startsWith("invalid:") &&
-        !bothFailedBatch.isError &&
-        bothFailed.length === 2 &&
+        bothFailedBatch.isError &&
+        bothFailedBatch.text.includes(firstMsg) &&
+        bothFailedBatch.text.includes(firstMailbox) &&
+        updateMalformed.isError &&
+        updateMalformed.text.startsWith("invalid:") &&
         wrongMsg.isError &&
         wrongMsg.text.includes("conversation handle") &&
         malformedMsg.isError &&
-        !malformedMsg.text.includes("RegExp") &&
-        !malformedMsg.text.includes("[a-z2-7]") &&
+        malformedMsg.text.includes("message handle (m...)") &&
+        !malformedMsg.text.includes(". at [") &&
+        malformedAtt.isError &&
+        malformedAtt.text.includes("attachment handle (a...)") &&
+        !malformedAtt.text.includes(". at [") &&
         !mixedBatch.isError &&
         batchConvs.length === 1 &&
         batchFailed.length === 1 &&
         batchFailed[0]?.handle === firstMsg,
       detail:
-        "single wrong-kind/malformed rejected as invalid, multi-handle failures preserved, mixed batch deduplicated",
+        "single and all-failed batches fail with all reasons, update rejects malformed handle as invalid, handle schemas name exact prefix without `. at [`",
     };
   });
 
@@ -711,6 +721,26 @@ async function runCliReadChecks(ctx: BenchContext): Promise<string> {
       }>;
     }>(["conversations", fwdHandle, "--json"]);
     const fwdText = fwdConv.conversations[0]?.messages[0]?.content.text ?? "";
+    const meterHit = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly handle: string }>;
+    }>(["search", "meter", "--json"]);
+    const meterHandle = meterHit.conversations[0]?.handle ?? "";
+    const meterConv = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{
+        readonly messages: ReadonlyArray<{ readonly content: { readonly text: string } }>;
+      }>;
+    }>(["conversations", meterHandle, "--json"]);
+    const meterText = meterConv.conversations[0]?.messages[0]?.content.text ?? "";
+    const paintHit = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly handle: string }>;
+    }>(["search", "Painting the hallway", "--json"]);
+    const paintHandle = paintHit.conversations[0]?.handle ?? "";
+    const paintConv = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{
+        readonly messages: ReadonlyArray<{ readonly content: { readonly text: string } }>;
+      }>;
+    }>(["conversations", paintHandle, "--json"]);
+    const paintText = paintConv.conversations[0]?.messages[0]?.content.text ?? "";
     const htmlSnippet = htmlHit.conversations[0]?.snippet ?? "";
     const fwdSnippet = fwdHit.conversations[0]?.snippet ?? "";
     const invSnippet = invHit.conversations[0]?.snippet ?? "";
@@ -721,8 +751,10 @@ async function runCliReadChecks(ctx: BenchContext): Promise<string> {
         htmlSnippet.length > 10 &&
         fwdSnippet.includes("water") &&
         invSnippet.toLowerCase().includes("invoice") &&
-        fwdText.includes("water will be off"),
-      detail: `HTML snippet ok, forwarded snippet+body ok, Invoice 2437 snippet="${invSnippet.slice(0, 40)}"`,
+        fwdText.includes("water will be off") &&
+        meterText.includes("meter will be read") &&
+        paintText.includes("Yes, any colour you like"),
+      detail: `HTML + plain-text quoted forward + inline reply bodies all readable, Invoice 2437 snippet="${invSnippet.slice(0, 40)}"`,
     };
   });
 
@@ -987,6 +1019,29 @@ async function runMutationAndSystemChecks(
       "--file",
       badThemeJson,
     ]);
+    const badSchemaThemeRes = ctx.runCli([
+      "theme",
+      "publish",
+      "--theme",
+      "bad-schema-bench",
+      "--file",
+      '{"nope":true}',
+    ]);
+    const maildustThemeText = ctx.runCli(["theme", "get", "--theme", "maildust"]);
+    const cliUpdateBadHandle = ctx.runCli(["update", "not-a-handle", "--action", "read"]);
+    const blockRes = ctx.runCliJson<{ readonly undo: string | null }>([
+      "block",
+      leaseHandle,
+      "--json",
+    ]);
+    const undoBlockRes =
+      blockRes.undo === null
+        ? null
+        : ctx.runCliJson<{ readonly changed: number; readonly messages?: number }>([
+            "undo",
+            blockRes.undo,
+            "--json",
+          ]);
     const overviewAlias = ctx.runCli(["overview", "--account", "acct-personal", "--json"]);
     const pageNews = ctx.runCliJson<{
       readonly conversations: ReadonlyArray<{ readonly handle: string }>;
@@ -1015,18 +1070,26 @@ async function runMutationAndSystemChecks(
         peopleText.stdout.includes("lastSentAt") &&
         themeText.status === 0 &&
         !themeText.stdout.includes("text:\n      | oklch") &&
+        maildustThemeText.status === 0 &&
+        maildustThemeText.stdout.includes("light: {}") &&
         badThemePathRes.status === 2 &&
         badThemePathRes.stderr.includes("is not a theme Maildust can use") &&
         !badThemePathRes.stderr.includes("@import") &&
         badThemeFileRes.status === 2 &&
         badThemeFileRes.stderr.includes("@import") &&
+        badSchemaThemeRes.status === 2 &&
+        badSchemaThemeRes.stderr.includes('at ["name"].') &&
+        cliUpdateBadHandle.status === 2 &&
+        cliUpdateBadHandle.stderr.startsWith("invalid:") &&
+        undoBlockRes?.changed === 1 &&
+        undoBlockRes.messages === undefined &&
         overviewAlias.status === 0 &&
         unsubDry?.outcome === "needsOwner" &&
         typeof unsubDry.url === "string" &&
         pastEnd.status === 0 &&
         pastEnd.stdout.includes("end of body"),
       detail:
-        "people filters <unknown> & labels dates, theme colors.text inline & --path hides file contents while --file explains CSS error, unsubscribe dry-run returns needsOwner+url, overview --account alias & past-end offset ok",
+        "people, theme (colors.text, light:{}, --path/--file, schema punctuation), update invalid exit 2, block undo changed:1 without messages, unsubscribe dry-run & past-end offset ok",
     };
   });
 

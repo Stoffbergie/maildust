@@ -1744,7 +1744,7 @@
             },
             "minItems": 1,
             "maxItems": 100,
-            "description": "1 to 100 conversation handles."
+            "description": "1 to 100 conversation handles or maildust-link://message?... URLs."
           },
           "action": {
             "type": "string",
@@ -1758,7 +1758,8 @@
               "trash",
               "snooze",
               "unsnooze"
-            ]
+            ],
+            "description": "Action: read, unread, flag, unflag, settle, move, trash, snooze, or unsnooze."
           },
           "mailbox": {
             "type": "string",
@@ -1840,7 +1841,7 @@
         "kind": "array",
         "required": true,
         "enumValues": null,
-        "description": "1 to 100 conversation handles."
+        "description": "1 to 100 conversation handles or maildust-link://message?... URLs."
       },
       "flags": [
         {
@@ -1859,7 +1860,7 @@
             "snooze",
             "unsnooze"
           ],
-          "description": ""
+          "description": "Action: read, unread, flag, unflag, settle, move, trash, snooze, or unsnooze."
         },
         {
           "name": "mailbox",

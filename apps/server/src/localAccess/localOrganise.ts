@@ -38,6 +38,7 @@ import * as SenderSweep from "../sweep/SenderSweep.ts";
 import * as Unsubscriber from "../unsubscribe/Unsubscriber.ts";
 import { LocalHandles } from "./LocalHandles.ts";
 import {
+  allFailedError,
   allowedAccounts,
   invalid,
   resolveConversation,
@@ -123,14 +124,16 @@ export const makeLocalOrganise = Effect.gen(function* () {
   ) {
     const resolved: Array<Resolved> = [];
     const failed: Array<LocalFailure> = [];
+    const failedErrors: Array<{ readonly handle: string; readonly error: LocalAccessError }> = [];
     for (const handle of new Set(conversationHandles)) {
       const result = yield* Effect.result(services(resolveConversation(handle)));
       if (Result.isSuccess(result)) resolved.push(result.success);
       else if (result.failure._tag === "LocalAccessError") {
+        failedErrors.push({ handle, error: result.failure });
         failed.push({ handle, reason: result.failure.detail });
       } else return yield* result.failure;
     }
-    return { resolved, failed };
+    return { resolved, failed, failedErrors };
   });
 
   /** The newest message in a conversation from someone other than the owner. */
@@ -428,7 +431,11 @@ export const makeLocalOrganise = Effect.gen(function* () {
   });
 
   const update = Effect.fn("LocalAccess.update")(function* (input: LocalUpdateInput) {
-    const { resolved, failed } = yield* resolveAll(input.conversations);
+    const { resolved, failed, failedErrors } = yield* resolveAll(input.conversations);
+    const [firstFailure, ...restFailures] = failedErrors;
+    if (resolved.length === 0 && firstFailure !== undefined) {
+      return yield* allFailedError("updated", [firstFailure, ...restFailures]);
+    }
     if (input.action === "snooze" || input.action === "unsnooze") {
       return yield* snoozeUpdate(input, resolved, failed);
     }
@@ -652,10 +659,13 @@ export const makeLocalOrganise = Effect.gen(function* () {
     const failed: Array<LocalFailure> = [];
     const conversations = new Set<string>();
     let messages = 0;
+    let unblocked = 0;
+    let hasMessageSteps = false;
     for (const step of record.steps) {
       switch (step._tag) {
         case "moveBack":
         case "mark": {
+          hasMessageSteps = true;
           const home = step._tag === "moveBack" ? step.home : null;
           const copies = yield* currentCopies(step.messages, home);
           if (dryRun) {
@@ -710,15 +720,18 @@ export const makeLocalOrganise = Effect.gen(function* () {
             });
             break;
           }
+          const blocked = yield* blockList.list;
+          if (!blocked.senders.some((entry) => entry.address === step.address)) break;
           if (!dryRun) yield* blockList.remove(step.address);
+          unblocked += 1;
           break;
         }
       }
     }
     const change: LocalChange = {
       dryRun,
-      changed: conversations.size,
-      messages,
+      changed: conversations.size + unblocked,
+      ...(hasMessageSteps ? { messages } : {}),
       failed,
       undo: null,
     };
