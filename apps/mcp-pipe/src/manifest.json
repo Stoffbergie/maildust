@@ -1200,7 +1200,7 @@
               "text",
               "html"
             ],
-            "description": "text (default) or sanitised html."
+            "description": "text (default) or sanitised html (falls back to text when plain-text only)."
           },
           "headers": {
             "type": "boolean",
@@ -1536,7 +1536,7 @@
             "text",
             "html"
           ],
-          "description": "text (default) or sanitised html."
+          "description": "text (default) or sanitised html (falls back to text when plain-text only)."
         },
         {
           "name": "headers",
@@ -2025,7 +2025,7 @@
         "properties": {
           "conversation": {
             "type": "string",
-            "description": "Conversation handle from the sender/list."
+            "description": "Conversation handle from the list to unsubscribe from."
           },
           "dryRun": {
             "type": "boolean",
@@ -2081,7 +2081,7 @@
         "kind": "string",
         "required": true,
         "enumValues": null,
-        "description": "Conversation handle from the sender/list."
+        "description": "Conversation handle from the list to unsubscribe from."
       },
       "flags": [
         {
@@ -2113,7 +2113,7 @@
         "properties": {
           "conversation": {
             "type": "string",
-            "description": "Conversation handle from the sender/list."
+            "description": "Conversation handle from the sender to block."
           },
           "dryRun": {
             "type": "boolean",
@@ -2164,7 +2164,7 @@
         "kind": "string",
         "required": true,
         "enumValues": null,
-        "description": "Conversation handle from the sender/list."
+        "description": "Conversation handle from the sender to block."
       },
       "flags": [
         {
@@ -3036,6 +3036,9 @@
                   "enum": [
                     true
                   ]
+                },
+                "snooze": {
+                  "type": "string"
                 }
               },
               "required": [

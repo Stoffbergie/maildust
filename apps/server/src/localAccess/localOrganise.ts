@@ -4,11 +4,12 @@ import {
   MAX_ACTION_MESSAGES,
   MAX_SNOOZE_KEYS,
   type AccountId,
+  type LocalBlockInput,
   type LocalChange,
   type LocalFailure,
-  type LocalSenderInput,
   type LocalSweepInput,
   type LocalUndoInput,
+  type LocalUnsubscribeInput,
   type LocalUpdateAction,
   type LocalUpdateInput,
   type Mailbox,
@@ -503,7 +504,9 @@ export const makeLocalOrganise = Effect.gen(function* () {
     };
   });
 
-  const unsubscribe = Effect.fn("LocalAccess.unsubscribe")(function* (input: LocalSenderInput) {
+  const unsubscribe = Effect.fn("LocalAccess.unsubscribe")(function* (
+    input: LocalUnsubscribeInput,
+  ) {
     const caller = yield* LocalCaller;
     const message = yield* newestFromOthers(input.conversation);
     const detail = yield* store
@@ -592,7 +595,7 @@ export const makeLocalOrganise = Effect.gen(function* () {
     }
   });
 
-  const block = Effect.fn("LocalAccess.block")(function* (input: LocalSenderInput) {
+  const block = Effect.fn("LocalAccess.block")(function* (input: LocalBlockInput) {
     const caller = yield* LocalCaller;
     const accounts = yield* store.listAccounts;
     const everyAccount = accounts.every((account) => caller.accountIds.includes(account.id));

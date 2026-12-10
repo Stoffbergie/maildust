@@ -14,11 +14,12 @@ import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
+import * as Triage from "../snooze/Triage.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { LocalChanges } from "./LocalChanges.ts";
 import { LocalHandles, conversationEntry, mailboxEntry } from "./LocalHandles.ts";
 import { LocalConnections } from "./LocalConnections.ts";
-import { formatAddress, ownerTime, unauthorized } from "./localScope.ts";
+import { formatAddress, ownerTime, snoozeStatusOf, unauthorized } from "./localScope.ts";
 
 const MAX_KEYS_READ = 200;
 
@@ -31,6 +32,7 @@ interface Changed {
 /** Waits for mail in the caller's accounts to change, from a mark on, for a bounded time. */
 export const makeLocalWaiting = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
+  const triage = yield* Triage.Triage;
   const handles = yield* LocalHandles;
   const changes = yield* LocalChanges;
   const connections = yield* LocalConnections;
@@ -95,8 +97,12 @@ export const makeLocalWaiting = Effect.gen(function* () {
         mailboxEntry({ accountId: message.accountId, id: mailboxId }),
       ]),
     );
+    const snoozeMarks = yield* triage.snoozeMarksFor(
+      shown.map(({ message }) => message.conversationId),
+    );
     const conversations = shown.map(({ message, mailboxId }, index): LocalWaitChange => {
       const role = roleOf.get(mailboxId) ?? "other";
+      const snooze = snoozeStatusOf(snoozeMarks.get(message.conversationId));
       return {
         conversation: remembered[index * 2] ?? "",
         accountId: message.accountId,
@@ -107,6 +113,7 @@ export const makeLocalWaiting = Effect.gen(function* () {
         at: ownerTime(message.receivedAt),
         ...(!message.isRead ? { unread: true as const } : {}),
         ...(message.isFlagged ? { flagged: true as const } : {}),
+        ...(snooze === undefined ? {} : { snooze }),
       };
     });
     const more = found.length > shown.length || changedKeys.length > newestKeys.length;

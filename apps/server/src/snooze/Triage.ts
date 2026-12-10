@@ -268,6 +268,10 @@ export class Triage extends Context.Service<
       },
       MailStore.ListError
     >;
+    /** Current snooze marks for these conversations, using the same rules as list. */
+    readonly snoozeMarksFor: (
+      conversationIds: ReadonlyArray<ConversationId>,
+    ) => Effect.Effect<ReadonlyMap<ConversationId, SnoozeMark>, MailStoreUnavailableError>;
   }
 >()("@maildust/server/snooze/Triage") {}
 
@@ -283,21 +287,21 @@ const make = Effect.gen(function* () {
   const resolveIn = (scope: ListScope) =>
     Effect.flatMap(snoozes.entries, (entries) => resolveEntries(entries, scope)).pipe(withStore);
 
-  /**
-   * A page outside the inbox with each conversation's snooze status, so a returned one there
-   * loses its mark when opened and a snoozed one offers Back to inbox. A row gets it only when it
-   * shows one of the conversation's inbox messages, so it can be snoozed and its commands reach
-   * that snooze. Only the book's records for conversations on the page are read as inbox rows.
-   */
-  const withMarks = Effect.fn("Triage.withMarks")(function* (page: ConversationPage) {
+  const resolveMarksFor = Effect.fn("Triage.resolveMarksFor")(function* (
+    conversationIds: ReadonlyArray<ConversationId>,
+  ) {
+    const empty = {
+      marks: new Map<ConversationId, SnoozeMark>() as ReadonlyMap<ConversationId, SnoozeMark>,
+      resolved: [] as ReadonlyArray<ResolvedEntry>,
+    };
     const entries = yield* snoozes.entries;
-    if (entries.length === 0 || page.conversations.length === 0) return page;
-    const onPage = new Set(page.conversations.map((row) => row.conversationId));
+    if (entries.length === 0 || conversationIds.length === 0) return empty;
+    const onPage = new Set(conversationIds);
     const groups = yield* store.conversationIdsForKeys(entries.map((entry) => entry.keys));
     const listed = entries.filter((_entry, index) =>
       (groups[index] ?? []).some((conversationId) => onPage.has(conversationId)),
     );
-    if (listed.length === 0) return page;
+    if (listed.length === 0) return empty;
     const resolved = yield* resolveEntries(listed, UNIFIED_INBOX).pipe(
       withStore,
       Effect.catchTags({
@@ -307,7 +311,20 @@ const make = Effect.gen(function* () {
       }),
     );
     const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
-    const marks = marksOf(resolved, yield* startsAt, nowIso);
+    return { marks: marksOf(resolved, yield* startsAt, nowIso), resolved };
+  });
+
+  /**
+   * A page outside the inbox with each conversation's snooze status, so a returned one there
+   * loses its mark when opened and a snoozed one offers Back to inbox. A row gets it only when it
+   * shows one of the conversation's inbox messages, so it can be snoozed and its commands reach
+   * that snooze. Only the book's records for conversations on the page are read as inbox rows.
+   */
+  const withMarks = Effect.fn("Triage.withMarks")(function* (page: ConversationPage) {
+    if (page.conversations.length === 0) return page;
+    const { marks, resolved } = yield* resolveMarksFor(
+      page.conversations.map((row) => row.conversationId),
+    );
     if (marks.size === 0) return page;
     const inboxMessages = new Set(
       resolved.flatMap(({ rows }) => rows.flatMap((row) => row.members.map((member) => member.id))),
@@ -822,6 +839,10 @@ const make = Effect.gen(function* () {
         flagged: flagged.filter((conversationId) => !hidden.has(conversationId)).length,
         snoozed: snoozed.conversations.length,
       };
+    }),
+    snoozeMarksFor: Effect.fn("Triage.snoozeMarksFor")(function* (conversationIds) {
+      const { marks } = yield* resolveMarksFor(conversationIds);
+      return marks;
     }),
   });
 });

@@ -12,11 +12,14 @@ import {
   type ListScope,
   type LocalAddress,
   type LocalPlace,
+  type LocalSnoozeStatus,
   type Mailbox,
   type MessageSummary,
+  type SnoozeMark,
 } from "@maildust/contracts";
 import { MESSAGE_LINK_SCHEME, parseMessageLink } from "@maildust/shared/messageLinkFormat";
 import { isValidAddress } from "@maildust/shared/replyDraft";
+import { isHeldBack, saysItIsBack } from "@maildust/shared/threadStatus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -226,6 +229,14 @@ export function ownerTime(iso: string): string {
   return wholeSeconds(
     DateTime.formatIsoOffset(DateTime.setZone(DateTime.makeUnsafe(iso), DateTime.zoneMakeLocal())),
   );
+}
+
+/** The snooze status shown on list rows and wait wakeups. */
+export function snoozeStatusOf(mark: SnoozeMark | undefined): LocalSnoozeStatus | undefined {
+  if (mark === undefined) return undefined;
+  if (isHeldBack(mark._tag)) return `until ${ownerTime(mark.wakeAt)}`;
+  if (saysItIsBack(mark._tag)) return `back since ${ownerTime(mark.wakeAt)}`;
+  return undefined;
 }
 
 export function placeScope(place: LocalPlace, accountId: AccountId | undefined): ListScope {

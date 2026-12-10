@@ -10,16 +10,13 @@ import {
   type ListScope,
   type LocalConversationRow,
   type LocalPlace,
-  type LocalSnoozeStatus,
   type MessageCursor,
-  type SnoozeMark,
 } from "@maildust/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { inboxPlacementOf } from "@maildust/shared/placement";
-import { isHeldBack, saysItIsBack } from "@maildust/shared/threadStatus";
 
 import * as BlockedMail from "../blocking/BlockedMail.ts";
 import * as MailEngine from "../engine/MailEngine.ts";
@@ -47,6 +44,7 @@ import {
   parseAddressInput,
   placeScope,
   resolveMailbox,
+  snoozeStatusOf,
   timeInput,
   wholeSeconds,
 } from "./localScope.ts";
@@ -74,14 +72,6 @@ function problemsOf(status: EngineStatus): Array<string> {
     problems.push("Body search is still being built; search results may be incomplete.");
   }
   return problems;
-}
-
-/** The status the app's row shows: snoozed until a time, back and saying so, or none. */
-function snoozeStatusOf(mark: SnoozeMark | undefined): LocalSnoozeStatus | undefined {
-  if (mark === undefined) return undefined;
-  if (isHeldBack(mark._tag)) return `until ${ownerTime(mark.wakeAt)}`;
-  if (saysItIsBack(mark._tag)) return `back since ${ownerTime(mark.wakeAt)}`;
-  return undefined;
 }
 
 function rowOf(row: ConversationSummary, handle: string): LocalConversationRow {

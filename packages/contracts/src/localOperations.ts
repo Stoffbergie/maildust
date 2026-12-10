@@ -435,7 +435,7 @@ export const LocalMessageInput = Schema.Struct({
   }),
   quotes: Quotes,
   format: Schema.optionalKey(Schema.Literals(["text", "html"])).annotate({
-    description: "text (default) or sanitised html.",
+    description: "text (default) or sanitised html (falls back to text when plain-text only).",
   }),
   headers: Schema.optionalKey(Schema.Boolean).annotate({
     description: "Include sentAt, replyTo, bcc and mailbox.",
@@ -566,13 +566,21 @@ export const LocalSweep = Schema.Struct({
 });
 export type LocalSweep = typeof LocalSweep.Type;
 
-export const LocalSenderInput = Schema.Struct({
+export const LocalUnsubscribeInput = Schema.Struct({
   conversation: LocalConversationHandle.annotate({
-    description: "Conversation handle from the sender/list.",
+    description: "Conversation handle from the list to unsubscribe from.",
   }),
   dryRun: DryRunCheck,
 });
-export type LocalSenderInput = typeof LocalSenderInput.Type;
+export type LocalUnsubscribeInput = typeof LocalUnsubscribeInput.Type;
+
+export const LocalBlockInput = Schema.Struct({
+  conversation: LocalConversationHandle.annotate({
+    description: "Conversation handle from the sender to block.",
+  }),
+  dryRun: DryRunCheck,
+});
+export type LocalBlockInput = typeof LocalBlockInput.Type;
 
 /**
  * `done`: unsubscribed. `needsOwner`: the list wants its page finished by a person, at `url`.
@@ -852,7 +860,7 @@ export const UnsubscribeOperation = operation("unsubscribe", {
   readOnly: false,
   destructive: true,
   idempotent: true,
-  payload: LocalSenderInput,
+  payload: LocalUnsubscribeInput,
   success: LocalUnsubscribe,
 });
 
@@ -863,7 +871,7 @@ export const BlockOperation = operation("block", {
   readOnly: false,
   destructive: false,
   idempotent: true,
-  payload: LocalSenderInput,
+  payload: LocalBlockInput,
   success: LocalBlock,
 });
 
@@ -954,6 +962,7 @@ export const LocalWaitChange = Schema.Struct({
   at: IsoDateTime,
   unread: Schema.optionalKey(Schema.Literal(true)),
   flagged: Schema.optionalKey(Schema.Literal(true)),
+  snooze: Schema.optionalKey(LocalSnoozeStatus),
 });
 export type LocalWaitChange = typeof LocalWaitChange.Type;
 
