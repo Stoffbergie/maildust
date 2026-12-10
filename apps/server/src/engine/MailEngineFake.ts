@@ -73,6 +73,7 @@ const make = Effect.gen(function* () {
       beforeBytes: null,
       afterBytes: null,
     }),
+    setUiBusy: Effect.fn("MailEngineFake.setUiBusy")(() => Effect.void),
     checkMail:
       config.scripting === "readonly"
         ? Effect.fail(new MailControllerUnavailableError({ reason: "readOnly" }))

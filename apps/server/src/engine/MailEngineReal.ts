@@ -95,12 +95,29 @@ const make = Effect.gen(function* () {
   const setupNeeded = yield* Queue.sliding<void>(1);
   const refreshRequests = yield* Queue.sliding<void>(1);
   const optimizedPid = yield* Ref.make<number | null>(null);
+  const uiBusy = yield* Ref.make(false);
   const lastReclaimAt = yield* Ref.make<number | null>(null);
   const reclaimLock = yield* Semaphore.make(1);
 
+  const recordOptimizedPid = Effect.gen(function* () {
+    const latest = yield* Ref.get(lastFullRead);
+    if (latest.mailProcess.quiet && latest.mailProcess.pid !== null) {
+      yield* Ref.set(optimizedPid, latest.mailProcess.pid);
+    }
+  });
+
   const refresh = Effect.gen(function* () {
+    const previousRead = yield* Ref.get(lastFullRead);
     const next = yield* readStatus;
     yield* Ref.set(lastFullRead, next);
+    if (
+      previousRead.mailProcess.quiet &&
+      next.mailProcess.running &&
+      !next.mailProcess.quiet &&
+      next.mailProcess.pid !== null
+    ) {
+      yield* scripting.restoreMailQoS(next.mailProcess.pid);
+    }
     const previous = yield* SubscriptionRef.get(current);
     if (!sameStatus(previous, next.status)) yield* SubscriptionRef.set(current, next.status);
     if (needsSetupPoll(next.status)) yield* Queue.offer(setupNeeded, undefined);
@@ -156,10 +173,7 @@ const make = Effect.gen(function* () {
     yield* scripting.launchHidden.pipe(Effect.mapError(MailScripting.toControllerUnavailable));
     const started = yield* waitUntilRunning;
     yield* refresh;
-    const after = yield* Ref.get(lastFullRead);
-    if (after.mailProcess.quiet && after.mailProcess.pid !== null) {
-      yield* Ref.set(optimizedPid, after.mailProcess.pid);
-    }
+    yield* recordOptimizedPid;
     if (!started) return yield* new MailControllerUnavailableError({ reason: "mailNotRunning" });
   }).pipe(Effect.withSpan("MailEngineReal.ensureMailRunning"));
 
@@ -173,6 +187,7 @@ const make = Effect.gen(function* () {
   const hideMail = scripting.hideMail.pipe(
     Effect.mapError(MailScripting.hideFailureToControllerUnavailable),
     Effect.ensuring(refresh),
+    Effect.andThen(recordOptimizedPid),
     Effect.asVoid,
     Effect.withSpan("MailEngineReal.hideMail"),
   );
@@ -180,14 +195,17 @@ const make = Effect.gen(function* () {
   const restartMail = scripting.restartMailQuietly.pipe(
     Effect.mapError(MailScripting.hideFailureToControllerUnavailable),
     Effect.ensuring(refresh),
+    Effect.andThen(recordOptimizedPid),
     Effect.asVoid,
     Effect.withSpan("MailEngineReal.restartMail"),
   );
 
+  const setUiBusy = Effect.fn("MailEngineReal.setUiBusy")((busy: boolean) => Ref.set(uiBusy, busy));
+
   const reclaimMailMemory: Effect.Effect<MailMemoryReclaimResult> = reclaimLock
     .withPermits(1)(
       Effect.gen(function* () {
-        if (scripting.readOnly) {
+        if (scripting.readOnly || (yield* Ref.get(uiBusy))) {
           return { action: "skipped" as const, beforeBytes: null, afterBytes: null };
         }
         const now = yield* Clock.currentTimeMillis;
@@ -229,6 +247,7 @@ const make = Effect.gen(function* () {
         const stateBeforeRestart = yield* scripting.processState;
         if (
           activeSendsBeforeRestart > 0 ||
+          (yield* Ref.get(uiBusy)) ||
           !stateBeforeRestart.running ||
           !stateBeforeRestart.quiet
         ) {
@@ -284,6 +303,7 @@ const make = Effect.gen(function* () {
     hideMail,
     restartMail,
     reclaimMailMemory,
+    setUiBusy,
     checkMail,
   });
 });

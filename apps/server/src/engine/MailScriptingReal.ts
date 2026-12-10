@@ -334,6 +334,39 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
   }).pipe(Effect.forever);
   yield* Effect.forkScoped(retireIdleWorker);
 
+  const checkAutomation = spawner
+    .string(ChildProcess.make("osascript", ["-l", "JavaScript", "-e", AUTOMATION_CHECK_SOURCE]))
+    .pipe(
+      Effect.timeout(AUTOMATION_CHECK_TIMEOUT),
+      Effect.map((output) => {
+        const status = Number(output.trim());
+        if (output.trim() === "" || !Number.isInteger(status)) return "unknown";
+        return automationAccessFor(status);
+      }),
+      Effect.catch((error) =>
+        Effect.logWarning("Could not check Mail automation permission.", error).pipe(
+          Effect.as<AutomationAccess>("unknown"),
+        ),
+      ),
+    );
+
+  const automationAccess = Effect.gen(function* () {
+    const observed = yield* Ref.get(observedAutomation);
+    if (observed === "allowed") return observed;
+    const mailProcess = yield* processState;
+    if (!mailProcess.running) return observed;
+    const now = yield* Clock.currentTimeMillis;
+    const last = yield* Ref.get(lastAutomationCheck);
+    if (last !== null && now - last.atMillis < AUTOMATION_RECHECK_MILLIS) {
+      return last.access === "unknown" ? observed : last.access;
+    }
+    const checked = yield* checkAutomation;
+    yield* Ref.set(lastAutomationCheck, { atMillis: now, access: checked });
+    if (checked === "unknown") return observed;
+    if (checked === "allowed" || checked === "denied") yield* Ref.set(observedAutomation, checked);
+    return checked;
+  }).pipe(Effect.withSpan("MailScriptingReal.automationAccess"));
+
   const optimizeQuietMailLocked = Effect.gen(function* () {
     const state = yield* processState;
     if (!state.running || (!state.quiet && !state.hidden)) return 0;
@@ -341,6 +374,8 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
       yield* setMailQoS(spawner, state.pid, "background");
     }
     if (target.bundleId !== MAIL_BUNDLE_ID) return 0;
+    const permission = yield* automationAccess;
+    if (permission !== "allowed") return 0;
     const closedText = yield* runLocked(closeMailViewersScript(), 10_000).pipe(
       Effect.catch((error) =>
         Effect.logDebug(`Skipped closing quiet Mail viewers: ${error.reason}.`).pipe(
@@ -403,6 +438,10 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
 
   const optimizeQuietMail = lock.withPermits(1)(optimizeQuietMailLocked);
 
+  const restoreMailQoS = Effect.fn("MailScriptingReal.restoreMailQoS")((pid: number) =>
+    setMailQoS(spawner, pid, "normal"),
+  );
+
   const watchLifecycle = (getTrackedPid: Effect.Effect<number | null>) =>
     watchMailLifecycle(spawner, target.bundleId, getTrackedPid);
 
@@ -414,39 +453,6 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     ),
   );
 
-  const checkAutomation = spawner
-    .string(ChildProcess.make("osascript", ["-l", "JavaScript", "-e", AUTOMATION_CHECK_SOURCE]))
-    .pipe(
-      Effect.timeout(AUTOMATION_CHECK_TIMEOUT),
-      Effect.map((output) => {
-        const status = Number(output.trim());
-        if (output.trim() === "" || !Number.isInteger(status)) return "unknown";
-        return automationAccessFor(status);
-      }),
-      Effect.catch((error) =>
-        Effect.logWarning("Could not check Mail automation permission.", error).pipe(
-          Effect.as<AutomationAccess>("unknown"),
-        ),
-      ),
-    );
-
-  const automationAccess = Effect.gen(function* () {
-    const observed = yield* Ref.get(observedAutomation);
-    if (observed === "allowed") return observed;
-    const mailProcess = yield* processState;
-    if (!mailProcess.running) return observed;
-    const now = yield* Clock.currentTimeMillis;
-    const last = yield* Ref.get(lastAutomationCheck);
-    if (last !== null && now - last.atMillis < AUTOMATION_RECHECK_MILLIS) {
-      return last.access === "unknown" ? observed : last.access;
-    }
-    const checked = yield* checkAutomation;
-    yield* Ref.set(lastAutomationCheck, { atMillis: now, access: checked });
-    if (checked === "unknown") return observed;
-    if (checked === "allowed" || checked === "denied") yield* Ref.set(observedAutomation, checked);
-    return checked;
-  }).pipe(Effect.withSpan("MailScriptingReal.automationAccess"));
-
   return MailScripting.of({
     run,
     processState,
@@ -456,6 +462,7 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     hideMail,
     restartMailQuietly,
     optimizeQuietMail,
+    restoreMailQoS,
     watchLifecycle,
     readFootprintBytes,
     idleEvents,

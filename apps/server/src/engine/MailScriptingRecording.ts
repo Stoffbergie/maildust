@@ -645,6 +645,7 @@ const make = Effect.gen(function* () {
     hideMail,
     restartMailQuietly,
     optimizeQuietMail: Effect.succeed(0),
+    restoreMailQoS: Effect.fn("MailScriptingRecording.restoreMailQoS")(() => Effect.void),
     watchLifecycle: () => Stream.empty,
     readFootprintBytes: Effect.fn("MailScriptingRecording.readFootprintBytes")(() =>
       Effect.succeed(null),

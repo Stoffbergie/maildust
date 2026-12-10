@@ -71,6 +71,7 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.engineRestartMail]: () =>
         engine.restartMail.pipe(Effect.andThen(engine.status)),
       [MAIL_METHODS.engineReclaimMailMemory]: () => engine.reclaimMailMemory,
+      [MAIL_METHODS.engineSetUiBusy]: (input) => engine.setUiBusy(input.busy),
       [MAIL_METHODS.engineCheckMail]: () => engine.checkMail,
       [MAIL_METHODS.accountsList]: () => store.listAccounts,
       [MAIL_METHODS.mailboxesList]: () => store.listMailboxes,

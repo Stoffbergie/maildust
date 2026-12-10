@@ -36,6 +36,8 @@ export class MailEngine extends Context.Service<
      * cooling down, or below threshold; closes viewers first, and restarts only when still bloated.
      */
     readonly reclaimMailMemory: Effect.Effect<MailMemoryReclaimResult>;
+    /** Reports whether desktop UI work (compose, pending actions, prompts) blocks Mail recycling. */
+    readonly setUiBusy: (busy: boolean) => Effect.Effect<void>;
     /** Asks a running Mail to check every account for new mail now. Never starts or shows Mail. */
     readonly checkMail: Effect.Effect<void, MailControllerUnavailableError>;
   }

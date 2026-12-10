@@ -153,6 +153,8 @@ export class MailScripting extends Context.Service<
      * Best-effort: leaves a visible Mail alone and never fails if automation is unavailable.
      */
     readonly optimizeQuietMail: Effect.Effect<number>;
+    /** Restores normal foreground QoS (`taskpolicy -B`) when Mail leaves quiet mode. */
+    readonly restoreMailQoS: (pid: number) => Effect.Effect<void>;
     /** Event-driven stream of Launch Services lifecycle changes for Mail (zero polling). */
     readonly watchLifecycle: (getTrackedPid: Effect.Effect<number | null>) => Stream.Stream<void>;
     /** Reads Mail's physical memory footprint in bytes when supported, else null. */

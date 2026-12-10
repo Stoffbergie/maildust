@@ -93,6 +93,7 @@ export const MAIL_METHODS = {
   engineHideMail: "engine.hideMail",
   engineRestartMail: "engine.restartMail",
   engineReclaimMailMemory: "engine.reclaimMailMemory",
+  engineSetUiBusy: "engine.setUiBusy",
   engineCheckMail: "engine.checkMail",
   accountsList: "accounts.list",
   mailboxesList: "mailboxes.list",
@@ -196,6 +197,12 @@ export const EngineRestartMailRpc = Rpc.make(MAIL_METHODS.engineRestartMail, {
 export const EngineReclaimMailMemoryRpc = Rpc.make(MAIL_METHODS.engineReclaimMailMemory, {
   payload: Schema.Struct({}),
   success: MailMemoryReclaimResult,
+});
+
+/** Reports whether active UI work (compose, sends, prompts) blocks background Mail maintenance. */
+export const EngineSetUiBusyRpc = Rpc.make(MAIL_METHODS.engineSetUiBusy, {
+  payload: Schema.Struct({ busy: Schema.Boolean }),
+  success: Schema.Void,
 });
 
 /** Asks a running Mail to check every account for new mail now. Never starts or shows Mail. */
@@ -551,6 +558,7 @@ export const MailRpcGroup = RpcGroup.make(
   EngineHideMailRpc,
   EngineRestartMailRpc,
   EngineReclaimMailMemoryRpc,
+  EngineSetUiBusyRpc,
   EngineCheckMailRpc,
   AccountsListRpc,
   MailboxesListRpc,

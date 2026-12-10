@@ -1,3 +1,4 @@
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -339,6 +340,8 @@ const waitForProcessTransition = <E>(options: {
         Stream.mapEffect(() => options.processState),
         Stream.filter(options.isDone),
         Stream.runHead,
+        Effect.timeoutOption(Duration.seconds(options.timeoutSeconds + 1)),
+        Effect.map(Option.flatten),
         Effect.orElseSucceed(() => Option.none<MailProcessState>()),
       );
       if (Option.isSome(matched)) return matched.value;

@@ -49,6 +49,7 @@ const make = Effect.gen(function* () {
     hideMail,
     restartMailQuietly,
     optimizeQuietMail: Effect.succeed(0),
+    restoreMailQoS: Effect.fn("MailScriptingReadOnly.restoreMailQoS")(() => Effect.void),
     watchLifecycle: (getTrackedPid) =>
       watchMailLifecycle(spawner, MAIL_TARGET.bundleId, getTrackedPid),
     readFootprintBytes: Effect.fn("MailScriptingReadOnly.readFootprintBytes")((pid: number) =>

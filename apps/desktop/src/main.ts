@@ -241,6 +241,13 @@ const program = Effect.gen(function* () {
       },
       canTearDownWhenHidden: () => !hasActiveUnsubscribePages(),
       onHiddenTeardown: triggerMailMemoryReclaim,
+      onTransientWorkChange: (busy) => {
+        runDesktopEffect(
+          mailClient[MAIL_METHODS.engineSetUiBusy]({ busy }).pipe(
+            Effect.catch((error) => Effect.logDebug("Skipped Mail UI busy report.", error)),
+          ),
+        );
+      },
     },
     !wasOpenedAtLogin() && !startedInBackground,
   );

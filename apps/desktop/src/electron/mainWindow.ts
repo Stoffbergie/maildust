@@ -34,6 +34,8 @@ export interface MainWindowOptions {
   readonly canTearDownWhenHidden: () => boolean;
   /** Called once right after an idle hidden window tears down, for event-driven background maintenance. */
   readonly onHiddenTeardown?: () => void;
+  /** Called whenever active compose, pending actions, or prompts change in the renderer. */
+  readonly onTransientWorkChange?: (busy: boolean) => void;
 }
 
 let options: MainWindowOptions | null = null;
@@ -237,6 +239,7 @@ function trackWindowActivity(
     cancelPressure();
     cancelTeardown();
     rendererKeepAlive = false;
+    windowOptions.onTransientWorkChange?.(false);
   });
 }
 
@@ -282,7 +285,9 @@ function createMainWindow(windowOptions: MainWindowOptions, show: boolean): Elec
 
 /** Updates whether transient UI work in the renderer prevents tearing down a hidden window. */
 export function setMainWindowKeepAlive(keepAlive: boolean): void {
+  if (rendererKeepAlive === keepAlive) return;
   rendererKeepAlive = keepAlive;
+  options?.onTransientWorkChange?.(keepAlive);
 }
 
 /** Whether active compose, sends, prompts, DevTools, or unsubscribe pages forbid background maintenance. */
