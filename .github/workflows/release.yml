@@ -40,49 +40,126 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm run build:desktop
-
-      - run: pnpm run build:helper -- --skip-build
-
-      - name: Pack the disk image
+      - name: Import Apple Developer ID signing certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
+          set -euo pipefail
+          has_sign=0
+          for value in "$APPLE_CERTIFICATE" "$APPLE_CERTIFICATE_PASSWORD" "$APPLE_SIGNING_IDENTITY"; do
+            if [ -n "$value" ]; then has_sign=$((has_sign + 1)); fi
+          done
+          if [ "$has_sign" -gt 0 ] && [ "$has_sign" -lt 3 ]; then
+            echo "Incomplete Apple signing secrets: set APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, and APPLE_SIGNING_IDENTITY together." >&2
+            exit 1
+          fi
+          if [ "$has_sign" -eq 0 ]; then
+            echo "No Apple Developer ID secrets configured; building unsigned (ad hoc) artifacts."
+            exit 0
+          fi
+
+          CERT_PATH="$RUNNER_TEMP/certificate.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 12)"
+
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$CERT_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security default-keychain -s "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          rm -f "$CERT_PATH"
+
+          echo "Verifying signing identity:"
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+
+      - name: Build desktop app and auto-update archive
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: pnpm run build:desktop -- --release
+
+      - name: Build standalone helper bundle
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: pnpm run build:helper -- --skip-build
+
+      - name: Pack and notarize the disk image
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
           mkdir dmg
           ditto release/mac-arm64/Maildust.app dmg/Maildust.app
           ln -s /Applications dmg/Applications
           hdiutil create -volname Maildust -srcfolder dmg -fs APFS -format ULFO Maildust-arm64.dmg
           hdiutil verify Maildust-arm64.dmg
+          if [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+            codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" Maildust-arm64.dmg
+            if [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+              xcrun notarytool submit Maildust-arm64.dmg \
+                --apple-id "$APPLE_ID" \
+                --password "$APPLE_PASSWORD" \
+                --team-id "$APPLE_TEAM_ID" \
+                --wait
+              xcrun stapler staple Maildust-arm64.dmg
+              xcrun stapler validate Maildust-arm64.dmg
+            fi
+          fi
 
       - name: Pack the standalone CLI and MCP helper archive
         run: |
+          set -euo pipefail
           mkdir cli-bundle
           ditto "release/mac-arm64/Maildust Helper.app" "cli-bundle/Maildust Helper.app"
           cp release/mac-arm64/install-helper.sh cli-bundle/install.sh
           chmod 755 cli-bundle/install.sh
           COPYFILE_DISABLE=1 tar -czf maildust-cli-arm64.tar.gz -C cli-bundle "Maildust Helper.app" install.sh
 
+      - name: Collect release artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp Maildust-arm64.dmg maildust-cli-arm64.tar.gz release/latest-mac.yml release-assets/
+          cp release/Maildust-*.zip release/Maildust-*.zip.blockmap release-assets/
+          ls -la release-assets/
+
       - uses: actions/upload-artifact@v7
         with:
           name: Maildust-arm64
-          path: |
-            Maildust-arm64.dmg
-            maildust-cli-arm64.tar.gz
+          path: release-assets/*
           if-no-files-found: error
 
   publish:
     name: Publish release
-    needs: build
+    needs: [build]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: Maildust-arm64
+          path: release-assets
 
-      - run: sha256sum Maildust-arm64.dmg maildust-cli-arm64.tar.gz > SHA256SUMS
+      - run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum Maildust-arm64.dmg Maildust-*.zip maildust-cli-arm64.tar.gz > SHA256SUMS
 
       - uses: softprops/action-gh-release@v3
         with:
-          files: |
-            Maildust-arm64.dmg
-            maildust-cli-arm64.tar.gz
-            SHA256SUMS
+          files: release-assets/*
           generate_release_notes: true

@@ -4,10 +4,17 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { signBundleWithLocalIdentity } from "./lib/signing.ts";
+import {
+  configuredDeveloperIdentity,
+  configuredNotaryCredentials,
+  electronBuilderMacIdentity,
+  signBundleWithLocalIdentity,
+} from "./lib/signing.ts";
 
 const PRODUCT_NAME = "Maildust";
 const APP_ID = "app.mailbridge.desktop";
+const RELEASE_OWNER = "Stoffbergie";
+const RELEASE_REPO = "maildust";
 const ICON_SIZES = [16, 32, 128, 256, 512] as const;
 
 /**
@@ -31,6 +38,7 @@ const releaseDirectory = NodePath.join(repoRoot, "release");
 const stageDirectory = NodePath.join(releaseDirectory, "stage");
 const stageResources = NodePath.join(stageDirectory, "resources");
 const electronDirectory = NodePath.join(desktopDirectory, "node_modules/electron");
+const entitlementsPath = NodePath.join(desktopDirectory, "resources/entitlements.mac.plist");
 
 function run(name: string, command: string, args: ReadonlyArray<string>, cwd = repoRoot): void {
   console.log(`[build:desktop] ${name}`);
@@ -62,17 +70,34 @@ function buildIcns(sourcePng: string, targetIcns: string): void {
   NodeFS.rmSync(iconset, { recursive: true, force: true });
 }
 
+function copyReleaseUpdaterArtifacts(packDirectory: string): void {
+  for (const entry of NodeFS.readdirSync(packDirectory)) {
+    if (entry === "latest-mac.yml" || entry.endsWith(".zip") || entry.endsWith(".blockmap")) {
+      NodeFS.copyFileSync(
+        NodePath.join(packDirectory, entry),
+        NodePath.join(releaseDirectory, entry),
+      );
+    }
+  }
+}
+
 /**
- * Builds a local `Maildust.app` under `release/`, signed ad hoc by electron-builder and then
- * with the local signing certificate when there is one: builds every app, stages the
- * Electron main and preload with the bundled server and web build as resources, and packages them
- * with electron-builder against the Electron runtime already in `node_modules`.
- *
- * The app is assembled and signed in a temporary folder and moved into `release/` afterwards. A
- * synced folder such as Documents keeps tagging new bundles with Finder attributes, and code
- * signing refuses a bundle that carries them.
+ * Builds `Maildust.app` under `release/`. Pass `--release` to also produce the GitHub Releases
+ * auto-update archive (`Maildust-<version>-arm64.zip`, `.blockmap`, `latest-mac.yml`) and embed
+ * `app-update.yml`. When `APPLE_SIGNING_IDENTITY` (and optional `APPLE_ID`/`APPLE_PASSWORD`/
+ * `APPLE_TEAM_ID`) are set, signs with hardened runtime and notarizes + staples before zipping;
+ * otherwise signs ad hoc and re-signs with the local signing certificate when present.
  */
 function main(): void {
+  const releaseMode = process.argv.includes("--release");
+  const developerIdentity = configuredDeveloperIdentity();
+  const notaryCredentials = configuredNotaryCredentials();
+  if (notaryCredentials !== null && developerIdentity === null) {
+    throw new Error(
+      "APPLE_SIGNING_IDENTITY must be set when Apple notarization credentials are set.",
+    );
+  }
+
   run("generate CLI manifest", "pnpm", ["run", "generate:cli-manifest"]);
   run("build server, web and desktop", "pnpm", ["run", "build"]);
   const cliManifest = NodePath.join(repoRoot, "apps/mcp-pipe/Cargo.toml");
@@ -114,6 +139,7 @@ function main(): void {
   writeJson(configPath, {
     appId: APP_ID,
     productName: PRODUCT_NAME,
+    artifactName: "Maildust-${version}-${arch}.${ext}",
     electronVersion,
     electronDist: NodePath.join(electronDirectory, "dist"),
     directories: { output: packDirectory, buildResources: stageResources },
@@ -134,15 +160,25 @@ function main(): void {
       },
     ],
     asar: true,
+    forceCodeSigning: developerIdentity !== null,
     npmRebuild: false,
     nodeGypRebuild: false,
-    publish: null,
+    publish: releaseMode
+      ? [{ provider: "github", owner: RELEASE_OWNER, repo: RELEASE_REPO, releaseType: "release" }]
+      : null,
     afterPack: afterPackPath,
     mac: {
-      target: [{ target: "dir" }],
+      target: releaseMode ? [{ target: "zip", arch: ["arm64"] }] : [{ target: "dir" }],
       icon,
-      identity: "-",
-      hardenedRuntime: false,
+      identity: developerIdentity === null ? "-" : electronBuilderMacIdentity(developerIdentity),
+      hardenedRuntime: developerIdentity !== null,
+      gatekeeperAssess: false,
+      ...(developerIdentity === null
+        ? {}
+        : {
+            entitlements: entitlementsPath,
+            entitlementsInherit: entitlementsPath,
+          }),
       category: "public.app-category.productivity",
       extendInfo: {
         NSAppleEventsUsageDescription:
@@ -165,7 +201,17 @@ function main(): void {
   run(
     "package with electron-builder",
     "pnpm",
-    ["exec", "electron-builder", "--mac", "--projectDir", stageDirectory, "--config", configPath],
+    [
+      "exec",
+      "electron-builder",
+      "--mac",
+      "--publish",
+      "never",
+      "--projectDir",
+      stageDirectory,
+      "--config",
+      configPath,
+    ],
     desktopDirectory,
   );
   const packedIn = NodeFS.readdirSync(packDirectory)
@@ -183,6 +229,9 @@ function main(): void {
     NodePath.join(packDirectory, packedIn, `${PRODUCT_NAME}.app`),
     appPath,
   ]);
+  if (releaseMode) {
+    copyReleaseUpdaterArtifacts(packDirectory);
+  }
   NodeFS.rmSync(packDirectory, { recursive: true, force: true });
   console.log(`[build:desktop] Built ${appPath}`);
 }

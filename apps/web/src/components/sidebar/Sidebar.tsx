@@ -1,9 +1,10 @@
 import type { AccountId } from "@maildust/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { ArrowUpCircleIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 
 import { cn, formatCount } from "~/lib/utils";
+import { appUpdateAtom, installAppUpdate } from "~/state/appUpdates";
 import {
   type AccountEntry,
   type PlaceEntry,
@@ -234,6 +235,34 @@ function Accounts() {
   );
 }
 
+function ReadyUpdateButton() {
+  const state = useAtomValue(appUpdateAtom);
+  if (state === null || state.status !== "downloaded") return null;
+  const label =
+    state.downloadedVersion === null
+      ? "Restart to update"
+      : `Update to v${state.downloadedVersion}`;
+  return (
+    <div className="shrink-0 pt-3">
+      <button
+        type="button"
+        onClick={() => void installAppUpdate()}
+        title="Restart Maildust to install the downloaded update"
+        className="flex h-place w-full shrink-0 items-center gap-2 rounded-row bg-soft px-3 text-left text-ui font-medium text-fg hover:bg-faint"
+        data-update-ready=""
+      >
+        <ArrowUpCircleIcon
+          size={15}
+          strokeWidth={2}
+          className="shrink-0 text-fg"
+          aria-hidden="true"
+        />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+      </button>
+    </div>
+  );
+}
+
 /** Places across every account, then the accounts that narrow them. Nothing else. */
 export function Sidebar() {
   const entries = useAtomValue(placeEntriesAtom);
@@ -253,6 +282,7 @@ export function Sidebar() {
         ))}
       </nav>
       <Accounts />
+      <ReadyUpdateButton />
     </aside>
   );
 }

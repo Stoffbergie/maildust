@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { handleGlobalKeyDown, handleGlobalKeyUp } from "~/keyboard";
 import { toastManager } from "~/lib/toasts";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { startAppUpdateSync } from "~/state/appUpdates";
 import { openDraftIdAtom, setToastDismisser } from "~/state/compose";
 import { startComposingFromMac } from "~/state/composeFromMac";
 import { startWarming } from "~/state/warming";
@@ -104,6 +105,7 @@ function useAppServices() {
   useEffect(() => startNotificationBridge(), []);
   useEffect(() => startWarming(), []);
   useEffect(() => startReportingWindowKeepAlive(), []);
+  useEffect(() => startAppUpdateSync(), []);
   useEffect(() => {
     setToastDismisser((id) => toastManager.close(id));
     void startDraftPersistence();

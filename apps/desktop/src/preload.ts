@@ -13,6 +13,7 @@ import type {
   DesktopServerConnection,
   DesktopSettingsPane,
   DesktopUnsubscribe,
+  DesktopUpdateState,
   DesktopWindowActivity,
   MessageRef,
 } from "@maildust/contracts";
@@ -20,8 +21,11 @@ import { contextBridge, ipcRenderer } from "electron";
 
 import { linkForTarget } from "@maildust/shared/messageLinkFormat";
 import {
+  APP_UPDATE_STATE_CHANNEL,
+  CHECK_FOR_APP_UPDATES_CHANNEL,
   COMPOSE_LINK_CHANNEL,
   COPY_MESSAGE_LINK_CHANNEL,
+  GET_APP_UPDATE_STATE_CHANNEL,
   GET_COMMAND_LINE_TOOL_CHANNEL,
   GET_LATEST_DOWNLOAD_CHANNEL,
   GET_LATEST_SCREENSHOT_CHANNEL,
@@ -29,6 +33,7 @@ import {
   GET_MAIL_LINK_HANDLER_CHANNEL,
   GET_SERVER_CONNECTION_CHANNEL,
   INBOUND_LISTENING_CHANNEL,
+  INSTALL_APP_UPDATE_CHANNEL,
   LINK_COMMAND_LINE_TOOL_CHANNEL,
   MAKE_DEFAULT_MAIL_LINK_HANDLER_CHANNEL,
   MESSAGE_LINK_CHANNEL,
@@ -76,6 +81,17 @@ ipcRenderer.on(
   (_event: Electron.IpcRendererEvent, activity: DesktopWindowActivity) => {
     lastWindowActivity = activity;
     for (const listener of windowActivityListeners) listener(activity);
+  },
+);
+
+let lastAppUpdateState: DesktopUpdateState | null = null;
+const appUpdateListeners = new Set<(state: DesktopUpdateState) => void>();
+
+ipcRenderer.on(
+  APP_UPDATE_STATE_CHANNEL,
+  (_event: Electron.IpcRendererEvent, updateState: DesktopUpdateState) => {
+    lastAppUpdateState = updateState;
+    for (const listener of appUpdateListeners) listener(updateState);
   },
 );
 
@@ -140,6 +156,18 @@ const bridge: DesktopBridge = {
   },
   reportKeepWindowAlive: (keepAlive: boolean) =>
     ipcRenderer.send(REPORT_KEEP_WINDOW_ALIVE_CHANNEL, keepAlive),
+  getAppUpdateState: () =>
+    ipcRenderer.invoke(GET_APP_UPDATE_STATE_CHANNEL) as Promise<DesktopUpdateState>,
+  onAppUpdateState: (listener) => {
+    appUpdateListeners.add(listener);
+    if (lastAppUpdateState !== null) listener(lastAppUpdateState);
+    return () => {
+      appUpdateListeners.delete(listener);
+    };
+  },
+  checkForAppUpdates: () =>
+    ipcRenderer.invoke(CHECK_FOR_APP_UPDATES_CHANNEL) as Promise<DesktopUpdateState>,
+  installAppUpdate: () => ipcRenderer.invoke(INSTALL_APP_UPDATE_CHANNEL) as Promise<boolean>,
   ...unsubscribePageBridge,
   ...makeNotificationBridge(listenInbound),
 };

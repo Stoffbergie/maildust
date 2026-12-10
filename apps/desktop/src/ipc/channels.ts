@@ -23,3 +23,7 @@ export const SAVE_ATTACHMENTS_CHANNEL = "maildust:save-attachments";
 export const SHOW_SAVED_ATTACHMENT_CHANNEL = "maildust:show-saved-attachment";
 export const WINDOW_ACTIVITY_CHANNEL = "maildust:window-activity";
 export const REPORT_KEEP_WINDOW_ALIVE_CHANNEL = "maildust:report-keep-window-alive";
+export const GET_APP_UPDATE_STATE_CHANNEL = "maildust:get-app-update-state";
+export const APP_UPDATE_STATE_CHANNEL = "maildust:app-update-state";
+export const CHECK_FOR_APP_UPDATES_CHANNEL = "maildust:check-for-app-updates";
+export const INSTALL_APP_UPDATE_CHANNEL = "maildust:install-app-update";

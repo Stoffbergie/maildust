@@ -67,6 +67,7 @@ import {
   handleUnsubscribePages,
   hasActiveUnsubscribePages,
 } from "./unsubscribe/unsubscribePages.ts";
+import { handleAppUpdates } from "./updates/appUpdates.ts";
 
 applyHiddenVerification();
 if (!isHiddenVerification) {
@@ -199,6 +200,10 @@ const program = Effect.gen(function* () {
   clearDragFolder();
   const backend = yield* DesktopBackend.DesktopBackend;
   handleBridge(backend.connection);
+  yield* Effect.acquireRelease(
+    Effect.sync(() => handleAppUpdates(isFromAppMainFrame)),
+    (dispose) => Effect.sync(dispose),
+  );
   yield* handleNotificationSettings;
   yield* handleAttachmentDrag(isFromAppMainFrame);
   yield* handleAttachmentSaving(isFromAppMainFrame);

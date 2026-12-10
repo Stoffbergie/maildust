@@ -4,7 +4,11 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { signBundleWithLocalIdentity } from "./lib/signing.ts";
+import {
+  configuredDeveloperIdentity,
+  notarizeAndStapleApp,
+  signBundleWithLocalIdentity,
+} from "./lib/signing.ts";
 
 const PRODUCT_NAME = "Maildust Helper";
 const HELPER_BUNDLE_ID = "app.mailbridge.helper";
@@ -12,6 +16,10 @@ const HELPER_BUNDLE_ID = "app.mailbridge.helper";
 const repoRoot = NodePath.join(import.meta.dirname, "..");
 const desktopDirectory = NodePath.join(repoRoot, "apps/desktop");
 const releaseDirectory = NodePath.join(repoRoot, "release");
+const helperEntitlementsPath = NodePath.join(
+  desktopDirectory,
+  "resources/entitlements.helper.plist",
+);
 
 function run(name: string, command: string, args: ReadonlyArray<string>, cwd = repoRoot): void {
   console.log(`[build:helper] ${name}`);
@@ -71,6 +79,33 @@ function infoPlist(version: string): string {
 function signHelperBundle(appPath: string): void {
   if (process.platform !== "darwin") return;
   run("clear extended attributes", "xattr", ["-cr", appPath]);
+  const developerIdentity = configuredDeveloperIdentity();
+  if (developerIdentity !== null) {
+    const cliBinary = NodePath.join(appPath, "Contents/Resources/cli/maildust");
+    run("sign helper CLI binary with Developer ID", "codesign", [
+      "--force",
+      "--options",
+      "runtime",
+      "--timestamp",
+      "--sign",
+      developerIdentity,
+      cliBinary,
+    ]);
+    run("sign helper bundle with Developer ID", "codesign", [
+      "--force",
+      "--options",
+      "runtime",
+      "--timestamp",
+      "--entitlements",
+      helperEntitlementsPath,
+      "--sign",
+      developerIdentity,
+      appPath,
+    ]);
+    run("verify helper signature", "codesign", ["--verify", "--deep", "--strict", appPath]);
+    notarizeAndStapleApp(appPath, "build:helper");
+    return;
+  }
   if (signBundleWithLocalIdentity(appPath, "build:helper")) return;
   run('sign helper ad hoc ("-")', "codesign", ["--force", "--deep", "--sign", "-", appPath]);
   run("verify helper signature", "codesign", ["--verify", "--deep", "--strict", appPath]);
@@ -107,7 +142,9 @@ ditto "$SCRIPT_DIR/Maildust Helper.app" "$TARGET_APP"
 xattr -cr "$TARGET_APP" 2>/dev/null || true
 
 IDENTITY="\${MAILDUST_SIGNING_IDENTITY:-Mailbridge Local Signing}"
-if security find-identity -p codesigning 2>/dev/null | grep -Fq "\\"$IDENTITY\\""; then
+if codesign -dvv "$TARGET_APP" 2>&1 | grep -q '^Authority=Developer ID Application:'; then
+  echo "Preserving Apple Developer ID signature on Maildust Helper.app..."
+elif security find-identity -p codesigning 2>/dev/null | grep -Fq "\\"$IDENTITY\\""; then
   echo "Signing Maildust Helper.app with $IDENTITY..."
   codesign --force --deep --sign "$IDENTITY" "$TARGET_APP"
   codesign --verify --deep --strict "$TARGET_APP"

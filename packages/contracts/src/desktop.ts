@@ -113,6 +113,27 @@ export interface DesktopWindowActivity {
   readonly fullScreen: boolean;
 }
 
+/** Lifecycle of the in-app desktop updater. */
+export type DesktopUpdateStatus =
+  | "disabled"
+  | "idle"
+  | "checking"
+  | "available"
+  | "downloading"
+  | "downloaded"
+  | "upToDate"
+  | "error";
+
+/** Current auto-update state exposed from the desktop shell to the renderer. */
+export interface DesktopUpdateState {
+  readonly status: DesktopUpdateStatus;
+  readonly currentVersion: string;
+  readonly availableVersion: string | null;
+  readonly downloadedVersion: string | null;
+  readonly progressPercent: number | null;
+  readonly message: string | null;
+}
+
 /** Exposed to the renderer as `window.maildustDesktop` by the desktop preload. */
 /** The `maildust` command line tool that ships inside the app. */
 export interface DesktopCommandLineTool {
@@ -230,4 +251,12 @@ export interface DesktopBridge {
   ) => DesktopUnsubscribe;
   /** Tells the desktop shell when transient UI work (compose, in-flight send/action, prompt) must keep a hidden window alive. */
   readonly reportKeepWindowAlive: (keepAlive: boolean) => void;
+  /** Reads the current desktop auto-update state. */
+  readonly getAppUpdateState: () => Promise<DesktopUpdateState>;
+  /** Emits whenever the desktop auto-update state changes. */
+  readonly onAppUpdateState: (listener: (state: DesktopUpdateState) => void) => DesktopUnsubscribe;
+  /** Checks GitHub Releases for a newer signed Maildust release. */
+  readonly checkForAppUpdates: () => Promise<DesktopUpdateState>;
+  /** Quits and installs a downloaded update, then relaunches Maildust. */
+  readonly installAppUpdate: () => Promise<boolean>;
 }
