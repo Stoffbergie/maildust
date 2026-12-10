@@ -358,7 +358,7 @@ export const LocalConversationInput = Schema.Struct({
   }),
   quotes: Quotes,
   maxChars: Schema.optionalKey(CharLimit).annotate({
-    description: `Characters of each message body; ${LOCAL_CONVERSATION_CHARS} by default, ${LOCAL_MAX_CHARS} at most.`,
+    description: `Characters of each message body; ${LOCAL_CONVERSATION_CHARS} by default, 100 to ${LOCAL_MAX_CHARS}.`,
   }),
 });
 export type LocalConversationInput = typeof LocalConversationInput.Type;
@@ -377,7 +377,7 @@ export const LocalConversationsInput = Schema.Struct({
   }),
   quotes: Quotes,
   maxChars: Schema.optionalKey(CharLimit).annotate({
-    description: `Characters of each message body; ${LOCAL_CONVERSATION_CHARS} by default, ${LOCAL_MAX_CHARS} at most.`,
+    description: `Characters of each message body; ${LOCAL_CONVERSATION_CHARS} by default, 100 to ${LOCAL_MAX_CHARS}.`,
   }),
 });
 export type LocalConversationsInput = typeof LocalConversationsInput.Type;
@@ -396,7 +396,7 @@ export const LocalMessageInput = Schema.Struct({
     description: "Start the body this many characters in, to read on after a truncated body.",
   }),
   maxChars: Schema.optionalKey(CharLimit).annotate({
-    description: `Characters of body; ${LOCAL_MESSAGE_CHARS} by default, ${LOCAL_MAX_CHARS} at most.`,
+    description: `Characters of body; ${LOCAL_MESSAGE_CHARS} by default, 100 to ${LOCAL_MAX_CHARS}.`,
   }),
   quotes: Quotes,
   format: Schema.optionalKey(Schema.Literals(["text", "html"])).annotate({
@@ -583,8 +583,12 @@ export const LocalDraftInput = Schema.Struct({
   to: Schema.optionalKey(Recipients).annotate({
     description: "Addresses. For a reply they are added to the ones Maildust picks.",
   }),
-  cc: Schema.optionalKey(Recipients),
-  bcc: Schema.optionalKey(Recipients),
+  cc: Schema.optionalKey(Recipients).annotate({
+    description: "CC addresses.",
+  }),
+  bcc: Schema.optionalKey(Recipients).annotate({
+    description: "BCC addresses.",
+  }),
   subject: Schema.optionalKey(Schema.String).annotate({
     description: "For new. A reply or forward keeps the conversation's subject.",
   }),
@@ -800,7 +804,7 @@ export const UnsubscribeOperation = operation("unsubscribe", {
   description:
     "Unsubscribes from the list that sent a conversation's newest message not from the owner, the way the list offers: one click, or an email when the connection may also send to anyone. Some lists need a person to finish on their page; the url is returned for the owner. Cannot be undone; dryRun says which way would be tried.",
   readOnly: false,
-  destructive: false,
+  destructive: true,
   idempotent: true,
   payload: LocalSenderInput,
   success: LocalUnsubscribe,

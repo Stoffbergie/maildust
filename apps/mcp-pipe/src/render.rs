@@ -28,15 +28,51 @@ fn format_snooze_status(obj: &Map<String, Value>) -> String {
     }
 }
 
+fn is_bidi_control(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+fn sanitize_inline(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut pending_space = false;
+    for ch in text.chars() {
+        if is_bidi_control(ch) {
+            continue;
+        }
+        if ch == '\r' || ch == '\n' {
+            pending_space = true;
+            continue;
+        }
+        if pending_space {
+            if !out.is_empty() && !out.ends_with(' ') && !ch.is_whitespace() {
+                out.push(' ');
+            }
+            if ch.is_whitespace() {
+                continue;
+            }
+            pending_space = false;
+        }
+        out.push(ch);
+    }
+    out.trim().to_string()
+}
+
 fn format_address(obj: &Map<String, Value>) -> String {
     let name = obj
         .get("name")
         .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or("");
-    let address = obj.get("address").and_then(Value::as_str).unwrap_or("");
+        .map(sanitize_inline)
+        .unwrap_or_default();
+    let address = obj
+        .get("address")
+        .and_then(Value::as_str)
+        .map(sanitize_inline)
+        .unwrap_or_default();
     if name.is_empty() {
-        address.to_string()
+        address
     } else {
         format!("{name} <{address}>")
     }
@@ -85,6 +121,8 @@ fn content_lines(content: &Map<String, Value>, indent: &str) -> Vec<String> {
         lines.push(format!("{indent}  | {line}"));
     }
     if content.get("truncated").and_then(Value::as_bool) == Some(true) {
+        let offset = content.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let shown = offset + text.chars().count();
         let total = content
             .get("totalChars")
             .map(|v| match v {
@@ -97,7 +135,7 @@ fn content_lines(content: &Map<String, Value>, indent: &str) -> Vec<String> {
             Some(s) => format!(" {s}"),
             None => String::new(),
         };
-        lines.push(format!("{indent}  (cut at {total} characters.{read_on})"));
+        lines.push(format!("{indent}  (showing {shown} of {total} characters.{read_on})"));
     }
     lines
 }
@@ -128,7 +166,7 @@ fn item_lines(item: &Value, indent: &str) -> Vec<String> {
                 .unwrap_or(false);
         if is_inline_kind {
             if let Some(text) = inline(value) {
-                parts.push(text);
+                parts.push(sanitize_inline(&text));
                 continue;
             }
         }
@@ -178,6 +216,9 @@ fn field_lines(key: &str, value: &Value, indent: &str) -> Vec<String> {
         let child_indent = format!("{indent}  ");
         let lines = object_lines(obj, &child_indent);
         if lines.is_empty() {
+            if key == "unsubscribe" && obj.contains_key("unsubscribedAt") {
+                return vec![format!("{indent}{key}: available")];
+            }
             return vec![format!("{indent}{key}: none")];
         }
         let mut out = vec![format!("{indent}{key}:")];

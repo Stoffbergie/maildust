@@ -87,6 +87,7 @@ interface KnownSend {
   readonly connectionId: LocalConnectionId;
   readonly accountId: AccountId;
   readonly preview: Preview;
+  readonly fingerprint: string;
   readonly key: string | null;
   readonly startedAt: number;
   /** Settles once Mail's pipeline has taken the send or refused it. */
@@ -94,6 +95,33 @@ interface KnownSend {
     SendStatus,
     DraftInvalidError | MailControllerUnavailableError
   >;
+}
+
+function sendFingerprint(input: LocalSendInput): string {
+  return NodeCrypto.createHash("sha256")
+    .update(
+      JSON.stringify({
+        kind: input.kind,
+        conversation: input.conversation ?? null,
+        message: input.message ?? null,
+        from: input.from ?? null,
+        to: input.to ?? null,
+        cc: input.cc ?? null,
+        bcc: input.bcc ?? null,
+        subject: input.subject ?? null,
+        body: input.body ?? null,
+        format: input.format ?? "plain",
+        attachments: input.attachments ?? null,
+      }),
+    )
+    .digest("hex");
+}
+
+function idempotencyMismatchError() {
+  return invalid(
+    "That idempotency key was already used for a different message.",
+    "Use a new idempotencyKey for a new message, or retry with the exact same message.",
+  );
 }
 
 function newSendHandle(): string {
@@ -471,8 +499,12 @@ export const makeLocalSending = Effect.gen(function* () {
       return dry;
     }
     const key = input.idempotencyKey === undefined ? null : `${caller.id}:${input.idempotencyKey}`;
+    const fingerprint = sendFingerprint(input);
     const before = earlierWithKey(key, yield* Clock.currentTimeMillis);
-    if (before !== undefined) return yield* repeatOf(before.handle, before.earlier);
+    if (before !== undefined) {
+      if (before.earlier.fingerprint !== fingerprint) return yield* idempotencyMismatchError();
+      return yield* repeatOf(before.handle, before.earlier);
+    }
     const { draft, preview } = yield* build(input);
     const now = yield* Clock.currentTimeMillis;
     const handle = newSendHandle();
@@ -485,6 +517,7 @@ export const makeLocalSending = Effect.gen(function* () {
         connectionId: caller.id,
         accountId: draft.accountId,
         preview,
+        fingerprint,
         key,
         startedAt: now,
         submitted: Deferred.makeUnsafe(),
@@ -502,7 +535,10 @@ export const makeLocalSending = Effect.gen(function* () {
         return { _tag: "submitted" as const, exit };
       }),
     );
-    if (submission._tag === "raced") return yield* repeatOf(submission.handle, submission.earlier);
+    if (submission._tag === "raced") {
+      if (submission.earlier.fingerprint !== fingerprint) return yield* idempotencyMismatchError();
+      return yield* repeatOf(submission.handle, submission.earlier);
+    }
     if (Exit.isFailure(submission.exit)) return yield* Effect.failCause(submission.exit.cause);
     const settled = yield* pipeline.statusChanges(sendId).pipe(
       Stream.filter((status) => isSettled(status.state)),

@@ -346,7 +346,7 @@ export const makeLocalOrganise = Effect.gen(function* () {
     const snoozedRows = yield* triage.listConversations({ scope: { _tag: "snoozed" } });
     let command: SnoozeCommand;
     if (input.action === "snooze") {
-      const until = yield* timeInput("until", input.until);
+      const until = yield* timeInput("until", input.until, { requireOffset: true });
       const now = yield* Clock.currentTimeMillis;
       if (until === undefined || until <= now) {
         return yield* invalid(

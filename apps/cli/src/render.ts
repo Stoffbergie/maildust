@@ -33,9 +33,18 @@ function formatSnoozeStatus(value: JsonObject): string {
   return `back from snooze since ${String(value["since"])}`;
 }
 
+const BIDI_CONTROLS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+function sanitizeInline(text: string): string {
+  return text
+    .replace(BIDI_CONTROLS, "")
+    .replace(/\s*\r?\n\s*/g, " ")
+    .trim();
+}
+
 function formatAddress(value: JsonObject): string {
-  const name = typeof value["name"] === "string" ? value["name"].trim() : "";
-  const address = String(value["address"]);
+  const name = typeof value["name"] === "string" ? sanitizeInline(value["name"]) : "";
+  const address = sanitizeInline(String(value["address"]));
   if (name === "") return address;
   return `${name} <${address}>`;
 }
@@ -64,8 +73,13 @@ function contentLines(content: JsonObject, indent: string): Array<string> {
   }
   for (const line of String(content["text"]).split("\n")) lines.push(`${indent}  | ${line}`);
   if (content["truncated"] === true) {
+    const shown =
+      (typeof content["offset"] === "number" ? content["offset"] : 0) +
+      String(content["text"]).length;
     const readOn = typeof content["readOn"] === "string" ? ` ${content["readOn"]}` : "";
-    lines.push(`${indent}  (cut at ${String(content["totalChars"])} characters.${readOn})`);
+    lines.push(
+      `${indent}  (showing ${shown} of ${String(content["totalChars"])} characters.${readOn})`,
+    );
   }
   return lines;
 }
@@ -88,7 +102,7 @@ function itemLines(item: Json, indent: string): Array<string> {
     const isInline = typeof value === "string" || isAddress(value) || isSnoozeStatus(value);
     const text = isInline ? inline(value) : null;
     if (text !== null) {
-      parts.push(text);
+      parts.push(sanitizeInline(text));
       continue;
     }
     nested.push([key, value]);
@@ -112,7 +126,12 @@ function fieldLines(key: string, value: Json, indent: string): Array<string> {
   }
   if (isObject(value)) {
     const lines = objectLines(value, `${indent}  `);
-    if (lines.length === 0) return [`${indent}${key}: none`];
+    if (lines.length === 0) {
+      if (key === "unsubscribe" && "unsubscribedAt" in value) {
+        return [`${indent}${key}: available`];
+      }
+      return [`${indent}${key}: none`];
+    }
     return [`${indent}${key}:`, ...lines];
   }
   return [`${indent}${key}: ${JSON.stringify(value)}`];

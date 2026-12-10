@@ -916,7 +916,7 @@
             "type": "integer",
             "minimum": 100,
             "maximum": 50000,
-            "description": "Characters of each message body; 2000 by default, 50000 at most."
+            "description": "Characters of each message body; 2000 by default, 100 to 50000."
           }
         },
         "required": [
@@ -1434,7 +1434,7 @@
           "kind": "integer",
           "required": false,
           "enumValues": null,
-          "description": "Characters of each message body; 2000 by default, 50000 at most."
+          "description": "Characters of each message body; 2000 by default, 100 to 50000."
         }
       ],
       "examples": [
@@ -1484,7 +1484,7 @@
             "type": "integer",
             "minimum": 100,
             "maximum": 50000,
-            "description": "Characters of each message body; 2000 by default, 50000 at most."
+            "description": "Characters of each message body; 2000 by default, 100 to 50000."
           }
         },
         "required": [
@@ -2021,7 +2021,7 @@
           "kind": "integer",
           "required": false,
           "enumValues": null,
-          "description": "Characters of each message body; 2000 by default, 50000 at most."
+          "description": "Characters of each message body; 2000 by default, 100 to 50000."
         }
       ],
       "examples": [
@@ -2056,7 +2056,7 @@
             "type": "integer",
             "minimum": 100,
             "maximum": 50000,
-            "description": "Characters of body; 8000 by default, 50000 at most."
+            "description": "Characters of body; 8000 by default, 100 to 50000."
           },
           "quotes": {
             "type": "boolean",
@@ -2548,7 +2548,7 @@
           "kind": "integer",
           "required": false,
           "enumValues": null,
-          "description": "Characters of body; 8000 by default, 50000 at most."
+          "description": "Characters of body; 8000 by default, 100 to 50000."
         },
         {
           "name": "quotes",
@@ -3079,7 +3079,7 @@
       "group": "organise",
       "description": "Unsubscribes from the list that sent a conversation's newest message not from the owner, the way the list offers: one click, or an email when the connection may also send to anyone. Some lists need a person to finish on their page; the url is returned for the owner. Cannot be undone; dryRun says which way would be tried.",
       "readOnly": false,
-      "destructive": false,
+      "destructive": true,
       "idempotent": true,
       "input": {
         "type": "object",
@@ -3397,14 +3397,16 @@
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "description": "CC addresses."
           },
           "bcc": {
             "type": "array",
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "description": "BCC addresses."
           },
           "subject": {
             "type": "string",
@@ -3500,7 +3502,7 @@
           "kind": "array",
           "required": false,
           "enumValues": null,
-          "description": ""
+          "description": "CC addresses."
         },
         {
           "name": "bcc",
@@ -3508,7 +3510,7 @@
           "kind": "array",
           "required": false,
           "enumValues": null,
-          "description": ""
+          "description": "BCC addresses."
         },
         {
           "name": "subject",
@@ -3588,14 +3590,16 @@
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "description": "CC addresses."
           },
           "bcc": {
             "type": "array",
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "description": "BCC addresses."
           },
           "subject": {
             "type": "string",
@@ -3832,7 +3836,7 @@
           "kind": "array",
           "required": false,
           "enumValues": null,
-          "description": ""
+          "description": "CC addresses."
         },
         {
           "name": "bcc",
@@ -3840,7 +3844,7 @@
           "kind": "array",
           "required": false,
           "enumValues": null,
-          "description": ""
+          "description": "BCC addresses."
         },
         {
           "name": "subject",
