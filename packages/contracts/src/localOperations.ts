@@ -122,6 +122,20 @@ export const LocalAccountCounts = Schema.Struct({
   snoozedConversations: NonNegativeInt,
 });
 
+export const LocalOverviewMailboxes = Schema.Literals(["all", "roles", "none"]);
+export type LocalOverviewMailboxes = typeof LocalOverviewMailboxes.Type;
+
+export const LocalOverviewInput = Schema.Struct({
+  accounts: Schema.optionalKey(Schema.Array(AccountId).check(Schema.isMinLength(1))).annotate({
+    description: "Only these account ids; omit for every account this connection may use.",
+  }),
+  mailboxes: Schema.optionalKey(LocalOverviewMailboxes).annotate({
+    description:
+      "Which mailboxes to list: all (the default), roles (only inbox, archive, sent, drafts, junk and trash), or none.",
+  }),
+});
+export type LocalOverviewInput = typeof LocalOverviewInput.Type;
+
 export const LocalOverview = Schema.Struct({
   connection: Schema.Struct({
     name: Schema.String,
@@ -680,11 +694,11 @@ export type LocalActivityPage = typeof LocalActivityPage.Type;
 export const OverviewOperation = operation("overview", {
   group: "read",
   description:
-    "Start here. Returns what this connection may do, the accounts it may use with their sending addresses, the places and mailboxes with their handles, counts per account, any problem with the app or Apple Mail, and the current time and time zone.",
+    "Start here. Returns what this connection may do, the accounts it may use with their sending addresses, the places and mailboxes with their handles, counts per account, any problem with the app or Apple Mail, and the current time and time zone. Narrow with accounts or mailboxes (roles or none) to keep responses small.",
   readOnly: true,
   destructive: false,
   idempotent: true,
-  payload: Schema.Struct({}),
+  payload: LocalOverviewInput,
   success: LocalOverview,
 });
 
