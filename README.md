@@ -53,7 +53,7 @@ Maildust has no accounts or servers of its own. Apple Mail stays signed in and s
 
 Requires a Mac with Apple silicon and Apple Mail set up with your accounts (built and tested on macOS 27).
 
-1. [Download the latest release](https://maildust.stoff.dev/download) (signed and notarised by Apple) and drag Maildust to Applications.
+1. Install via Homebrew (`brew install stoffbergie/tap/maildust`) or [download the latest release](https://maildust.stoff.dev/download) (signed and notarised by Apple) and drag Maildust to Applications.
 2. Follow onboarding to grant **Full Disk Access** (read-only mail store) and **Automation** (mark, move, send via Mail).
 3. Updates download quietly in the background and install in-app (or next time you quit) without resetting your macOS permissions.
 
@@ -62,7 +62,7 @@ Requires a Mac with Apple silicon and Apple Mail set up with your accounts (buil
 Use `maildust` with the desktop app or completely standalone without Electron:
 
 - **With `Maildust.app`:** run `⌘K → Install command line tool`, then create a scoped token via `⌘K → Connect an agent`.
-- **Standalone CLI / MCP only (no desktop app):** download [`maildust-cli-arm64.tar.gz`](https://maildust.stoff.dev/download/cli) (`1.0 MB` archive, `2.7 MB` `Maildust Helper.app`, looks for Node.js `22.13+` in `/opt/homebrew/bin/node`, `/usr/local/bin/node`, or `/opt/local/bin/node`), run `./install.sh` to install `Maildust Helper.app` and symlink `~/.local/bin/maildust`, grant **Full Disk Access** to `Maildust Helper.app`, then run `maildust init` in your terminal.
+- **Standalone CLI / MCP only (no desktop app):** run `brew install stoffbergie/tap/maildust-cli` (or download [`maildust-cli-arm64.tar.gz`](https://maildust.stoff.dev/download/cli) and run `./install.sh`). Both install the `2.7 MB` `Maildust Helper.app` (`1.0 MB` archive, requires Node.js `22.13+` in `/opt/homebrew/bin/node`, `/usr/local/bin/node`, or `/opt/local/bin/node`) and link `maildust`. Grant **Full Disk Access** to `Maildust Helper.app`, then run `maildust init` in your terminal.
 - **Seamless migration:** `Maildust Helper.app` cold-starts in `579 ms` (`1.4 MB` launcher memory footprint, `0.0%` idle CPU, `0` idle wakeups, no Electron/GPU/renderer) and exits cleanly to `0 MB` after 5 minutes idle. If you later open `Maildust.app`, it takes over the local endpoint automatically with the same tokens and handles; quitting `Maildust.app` falls back to `Maildust Helper.app` transparently.
 
 ```sh

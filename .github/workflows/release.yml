@@ -194,3 +194,21 @@ jobs:
         with:
           files: release-assets/*
           generate_release_notes: true
+
+      - name: Update Homebrew casks
+        if: env.GH_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          dmg_sha="$(awk '$2 == "Maildust-arm64.dmg" { print $1 }' release-assets/SHA256SUMS)"
+          cli_sha="$(awk '$2 == "maildust-cli-arm64.tar.gz" { print $1 }' release-assets/SHA256SUMS)"
+          test -n "$dmg_sha"
+          test -n "$cli_sha"
+          jq -n \
+            --arg version "$version" \
+            --arg dmg_sha "$dmg_sha" \
+            --arg cli_sha "$cli_sha" \
+            '{event_type: "update-maildust-casks", client_payload: {version: $version, dmg_sha: $dmg_sha, cli_sha: $cli_sha}}' \
+            | gh api --method POST repos/Stoffbergie/homebrew-tap/dispatches --input -
