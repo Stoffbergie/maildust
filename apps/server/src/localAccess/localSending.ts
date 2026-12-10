@@ -154,7 +154,7 @@ function explain(state: LocalSendState, reason: SendFailureReason | null): strin
   const why = reason === null ? "" : `: ${FAILURE_WORDS[reason]}`;
   switch (state) {
     case "wouldSend":
-      return "Nothing was sent. Send again without dryRun to send it.";
+      return "Dry run only; nothing was sent.";
     case "sending":
       return "Maildust is still handing it to Mail. Ask sendStatus how it went.";
     case "accepted":

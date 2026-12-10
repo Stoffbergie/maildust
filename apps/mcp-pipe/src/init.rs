@@ -867,7 +867,10 @@ fn find_helper_resources(bundles: &[PathBuf]) -> Option<PathBuf> {
 }
 
 fn fetch_overview_if_possible(ep: &Endpoint, token: &str) -> Option<Value> {
-    let body = render_json_line(&json!({ "operation": "overview", "payload": {} }));
+    let body = render_json_line(&json!({
+        "operation": "overview",
+        "payload": { "mailboxes": "all" }
+    }));
     let resp = http_request(
         ep,
         "POST",

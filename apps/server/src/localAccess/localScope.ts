@@ -24,37 +24,48 @@ import { LocalHandles, conversationEntry, type HandleEntry } from "./LocalHandle
 
 const TRASH: ListScope = { _tag: "place", role: "trash" };
 
+function notFoundNext(what: string): string {
+  if (what === "account") {
+    return "Call overview without an accounts filter to see the accounts this connection may use.";
+  }
+  if (what === "mailbox") {
+    return "Call overview (with mailboxes: all) to see the mailboxes this connection may use.";
+  }
+  return "List or search again for a current handle.";
+}
+
 export const notFound = (what: string) =>
   new LocalAccessError({
     code: "notFound",
     detail: `No such ${what}.`,
-    next:
-      what === "account" || what === "mailbox"
-        ? "Call overview to see the accounts and mailboxes this connection may use."
-        : "List or search again for a current handle.",
+    next: notFoundNext(what),
   });
 
 const HANDLE_PREFIX_HINT: Readonly<Record<HandleEntry["kind"], string>> = {
-  conversation: "conversation handle (c…)",
-  message: "message handle (m…)",
-  mailbox: "mailbox handle (b…)",
-  attachment: "attachment handle (a…)",
+  conversation: "a conversation handle (c…)",
+  message: "a message handle (m…)",
+  mailbox: "a mailbox handle (b…)",
+  attachment: "an attachment handle (a…)",
 };
 
 const HANDLE_TOOL_HINT: Readonly<Record<HandleEntry["kind"], string>> = {
-  conversation: "Call conversation with it",
+  conversation: "Call conversations with it",
   message: "Call message with it",
-  mailbox: "Pass it as mailbox to list or update",
+  mailbox: "Pass it as mailbox to list, search or update",
   attachment: "Call attachment with it",
 };
+
+function withArticle(kind: HandleEntry["kind"]): string {
+  return kind === "attachment" ? "an attachment" : `a ${kind}`;
+}
 
 function wrongHandleKind(
   actual: HandleEntry["kind"],
   expected: HandleEntry["kind"],
 ): LocalAccessError {
   return invalid(
-    `That is a ${actual} handle, not a ${expected} handle.`,
-    `${HANDLE_TOOL_HINT[actual]}, or pass a ${HANDLE_PREFIX_HINT[expected]}.`,
+    `That is ${withArticle(actual)} handle, not ${withArticle(expected)} handle.`,
+    `${HANDLE_TOOL_HINT[actual]}, or pass ${HANDLE_PREFIX_HINT[expected]}.`,
   );
 }
 

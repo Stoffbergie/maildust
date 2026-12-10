@@ -29,6 +29,8 @@ export class LocalDrafts extends Context.Service<
     readonly open: (
       request: Omit<LocalDraftRequest, "id" | "openBy">,
     ) => Effect.Effect<LocalDraftOutcome, LocalAccessError>;
+    /** Whether at least one Maildust desktop window is listening for draft requests. */
+    readonly hasWindow: Effect.Effect<boolean>;
     /** The requests still waiting for a window, for as long as one listens. */
     readonly requests: Stream.Stream<LocalDraftRequest>;
     readonly report: (report: LocalDraftReport) => Effect.Effect<void>;
@@ -84,7 +86,9 @@ const make = Effect.gen(function* () {
       return Deferred.succeed(answer, input.outcome).pipe(Effect.asVoid);
     });
 
-  return LocalDrafts.of({ open, requests, report });
+  const hasWindow = Effect.map(Ref.get(listeners), (count) => count > 0);
+
+  return LocalDrafts.of({ open, hasWindow, requests, report });
 });
 
 export const layer = Layer.effect(LocalDrafts, make);

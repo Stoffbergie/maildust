@@ -31,7 +31,7 @@ function isScalar(value: Json): boolean {
 }
 
 function inline(value: Json): string | null {
-  if (typeof value === "string") return value;
+  if (typeof value === "string") return sanitizeInline(value);
   if (typeof value === "number") return String(value);
   if (Array.isArray(value) && value.every(isScalar)) {
     if (value.length === 0) return "none";
@@ -48,13 +48,14 @@ function contentLines(content: JsonObject, indent: string): Array<string> {
   }
   for (const line of String(content["text"]).split("\n")) lines.push(`${indent}  | ${line}`);
   if (content["truncated"] === true) {
-    const shown =
-      (typeof content["offset"] === "number" ? content["offset"] : 0) +
-      String(content["text"]).length;
+    const offset = typeof content["offset"] === "number" ? content["offset"] : 0;
+    const end = offset + String(content["text"]).length;
     const readOn = typeof content["readOn"] === "string" ? ` ${content["readOn"]}` : "";
-    lines.push(
-      `${indent}  (showing ${shown} of ${String(content["totalChars"])} characters.${readOn})`,
-    );
+    const range =
+      offset > 0
+        ? `showing chars ${offset + 1}-${end} of ${String(content["totalChars"])}`
+        : `showing ${end} of ${String(content["totalChars"])} characters`;
+    lines.push(`${indent}  (${range}.${readOn})`);
   }
   return lines;
 }

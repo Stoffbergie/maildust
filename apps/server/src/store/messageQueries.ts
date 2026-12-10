@@ -569,8 +569,8 @@ function narrowingFilters(
   const senders = filters.senders ?? [];
   if (senders.length > 0) {
     narrowing.push({
-      sql: "m.sender IN (SELECT ROWID FROM addresses WHERE address IN (SELECT value FROM json_each(?)))",
-      params: [JSON.stringify(senders)],
+      sql: "m.sender IN (SELECT ROWID FROM addresses WHERE LOWER(address) IN (SELECT value FROM json_each(?)))",
+      params: [JSON.stringify(senders.map((sender) => sender.toLowerCase()))],
     });
   }
   if (filters.accountId !== undefined) {

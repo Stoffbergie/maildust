@@ -222,24 +222,30 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
   const tools =
     (toolsList.json["result"] as { readonly tools?: ReadonlyArray<Record<string, unknown>> })
       ?.tools ?? [];
-  ctx.recordMetric("mcp.toolsListBytes", toolsListBytes, "B", 28_000);
+  ctx.recordMetric("mcp.toolsListBytes", toolsListBytes, "B", 17_000);
 
-  await ctx.runCheck("mcp.zeroArgSchemas", async () => {
-    const zeroArg = tools.filter((t) => t["name"] === "themes" || t["name"] === "themeGuide");
+  await ctx.runCheck("mcp.toolSurfaceLean", async () => {
+    const names = new Set(tools.map((t) => String(t["name"] ?? "")));
+    const allStrict = tools.every((t) => {
+      const schema = t["inputSchema"] as Record<string, unknown> | undefined;
+      return (
+        schema !== undefined &&
+        typeof schema["properties"] === "object" &&
+        schema["properties"] !== null &&
+        schema["additionalProperties"] === false
+      );
+    });
     const ok =
-      zeroArg.length === 2 &&
-      zeroArg.every((t) => {
-        const schema = t["inputSchema"] as Record<string, unknown> | undefined;
-        return (
-          schema !== undefined &&
-          typeof schema["properties"] === "object" &&
-          schema["properties"] !== null &&
-          schema["additionalProperties"] === false
-        );
-      });
+      tools.length <= 18 &&
+      allStrict &&
+      names.has("conversations") &&
+      !names.has("conversation") &&
+      names.has("theme") &&
+      !names.has("themeGuide") &&
+      !names.has("publishTheme");
     return {
       passed: ok,
-      detail: "themes and themeGuide declare properties:{} and additionalProperties:false",
+      detail: `${tools.length} tools (${toolsListBytes} B), all strict additionalProperties:false, theme + conversations consolidated`,
     };
   });
 
@@ -251,15 +257,24 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
     return { passed: ok, detail: "unsubscribe marks destructiveHint:true" };
   });
 
-  const ovAll = await ctx.mcp.callTool("overview", {});
-  const ovAccounts =
+  const ovDefault = await ctx.mcp.callTool("overview", {});
+  const ovAll = await ctx.mcp.callTool("overview", { mailboxes: "all" });
+  const ovAllAccounts =
     (ovAll.data?.["accounts"] as ReadonlyArray<{
       readonly id: string;
-      readonly mailboxes?: ReadonlyArray<{ readonly handle: string }>;
+      readonly mailboxes?: ReadonlyArray<{ readonly handle: string; readonly role?: string }>;
     }>) ?? [];
-  const firstAccountId = String(ovAccounts[0]?.id ?? "");
+  const firstAccountId = String(ovAllAccounts[0]?.id ?? "");
+  const secondAccountId = String(ovAllAccounts[1]?.id ?? "");
   const firstMailbox = String(
-    ovAccounts.flatMap((account) => account.mailboxes ?? [])[0]?.handle ?? "",
+    ovAllAccounts.flatMap((account) => account.mailboxes ?? [])[0]?.handle ?? "",
+  );
+  const firstCustomMailbox = String(
+    (
+      (ovDefault.data?.["accounts"] as ReadonlyArray<{
+        readonly mailboxes?: ReadonlyArray<{ readonly handle: string; readonly role?: string }>;
+      }>) ?? []
+    ).flatMap((account) => account.mailboxes ?? [])[0]?.handle ?? "",
   );
 
   await ctx.runCheck("mcp.overviewNarrowing", async () => {
@@ -270,25 +285,34 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
       mailboxes: "roles",
     });
     const savingsPct = Number(
-      (((ovAll.rawBytes - ovNone.rawBytes) / Math.max(1, ovAll.rawBytes)) * 100).toFixed(1),
+      (((ovAll.rawBytes - ovDefault.rawBytes) / Math.max(1, ovAll.rawBytes)) * 100).toFixed(1),
     );
+    const defaultMailboxes = (
+      (ovDefault.data?.["accounts"] as ReadonlyArray<{
+        readonly mailboxes?: ReadonlyArray<{ readonly role?: string }>;
+      }>) ?? []
+    ).flatMap((account) => account.mailboxes ?? []);
     const noneAccounts =
       (ovNone.data?.["accounts"] as ReadonlyArray<{ readonly mailboxes?: unknown }>) ?? [];
-    ctx.recordMetric("mcp.overviewDefaultBytes", ovAll.rawBytes, "B", 5_000);
+    ctx.recordMetric("mcp.overviewDefaultBytes", ovDefault.rawBytes, "B", 2_200);
+    ctx.recordMetric("mcp.overviewAllBytes", ovAll.rawBytes, "B", 5_000);
     ctx.recordMetric("mcp.overviewNoneBytes", ovNone.rawBytes, "B", 1_800);
     ctx.recordMetric("mcp.overviewOneAccountBytes", ovOne.rawBytes, "B", 1_000);
-    ctx.recordMetric("mcp.overviewNoneSavingsPct", savingsPct, "%");
+    ctx.recordMetric("mcp.overviewDefaultSavingsPct", savingsPct, "%");
     return {
       passed:
+        !ovDefault.isError &&
         !ovAll.isError &&
         !ovRoles.isError &&
         !ovNone.isError &&
         !ovOne.isError &&
-        !ovAll.hasStructuredContent &&
+        !ovDefault.hasStructuredContent &&
+        ovDefault.data?.["windowOpen"] === false &&
+        defaultMailboxes.every((mailbox) => mailbox.role === undefined) &&
         noneAccounts.every((account) => account.mailboxes === undefined) &&
         ((ovOne.data?.["accounts"] as ReadonlyArray<unknown>) ?? []).length === 1 &&
         savingsPct >= 55,
-      detail: `all=${ovAll.rawBytes}B -> none=${ovNone.rawBytes}B (-${savingsPct}%), oneAccount=${ovOne.rawBytes}B, no structuredContent dupe`,
+      detail: `all=${ovAll.rawBytes}B -> default(custom)=${ovDefault.rawBytes}B (-${savingsPct}%), none=${ovNone.rawBytes}B, windowOpen=false`,
     };
   });
 
@@ -299,8 +323,8 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
     const batch5 = await ctx.mcp.callTool("conversations", {
       conversations: rows15.slice(0, 5).map((r) => r.handle),
     });
-    const guideRes = await ctx.mcp.callTool("themeGuide", {});
-    ctx.recordMetric("mcp.list15Bytes", list15.rawBytes, "B", 5_000);
+    const guideRes = await ctx.mcp.callTool("theme", { action: "guide" });
+    ctx.recordMetric("mcp.list15Bytes", list15.rawBytes, "B", 5_400);
     ctx.recordMetric("mcp.conversations5Bytes", batch5.rawBytes, "B", 7_500);
     ctx.recordMetric("mcp.themeGuideBytes", guideRes.rawBytes, "B", 4_000);
     return {
@@ -318,15 +342,15 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
   await ctx.runCheck("mcp.rejectUnknownKeys", async () => {
     const unknownList = await ctx.mcp.callTool("list", { accountId: firstAccountId, limit: 3 });
     const unknownOverview = await ctx.mcp.callTool("overview", { mailbox: "none" });
-    const unknownThemes = await ctx.mcp.callTool("themes", { foo: "bar" });
+    const unknownTheme = await ctx.mcp.callTool("theme", { action: "list", foo: "bar" });
     return {
       passed:
         unknownList.isError &&
         unknownList.text.includes("accountId") &&
         unknownOverview.isError &&
         unknownOverview.text.includes("mailbox") &&
-        unknownThemes.isError &&
-        unknownThemes.text.includes("foo"),
+        unknownTheme.isError &&
+        unknownTheme.text.includes("foo"),
       detail: "unknown keys rejected with allowed-field hints instead of silently ignored",
     };
   });
@@ -334,7 +358,10 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
   await ctx.runCheck("mcp.badAccountHint", async () => {
     const badAccount = await ctx.mcp.callTool("overview", { accounts: ["acct-does-not-exist"] });
     return {
-      passed: badAccount.isError && badAccount.text.toLowerCase().includes("overview"),
+      passed:
+        badAccount.isError &&
+        badAccount.text.toLowerCase().includes("overview") &&
+        badAccount.text.includes("without an accounts filter"),
       detail: badAccount.text,
     };
   });
@@ -346,52 +373,97 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
       readonly subject: string;
     }>) ?? [];
 
-  await ctx.runCheck("edge.wrongHandleKindHint", async () => {
+  await ctx.runCheck("edge.wrongHandleKindAndBatchResilience", async () => {
     const firstConv = listRows[0]?.handle ?? "";
-    const convRes = await ctx.mcp.callTool("conversation", { conversation: firstConv });
+    const convRes = await ctx.mcp.callTool("conversations", { conversations: [firstConv] });
     const firstMsg = String(
-      ((convRes.data?.["messages"] as ReadonlyArray<{ readonly handle: string }>) ?? [])[0]
-        ?.handle ?? "",
+      (
+        (
+          (convRes.data?.["conversations"] as ReadonlyArray<{
+            readonly messages?: ReadonlyArray<{ readonly handle: string }>;
+          }>) ?? []
+        )[0]?.messages ?? []
+      )[0]?.handle ?? "",
     );
-    const wrongConv = await ctx.mcp.callTool("conversation", { conversation: firstMsg });
+    const wrongConvSingle = await ctx.mcp.callTool("conversations", { conversations: [firstMsg] });
     const wrongMsg = await ctx.mcp.callTool("message", { message: firstConv });
+    const malformedMsg = await ctx.mcp.callTool("message", { message: "c0000000000" });
+    const mixedBatch = await ctx.mcp.callTool("conversations", {
+      conversations: [firstConv, firstMsg, firstConv],
+    });
+    const batchConvs = (mixedBatch.data?.["conversations"] as ReadonlyArray<unknown>) ?? [];
+    const batchFailed =
+      (mixedBatch.data?.["failed"] as ReadonlyArray<{
+        readonly handle: string;
+        readonly reason: string;
+      }>) ?? [];
     return {
       passed:
-        wrongConv.isError &&
-        wrongConv.text.includes("message handle") &&
+        wrongConvSingle.isError &&
+        wrongConvSingle.text.includes("message handle") &&
         wrongMsg.isError &&
-        wrongMsg.text.includes("conversation handle"),
+        wrongMsg.text.includes("conversation handle") &&
+        malformedMsg.isError &&
+        !malformedMsg.text.includes("RegExp") &&
+        !malformedMsg.text.includes("[a-z2-7]") &&
+        !mixedBatch.isError &&
+        batchConvs.length === 1 &&
+        batchFailed.length === 1 &&
+        batchFailed[0]?.handle === firstMsg,
       detail:
-        "m... passed to conversation and c... passed to message report actionable handle-type mismatch",
+        "single wrong-kind rejected, malformed handle hides raw RegExp, mixed batch deduplicates valid + reports failed",
     };
   });
 
   await ctx.runCheck("edge.mutuallyExclusiveAndBlank", async () => {
     const conflictList = await ctx.mcp.callTool("list", { place: "trash", mailbox: firstMailbox });
+    const conflictSearch = await ctx.mcp.callTool("search", {
+      place: "inbox",
+      mailbox: firstMailbox,
+    });
     const blankSearch = await ctx.mcp.callTool("search", { query: "   " });
     const emptySearch = await ctx.mcp.callTool("search", {});
     const falseFilterSearch = await ctx.mcp.callTool("search", { attachments: false });
+    const invertedDates = await ctx.mcp.callTool("list", {
+      after: "2026-12-10T00:00:00Z",
+      before: "2026-12-01T00:00:00Z",
+    });
+    const wrongAccountMailbox = await ctx.mcp.callTool("list", {
+      mailbox: firstMailbox,
+      account: secondAccountId,
+    });
     return {
       passed:
         conflictList.isError &&
         conflictList.text.includes("not both") &&
+        conflictSearch.isError &&
+        conflictSearch.text.includes("not both") &&
         blankSearch.isError &&
         blankSearch.text.includes("blank") &&
         emptySearch.isError &&
         emptySearch.text.includes("at least one filter") &&
         falseFilterSearch.isError &&
-        falseFilterSearch.text.includes("at least one filter"),
+        falseFilterSearch.text.includes("at least one filter") &&
+        invertedDates.isError &&
+        invertedDates.text.includes("earlier than before") &&
+        wrongAccountMailbox.isError &&
+        wrongAccountMailbox.text.includes(firstAccountId),
       detail:
-        "list(place+mailbox), blank query, and filterless/false-flag empty search rejected cleanly",
+        "place+mailbox, blank/empty/false-flag search, after>before, and cross-account mailbox rejected with hints",
     };
   });
 
-  await ctx.runCheck("mcp.filterOnlySearch", async () => {
+  await ctx.runCheck("mcp.filterOnlyAndForgivingSearch", async () => {
     const attOnly = await ctx.mcp.callTool("search", { attachments: true, limit: 10 });
-    const fromOnly = await ctx.mcp.callTool("search", {
-      from: ["lena.fischer@fastpost.example"],
+    const fromDisplay = await ctx.mcp.callTool("search", {
+      from: ["Lena Fischer <Lena.Fischer@fastpost.example>"],
       limit: 10,
     });
+    const badFrom = await ctx.mcp.callTool("search", { from: ["lena"] });
+    const byMailbox =
+      firstCustomMailbox === ""
+        ? { isError: false }
+        : await ctx.mcp.callTool("search", { mailbox: firstCustomMailbox, limit: 5 });
     const cliAtt = ctx.runCliJson<{ readonly conversations: ReadonlyArray<unknown> }>([
       "search",
       "--attachments",
@@ -402,20 +474,62 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
     const cliFrom = ctx.runCliJson<{ readonly conversations: ReadonlyArray<unknown> }>([
       "search",
       "--from",
-      "lena.fischer@fastpost.example",
+      "Lena Fischer <LENA.FISCHER@FASTPOST.EXAMPLE>",
       "--json",
     ]);
     const attCount = ((attOnly.data?.["conversations"] as ReadonlyArray<unknown>) ?? []).length;
-    const fromCount = ((fromOnly.data?.["conversations"] as ReadonlyArray<unknown>) ?? []).length;
+    const fromCount = ((fromDisplay.data?.["conversations"] as ReadonlyArray<unknown>) ?? [])
+      .length;
     return {
       passed:
         !attOnly.isError &&
-        !fromOnly.isError &&
+        !fromDisplay.isError &&
+        !byMailbox.isError &&
+        badFrom.isError &&
+        badFrom.text.includes("people") &&
         attCount >= 3 &&
         fromCount >= 1 &&
         cliAtt.conversations.length >= 3 &&
         cliFrom.conversations.length >= 1,
-      detail: `MCP & CLI filter-only search without query: attachments=${attCount}, from=${fromCount}`,
+      detail: `forgiving from ("Name <UPPER>"=${fromCount}, non-email rejected), mailbox search, attachments=${attCount}`,
+    };
+  });
+
+  await ctx.runCheck("mcp.compactActivityAndPaging", async () => {
+    const full6 = await ctx.mcp.callTool("activity", { limit: 6 });
+    const page1 = await ctx.mcp.callTool("activity", { limit: 3 });
+    const entriesAll = (full6.data?.["entries"] as ReadonlyArray<Record<string, unknown>>) ?? [];
+    const entries1 = (page1.data?.["entries"] as ReadonlyArray<Record<string, unknown>>) ?? [];
+    const nextOffset = page1.data?.["nextOffset"];
+    const page2 =
+      typeof nextOffset === "number"
+        ? await ctx.mcp.callTool("activity", { limit: 3, offset: nextOffset })
+        : null;
+    const entries2 = (page2?.data?.["entries"] as ReadonlyArray<Record<string, unknown>>) ?? [];
+    const lean = entries1.every(
+      (entry) =>
+        !("connectionId" in entry) && !("connection" in entry) && entry["dryRun"] !== false,
+    );
+    const exactMatch = JSON.stringify([...entries1, ...entries2]) === JSON.stringify(entriesAll);
+    const noSelfLog = entriesAll.every((entry) => entry["operation"] !== "activity");
+    const badCommaFrom = await ctx.mcp.callTool("search", { from: ["a@b.com,c@d.com"] });
+    const schemaAlias = ctx.runCli(["schema", "conversation"]);
+    return {
+      passed:
+        !full6.isError &&
+        !page1.isError &&
+        entries1.length === 3 &&
+        lean &&
+        typeof nextOffset === "number" &&
+        page2 !== null &&
+        !page2.isError &&
+        entries2.length === 3 &&
+        exactMatch &&
+        noSelfLog &&
+        badCommaFrom.isError &&
+        schemaAlias.status === 0 &&
+        schemaAlias.stdout.includes('"conversations"'),
+      detail: `entries omit connectionId/connection/dryRun:false, page1+page2 === limit:6 exact match via nextOffset=${String(nextOffset)}`,
     };
   });
 
@@ -478,13 +592,16 @@ async function runCliReadChecks(ctx: BenchContext): Promise<string> {
       "150",
     ]);
     const truncJson = ctx.runCliJson<{
-      readonly messages: ReadonlyArray<{
-        readonly handle: string;
-        readonly content: { readonly text: string; readonly totalChars: number };
+      readonly conversations: ReadonlyArray<{
+        readonly messages: ReadonlyArray<{
+          readonly handle: string;
+          readonly content: { readonly text: string; readonly totalChars: number };
+        }>;
       }>;
-    }>(["conversation", leaseHandle, "--latest-only", "--max-chars", "150", "--json"]);
-    const msg = truncJson.messages[0];
+    }>(["conversations", leaseHandle, "--latest-only", "--max-chars", "150", "--json"]);
+    const msg = truncJson.conversations[0]?.messages[0];
     if (msg === undefined) throw new Error("No message returned for lease conversation");
+    const midText = ctx.runCli(["message", msg.handle, "--offset", "100", "--max-chars", "150"]);
     const restJson = ctx.runCliJson<{ readonly content: { readonly text: string } }>([
       "message",
       msg.handle,
@@ -501,8 +618,9 @@ async function runCliReadChecks(ctx: BenchContext): Promise<string> {
     return {
       passed:
         truncText.stdout.includes(`showing 150 of ${msg.content.totalChars} characters`) &&
+        midText.stdout.includes(`showing chars 101-250 of ${msg.content.totalChars}`) &&
         stitched === fullJson.content.text,
-      detail: `150 + ${restJson.content.text.length} === ${fullJson.content.text.length} chars exact match`,
+      detail: `150 + ${restJson.content.text.length} === ${fullJson.content.text.length} chars exact match, offset range 101-250`,
     };
   });
 
@@ -513,11 +631,13 @@ async function runCliReadChecks(ctx: BenchContext): Promise<string> {
     const stmtHandle = stmt.conversations[0]?.handle;
     if (stmtHandle === undefined) throw new Error("Statement conversation not found");
     const conv = ctx.runCliJson<{
-      readonly messages: ReadonlyArray<{
-        readonly attachments: ReadonlyArray<{ readonly handle: string; readonly name: string }>;
+      readonly conversations: ReadonlyArray<{
+        readonly messages: ReadonlyArray<{
+          readonly attachments: ReadonlyArray<{ readonly handle: string; readonly name: string }>;
+        }>;
       }>;
-    }>(["conversation", stmtHandle, "--json"]);
-    const atts = conv.messages[0]?.attachments ?? [];
+    }>(["conversations", stmtHandle, "--json"]);
+    const atts = conv.conversations[0]?.messages[0]?.attachments ?? [];
     const traversal = atts.find((a) => a.name.includes("LaunchAgents"));
     const bidi = atts.find((a) => BIDI_PATTERN.test(a.name));
     if (traversal === undefined || bidi === undefined) {
@@ -562,25 +682,36 @@ async function runCliReadChecks(ctx: BenchContext): Promise<string> {
     };
   });
 
-  await ctx.runCheck("cli.htmlAndForwardedSearch", async () => {
+  await ctx.runCheck("cli.htmlForwardedAndSnippets", async () => {
     const htmlHit = ctx.runCliJson<{
-      readonly conversations: ReadonlyArray<{ readonly handle: string }>;
+      readonly conversations: ReadonlyArray<{ readonly handle: string; readonly snippet?: string }>;
     }>(["search", "USD100", "--json"]);
     const fwdHit = ctx.runCliJson<{
-      readonly conversations: ReadonlyArray<{ readonly handle: string }>;
+      readonly conversations: ReadonlyArray<{ readonly handle: string; readonly snippet?: string }>;
     }>(["search", "water", "--json"]);
+    const invHit = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly handle: string; readonly snippet?: string }>;
+    }>(["search", "Invoice 2437", "--json"]);
     const fwdHandle = fwdHit.conversations[0]?.handle;
     if (fwdHandle === undefined) throw new Error("Forwarded body search for 'water' returned none");
     const fwdConv = ctx.runCliJson<{
-      readonly messages: ReadonlyArray<{ readonly content: { readonly text: string } }>;
-    }>(["conversation", fwdHandle, "--json"]);
-    const fwdText = fwdConv.messages[0]?.content.text ?? "";
+      readonly conversations: ReadonlyArray<{
+        readonly messages: ReadonlyArray<{ readonly content: { readonly text: string } }>;
+      }>;
+    }>(["conversations", fwdHandle, "--json"]);
+    const fwdText = fwdConv.conversations[0]?.messages[0]?.content.text ?? "";
+    const htmlSnippet = htmlHit.conversations[0]?.snippet ?? "";
+    const fwdSnippet = fwdHit.conversations[0]?.snippet ?? "";
+    const invSnippet = invHit.conversations[0]?.snippet ?? "";
     return {
       passed:
         htmlHit.conversations.length >= 1 &&
         fwdHit.conversations.length >= 1 &&
+        htmlSnippet.length > 10 &&
+        fwdSnippet.includes("water") &&
+        invSnippet.toLowerCase().includes("invoice") &&
         fwdText.includes("water will be off"),
-      detail: `HTML-only USD100=${htmlHit.conversations.length}, forwarded 'water'=${fwdHit.conversations.length} (readable without --quotes)`,
+      detail: `HTML snippet ok, forwarded snippet+body ok, Invoice 2437 snippet="${invSnippet.slice(0, 40)}"`,
     };
   });
 
@@ -591,16 +722,18 @@ async function runCliReadChecks(ctx: BenchContext): Promise<string> {
     const syncHandle = syncFound.conversations[0]?.handle;
     if (syncHandle === undefined) throw new Error("Beacon design sync not found");
     const syncConv = ctx.runCliJson<{
-      readonly messages: ReadonlyArray<{
-        readonly insights?: {
-          readonly invite?: {
-            readonly repeat?: string;
-            readonly attendees?: ReadonlyArray<string>;
+      readonly conversations: ReadonlyArray<{
+        readonly messages: ReadonlyArray<{
+          readonly insights?: {
+            readonly invite?: {
+              readonly repeat?: string;
+              readonly attendees?: ReadonlyArray<string>;
+            };
           };
-        };
+        }>;
       }>;
-    }>(["conversation", syncHandle, "--json"]);
-    const invite = syncConv.messages[0]?.insights?.invite;
+    }>(["conversations", syncHandle, "--json"]);
+    const invite = syncConv.conversations[0]?.messages[0]?.insights?.invite;
     const hasRepeat = typeof invite?.repeat === "string" && invite.repeat.length > 0;
     const hasAttendees =
       Array.isArray(invite?.attendees) &&
@@ -642,13 +775,40 @@ async function runMutationAndSystemChecks(
       "--json",
     ]);
     const unsnooze = ctx.runCli(["update", leaseHandle, "--action", "unsnooze", "--json"]);
+    const archivedFlagged = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly handle: string }>;
+    }>(["search", "Weekly digest", "--place", "inbox", "--limit", "5", "--json"]);
+    const archivedHandle = archivedFlagged.conversations[0]?.handle ?? "";
+    const archivedSnooze = ctx.runCli([
+      "update",
+      archivedHandle,
+      "--action",
+      "snooze",
+      "--until",
+      `${tomorrowDate}T09:00:00+00:00`,
+      "--json",
+    ]);
+    const kebabReplyAll = ctx.runCli([
+      "send",
+      "reply-all",
+      "--conversation",
+      leaseHandle,
+      "--body",
+      "Dry run test",
+      "--dry-run",
+      "--json",
+    ]);
     return {
       passed:
         dateOnly.status === 2 &&
         dateOnly.stderr.includes("timezone offset") &&
         valid.status === 0 &&
-        unsnooze.status === 0,
-      detail: `date-only (${tomorrowDate}) rejected (exit 2), explicit offset snooze + unsnooze succeeded`,
+        unsnooze.status === 0 &&
+        archivedSnooze.status === 8 &&
+        archivedSnooze.stdout.includes("archived") &&
+        kebabReplyAll.status === 0 &&
+        kebabReplyAll.stdout.includes("wouldSend"),
+      detail: `date-only rejected (exit 2), archived-flagged snooze exits 8 with reason, reply-all kebab accepted`,
     };
   });
 

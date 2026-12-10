@@ -6,10 +6,13 @@ interface Example {
 /** Usage examples per operation, shown in each command's help. */
 export const EXAMPLES: Readonly<Record<string, ReadonlyArray<Example>>> = {
   overview: [
-    { command: "maildust overview", description: "What this connection may do and see" },
     {
-      command: "maildust overview --mailboxes roles",
-      description: "Only main mailboxes (inbox, archive, sent, drafts, junk, trash)",
+      command: "maildust overview",
+      description: "Permissions, accounts, counts and custom folders",
+    },
+    {
+      command: "maildust overview --mailboxes all",
+      description: "Include all role and custom mailbox handles",
     },
   ],
   list: [
@@ -34,14 +37,8 @@ export const EXAMPLES: Readonly<Record<string, ReadonlyArray<Example>>> = {
       description: "As JSON, since October",
     },
   ],
-  conversation: [
-    { command: "maildust conversation c7k2mzq4wde", description: "Read a conversation" },
-    {
-      command: "maildust conversation c7k2mzq4wde --latest-only --quotes",
-      description: "Only the newest message, quotes included",
-    },
-  ],
   conversations: [
+    { command: "maildust conversations c7k2mzq4wde", description: "Read one conversation" },
     {
       command: "maildust conversations c7k2mzq4wde c3pfvbfdtq4 --latest-only",
       description: "Read several conversations in one call",
@@ -112,7 +109,10 @@ export const EXAMPLES: Readonly<Record<string, ReadonlyArray<Example>>> = {
   sendStatus: [{ command: "maildust send-status s3ihve6fxv6", description: "How a send went" }],
   activity: [
     { command: "maildust activity", description: "What this connection did recently" },
-    { command: "maildust activity --limit 50 --json", description: "The last 50 calls as JSON" },
+    {
+      command: "maildust activity --limit 50 --offset 50 --json",
+      description: "Next 50 calls as JSON",
+    },
   ],
   wait: [
     {
@@ -128,34 +128,22 @@ export const EXAMPLES: Readonly<Record<string, ReadonlyArray<Example>>> = {
       description: "Print each change as a JSON line until stopped",
     },
   ],
-  themeGuide: [{ command: "maildust theme-guide", description: "How theme files work" }],
-  themes: [{ command: "maildust themes", description: "Every theme and the current choice" }],
-  theme: [{ command: "maildust theme grove --json", description: "A theme's file, to start from" }],
-  publishTheme: [
+  theme: [
+    { command: "maildust theme guide", description: "How theme files work" },
+    { command: "maildust theme list", description: "Every theme and the current choice" },
+    { command: "maildust theme get --theme grove --json", description: "Read a theme file" },
     {
-      command: "maildust publish-theme solarized --path /Users/me/solarized.json",
+      command: "maildust theme publish --theme solarized --path /Users/me/solarized.json",
       description: "Publish a theme file",
     },
     {
-      command: "maildust publish-theme solarized --file - < solarized.json",
-      description: "Publish it from stdin",
+      command: "maildust theme background --theme solarized --path /Users/me/waves.jpg",
+      description: "Set a theme background image",
     },
-  ],
-  themeBackground: [
     {
-      command: "maildust theme-background solarized --path /Users/me/waves.jpg",
-      description: "Give a published theme a background image",
+      command: "maildust theme choose --theme maildust --mode system",
+      description: "Switch theme or restore the default",
     },
-    { command: "maildust theme-background solarized", description: "Remove its background" },
-  ],
-  chooseTheme: [
-    { command: "maildust choose-theme --theme solarized", description: "Use it in every window" },
-    {
-      command: "maildust choose-theme --theme maildust --mode system",
-      description: "Back to the default, following the system",
-    },
-  ],
-  removeTheme: [
-    { command: "maildust remove-theme solarized", description: "Delete a published theme" },
+    { command: "maildust theme remove --theme solarized", description: "Delete a published theme" },
   ],
 };

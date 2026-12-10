@@ -256,13 +256,67 @@ fn asks_for_json(args: &[String]) -> bool {
     json_mode
 }
 
+fn canonical_command(cmd: &str) -> &str {
+    match cmd {
+        "conversation" => "conversations",
+        other => other,
+    }
+}
+
+fn first_sentence(text: &str) -> &str {
+    match text.find(". ") {
+        Some(idx) => &text[..=idx],
+        None => text,
+    }
+}
+
+fn kebab_case(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch.is_ascii_uppercase() {
+            out.push('-');
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn resolve_enum_value(allowed: &[String], input: &str) -> Option<String> {
+    allowed
+        .iter()
+        .find(|candidate| candidate.as_str() == input || kebab_case(candidate) == input)
+        .cloned()
+}
+
+fn failed_batch_change(op_tag: &str, value: &Value) -> bool {
+    if op_tag != "update" && op_tag != "sweep" {
+        return false;
+    }
+    let Some(obj) = value.as_object() else {
+        return false;
+    };
+    obj.get("dryRun").and_then(Value::as_bool) != Some(true)
+        && obj.get("changed").and_then(Value::as_u64) == Some(0)
+        && obj
+            .get("failed")
+            .and_then(Value::as_array)
+            .map(|items| !items.is_empty())
+            .unwrap_or(false)
+}
+
 fn print_root_help(manifest: &Manifest) {
     let mut out = format!(
-        "maildust {}\n\nRead, organise, draft and send the owner's mail through the running Maildust app. Each command needs a connection token in MAILDUST_ACCESS_TOKEN or ~/.config/maildust/token; MAILDUST_URL points at another server. Results go to stdout, errors to stderr. Exit codes: 0 done, 2 invalid input, 3 Maildust not running, 4 bad token, 5 not permitted, 6 not found, 7 unavailable, 8 failed. Start with maildust guide.\n\nUSAGE\n  maildust <command> [options]\n\nCOMMANDS",
+        "maildust {}\n\nRead, organise, draft and send the owner's mail through the running Maildust app. Token: MAILDUST_ACCESS_TOKEN or ~/.config/maildust/token. Exit codes: 0 done, 2 invalid, 3 not running, 4 bad token, 5 not permitted, 6 not found, 7 unavailable, 8 failed. Start with maildust guide.\n\nUSAGE\n  maildust <command> [options]\n\nCOMMANDS",
         manifest.version
     );
     for op in &manifest.operations {
-        out.push_str(&format!("\n  {:<20} {}", op.command, op.description));
+        out.push_str(&format!(
+            "\n  {:<20} {}",
+            op.command,
+            first_sentence(&op.description)
+        ));
     }
     out.push_str(&format!(
         "\n  {:<20} Create, update, or revoke a local connection token (owner interactive terminal only).",
@@ -423,11 +477,11 @@ fn run_schema(manifest: &Manifest, args: &[String]) -> i32 {
         let _ = write_stdout_line(&render_json(&Value::Array(all)));
         return 0;
     }
-    let query = positional[0];
+    let query = canonical_command(positional[0]);
     if let Some(found) = manifest
         .operations
         .iter()
-        .find(|op| op.command == *query || op.tag == *query)
+        .find(|op| op.command == query || op.tag == query)
     {
         let _ = write_stdout_line(&render_json(&operation_info_json(found)));
         return 0;
@@ -635,21 +689,25 @@ fn parse_operation_args(
                         ));
                     }
                     let val = positionals.into_iter().next().unwrap();
-                    if val != "-"
-                        && !primary.enum_values.is_empty()
-                        && !primary.enum_values.iter().any(|allowed| allowed == &val)
-                    {
-                        return Err((
-                            "invalid".into(),
-                            format!(
-                                "Expected one of {} for <{}>, got '{val}'.",
-                                primary.enum_values.join(", "),
-                                primary.cli_name
-                            ),
-                            help_next,
-                        ));
-                    }
-                    payload.insert(primary.name.clone(), Value::String(val));
+                    let resolved = if val != "-" && !primary.enum_values.is_empty() {
+                        match resolve_enum_value(&primary.enum_values, &val) {
+                            Some(canonical) => canonical,
+                            None => {
+                                return Err((
+                                    "invalid".into(),
+                                    format!(
+                                        "Expected one of {} for <{}>, got '{val}'.",
+                                        primary.enum_values.join(", "),
+                                        primary.cli_name
+                                    ),
+                                    help_next,
+                                ));
+                            }
+                        }
+                    } else {
+                        val
+                    };
+                    payload.insert(primary.name.clone(), Value::String(resolved));
                 }
             }
         }
@@ -908,7 +966,8 @@ pub fn run_cli(args: &[String]) -> i32 {
         );
     }
 
-    let Some(op) = manifest.operations.iter().find(|o| o.command == *cmd) else {
+    let lookup_cmd = canonical_command(cmd);
+    let Some(op) = manifest.operations.iter().find(|o| o.command == lookup_cmd) else {
         return print_error(
             "invalid",
             &format!("Unknown command: {cmd}."),
@@ -941,7 +1000,11 @@ pub fn run_cli(args: &[String]) -> i32 {
             } else {
                 let _ = write_stdout_line(&render_text(&value));
             }
-            0
+            if failed_batch_change(&op.tag, &value) {
+                exit_code_for("failed")
+            } else {
+                0
+            }
         }
         Err((code, detail, next)) => print_error(&code, &detail, &next, parsed.json_mode),
     }
