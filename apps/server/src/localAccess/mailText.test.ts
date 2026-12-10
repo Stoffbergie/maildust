@@ -70,6 +70,58 @@ describe("mailText", () => {
     expect(mailText({ html, text: null }, false)).toBe("One | Two\nThree | Four");
   });
 
+  it("keeps forwarded content when the entire message is quoted", () => {
+    const html =
+      '<blockquote type="cite"><div>The water will be off on Thursday.</div></blockquote>';
+    expect(mailText({ html, text: null }, false)).toBe("The water will be off on Thursday.");
+
+    const applePlain =
+      "Begin forwarded message:\n\nFrom: Bob <bob@example.com>\nSubject: Water\nDate: 10 Dec 2026\n\nThe water will be off on Thursday.";
+    expect(mailText({ html: null, text: applePlain }, false)).toContain(
+      "The water will be off on Thursday.",
+    );
+
+    const gmailPlain =
+      "---------- Forwarded message ---------\nFrom: Bob <bob@example.com>\nDate: 10 Dec 2026\n\nThe water will be off on Thursday.";
+    expect(mailText({ html: null, text: gmailPlain }, false)).toContain(
+      "The water will be off on Thursday.",
+    );
+
+    const htmlMarkerOutside =
+      '<div>Begin forwarded message:</div><blockquote type="cite"><div>The water will be off on Thursday.</div></blockquote>';
+    expect(mailText({ html: htmlMarkerOutside, text: null }, false)).toContain(
+      "The water will be off on Thursday.",
+    );
+
+    const appleWithNote =
+      "FYI\n\nBegin forwarded message:\n\nFrom: Bob <bob@example.com>\nSubject: Water\nDate: 10 Dec 2026\n\nThe water will be off on Thursday.";
+    expect(mailText({ html: null, text: appleWithNote }, false)).toContain(
+      "The water will be off on Thursday.",
+    );
+
+    const gmailWithNote =
+      "FYI see below\n\n---------- Forwarded message ---------\nFrom: Bob <bob@example.com>\nDate: 10 Dec 2026\n\nThe water will be off on Thursday.";
+    expect(mailText({ html: null, text: gmailWithNote }, false)).toContain(
+      "The water will be off on Thursday.",
+    );
+
+    const htmlNoteMarkerOutside =
+      '<div>FYI</div><div>Begin forwarded message:</div><blockquote type="cite"><div>The water will be off on Thursday.</div></blockquote>';
+    expect(mailText({ html: htmlNoteMarkerOutside, text: null }, false)).toContain(
+      "The water will be off on Thursday.",
+    );
+
+    const gmailHtmlWithNote =
+      '<div>FYI</div><div class="gmail_quote"><div class="gmail_attr">---------- Forwarded message ---------<br>From: Bob &lt;bob@example.com&gt;</div><div>The water will be off on Thursday.</div></div>';
+    expect(mailText({ html: gmailHtmlWithNote, text: null }, false)).toContain(
+      "The water will be off on Thursday.",
+    );
+
+    const ordinaryReply =
+      '<div>Thanks!</div><div class="gmail_quote"><div>On Tue, Bob wrote:</div><blockquote>FYI<br>---------- Forwarded message ---------<br>Secret earlier thread</blockquote></div>';
+    expect(mailText({ html: ordinaryReply, text: null }, false)).toBe("Thanks!");
+  });
+
   it("keeps every non-empty cell separated in arbitrary tables", () => {
     const cellWord = fc.stringMatching(/^[A-Za-z0-9]{1,12}$/);
     const rowArb = fc.array(cellWord, { minLength: 1, maxLength: 5 });

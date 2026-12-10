@@ -26,6 +26,10 @@ export const EXAMPLES: Readonly<Record<string, ReadonlyArray<Example>>> = {
       description: "Mail about invoices with files",
     },
     {
+      command: "maildust search --attachments --after 2026-10-01T00:00:00Z",
+      description: "Every conversation with files since October (no keyword needed)",
+    },
+    {
       command: "maildust search 'lease renewal' --after 2026-10-01T00:00:00Z --json",
       description: "As JSON, since October",
     },

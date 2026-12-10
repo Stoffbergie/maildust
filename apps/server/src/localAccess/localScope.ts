@@ -5,9 +5,11 @@ import {
   MessageId,
   MessageKey,
   type AccountId,
+  type Address,
   type ConversationId,
   type ConversationSummary,
   type ListScope,
+  type LocalAddress,
   type LocalPlace,
   type Mailbox,
   type MessageSummary,
@@ -127,10 +129,21 @@ export const timeInput = Effect.fn("LocalAccess.timeInput")(function* (
   return millis;
 });
 
-/** A time as ISO 8601 with the owner's offset. */
+/** Compact formatted address string (`"Name <addr>"` or `"addr"`). */
+export function formatAddress(address: Address): LocalAddress {
+  const name = address.name?.trim() ?? "";
+  return name === "" ? address.address : `${name} <${address.address}>`;
+}
+
+/** Drops fractional seconds from an ISO 8601 timestamp with offset. */
+export function wholeSeconds(iso: string): string {
+  return iso.replace(/\.\d+(?=(?:Z|[+-]\d{2}:\d{2})$)/, "");
+}
+
+/** A time as ISO 8601 with the owner's offset, trimmed to whole seconds. */
 export function ownerTime(iso: string): string {
-  return DateTime.formatIsoOffset(
-    DateTime.setZone(DateTime.makeUnsafe(iso), DateTime.zoneMakeLocal()),
+  return wholeSeconds(
+    DateTime.formatIsoOffset(DateTime.setZone(DateTime.makeUnsafe(iso), DateTime.zoneMakeLocal())),
   );
 }
 

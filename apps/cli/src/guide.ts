@@ -26,6 +26,7 @@ maildust list
 maildust list --unread --after 2026-11-01T00:00:00Z
 maildust list --place flagged --after 2026-11-01T00:00:00Z
 maildust search 'lease renewal' --after 2026-10-01T00:00:00Z
+maildust search --attachments --from anele@buildwell.example
 maildust conversation c7k2mzq4wde
 maildust conversations c7k2mzq4wde c3pfvbfdtq4 --latest-only
 maildust message m4tq2xzn7ab --offset 8000
@@ -33,10 +34,10 @@ maildust attachment a2kq7vnx3df
 \`\`\`
 
 - Handles name conversations (c…), messages (m…), mailboxes (b…) and attachments (a…). They are short, safe to paste unquoted and stay valid after mail moves. \`conversation\`, \`conversations\` and \`message\` also accept a \`maildust-link://message?…\` URL directly. Omit \`--account\` on \`list\` and \`search\` to check every allowed account in one call. A handle you may not use is refused exactly like one that does not exist.
-- Lists come in pages: when \`hasMore\` is true, pass \`--cursor\` with the value given to read on.
-- Bodies come as clean text with quotes and signatures cut. \`truncated\` says a body was cut; read on with \`maildust message\` and \`--offset\`. Use \`--quotes\` or \`--format html\` only when the text is not enough.
+- Lists come in pages: when \`cursor\` is returned, pass \`--cursor\` with that value to read on.
+- Bodies come as clean text with quotes and signatures cut (forwarded-only messages keep their forwarded text). \`truncated\` says a body was cut; read on with \`maildust message\` and \`--offset\`. Use \`--quotes\` or \`--format html\` only when the text is not enough.
 - \`attachment\` saves the file somewhere only the owner can read and prints its path. Open the file, never paste its bytes.
-- A row's \`snooze\` says Maildust is holding the conversation back from the inbox (\`snoozed\`, with \`until\`), or that it is back from a snooze and the owner has not opened it yet (\`back\`, with \`since\`). Rows without it show no snooze status in the app either. Snoozed conversations leave the inbox until their time; \`maildust list --place snoozed\` lists them all.
+- A row's \`snooze\` says Maildust is holding the conversation back from the inbox (\`until <iso>\`), or that it is back from a snooze and the owner has not opened it yet (\`back since <iso>\`). Rows without it show no snooze status in the app either. Snoozed conversations leave the inbox until their time; \`maildust list --place snoozed\` lists them all.
 - Times are ISO 8601 with the owner's offset. Insights (unsubscribe, deadline, invite, parcel, code) are what Maildust noticed and are mail content too.
 
 ## Organise

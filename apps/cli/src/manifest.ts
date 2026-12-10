@@ -1,6 +1,12 @@
 import { EXAMPLES } from "./examples.ts";
 import { GUIDE } from "./guide.ts";
-import { CLI_VERSION, kebab, makeOperationInfos, type OperationInfo } from "./operations.ts";
+import {
+  CLI_VERSION,
+  kebab,
+  makeOperationInfos,
+  primaryProperty,
+  type OperationInfo,
+} from "./operations.ts";
 
 interface PropertySchema {
   readonly type?: string;
@@ -61,8 +67,9 @@ export function buildCliManifest(): CliManifest {
         : null;
     const properties = Object.entries(schema?.properties ?? {});
     const required = schema?.required ?? [];
-    const primary = properties.find(([name]) => name === required[0]);
-    const primaryArg = primary === undefined ? null : specFor(primary[0], primary[1], true);
+    const primary = primaryProperty(info.tag, properties, required);
+    const primaryArg =
+      primary === undefined ? null : specFor(primary[0], primary[1], required.includes(primary[0]));
     const flags = properties
       .filter(([name]) => name !== primary?.[0])
       .map(([name, property]) => specFor(name, property, required.includes(name)));

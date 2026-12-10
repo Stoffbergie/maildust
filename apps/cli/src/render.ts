@@ -13,24 +13,8 @@ function isObject(value: Json): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isAddress(value: Json): value is JsonObject {
-  return isObject(value) && typeof value["address"] === "string" && Object.keys(value).length <= 2;
-}
-
-function isMailContent(value: Json): value is JsonObject {
-  return isObject(value) && typeof value["text"] === "string" && "downloaded" in value;
-}
-
-function isSnoozeStatus(value: Json): value is JsonObject {
-  if (!isObject(value)) return false;
-  if (value["state"] === "snoozed") return typeof value["until"] === "string";
-  if (value["state"] === "back") return typeof value["since"] === "string";
-  return false;
-}
-
-function formatSnoozeStatus(value: JsonObject): string {
-  if (value["state"] === "snoozed") return `snoozed until ${String(value["until"])}`;
-  return `back from snooze since ${String(value["since"])}`;
+function isMailContent(key: string, value: Json): value is JsonObject {
+  return key === "content" && isObject(value) && typeof value["text"] === "string";
 }
 
 const BIDI_CONTROLS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
@@ -42,13 +26,6 @@ function sanitizeInline(text: string): string {
     .trim();
 }
 
-function formatAddress(value: JsonObject): string {
-  const name = typeof value["name"] === "string" ? sanitizeInline(value["name"]) : "";
-  const address = sanitizeInline(String(value["address"]));
-  if (name === "") return address;
-  return `${name} <${address}>`;
-}
-
 function isScalar(value: Json): boolean {
   return value === null || typeof value !== "object";
 }
@@ -56,9 +33,7 @@ function isScalar(value: Json): boolean {
 function inline(value: Json): string | null {
   if (typeof value === "string") return value;
   if (typeof value === "number") return String(value);
-  if (isAddress(value)) return formatAddress(value);
-  if (isSnoozeStatus(value)) return formatSnoozeStatus(value);
-  if (Array.isArray(value) && value.every((item: Json) => isScalar(item) || isAddress(item))) {
+  if (Array.isArray(value) && value.every(isScalar)) {
     if (value.length === 0) return "none";
     return value.map((item: Json) => inline(item) ?? "").join(", ");
   }
@@ -99,10 +74,8 @@ function itemLines(item: Json, indent: string): Array<string> {
       parts.push(`${key} ${value}`);
       continue;
     }
-    const isInline = typeof value === "string" || isAddress(value) || isSnoozeStatus(value);
-    const text = isInline ? inline(value) : null;
-    if (text !== null) {
-      parts.push(sanitizeInline(text));
+    if (typeof value === "string") {
+      parts.push(sanitizeInline(value));
       continue;
     }
     nested.push([key, value]);
@@ -117,7 +90,7 @@ function fieldLines(key: string, value: Json, indent: string): Array<string> {
   if (typeof value === "string" && (key === "text" || value.includes("\n"))) {
     return [`${indent}${key}:`, ...value.split("\n").map((line) => `${indent}  | ${line}`)];
   }
-  if (isMailContent(value)) return contentLines(value, indent);
+  if (isMailContent(key, value)) return contentLines(value, indent);
   if (typeof value === "boolean") return [`${indent}${key}: ${value ? "yes" : "no"}`];
   const text = inline(value);
   if (text !== null) return [`${indent}${key}: ${text}`];
@@ -126,12 +99,7 @@ function fieldLines(key: string, value: Json, indent: string): Array<string> {
   }
   if (isObject(value)) {
     const lines = objectLines(value, `${indent}  `);
-    if (lines.length === 0) {
-      if (key === "unsubscribe" && "unsubscribedAt" in value) {
-        return [`${indent}${key}: available`];
-      }
-      return [`${indent}${key}: none`];
-    }
+    if (lines.length === 0) return [`${indent}${key}: none`];
     return [`${indent}${key}:`, ...lines];
   }
   return [`${indent}${key}: ${JSON.stringify(value)}`];

@@ -220,6 +220,19 @@ function ownText(text: string): string {
   return own.join("\n").trim();
 }
 
+const FORWARD_MARKER = /^(-+ ?Forwarded message ?-+|Begin forwarded message:)$/i;
+
+function firstLineOf(text: string): string {
+  const trimmed = text.trimStart();
+  const newline = trimmed.indexOf("\n");
+  return (newline === -1 ? trimmed : trimmed.slice(0, newline)).trim();
+}
+
+function lastLineOf(text: string): string {
+  const newline = text.lastIndexOf("\n");
+  return (newline === -1 ? text : text.slice(newline + 1)).trim();
+}
+
 /**
  * A message body as clean text for a reader that is not a person: link targets kept, and the
  * quoted earlier messages and the signature cut unless `quotes` asks for them.
@@ -232,5 +245,14 @@ export function mailText(
     body.html === null
       ? tidy((body.text ?? "").replace(/\r\n?/g, "\n"))
       : textOfHtml(body.html, quotes);
-  return quotes ? text : ownText(text);
+  if (quotes) return text;
+  const own = ownText(text);
+  const fullText = () => (body.html === null ? text : textOfHtml(body.html, true));
+  if (own === "" || FORWARD_MARKER.test(lastLineOf(own))) return fullText();
+  if (body.html !== null && !/forwarded message/i.test(body.html)) return own;
+  const full = fullText();
+  if (full.startsWith(own) && FORWARD_MARKER.test(firstLineOf(full.slice(own.length)))) {
+    return full;
+  }
+  return own;
 }

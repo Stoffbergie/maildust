@@ -68,6 +68,17 @@ export interface OperationInfo {
   readonly output: unknown;
 }
 
+export function primaryProperty<T>(
+  tag: string,
+  properties: ReadonlyArray<readonly [string, T]>,
+  required: ReadonlyArray<string>,
+): readonly [string, T] | undefined {
+  return (
+    properties.find(([name]) => name === required[0]) ??
+    (tag === "search" ? properties.find(([name]) => name === "query") : undefined)
+  );
+}
+
 export function kebab(name: string): string {
   return name.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 }
@@ -143,7 +154,7 @@ function flagFor(name: string, property: Property, required: boolean) {
   );
 }
 
-function argumentFor(name: string, property: Property) {
+function argumentFor(name: string, property: Property, required: boolean) {
   const description = property.description ?? "";
   if (property.type === "array") {
     return Argument.String(name).pipe(
@@ -153,15 +164,23 @@ function argumentFor(name: string, property: Property) {
     );
   }
   if (property.enum !== undefined) {
-    return Argument.Literals(name, property.enum).pipe(
-      Argument.withDescription(description),
-      Argument.map((value): unknown => value),
-    );
+    const arg = Argument.Literals(name, property.enum).pipe(Argument.withDescription(description));
+    return required
+      ? arg.pipe(Argument.map((value): unknown => value))
+      : arg.pipe(
+          Argument.optional,
+          Argument.map((value): unknown => Option.getOrUndefined(value)),
+        );
   }
-  return Argument.String(name).pipe(
+  const arg = Argument.String(name).pipe(
     Argument.withDescription(`${description} Or - to read it from stdin.`.trim()),
-    Argument.map((value): unknown => value),
   );
+  return required
+    ? arg.pipe(Argument.map((value): unknown => value))
+    : arg.pipe(
+        Argument.optional,
+        Argument.map((value): unknown => Option.getOrUndefined(value)),
+      );
 }
 
 const readStdin = Effect.gen(function* () {
@@ -283,9 +302,11 @@ function commandFor(rpc: AnyRpc) {
   const schema = inputSchemaOf(rpc);
   const properties = Object.entries(schema?.properties ?? {});
   const required = schema?.required ?? [];
-  const primary = properties.find(([name]) => name === required[0]);
+  const primary = primaryProperty(rpc._tag, properties, required);
   const fields: Record<string, CommandField> = {};
-  if (primary !== undefined) fields[primary[0]] = argumentFor(kebab(primary[0]), primary[1]);
+  if (primary !== undefined) {
+    fields[primary[0]] = argumentFor(kebab(primary[0]), primary[1], required.includes(primary[0]));
+  }
   for (const [name, property] of properties) {
     if (name === primary?.[0]) continue;
     fields[name] = flagFor(name, property, required.includes(name));

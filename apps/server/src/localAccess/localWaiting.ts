@@ -18,7 +18,7 @@ import * as MailStore from "../store/MailStore.ts";
 import { LocalChanges } from "./LocalChanges.ts";
 import { LocalHandles, conversationEntry, mailboxEntry } from "./LocalHandles.ts";
 import { LocalConnections } from "./LocalConnections.ts";
-import { ownerTime, unauthorized } from "./localScope.ts";
+import { formatAddress, ownerTime, unauthorized } from "./localScope.ts";
 
 const MAX_KEYS_READ = 200;
 
@@ -95,17 +95,20 @@ export const makeLocalWaiting = Effect.gen(function* () {
         mailboxEntry({ accountId: message.accountId, id: mailboxId }),
       ]),
     );
-    const conversations = shown.map(({ message, mailboxId }, index): LocalWaitChange => ({
-      conversation: remembered[index * 2] ?? "",
-      accountId: message.accountId,
-      mailbox: remembered[index * 2 + 1] ?? "",
-      role: roleOf.get(mailboxId) ?? "other",
-      subject: message.subject,
-      from: message.from,
-      receivedAt: ownerTime(message.receivedAt),
-      unread: !message.isRead,
-      flagged: message.isFlagged,
-    }));
+    const conversations = shown.map(({ message, mailboxId }, index): LocalWaitChange => {
+      const role = roleOf.get(mailboxId) ?? "other";
+      return {
+        conversation: remembered[index * 2] ?? "",
+        accountId: message.accountId,
+        mailbox: remembered[index * 2 + 1] ?? "",
+        ...(role === "other" ? {} : { role }),
+        subject: message.subject,
+        from: formatAddress(message.from),
+        at: ownerTime(message.receivedAt),
+        ...(!message.isRead ? { unread: true as const } : {}),
+        ...(message.isFlagged ? { flagged: true as const } : {}),
+      };
+    });
     const more = found.length > shown.length || changedKeys.length > newestKeys.length;
     return { conversations, more };
   });
@@ -116,9 +119,6 @@ export const makeLocalWaiting = Effect.gen(function* () {
     const start = yield* sequenceOf(input.after);
     const ended = (sequence: number, ending: Partial<LocalWait>): LocalWait => ({
       changes: [],
-      more: false,
-      missed: false,
-      timedOut: false,
       mark: markOf(sequence),
       ...ending,
     });
@@ -133,7 +133,10 @@ export const makeLocalWaiting = Effect.gen(function* () {
       const allowedNow = yield* stillAllowed;
       const shown = found.conversations.filter((change) => allowedNow.has(change.accountId));
       if (shown.length > 0 || found.more) {
-        return ended(sequence, { changes: shown, more: found.more });
+        return ended(sequence, {
+          changes: shown,
+          ...(found.more ? { more: true as const } : {}),
+        });
       }
       const left = deadline - (yield* Clock.currentTimeMillis);
       if (left <= 0) return ended(sequence, { timedOut: true });

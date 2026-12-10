@@ -324,11 +324,16 @@ export const handleMcpMessage = Effect.fn("LocalAccess.handleMcpMessage")(functi
       if (!outcome.ok) {
         return { status: 200 as const, body: jsonRpcOk(id, toolErrorResult(outcome.error)) };
       }
+      const guideText =
+        Predicate.isObject(outcome.value) &&
+        Object.keys(outcome.value).length === 1 &&
+        typeof outcome.value["guide"] === "string"
+          ? outcome.value["guide"]
+          : null;
       return {
         status: 200 as const,
         body: jsonRpcOk(id, {
-          content: [{ type: "text", text: encodeJsonString(outcome.value) }],
-          structuredContent: outcome.value,
+          content: [{ type: "text", text: guideText ?? encodeJsonString(outcome.value) }],
         }),
       };
     }

@@ -1223,11 +1223,11 @@ pub(crate) fn run_doctor(
                 .to_string();
             *kinds.entry(kind).or_insert(0) += 1;
         }
-        let mailbox_count = ov
-            .get("mailboxes")
-            .and_then(Value::as_array)
-            .map(|m| m.len())
-            .unwrap_or(0);
+        let mailbox_count: usize = accounts
+            .iter()
+            .filter_map(|account| account.get("mailboxes").and_then(Value::as_array))
+            .map(|mailboxes| mailboxes.len())
+            .sum();
         let problems = ov
             .get("problems")
             .and_then(Value::as_array)

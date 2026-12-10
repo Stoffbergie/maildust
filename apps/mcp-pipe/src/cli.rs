@@ -299,8 +299,10 @@ fn print_operation_help(op: &OperationSpec) {
     if let Some(arg) = &op.primary_arg {
         if arg.kind == ArgKind::Array {
             usage.push_str(&format!(" <{}>...", arg.cli_name));
-        } else {
+        } else if arg.required {
             usage.push_str(&format!(" <{}>", arg.cli_name));
+        } else {
+            usage.push_str(&format!(" [{}]", arg.cli_name));
         }
     }
     usage.push_str(" [options]");
@@ -609,43 +611,46 @@ fn parse_operation_args(
 
     if let Some(primary) = &op.primary_arg {
         if positionals.is_empty() {
-            return Err((
-                "invalid".into(),
-                format!("Missing required argument <{}>.", primary.cli_name),
-                help_next,
-            ));
-        }
-        match primary.kind {
-            ArgKind::Array => {
-                payload.insert(
-                    primary.name.clone(),
-                    Value::Array(positionals.into_iter().map(Value::String).collect()),
-                );
+            if primary.required {
+                return Err((
+                    "invalid".into(),
+                    format!("Missing required argument <{}>.", primary.cli_name),
+                    help_next,
+                ));
             }
-            _ => {
-                if positionals.len() > 1 {
-                    return Err((
-                        "invalid".into(),
-                        format!("Unexpected extra argument '{}'.", positionals[1]),
-                        help_next,
-                    ));
+        } else {
+            match primary.kind {
+                ArgKind::Array => {
+                    payload.insert(
+                        primary.name.clone(),
+                        Value::Array(positionals.into_iter().map(Value::String).collect()),
+                    );
                 }
-                let val = positionals.into_iter().next().unwrap();
-                if val != "-"
-                    && !primary.enum_values.is_empty()
-                    && !primary.enum_values.iter().any(|allowed| allowed == &val)
-                {
-                    return Err((
-                        "invalid".into(),
-                        format!(
-                            "Expected one of {} for <{}>, got '{val}'.",
-                            primary.enum_values.join(", "),
-                            primary.cli_name
-                        ),
-                        help_next,
-                    ));
+                _ => {
+                    if positionals.len() > 1 {
+                        return Err((
+                            "invalid".into(),
+                            format!("Unexpected extra argument '{}'.", positionals[1]),
+                            help_next,
+                        ));
+                    }
+                    let val = positionals.into_iter().next().unwrap();
+                    if val != "-"
+                        && !primary.enum_values.is_empty()
+                        && !primary.enum_values.iter().any(|allowed| allowed == &val)
+                    {
+                        return Err((
+                            "invalid".into(),
+                            format!(
+                                "Expected one of {} for <{}>, got '{val}'.",
+                                primary.enum_values.join(", "),
+                                primary.cli_name
+                            ),
+                            help_next,
+                        ));
+                    }
+                    payload.insert(primary.name.clone(), Value::String(val));
                 }
-                payload.insert(primary.name.clone(), Value::String(val));
             }
         }
     } else if !positionals.is_empty() {

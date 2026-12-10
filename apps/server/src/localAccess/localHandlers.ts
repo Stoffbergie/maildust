@@ -1,7 +1,6 @@
 import {
   LOCAL_DEFAULT_PAGE,
   LocalCaller,
-  LocalPlace,
   LocalRpcGroup,
   type AccountId,
   type ConversationPage,
@@ -10,6 +9,7 @@ import {
   type ListConversationsInput,
   type ListScope,
   type LocalConversationRow,
+  type LocalPlace,
   type LocalSnoozeStatus,
   type MessageCursor,
   type SnoozeMark,
@@ -38,6 +38,7 @@ import { localAccessError } from "./localErrors.ts";
 import {
   allowedAccounts,
   conversationHandles,
+  formatAddress,
   invalid,
   narrowedAccount,
   notFound,
@@ -45,6 +46,7 @@ import {
   placeScope,
   resolveMailbox,
   timeInput,
+  wholeSeconds,
 } from "./localScope.ts";
 
 /** How many store pages one list or search may read to fill a page for a narrowed connection. */
@@ -75,27 +77,26 @@ function problemsOf(status: EngineStatus): Array<string> {
 /** The status the app's row shows: snoozed until a time, back and saying so, or none. */
 function snoozeStatusOf(mark: SnoozeMark | undefined): LocalSnoozeStatus | undefined {
   if (mark === undefined) return undefined;
-  if (isHeldBack(mark._tag)) return { state: "snoozed", until: ownerTime(mark.wakeAt) };
-  if (saysItIsBack(mark._tag)) return { state: "back", since: ownerTime(mark.wakeAt) };
+  if (isHeldBack(mark._tag)) return `until ${ownerTime(mark.wakeAt)}`;
+  if (saysItIsBack(mark._tag)) return `back since ${ownerTime(mark.wakeAt)}`;
   return undefined;
 }
 
 function rowOf(row: ConversationSummary, handle: string): LocalConversationRow {
-  const conversation: LocalConversationRow = {
+  const snooze = snoozeStatusOf(row.snooze);
+  return {
     handle,
     accountId: row.latest.accountId,
     subject: row.latest.subject,
-    from: row.latest.from,
-    latestAt: ownerTime(row.latest.receivedAt),
-    snippet: row.latest.snippet,
-    messages: row.messageCount,
-    unread: row.unreadCount,
-    flagged: row.isFlagged,
-    attachments: row.hasAttachments,
+    from: formatAddress(row.latest.from),
+    at: ownerTime(row.latest.receivedAt),
+    ...(row.latest.snippet === "" ? {} : { snippet: row.latest.snippet }),
+    ...(row.messageCount === 1 ? {} : { messages: row.messageCount }),
+    ...(row.unreadCount === 0 ? {} : { unread: row.unreadCount }),
+    ...(row.isFlagged ? { flagged: true as const } : {}),
+    ...(row.hasAttachments ? { attachments: true as const } : {}),
+    ...(snooze === undefined ? {} : { snooze }),
   };
-  const snooze = snoozeStatusOf(row.snooze);
-  if (snooze === undefined) return conversation;
-  return { ...conversation, snooze };
 }
 
 /** Builds the shared local-access handler map once, used by both `/local/rpc` and `/local/mcp`. */
@@ -221,8 +222,7 @@ export const makeHandlers = Effect.gen(function* () {
     const rowHandles = yield* services(conversationHandles(shown));
     return {
       conversations: shown.map((row, index) => rowOf(row, rowHandles[index] ?? "")),
-      hasMore,
-      cursor,
+      ...(cursor === null ? {} : { cursor }),
     };
   });
 
@@ -255,11 +255,10 @@ export const makeHandlers = Effect.gen(function* () {
   const accountCounts = Effect.fn("LocalAccess.accountCounts")(function* (accountId: AccountId) {
     const counts = yield* triage.countAccount(accountId);
     return {
-      accountId,
-      inboxConversations: counts.inbox,
-      inboxUnread: counts.unread,
-      flaggedConversations: counts.flagged,
-      snoozedConversations: counts.snoozed,
+      inbox: counts.inbox,
+      ...(counts.unread === 0 ? {} : { unread: counts.unread }),
+      ...(counts.flagged === 0 ? {} : { flagged: counts.flagged }),
+      ...(counts.snoozed === 0 ? {} : { snoozed: counts.snoozed }),
     };
   });
 
@@ -290,27 +289,45 @@ export const makeHandlers = Effect.gen(function* () {
       const mailboxHandles = yield* handles.remember(
         mailboxes.map((mailbox) => mailboxEntry({ accountId: mailbox.accountId, id: mailbox.id })),
       );
+      const mailboxesByAccount = new Map<
+        AccountId,
+        Array<{
+          readonly handle: string;
+          readonly path: string;
+          readonly role?: (typeof mailboxes)[number]["role"];
+        }>
+      >();
+      mailboxes.forEach((mailbox, index) => {
+        const list = mailboxesByAccount.get(mailbox.accountId) ?? [];
+        list.push({
+          handle: mailboxHandles[index] ?? "",
+          path: mailbox.path.join("/"),
+          ...(mailbox.role === "other" ? {} : { role: mailbox.role }),
+        });
+        mailboxesByAccount.set(mailbox.accountId, list);
+      });
       const counts = yield* Effect.forEach(ownAccounts, (account) => accountCounts(account.id), {
         concurrency: 4,
       });
+      const problems = problemsOf(status);
       return {
         connection: { name: caller.name, groups: caller.groups, sendTo: caller.sendTo },
-        accounts: ownAccounts.map((account) => ({
-          id: account.id,
-          name: account.name,
-          kind: account.kind,
-          addresses: account.identities.map((identity) => identity.address),
-        })),
-        places: LocalPlace.literals,
-        mailboxes: mailboxes.map((mailbox, index) => ({
-          handle: mailboxHandles[index] ?? "",
-          accountId: mailbox.accountId,
-          path: mailbox.path.join("/"),
-          role: mailbox.role,
-        })),
-        counts,
-        problems: problemsOf(status),
-        now: DateTime.formatIsoOffset(now),
+        accounts: ownAccounts.map((account, index) => {
+          const addresses = account.identities.map((identity) => identity.address);
+          const accountMailboxes = mailboxesByAccount.get(account.id);
+          return {
+            id: account.id,
+            name: account.name,
+            kind: account.kind,
+            ...(addresses.length === 0 ? {} : { addresses }),
+            counts: counts[index] ?? { inbox: 0 },
+            ...(accountMailboxes === undefined || accountMailboxes.length === 0
+              ? {}
+              : { mailboxes: accountMailboxes }),
+          };
+        }),
+        ...(problems.length === 0 ? {} : { problems }),
+        now: wholeSeconds(DateTime.formatIsoOffset(now)),
         timeZone: DateTime.zoneToString(timeZone),
       };
     }, Effect.mapError(localAccessError)),
@@ -340,10 +357,24 @@ export const makeHandlers = Effect.gen(function* () {
       });
     }, Effect.mapError(localAccessError)),
     search: Effect.fn("LocalAccess.search")(function* (input) {
-      if (input.query.trim() === "") {
+      if (input.query !== undefined && input.query.trim() === "") {
         return yield* invalid(
           "Search query cannot be blank.",
-          "Give one or more words to search for.",
+          "Give words to search for, or omit query when using filters.",
+        );
+      }
+      const hasFilter =
+        (input.from !== undefined && input.from.length > 0) ||
+        input.account !== undefined ||
+        input.place !== undefined ||
+        input.attachments === true ||
+        input.unread === true ||
+        input.after !== undefined ||
+        input.before !== undefined;
+      if (input.query === undefined && !hasFilter) {
+        return yield* invalid(
+          "Give a search query or at least one filter.",
+          "Pass words to search for, or filter with from, attachments, unread, account, place, after or before.",
         );
       }
       const accountId = yield* narrowedAccount(input.account);
@@ -362,7 +393,7 @@ export const makeHandlers = Effect.gen(function* () {
         request: { ...input, cursor: undefined, limit: undefined },
         read: (cursor, limit) =>
           triage.searchConversations({
-            query: input.query,
+            query: input.query ?? "",
             filters,
             limit,
             ...scope,

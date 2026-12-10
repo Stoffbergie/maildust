@@ -29,7 +29,13 @@ import { makeDetailWithInsights } from "../insights/detailWithInsights.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { LocalHandles, attachmentEntry, messageEntry } from "./LocalHandles.ts";
 import { mailText } from "./mailText.ts";
-import { ownerTime, resolveAttachment, resolveConversation, resolveMessage } from "./localScope.ts";
+import {
+  formatAddress,
+  ownerTime,
+  resolveAttachment,
+  resolveConversation,
+  resolveMessage,
+} from "./localScope.ts";
 
 const MAX_ATTACHMENTS = 50;
 const DEFAULT_PEOPLE = 10;
@@ -49,20 +55,21 @@ function contentOf(body: MessageBody, handle: string, options: ReadOptions): Loc
   const offset = Math.min(options.offset, whole.length);
   const text = whole.slice(offset, offset + options.maxChars);
   const end = offset + text.length;
-  const content: LocalMailContent = {
-    format: options.format,
-    text,
-    downloaded: body.isDownloaded,
-    offset,
-    totalChars: whole.length,
-    truncated: end < whole.length,
-  };
-  if (!content.truncated) return content;
+  const truncated = end < whole.length;
   const quotes = options.quotes ? ", quotes true" : "";
   const format = options.format === "html" ? ", format html" : "";
   return {
-    ...content,
-    readOn: `Call message with message ${handle}, offset ${end}${quotes}${format}.`,
+    text,
+    ...(options.format === "html" ? { format: "html" as const } : {}),
+    ...(body.isDownloaded ? {} : { downloaded: false as const }),
+    ...(offset === 0 ? {} : { offset }),
+    ...(truncated || offset > 0 ? { totalChars: whole.length } : {}),
+    ...(truncated
+      ? {
+          truncated: true as const,
+          readOn: `Call message with message ${handle}, offset ${end}${quotes}${format}.`,
+        }
+      : {}),
   };
 }
 
@@ -71,31 +78,54 @@ function inviteTime(value: string | null, allDay: boolean): string | null {
   return ownerTime(value);
 }
 
-function insightsOf(detail: MessageDetail): LocalInsights {
+function invitePersonText(person: {
+  readonly name: string | null;
+  readonly address: string | null;
+  readonly isOwner: boolean;
+}): string {
+  const name = person.name?.trim() ?? "";
+  const address = person.address?.trim() ?? "";
+  let label = name;
+  if (name !== "" && address !== "") {
+    label = `${name} <${address}>`;
+  } else if (address !== "") {
+    label = address;
+  }
+  return person.isOwner ? `[you] ${label}` : label;
+}
+
+function insightsOf(detail: MessageDetail): LocalInsights | undefined {
   const insights: {
     -readonly [Key in keyof LocalInsights]: LocalInsights[Key];
   } = {};
   if (detail.unsubscribe !== undefined) {
-    insights.unsubscribe = {
-      unsubscribedAt:
-        detail.unsubscribe.unsubscribedAt === null
-          ? null
-          : ownerTime(detail.unsubscribe.unsubscribedAt),
-    };
+    insights.unsubscribe =
+      detail.unsubscribe.unsubscribedAt === null
+        ? "available"
+        : ownerTime(detail.unsubscribe.unsubscribedAt);
   }
   if (detail.deadline !== undefined) insights.deadline = detail.deadline.dueOn;
   const invite = detail.invite;
   if (invite !== undefined) {
+    const start = inviteTime(invite.start, invite.allDay);
+    const end = inviteTime(invite.end, invite.allDay);
+    const organizer = invite.organizer === null ? null : invitePersonText(invite.organizer);
+    const attendees = invite.attendees.map(
+      (attendee) => `${invitePersonText(attendee)} (${attendee.response})`,
+    );
     insights.invite = {
       method: invite.method,
-      status: invite.status,
+      ...(invite.status === null ? {} : { status: invite.status }),
       title: invite.title,
-      start: inviteTime(invite.start, invite.allDay),
-      end: inviteTime(invite.end, invite.allDay),
-      allDay: invite.allDay,
-      location: invite.location,
-      meetingUrl: invite.meetingUrl,
-      organizer: invite.organizer?.address ?? invite.organizer?.name ?? null,
+      ...(start === null ? {} : { start }),
+      ...(end === null ? {} : { end }),
+      ...(invite.allDay ? { allDay: true as const } : {}),
+      ...(invite.location === null ? {} : { location: invite.location }),
+      ...(invite.meetingUrl === null ? {} : { meetingUrl: invite.meetingUrl }),
+      ...(organizer === null || organizer === "" ? {} : { organizer }),
+      ...(attendees.length === 0 ? {} : { attendees }),
+      ...(invite.moreAttendees === 0 ? {} : { moreAttendees: invite.moreAttendees }),
+      ...(invite.repeat === null ? {} : { repeat: invite.repeat }),
     };
   }
   if (detail.parcels !== undefined && detail.parcels.length > 0) insights.parcels = detail.parcels;
@@ -103,7 +133,7 @@ function insightsOf(detail: MessageDetail): LocalInsights {
   if (code !== undefined && code !== null) insights.code = code.value;
   const action = detail.quickActions?.action;
   if (action !== undefined && action !== null) insights.action = action;
-  return insights;
+  return Object.keys(insights).length === 0 ? undefined : insights;
 }
 
 function shownAttachments(detail: MessageDetail) {
@@ -140,6 +170,7 @@ export const makeLocalReading = Effect.gen(function* () {
   const messageOf = Effect.fn("LocalAccess.messageOf")(function* (
     summary: MessageSummary,
     options: ReadOptions,
+    threadContext?: { readonly subject: string; readonly accountId: string | undefined },
   ) {
     const detail = yield* detailWithInsights({
       id: summary.id,
@@ -157,24 +188,32 @@ export const makeLocalReading = Effect.gen(function* () {
         }),
       ),
     ]);
+    const insights = insightsOf(detail);
+    const to = detail.to.map(formatAddress);
     const message: LocalMessage = {
       handle,
-      accountId: summary.accountId,
-      subject: summary.subject,
-      from: summary.from,
-      to: detail.to,
-      cc: detail.cc,
+      ...(threadContext?.accountId === summary.accountId ? {} : { accountId: summary.accountId }),
+      ...(threadContext !== undefined && summary.subject === threadContext.subject
+        ? {}
+        : { subject: summary.subject }),
+      from: formatAddress(summary.from),
+      ...(to.length === 0 ? {} : { to }),
+      ...(detail.cc.length === 0 ? {} : { cc: detail.cc.map(formatAddress) }),
       at: ownerTime(summary.receivedAt),
-      unread: !summary.isRead,
-      flagged: summary.isFlagged,
-      attachments: attachments.map((attachment, index): LocalAttachment => ({
-        handle: attachmentHandles[index] ?? "",
-        name: attachment.fileName,
-        type: attachment.mimeType,
-        size: attachment.size,
-        downloaded: attachment.isDownloaded,
-      })),
-      insights: insightsOf(detail),
+      ...(!summary.isRead ? { unread: true as const } : {}),
+      ...(summary.isFlagged ? { flagged: true as const } : {}),
+      ...(attachments.length === 0
+        ? {}
+        : {
+            attachments: attachments.map((attachment, index): LocalAttachment => ({
+              handle: attachmentHandles[index] ?? "",
+              name: attachment.fileName,
+              type: attachment.mimeType,
+              size: attachment.size,
+              ...(attachment.isDownloaded ? {} : { downloaded: false as const }),
+            })),
+          }),
+      ...(insights === undefined ? {} : { insights }),
       content: contentOf(detail.body, handle, options),
     };
     if (!options.headers) return message;
@@ -183,9 +222,9 @@ export const makeLocalReading = Effect.gen(function* () {
     return {
       ...message,
       headers: {
-        sentAt: detail.sentAt === null ? null : ownerTime(detail.sentAt),
-        replyTo: detail.replyTo,
-        bcc: detail.bcc,
+        ...(detail.sentAt === null ? {} : { sentAt: ownerTime(detail.sentAt) }),
+        ...(detail.replyTo.length === 0 ? {} : { replyTo: detail.replyTo.map(formatAddress) }),
+        ...(detail.bcc.length === 0 ? {} : { bcc: detail.bcc.map(formatAddress) }),
         mailbox: mailbox?.path.join("/") ?? "",
       },
     };
@@ -206,14 +245,21 @@ export const makeLocalReading = Effect.gen(function* () {
       maxChars: input.maxChars ?? LOCAL_CONVERSATION_CHARS,
       headers: false,
     };
-    const messages = yield* Effect.forEach(capped, (message) => messageOf(message, options), {
-      concurrency: 6,
-    });
+    const newest = resolved.messages.at(-1);
+    const subject = newest?.subject ?? "";
+    const accountId = newest?.accountId;
+    const messages = yield* Effect.forEach(
+      capped,
+      (message) => messageOf(message, options, { subject, accountId }),
+      { concurrency: 6 },
+    );
+    const omitted = resolved.messages.length - capped.length;
     return {
       handle: resolved.handle,
-      subject: resolved.messages.at(-1)?.subject ?? "",
+      ...(accountId === undefined ? {} : { accountId }),
+      subject,
       messages,
-      omitted: resolved.messages.length - capped.length,
+      ...(omitted === 0 ? {} : { omitted }),
     };
   });
 
@@ -245,7 +291,7 @@ export const makeLocalReading = Effect.gen(function* () {
       if (result._tag === "found") found.push(result.conversation);
       else missing.push(result.target);
     }
-    return { conversations: found, missing };
+    return { conversations: found, ...(missing.length === 0 ? {} : { missing }) };
   });
 
   const message = Effect.fn("LocalAccess.message")(function* (input: LocalMessageInput) {
