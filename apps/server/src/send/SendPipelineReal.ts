@@ -18,12 +18,14 @@ import {
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -42,13 +44,15 @@ import {
   redirectAndSendScript,
 } from "../engine/scripts/sendScripts.ts";
 import * as MailStore from "../store/MailStore.ts";
+import * as MailStoreWatcher from "../store/MailStoreWatcher.ts";
 import { buildMessage, draftRecipients, recipientAddresses } from "./buildMessage.ts";
 import { toMbox } from "./mboxFile.ts";
+import * as SendActivity from "./SendActivity.ts";
 import * as SendPipeline from "./SendPipeline.ts";
 
 const ADDRESS_PATTERN = /^[^\s@<>",;]+@[^\s@<>",;]+$/;
-const IMPORT_POLL_INTERVAL = "100 millis";
-const DELIVERY_POLL_INTERVAL = "500 millis";
+const IMPORT_FALLBACK_INTERVAL = "2 seconds";
+const DELIVERY_FALLBACK_INTERVAL = "5 seconds";
 const SEND_SCRIPT_TIMEOUT_MILLIS = 60_000;
 const AUTOSAVED_DRAFT_WAIT_MILLIS = 10_000;
 
@@ -132,6 +136,8 @@ function senderDomain(address: string): string {
 
 const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
+  const watcher = yield* MailStoreWatcher.MailStoreWatcher;
+  const sendActivity = yield* SendActivity.SendActivity;
   const scripting = yield* MailScripting;
   const engine = yield* MailEngine.MailEngine;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -218,19 +224,28 @@ const make = Effect.gen(function* () {
     return Option.fromUndefinedOr(sentCopy);
   });
 
-  /** Polls until `lookup` finds something or the time is up. Store errors count as not yet. */
-  const pollFor = Effect.fn("SendPipelineReal.pollFor")(function* <A, E>(
+  /**
+   * Waits for `lookup` to match, waking immediately on `MailStoreWatcher.changes` (which emits an
+   * initial synced event right after subscribing so no commit can slip through) with a slow safety
+   * fallback tick until `timeoutMillis` elapses.
+   */
+  const waitForStoreMatch = Effect.fn("SendPipelineReal.waitForStoreMatch")(function* <A, E>(
     lookup: Effect.Effect<Option.Option<A>, E>,
     timeoutMillis: number,
-    interval: "100 millis" | "500 millis",
+    fallbackInterval: Duration.Input,
   ) {
-    const deadline = (yield* Clock.currentTimeMillis) + timeoutMillis;
-    for (;;) {
-      const found = yield* lookup.pipe(Effect.orElseSucceed(() => Option.none<A>()));
-      if (Option.isSome(found)) return found;
-      if ((yield* Clock.currentTimeMillis) >= deadline) return Option.none<A>();
-      yield* Effect.sleep(interval);
-    }
+    const check = lookup.pipe(Effect.orElseSucceed(() => Option.none<A>()));
+    const fallbackTicks = Stream.fromEffect(Effect.sleep(fallbackInterval)).pipe(
+      Stream.repeat(Schedule.forever),
+    );
+    return yield* Stream.merge(watcher.changes, fallbackTicks).pipe(
+      Stream.mapEffect(() => check),
+      Stream.filter(Option.isSome),
+      Stream.map((found) => found.value),
+      Stream.runHead,
+      Effect.timeoutOption(Duration.millis(timeoutMillis)),
+      Effect.map(Option.flatten),
+    );
   });
 
   const runScript = (script: Parameters<typeof scripting.run>[0]) =>
@@ -258,10 +273,10 @@ const make = Effect.gen(function* () {
         .writeFile(path.join(packagePath, "mbox"), mbox)
         .pipe(Effect.mapError(() => notSent("importFailed")));
       yield* runScript(importMailboxScript(packagePath));
-      return yield* pollFor(
+      return yield* waitForStoreMatch(
         store.findImportedMailboxPath(name),
         importTimeoutMillis,
-        IMPORT_POLL_INTERVAL,
+        IMPORT_FALLBACK_INTERVAL,
       );
     });
     const imported = yield* writeAndImport.pipe(
@@ -362,10 +377,10 @@ const make = Effect.gen(function* () {
     setState: (state: SendState) => Effect.Effect<void>,
   ) {
     const startedWaiting = yield* Clock.currentTimeMillis;
-    const sentCopy = yield* pollFor(
+    const sentCopy = yield* waitForStoreMatch(
       findSentCopy(input.draft.accountId, messageKey),
       deliveryTimeoutMillis,
-      DELIVERY_POLL_INTERVAL,
+      DELIVERY_FALLBACK_INTERVAL,
     );
     const waited = (yield* Clock.currentTimeMillis) - startedWaiting;
     if (Option.isNone(sentCopy)) {
@@ -414,13 +429,15 @@ const make = Effect.gen(function* () {
       ),
       oneAtATime.withPermits(1),
     );
-    return Effect.gen(function* () {
-      const messageKey = yield* handedOver;
-      const current = yield* SubscriptionRef.get(status);
-      const acceptedAt =
-        current.state._tag === "accepted" ? current.state.acceptedAt : current.updatedAt;
-      yield* confirmDelivery(input, messageKey, acceptedAt, setState);
-    }).pipe(Effect.catch(failWith));
+    return sendActivity.around(
+      Effect.gen(function* () {
+        const messageKey = yield* handedOver;
+        const current = yield* SubscriptionRef.get(status);
+        const acceptedAt =
+          current.state._tag === "accepted" ? current.state.acceptedAt : current.updatedAt;
+        yield* confirmDelivery(input, messageKey, acceptedAt, setState);
+      }).pipe(Effect.catch(failWith)),
+    );
   };
 
   const submit = Effect.fn("SendPipelineReal.submit")(function* (input: SendMessageInput) {

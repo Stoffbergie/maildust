@@ -19,6 +19,28 @@ export function importMailboxScript(packagePath: string): MailScript {
 }
 
 /**
+ * Closes every Mail message viewer window without touching compose windows, so a quiet Mail
+ * drops its AppKit viewer and WebKit renderer processes while continuing to sync.
+ */
+export function closeMailViewersScript(): MailScript {
+  const source = lines(
+    'tell application "Mail"',
+    indent(1, [
+      "set closedCount to 0",
+      "repeat with viewerIndex from (count of message viewers) to 1 by -1",
+      ...indent(1, [
+        "close window of message viewer viewerIndex",
+        "set closedCount to closedCount + 1",
+      ]),
+      "end repeat",
+      "return closedCount as text",
+    ]),
+    "end tell",
+  );
+  return { name: "closeMailViewers", source, intent: { _tag: "closeMailViewers" } };
+}
+
+/**
  * Only run while Mail is hidden or runs with no Dock icon: minimises every viewer window that is
  * not minimised yet, so the redirect that follows leaves Mail out of sight. Not yet run against
  * Mail.

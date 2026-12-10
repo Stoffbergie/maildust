@@ -39,6 +39,7 @@ import { handleLaunchAtLogin, wasOpenedAtLogin } from "./electron/launchAtLogin.
 import { handleMailLinkHandler, routeComposeLink } from "./electron/mailLinks.ts";
 import {
   getMainWindow,
+  hasActiveTransientWork,
   isFromAppMainFrame,
   openMainWindow,
   presentMainWindow,
@@ -199,6 +200,27 @@ const program = Effect.gen(function* () {
   yield* Effect.promise(clearAttachmentFolder);
   clearDragFolder();
   const backend = yield* DesktopBackend.DesktopBackend;
+  const mailClient = yield* DesktopMailClient.DesktopMailClient;
+  const runDesktopEffect = Effect.runForkWith(yield* Effect.context<never>());
+  const triggerMailMemoryReclaim = () => {
+    if (hasActiveTransientWork()) return;
+    runDesktopEffect(
+      mailClient[MAIL_METHODS.engineReclaimMailMemory]({}).pipe(
+        Effect.catch((error) => Effect.logDebug("Skipped Mail memory reclaim trigger.", error)),
+      ),
+    );
+  };
+  yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      Electron.powerMonitor.on("lock-screen", triggerMailMemoryReclaim);
+      Electron.powerMonitor.on("resume", triggerMailMemoryReclaim);
+    }),
+    () =>
+      Effect.sync(() => {
+        Electron.powerMonitor.off("lock-screen", triggerMailMemoryReclaim);
+        Electron.powerMonitor.off("resume", triggerMailMemoryReclaim);
+      }),
+  );
   handleBridge(backend.connection);
   yield* Effect.acquireRelease(
     Effect.sync(() => handleAppUpdates(isFromAppMainFrame)),
@@ -218,6 +240,7 @@ const program = Effect.gen(function* () {
         }
       },
       canTearDownWhenHidden: () => !hasActiveUnsubscribePages(),
+      onHiddenTeardown: triggerMailMemoryReclaim,
     },
     !wasOpenedAtLogin() && !startedInBackground,
   );

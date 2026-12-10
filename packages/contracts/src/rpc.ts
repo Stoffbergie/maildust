@@ -12,7 +12,7 @@ import {
 } from "./blocking.ts";
 import { AttachmentId } from "./baseSchemas.ts";
 import { MailChange } from "./changes.ts";
-import { EngineStatus } from "./engine.ts";
+import { EngineStatus, MailMemoryReclaimResult } from "./engine.ts";
 import {
   AccountNotFoundError,
   AttachmentNotDownloadedError,
@@ -92,6 +92,7 @@ export const MAIL_METHODS = {
   engineShowMail: "engine.showMail",
   engineHideMail: "engine.hideMail",
   engineRestartMail: "engine.restartMail",
+  engineReclaimMailMemory: "engine.reclaimMailMemory",
   engineCheckMail: "engine.checkMail",
   accountsList: "accounts.list",
   mailboxesList: "mailboxes.list",
@@ -186,6 +187,15 @@ export const EngineRestartMailRpc = Rpc.make(MAIL_METHODS.engineRestartMail, {
   payload: Schema.Struct({}),
   success: EngineStatus,
   error: MailControllerUnavailableError,
+});
+
+/**
+ * Reclaims memory from a quiet background Mail when idle and above its footprint ceiling.
+ * Closes lingering viewer windows first, and politely restarts Mail only when still bloated.
+ */
+export const EngineReclaimMailMemoryRpc = Rpc.make(MAIL_METHODS.engineReclaimMailMemory, {
+  payload: Schema.Struct({}),
+  success: MailMemoryReclaimResult,
 });
 
 /** Asks a running Mail to check every account for new mail now. Never starts or shows Mail. */
@@ -540,6 +550,7 @@ export const MailRpcGroup = RpcGroup.make(
   EngineShowMailRpc,
   EngineHideMailRpc,
   EngineRestartMailRpc,
+  EngineReclaimMailMemoryRpc,
   EngineCheckMailRpc,
   AccountsListRpc,
   MailboxesListRpc,

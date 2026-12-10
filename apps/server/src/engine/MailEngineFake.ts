@@ -68,6 +68,11 @@ const make = Effect.gen(function* () {
       config.scripting === "readonly"
         ? Effect.fail(new MailControllerUnavailableError({ reason: "readOnly" }))
         : Effect.void,
+    reclaimMailMemory: Effect.succeed({
+      action: "skipped" as const,
+      beforeBytes: null,
+      afterBytes: null,
+    }),
     checkMail:
       config.scripting === "readonly"
         ? Effect.fail(new MailControllerUnavailableError({ reason: "readOnly" }))

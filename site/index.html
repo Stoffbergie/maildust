@@ -320,9 +320,9 @@
           <div class="section-head">
             <h2 id="perf-title">Light on your battery. Instant on your mail.</h2>
             <p class="section-lede">
-              Maildust does not run a second sync engine or keep idle windows alive. It reads Mail's
-              SQLite index directly, tears down hidden renderers when idle, and barely wakes the CPU
-              while sitting in the background all day.
+              Maildust strips background Apple Mail down to a 104 MB windowless E-core sync engine,
+              tears down its own hidden renderers when idle, and runs event-driven with zero idle
+              wakeups, using 3–5× less total RAM than Apple Mail alone.
             </p>
           </div>
 
@@ -332,12 +332,12 @@
               <ul class="ledger-list">
                 <li class="ledger-row">
                   <div class="ledger-name">
-                    Background memory
-                    <small>Hidden windows tear down automatically</small>
+                    Combined memory (Maildust + Mail)
+                    <small>99 MB Maildust bg + 104 MB windowless Mail</small>
                   </div>
                   <div class="ledger-val">
-                    99 MB
-                    <small>243 MB open · Mail: 1,080 MB</small>
+                    203 MB
+                    <small>347 MB open · Mail alone: 1,080 MB</small>
                   </div>
                 </li>
                 <li class="ledger-row">

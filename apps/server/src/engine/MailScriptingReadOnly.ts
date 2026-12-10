@@ -1,9 +1,13 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { MailScripting, readOnlyRefusal, type MailScript } from "./MailScripting.ts";
+import { readMailFootprintBytes } from "./mailMemory.ts";
+import { watchMailLifecycle } from "./mailProcessWatcher.ts";
+import { MAIL_TARGET } from "./quietMail.ts";
 import { readMailProcessState } from "./MailScriptingReal.ts";
 
 const make = Effect.gen(function* () {
@@ -44,6 +48,13 @@ const make = Effect.gen(function* () {
     showMail,
     hideMail,
     restartMailQuietly,
+    optimizeQuietMail: Effect.succeed(0),
+    watchLifecycle: (getTrackedPid) =>
+      watchMailLifecycle(spawner, MAIL_TARGET.bundleId, getTrackedPid),
+    readFootprintBytes: Effect.fn("MailScriptingReadOnly.readFootprintBytes")((pid: number) =>
+      readMailFootprintBytes(spawner, pid),
+    ),
+    idleEvents: Stream.empty,
     automationAccess: Effect.succeed("unknown"),
     readOnly: true,
   });

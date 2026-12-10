@@ -7,6 +7,7 @@ import {
 } from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type * as Stream from "effect/Stream";
 
 import type { ArchiveLookup } from "./scripts/messageActionScripts.ts";
 import * as Schema from "effect/Schema";
@@ -31,6 +32,7 @@ export type MailScriptIntent =
       readonly archiveLookup: ArchiveLookup | null;
     }
   | { readonly _tag: "importMailbox"; readonly packagePath: string }
+  | { readonly _tag: "closeMailViewers" }
   | { readonly _tag: "keepMailInvisible" }
   | { readonly _tag: "checkForNewMail" }
   | {
@@ -143,9 +145,20 @@ export class MailScripting extends Context.Service<
     readonly hideMail: Effect.Effect<void, MailScriptError | MailDidNotQuitError>;
     /**
      * Restarts Mail quietly in the background with no Dock icon, queued behind every script. Only
-     * run when the person explicitly asks for it.
+     * run when the person explicitly asks for it or during idle memory reclamation.
      */
     readonly restartMailQuietly: Effect.Effect<void, MailScriptError | MailDidNotQuitError>;
+    /**
+     * Closes Mail's viewer windows and applies background QoS while Mail runs quietly out of sight.
+     * Best-effort: leaves a visible Mail alone and never fails if automation is unavailable.
+     */
+    readonly optimizeQuietMail: Effect.Effect<number>;
+    /** Event-driven stream of Launch Services lifecycle changes for Mail (zero polling). */
+    readonly watchLifecycle: (getTrackedPid: Effect.Effect<number | null>) => Stream.Stream<void>;
+    /** Reads Mail's physical memory footprint in bytes when supported, else null. */
+    readonly readFootprintBytes: (pid: number) => Effect.Effect<number | null>;
+    /** Fires once whenever the scripting worker retires after an idle period (zero polling). */
+    readonly idleEvents: Stream.Stream<void>;
     /** Whether macOS lets Maildust send Mail Apple events, from what scripts saw or a check. */
     readonly automationAccess: Effect.Effect<AutomationAccess>;
     /** True for the read-only backend, which refuses every script and every launch. */

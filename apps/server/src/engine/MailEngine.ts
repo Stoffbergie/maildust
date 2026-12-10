@@ -1,4 +1,8 @@
-import type { EngineStatus, MailControllerUnavailableError } from "@maildust/contracts";
+import type {
+  EngineStatus,
+  MailControllerUnavailableError,
+  MailMemoryReclaimResult,
+} from "@maildust/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
@@ -11,8 +15,8 @@ export class MailEngine extends Context.Service<
     /** The current status, then each change. */
     readonly statusChanges: Stream.Stream<EngineStatus>;
     /**
-     * Starts Mail in the background with no Dock icon when it is not running; a running Mail is
-     * left as it is. Never shows or activates it.
+     * Starts Mail in the background with no Dock icon when it is not running; a running quiet Mail
+     * has its viewer windows closed and background QoS applied. Never shows or activates Mail.
      */
     readonly ensureMailRunning: Effect.Effect<void, MailControllerUnavailableError>;
     /** Brings Mail back as a normal app, in front, with its Dock icon and window. */
@@ -27,6 +31,11 @@ export class MailEngine extends Context.Service<
      * without bringing Mail to the foreground. Only called when the person asks for it.
      */
     readonly restartMail: Effect.Effect<void, MailControllerUnavailableError>;
+    /**
+     * Event-driven memory reclamation for a quiet background Mail: skips when visible, sending,
+     * cooling down, or below threshold; closes viewers first, and restarts only when still bloated.
+     */
+    readonly reclaimMailMemory: Effect.Effect<MailMemoryReclaimResult>;
     /** Asks a running Mail to check every account for new mail now. Never starts or shows Mail. */
     readonly checkMail: Effect.Effect<void, MailControllerUnavailableError>;
   }

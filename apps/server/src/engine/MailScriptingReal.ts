@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -24,15 +25,18 @@ import {
   type MailProcessState,
   type MailScript,
 } from "./MailScripting.ts";
+import { readMailFootprintBytes } from "./mailMemory.ts";
+import { watchMailLifecycle } from "./mailProcessWatcher.ts";
 import {
   MAIL_TARGET,
   putBackQuietly,
   restartQuietly,
+  setMailQoS,
   showNormally,
   startInBackground,
   type QuietTarget,
 } from "./quietMail.ts";
-import { keepMailInvisibleScript } from "./scripts/sendScripts.ts";
+import { closeMailViewersScript, keepMailInvisibleScript } from "./scripts/sendScripts.ts";
 
 const DEFAULT_TIMEOUT_MILLIS = 30_000;
 const MAIL_BUNDLE_ID = MAIL_TARGET.bundleId;
@@ -186,6 +190,7 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
   const current = yield* Ref.make(Option.none<Worker>());
   const lastUsedAt = yield* Ref.make(0);
   const workerStarted = yield* Queue.sliding<void>(1);
+  const idleNotifications = yield* PubSub.unbounded<void>();
   const nextRequestId = yield* Ref.make(0);
 
   const startWorker = Effect.gen(function* () {
@@ -323,10 +328,33 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
           return;
         }
         yield* stopWorker(active.value);
+        yield* PubSub.publish(idleNotifications, undefined);
       }),
     );
   }).pipe(Effect.forever);
   yield* Effect.forkScoped(retireIdleWorker);
+
+  const optimizeQuietMailLocked = Effect.gen(function* () {
+    const state = yield* processState;
+    if (!state.running || (!state.quiet && !state.hidden)) return 0;
+    if (state.quiet && state.pid !== null) {
+      yield* setMailQoS(spawner, state.pid, "background");
+    }
+    if (target.bundleId !== MAIL_BUNDLE_ID) return 0;
+    const closedText = yield* runLocked(closeMailViewersScript(), 10_000).pipe(
+      Effect.catch((error) =>
+        Effect.logDebug(`Skipped closing quiet Mail viewers: ${error.reason}.`).pipe(
+          Effect.as("0"),
+        ),
+      ),
+    );
+    const closed = Number.parseInt(closedText.trim(), 10);
+    const closedCount = Number.isFinite(closed) && closed > 0 ? closed : 0;
+    if (closedCount > 0) {
+      yield* Effect.logInfo(`Closed ${closedCount} quiet Mail viewer window(s) to save memory.`);
+    }
+    return closedCount;
+  });
 
   const run = (
     script: MailScript,
@@ -339,8 +367,10 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
   const launchHidden = lock.withPermits(1)(
     Effect.gen(function* () {
       const state = yield* processState;
-      if (state.running) return;
-      yield* startInBackground(spawner, target, processState);
+      if (!state.running) {
+        yield* startInBackground(spawner, target, processState);
+      }
+      yield* optimizeQuietMailLocked;
     }),
   );
 
@@ -360,12 +390,29 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
   const showMail = lock.withPermits(1)(showNormally(spawner, target, processState));
 
   const hideMail = lock
-    .withPermits(1)(putBackQuietly(spawner, target, processState))
-    .pipe(Effect.uninterruptible);
+    .withPermits(1)(
+      putBackQuietly(spawner, target, processState).pipe(Effect.andThen(optimizeQuietMailLocked)),
+    )
+    .pipe(Effect.asVoid, Effect.uninterruptible);
 
   const restartMailQuietly = lock
-    .withPermits(1)(restartQuietly(spawner, target, processState))
-    .pipe(Effect.uninterruptible);
+    .withPermits(1)(
+      restartQuietly(spawner, target, processState).pipe(Effect.andThen(optimizeQuietMailLocked)),
+    )
+    .pipe(Effect.asVoid, Effect.uninterruptible);
+
+  const optimizeQuietMail = lock.withPermits(1)(optimizeQuietMailLocked);
+
+  const watchLifecycle = (getTrackedPid: Effect.Effect<number | null>) =>
+    watchMailLifecycle(spawner, target.bundleId, getTrackedPid);
+
+  const readFootprintBytes = (pid: number) => readMailFootprintBytes(spawner, pid);
+
+  const idleEvents = Stream.unwrap(
+    Effect.map(PubSub.subscribe(idleNotifications), (subscription) =>
+      Stream.fromSubscription(subscription),
+    ),
+  );
 
   const checkAutomation = spawner
     .string(ChildProcess.make("osascript", ["-l", "JavaScript", "-e", AUTOMATION_CHECK_SOURCE]))
@@ -408,6 +455,10 @@ export const makeFor = Effect.fn("MailScriptingReal.makeFor")(function* (target:
     showMail,
     hideMail,
     restartMailQuietly,
+    optimizeQuietMail,
+    watchLifecycle,
+    readFootprintBytes,
+    idleEvents,
     automationAccess,
     readOnly: false,
   });
