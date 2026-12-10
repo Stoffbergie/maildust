@@ -848,7 +848,11 @@ fn resolve_stdin(payload: &mut Map<String, Value>) -> Result<(), ToolError> {
                 .collect();
             payload.insert(key, Value::Array(items));
         } else {
-            payload.insert(key, Value::String(text));
+            let single = text
+                .strip_suffix('\n')
+                .map(|s| s.strip_suffix('\r').unwrap_or(s))
+                .unwrap_or(&text);
+            payload.insert(key, Value::String(single.to_string()));
         }
     }
     Ok(())

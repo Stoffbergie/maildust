@@ -185,13 +185,20 @@ export const makeLocalAppearance = Effect.gen(function* () {
     if (input.path !== undefined) {
       text = new TextDecoder().decode(yield* readFile(input.path, LARGEST_THEME_FILE));
     }
+    const trimmed = text.trim();
+    const looksLikePath =
+      input.path === undefined &&
+      !trimmed.includes("\n") &&
+      (/^(?:\/|~\/|\.\.?\/)/.test(trimmed) || trimmed.endsWith(".json"));
     const parsed = yield* decodeJson(text).pipe(
       Effect.mapError(
         () =>
           new LocalAccessError({
             code: "invalid",
             detail: "The theme file is not JSON.",
-            next: "Fix the JSON and publish again; theme guide shows the format.",
+            next: looksLikePath
+              ? "If you passed a file path, pass it via path instead of file; otherwise fix the JSON and publish again; theme guide shows the format."
+              : "Fix the JSON and publish again; theme guide shows the format.",
           }),
       ),
     );
