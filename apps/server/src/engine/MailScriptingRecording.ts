@@ -15,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import * as FakeMailData from "../fake/FakeMailData.ts";
 import {
@@ -549,6 +550,8 @@ const make = Effect.gen(function* () {
         return yield* applyMessageAction(intent);
       case "importMailbox":
         return yield* importPackage(intent.packagePath);
+      case "closeMailViewers":
+        return "0";
       case "keepMailInvisible":
         return yield* keepMailInvisible;
       case "checkForNewMail":
@@ -641,6 +644,13 @@ const make = Effect.gen(function* () {
     showMail,
     hideMail,
     restartMailQuietly,
+    optimizeQuietMail: Effect.succeed(0),
+    restoreMailQoS: Effect.fn("MailScriptingRecording.restoreMailQoS")(() => Effect.void),
+    watchLifecycle: () => Stream.empty,
+    readFootprintBytes: Effect.fn("MailScriptingRecording.readFootprintBytes")(() =>
+      Effect.succeed(null),
+    ),
+    idleEvents: Stream.empty,
     automationAccess,
     readOnly: false,
   });

@@ -23,6 +23,7 @@ import * as LocalHandles from "./localAccess/LocalHandles.ts";
 import * as LocalEndpoint from "./localAccess/localEndpoint.ts";
 import * as MessagePictureRoute from "./messagePicture/messagePictureRoute.ts";
 import * as MessageResourceRoute from "./messageResource/messageResourceRoute.ts";
+import * as SendActivity from "./send/SendActivity.ts";
 import * as SendLayer from "./send/SendLayer.ts";
 import * as SenderIconLayer from "./senderIcon/SenderIconLayer.ts";
 import * as SenderIconRoute from "./senderIcon/senderIconRoute.ts";
@@ -42,7 +43,7 @@ const layerMailServices = Layer.mergeAll(
   ControllerLayer.layer,
   SendLayer.layer,
   EngineLayer.layer,
-).pipe(Layer.provideMerge(StoreLayer.layer));
+).pipe(Layer.provideMerge(StoreLayer.layer), Layer.provideMerge(SendActivity.layer));
 
 const layerTriage = Triage.layer.pipe(
   Layer.provideMerge(SnoozesLive.layer),

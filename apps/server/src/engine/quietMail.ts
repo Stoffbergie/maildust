@@ -1,10 +1,13 @@
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { MailDidNotQuitError, MailScriptError, type MailProcessState } from "./MailScripting.ts";
+import { openMailLifecycleLines } from "./mailProcessWatcher.ts";
 
 type Spawner = ChildProcessSpawner.ChildProcessSpawner["Service"];
 
@@ -18,10 +21,9 @@ export const MAIL_TARGET: QuietTarget = { bundleId: "com.apple.mail", appPath: n
 
 const LAUNCHER_TIMEOUT = "25 seconds";
 const LAUNCHER_KILL_AFTER = "2 seconds";
-const SHOW_POLL_INTERVAL = "100 millis";
-const SHOW_POLL_ATTEMPTS = 50;
-const QUIT_POLL_INTERVAL = "100 millis";
-const QUIT_POLL_ATTEMPTS = 100;
+const SHOW_WAIT_SECONDS = 5;
+const QUIT_WAIT_SECONDS = 10;
+const TASKPOLICY_TIMEOUT = "3 seconds";
 
 /**
  * A JavaScript for Automation program that starts an app in the background and reports how it
@@ -30,12 +32,10 @@ const QUIT_POLL_ATTEMPTS = 100;
  *
  * `start` asks for a quiet start through `_kLSOpenOptionUIElementLaunchKey`, an undocumented
  * Launch Services option passed through `NSWorkspaceOpenConfiguration`'s private
- * `_additionalLSOpenOptions`, which starts the app as an accessory with no Dock icon. When this
- * macOS has no such option, or the quiet open fails, it opens the app normally and hidden. It then
- * watches the process it launched for a few seconds: a window on screen is hidden, and since an
- * accessory app cannot be hidden from outside, a quiet app that shows one is opened again normally
- * and hidden. It never opens the app again while an open is still pending, or once the app runs.
- * It ends with what it sees of that process.
+ * `_additionalLSOpenOptions`, which starts the app as an accessory with no Dock icon, and passes
+ * `-ApplePersistenceIgnoreState YES` so Mail does not restore stale viewer windows. After the open
+ * completes, it performs a single one-shot on-screen window check rather than polling
+ * `CGWindowListCopyWindowInfo`.
  */
 const QUIET_LAUNCHER_SOURCE = String.raw`
 ObjC.import("AppKit");
@@ -45,10 +45,8 @@ const RTLD_DEFAULT = -2;
 const UI_ELEMENT_LAUNCH_KEY = "_kLSOpenOptionUIElementLaunchKey";
 const SET_OPEN_OPTIONS_SELECTOR = "_setAdditionalLSOpenOptions:";
 const OPEN_WAIT_SECONDS = 10;
-const REGISTER_WAIT_SECONDS = 3;
-const WINDOW_WATCH_SECONDS = 4;
-const TICK_SECONDS = 0.1;
-function wait(seconds) {
+const OPEN_SLICE_SECONDS = 0.05;
+function pump(seconds) {
   $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(seconds));
 }
 function isPresent(value) {
@@ -58,14 +56,6 @@ function runningApp(bundleId) {
   const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(bundleId);
   if (Number(apps.count) === 0) return null;
   return apps.objectAtIndex(0);
-}
-function waitForRunningApp(bundleId) {
-  for (let waited = 0; waited < REGISTER_WAIT_SECONDS; waited += TICK_SECONDS) {
-    const app = runningApp(bundleId);
-    if (app !== null) return app;
-    wait(TICK_SECONDS);
-  }
-  return null;
 }
 function windowsOnScreen(pid) {
   const options = $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements;
@@ -94,6 +84,7 @@ function hiddenOpenConfiguration() {
   configuration.hides = true;
   configuration.addsToRecentItems = false;
   configuration.promptsUserIfNeeded = false;
+  configuration.arguments = ["-ApplePersistenceIgnoreState", "YES"];
   return configuration;
 }
 function quietOptionAvailable(configuration) {
@@ -107,31 +98,18 @@ function openApp(appUrl, configuration) {
     if (isPresent(app)) result.app = app;
     result.finished = true;
   });
-  for (let waited = 0; waited < OPEN_WAIT_SECONDS && !result.finished; waited += TICK_SECONDS) {
-    wait(TICK_SECONDS);
+  const deadline = Date.now() + OPEN_WAIT_SECONDS * 1000;
+  while (!result.finished && Date.now() < deadline) {
+    pump(OPEN_SLICE_SECONDS);
   }
   return result;
 }
-function launchedApp(bundleId, opened) {
-  if (opened.app !== null) return opened.app;
-  if (!opened.finished) return waitForRunningApp(bundleId);
-  return runningApp(bundleId);
-}
-function keepOffScreen(app, appUrl) {
+function ensureOffScreenOnce(app, appUrl) {
   const pid = Number(app.processIdentifier);
-  let reopenedNormally = false;
-  for (let watched = 0; watched < WINDOW_WATCH_SECONDS; watched += TICK_SECONDS) {
-    if (app.terminated) return reopenedNormally;
-    if (windowsOnScreen(pid) > 0) {
-      const hid = app.hide;
-      if (!hid && !reopenedNormally) {
-        openApp(appUrl, hiddenOpenConfiguration());
-        reopenedNormally = true;
-      }
-    }
-    wait(TICK_SECONDS);
-  }
-  return reopenedNormally;
+  if (app.terminated || windowsOnScreen(pid) === 0) return false;
+  if (Boolean(app.hide)) return false;
+  openApp(appUrl, hiddenOpenConfiguration());
+  return true;
 }
 function start(bundleId, appPath) {
   const appUrl = applicationUrl(bundleId, appPath);
@@ -146,18 +124,18 @@ function start(bundleId, appPath) {
     launchOptions.setObjectForKey($.NSNumber.numberWithBool(true), UI_ELEMENT_LAUNCH_KEY);
     configuration.setValueForKey(launchOptions, "_additionalLSOpenOptions");
     const opened = openApp(appUrl, configuration);
-    app = launchedApp(bundleId, opened);
+    app = opened.app !== null ? opened.app : runningApp(bundleId);
     detail = opened.detail;
     started = "quiet";
   }
   if (app === null && (!quietOffered || detail !== "")) {
     const opened = openApp(appUrl, hiddenOpenConfiguration());
-    app = launchedApp(bundleId, opened);
+    app = opened.app !== null ? opened.app : runningApp(bundleId);
     detail = opened.detail;
     started = "hidden";
   }
   if (app === null) return { started: "none", quietOffered: quietOffered, detail: detail, seen: observe(null) };
-  if (keepOffScreen(app, appUrl)) started = "hidden";
+  if (ensureOffScreenOnce(app, appUrl)) started = "hidden";
   return { started: started, quietOffered: quietOffered, detail: detail, seen: observe(app) };
 }
 function askToQuit(bundleId) {
@@ -170,7 +148,7 @@ function run(argv) {
   const bundleId = argv[1];
   const appPath = argv[2] || "";
   if (operation === "start") return JSON.stringify(start(bundleId, appPath));
-  if (operation === "inspect") return JSON.stringify(observe(waitForRunningApp(bundleId)));
+  if (operation === "inspect") return JSON.stringify(observe(runningApp(bundleId)));
   if (operation === "quit") return JSON.stringify(askToQuit(bundleId));
   return "";
 }
@@ -266,6 +244,25 @@ function describeSeen(seen: Seen, quiet: boolean): string {
   return `running with ${dock}, ${visibility}, ${front}, ${seen.windowsOnScreen} window(s) on screen`;
 }
 
+/** Sets Apple silicon QoS (`taskpolicy -b` background / `-B` normal) on a Mail process. */
+export const setMailQoS = Effect.fn("quietMail.setMailQoS")(function* (
+  spawner: Spawner,
+  pid: number,
+  mode: "background" | "normal",
+) {
+  if (pid <= 0) return;
+  const flag = mode === "background" ? "-b" : "-B";
+  const exitCode = yield* spawner
+    .exitCode(ChildProcess.make("taskpolicy", [flag, "-p", String(pid)]))
+    .pipe(
+      Effect.timeout(TASKPOLICY_TIMEOUT),
+      Effect.orElseSucceed(() => -1),
+    );
+  if (exitCode === 0) {
+    yield* Effect.logDebug(`Applied ${mode} QoS (taskpolicy ${flag}) to pid ${pid}.`);
+  }
+});
+
 /**
  * Starts the app in the background, with no Dock icon when macOS offers that and hidden with its
  * Dock icon when it does not, never activated. Succeeds only when the last look at the app finds
@@ -299,7 +296,8 @@ export const startInBackground = Effect.fn("quietMail.startInBackground")(functi
     yield* Effect.logWarning("Could not see how Mail came up after starting it.");
     return yield* startFailure("launchHidden", "scriptFailed", null);
   }
-  const quiet = (yield* processState).quiet;
+  const latestState = yield* processState;
+  const quiet = latestState.quiet;
   const description = describeSeen(seen.value, quiet);
   if (!seen.value.running) {
     yield* Effect.logWarning(`Starting Mail failed: it is ${description}.`);
@@ -309,8 +307,47 @@ export const startInBackground = Effect.fn("quietMail.startInBackground")(functi
     yield* Effect.logWarning(`Started Mail, but it is ${description}.`);
     return yield* startFailure("launchHidden", "scriptFailed", null);
   }
+  if (quiet) {
+    const pid = latestState.pid ?? seen.value.pid;
+    yield* setMailQoS(spawner, pid, "background");
+  }
   yield* Effect.logInfo(`Started Mail in the background: ${description}.`);
 });
+
+const waitForProcessTransition = <E>(options: {
+  readonly spawner: Spawner;
+  readonly bundleId: string;
+  readonly trackedPid: number | null;
+  readonly flags: ReadonlyArray<string>;
+  readonly timeoutSeconds: number;
+  readonly processState: Effect.Effect<MailProcessState>;
+  readonly trigger: Effect.Effect<void, E>;
+  readonly isDone: (state: MailProcessState) => boolean;
+}): Effect.Effect<MailProcessState, E> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const lines = yield* openMailLifecycleLines({
+        spawner: options.spawner,
+        bundleId: options.bundleId,
+        flags: options.flags,
+        durationSeconds: options.timeoutSeconds,
+        getTrackedPid: Effect.succeed(options.trackedPid),
+      });
+      yield* options.trigger;
+      const initial = yield* options.processState;
+      if (options.isDone(initial)) return initial;
+      const matched = yield* lines.pipe(
+        Stream.mapEffect(() => options.processState),
+        Stream.filter(options.isDone),
+        Stream.runHead,
+        Effect.timeoutOption(Duration.seconds(options.timeoutSeconds + 1)),
+        Effect.map(Option.flatten),
+        Effect.orElseSucceed(() => Option.none<MailProcessState>()),
+      );
+      if (Option.isSome(matched)) return matched.value;
+      return yield* options.processState;
+    }),
+  );
 
 /**
  * Opens the app as a normal app, in front, with its Dock icon and window, and reads back what
@@ -323,15 +360,25 @@ export const showNormally = Effect.fn("quietMail.showNormally")(function* (
   target: QuietTarget,
   processState: Effect.Effect<MailProcessState>,
 ) {
-  yield* openWith(spawner, "showMail", openArguments(target, []));
-  let state = yield* processState;
-  for (let attempt = 0; attempt < SHOW_POLL_ATTEMPTS; attempt += 1) {
-    if (state.running && !state.quiet) break;
-    yield* Effect.sleep(SHOW_POLL_INTERVAL);
-    state = yield* processState;
-  }
+  const before = yield* processState;
+  const state = yield* waitForProcessTransition({
+    spawner,
+    bundleId: target.bundleId,
+    trackedPid: before.pid,
+    flags: [
+      "+kLSNotifyApplicationLaunch",
+      "+kLSNotifyLaunchFinished",
+      "+kLSNotifyApplicationTypeChanged",
+      "+kLSNotifyApplicationShown",
+    ],
+    timeoutSeconds: SHOW_WAIT_SECONDS,
+    processState,
+    trigger: openWith(spawner, "showMail", openArguments(target, [])),
+    isDone: (current) => current.running && !current.quiet,
+  });
   if (!state.running) return yield* startFailure("showMail", "mailNotRunning", null);
   if (state.quiet) return yield* startFailure("showMail", "scriptFailed", null);
+  if (state.pid !== null) yield* setMailQoS(spawner, state.pid, "normal");
   const seen = yield* askLauncher(spawner, "inspect", target, decodeSeen);
   if (Option.isNone(seen)) {
     yield* Effect.logInfo("Showed Mail as a normal app; its windows could not be read.");
@@ -347,21 +394,27 @@ const quitAndStartQuietly = Effect.fn("quietMail.quitAndStartQuietly")(function*
   processState: Effect.Effect<MailProcessState>,
   scriptName: "hideMail" | "restartMail",
 ) {
-  const reply = yield* askLauncher(spawner, "quit", target, decodeQuitReply);
-  if (Option.isNone(reply)) {
-    yield* Effect.logWarning(
-      "Asking Mail to quit gave no answer; waiting to see whether it quits.",
-    );
-  } else if (reply.value.running && !reply.value.asked) {
-    yield* Effect.logWarning("Mail could not be asked to quit.");
-    return yield* startFailure(scriptName, "scriptFailed", null);
-  }
-  let state = yield* processState;
-  for (let attempt = 0; attempt < QUIT_POLL_ATTEMPTS; attempt += 1) {
-    if (!state.running) break;
-    yield* Effect.sleep(QUIT_POLL_INTERVAL);
-    state = yield* processState;
-  }
+  const before = yield* processState;
+  const state = yield* waitForProcessTransition({
+    spawner,
+    bundleId: target.bundleId,
+    trackedPid: before.pid,
+    flags: ["+kLSNotifyApplicationDeath", "+kLSNotifyApplicationAbnormalDeath"],
+    timeoutSeconds: QUIT_WAIT_SECONDS,
+    processState,
+    trigger: Effect.gen(function* () {
+      const reply = yield* askLauncher(spawner, "quit", target, decodeQuitReply);
+      if (Option.isNone(reply)) {
+        yield* Effect.logWarning(
+          "Asking Mail to quit gave no answer; waiting to see whether it quits.",
+        );
+      } else if (reply.value.running && !reply.value.asked) {
+        yield* Effect.logWarning("Mail could not be asked to quit.");
+        return yield* startFailure(scriptName, "scriptFailed", null);
+      }
+    }),
+    isDone: (current) => !current.running,
+  });
   if (state.running) {
     yield* Effect.logWarning("Asked Mail to quit, but it is still running; left it as it is.");
     return yield* new MailDidNotQuitError();

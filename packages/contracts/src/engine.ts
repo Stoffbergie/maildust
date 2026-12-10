@@ -44,6 +44,16 @@ export type EngineMode = typeof EngineMode.Type;
 export const ConversationOrder = Schema.Literals(["newestFirst", "oldestFirst"]);
 export type ConversationOrder = typeof ConversationOrder.Type;
 
+export const MailMemoryReclaimAction = Schema.Literals(["skipped", "closedViewers", "restarted"]);
+export type MailMemoryReclaimAction = typeof MailMemoryReclaimAction.Type;
+
+export const MailMemoryReclaimResult = Schema.Struct({
+  action: MailMemoryReclaimAction,
+  beforeBytes: Schema.NullOr(NonNegativeInt),
+  afterBytes: Schema.NullOr(NonNegativeInt),
+});
+export type MailMemoryReclaimResult = typeof MailMemoryReclaimResult.Type;
+
 export const EngineStatus = Schema.Struct({
   mode: EngineMode,
   store: StoreAccess,
