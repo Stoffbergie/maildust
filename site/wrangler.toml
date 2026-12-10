@@ -5,8 +5,8 @@ workers_dev = false
 routes = [{ pattern = "maildust.stoff.dev", custom_domain = true }]
 
 [build]
-command = "node build.mjs"
-watch_dir = "public"
+command = "pnpm build"
+watch_dir = ["index.html", "404.html", "src", "public", "_headers"]
 
 [assets]
 directory = "dist"

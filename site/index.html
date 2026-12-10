@@ -1,0 +1,1185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Maildust: mail at the speed of a keypress</title>
+    <meta
+      name="description"
+      content="A fast, keyboard-first mail client for macOS that reads Apple Mail's local store directly. Instant lists and search, light on battery, built-in CLI and MCP server, free and open source."
+    />
+    <link rel="canonical" href="https://maildust.stoff.dev/" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)" />
+    <meta name="color-scheme" content="dark light" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Maildust" />
+    <meta property="og:url" content="https://maildust.stoff.dev/" />
+    <meta property="og:title" content="Maildust: mail at the speed of a keypress" />
+    <meta
+      property="og:description"
+      content="A keyboard-first mail client for macOS, built on the mail Apple Mail already keeps. Instant local reads, low battery usage, and a scoped CLI and MCP server."
+    />
+    <meta property="og:image" content="https://maildust.stoff.dev/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="The Maildust inbox on macOS showing a unified sidebar, conversation list, and open calendar invite message."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Maildust: mail at the speed of a keypress" />
+    <meta
+      name="twitter:description"
+      content="A keyboard-first mail client for macOS, built on the mail Apple Mail already keeps."
+    />
+    <meta name="twitter:image" content="https://maildust.stoff.dev/og.png" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/src/assets/fonts/hanken-grotesk-latin.woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="/src/styles/site.css" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("maildust-site-theme");
+          if (saved === "light" || saved === "dark") {
+            document.documentElement.dataset.theme = saved;
+            return;
+          }
+        } catch (e) {}
+        document.documentElement.dataset.theme =
+          window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
+            ? "light"
+            : "dark";
+      })();
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "name": "Maildust",
+            "description": "A fast, keyboard-first mail client for macOS, built on the mail Apple Mail already keeps.",
+            "url": "https://maildust.stoff.dev/",
+            "downloadUrl": "https://maildust.stoff.dev/download",
+            "image": "https://maildust.stoff.dev/og.png",
+            "screenshot": "https://maildust.stoff.dev/images/main.webp",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "macOS",
+            "processorRequirements": "Apple silicon (arm64)",
+            "license": "https://opensource.org/licenses/MIT",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "codeRepository": "https://github.com/Stoffbergie/maildust"
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Is Maildust free?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Maildust is free and open source under the MIT license. The code is on GitHub."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does my mail leave my Mac?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Maildust reads Apple Mail's store on your Mac and talks only to Mail. There are no Maildust servers or accounts. Pictures in messages load from the sender's servers, as in any mail app."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Which accounts does it work with?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Any account Apple Mail supports: iCloud, Gmail, Exchange, Outlook and IMAP. Add them in Mail and they appear in Maildust automatically."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What permissions does Maildust need?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Full Disk Access, to read the mail Apple Mail keeps, and Automation, to ask Mail to mark, move and send. First-run onboarding walks you through both step by step."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is Maildust notarised by Apple, and how do updates work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Both Maildust.app and Maildust Helper.app are signed with an Apple Developer ID and notarised by Apple. Maildust downloads updates quietly in the background and installs them in one click (or next time you quit) without resetting your macOS permissions."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do the CLI and MCP server stay safe?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Local connections are opt-in and loopback-only. Create a named token inside Maildust or interactively via maildust init when using standalone Maildust Helper.app, choose which accounts and capability groups it gets, and revoke it or inspect its activity log at any time."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does it run on Intel Macs?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Not yet. Releases are built for Macs with Apple silicon."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="nav-sentinel" id="nav-sentinel" aria-hidden="true"></div>
+
+    <header class="nav" id="nav">
+      <div class="wrap nav-row">
+        <a class="brand" href="/" aria-label="Maildust home">
+          <img
+            src="/src/assets/images/icon-26.webp"
+            srcset="/src/assets/images/icon-26.webp 1x, /src/assets/images/icon-52.webp 2x"
+            alt=""
+            width="26"
+            height="26"
+          />
+          Maildust
+        </a>
+        <nav class="nav-links" aria-label="Main">
+          <a href="#performance">Performance</a>
+          <a href="#agents">CLI &amp; MCP</a>
+          <a href="#how">How it works</a>
+          <a href="#faq">FAQ</a>
+          <div class="nav-actions">
+            <button
+              class="icon-btn"
+              id="theme-toggle"
+              type="button"
+              aria-label="Switch to light appearance"
+              title="Switch to light appearance"
+            >
+              <svg
+                class="theme-icon-moon"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="4" />
+                <path
+                  d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
+                />
+              </svg>
+              <svg
+                class="theme-icon-sun"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+            </button>
+            <a class="button primary small" href="/download" data-download>Download</a>
+          </div>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <div class="hero">
+        <div class="wrap">
+          <div class="hero-head">
+            <h1>Mail at the speed of a&nbsp;keypress.</h1>
+            <div class="hero-pitch">
+              <p class="lede">
+                Built on the mail Apple Mail already keeps on your Mac. Instant lists, light on
+                battery, nothing to sign in to.
+              </p>
+              <div class="actions">
+                <a class="button primary" href="/download" data-download>
+                  <svg width="15" height="17" viewBox="0 0 814 1000" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M788 341c-6 4-108 62-108 190 0 148 130 200 134 201-1 3-21 71-68 141-43 61-87 122-155 122s-86-40-164-40c-77 0-104 41-166 41s-106-57-155-127C49 787 0 652 0 524 0 318 134 209 266 209c70 0 129 46 173 46 42 0 107-49 187-49 31 0 140 3 162 135zM554 158c33-39 56-93 56-147 0-8-1-15-2-21-53 2-116 35-154 79-30 34-58 88-58 143 0 8 1 16 2 19 3 0 9 1 14 1 48 0 108-32 142-74z"
+                    />
+                  </svg>
+                  Download for macOS
+                </a>
+                <a class="button secondary" href="https://github.com/Stoffbergie/maildust">
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+                    />
+                  </svg>
+                  View source
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-stage">
+            <figure class="shot-frame">
+              <picture data-theme-picture>
+                <source
+                  data-theme-source="light"
+                  type="image/avif"
+                  media="(prefers-color-scheme: light)"
+                  srcset="
+                    /src/assets/images/main-light-720.avif   720w,
+                    /src/assets/images/main-light-1160.avif 1160w,
+                    /src/assets/images/main-light-1440.avif 1440w,
+                    /src/assets/images/main-light-2320.avif 2320w
+                  "
+                  sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1208px) calc(100vw - 48px), 1160px"
+                />
+                <source
+                  data-theme-source="light"
+                  type="image/webp"
+                  media="(prefers-color-scheme: light)"
+                  srcset="
+                    /src/assets/images/main-light-720.webp   720w,
+                    /src/assets/images/main-light-1160.webp 1160w,
+                    /src/assets/images/main-light-1440.webp 1440w,
+                    /src/assets/images/main-light-2320.webp 2320w
+                  "
+                  sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1208px) calc(100vw - 48px), 1160px"
+                />
+                <source
+                  data-theme-source="dark"
+                  type="image/avif"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="
+                    /src/assets/images/main-720.avif   720w,
+                    /src/assets/images/main-1160.avif 1160w,
+                    /src/assets/images/main-1440.avif 1440w,
+                    /src/assets/images/main-2320.avif 2320w
+                  "
+                  sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1208px) calc(100vw - 48px), 1160px"
+                />
+                <img
+                  class="shot-img"
+                  data-theme-img
+                  src="/src/assets/images/main-1160.webp"
+                  srcset="
+                    /src/assets/images/main-720.webp   720w,
+                    /src/assets/images/main-1160.webp 1160w,
+                    /src/assets/images/main-1440.webp 1440w,
+                    /src/assets/images/main-2320.webp 2320w
+                  "
+                  sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1208px) calc(100vw - 48px), 1160px"
+                  width="1160"
+                  height="725"
+                  alt="The Maildust inbox: unified sidebar of places and accounts, conversation list with flagged mail at the top, and an open calendar invite."
+                  fetchpriority="high"
+                />
+              </picture>
+            </figure>
+            <div class="stage-bar">
+              <span>Unified inbox across iCloud, Gmail, Exchange and IMAP.</span>
+              <div class="appearance-switch" role="group" aria-label="Appearance preview">
+                <div class="appearance-thumb" aria-hidden="true"></div>
+                <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+                <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section id="performance" aria-labelledby="perf-title">
+        <div class="wrap">
+          <div class="section-head">
+            <h2 id="perf-title">Light on your battery. Instant on your mail.</h2>
+            <p class="section-lede">
+              Maildust does not run a second sync engine or keep idle windows alive. It reads Mail's
+              SQLite index directly, tears down hidden renderers when idle, and barely wakes the CPU
+              while sitting in the background all day.
+            </p>
+          </div>
+
+          <div class="ledger-grid">
+            <div class="ledger-group">
+              <h3>Footprint &amp; battery <span>idle all day</span></h3>
+              <ul class="ledger-list">
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Background memory
+                    <small>Hidden windows tear down automatically</small>
+                  </div>
+                  <div class="ledger-val">
+                    99 MB
+                    <small>243 MB open · Mail: 1,080 MB</small>
+                  </div>
+                </li>
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Idle CPU &amp; wakeups (10 s)
+                    <small>Zero wakeups across all five processes</small>
+                  </div>
+                  <div class="ledger-val">
+                    0.0%
+                    <small>0 idle wakeups</small>
+                  </div>
+                </li>
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Native Rust CLI &amp; MCP
+                    <small>Standalone Helper.app: 1.0 MB download, 0 MB idle</small>
+                  </div>
+                  <div class="ledger-val">
+                    2.3 ms
+                    <small>2.9 MB peak · 579 ms helper start</small>
+                  </div>
+                </li>
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Watcher mark-read CPU
+                    <small>Incremental SQLite diffs on Mail store updates</small>
+                  </div>
+                  <div class="ledger-val">
+                    4.0 ms
+                    <small>per store update</small>
+                  </div>
+                </li>
+              </ul>
+            </div>
+
+            <div class="ledger-group">
+              <h3>Interactive speed <span>116,000 messages</span></h3>
+              <ul class="ledger-list">
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Read &amp; parse a message
+                    <small>Direct read from Mail's local .emlx file</small>
+                  </div>
+                  <div class="ledger-val">
+                    0.05 ms
+                    <small>vs 1,567 ms in Apple Mail</small>
+                  </div>
+                </li>
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Unified inbox (100 threads)
+                    <small>0.5 ms SQLite query for newest 50</small>
+                  </div>
+                  <div class="ledger-val">
+                    9.0 ms
+                    <small>vs &gt;15 s in Apple Mail</small>
+                  </div>
+                </li>
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Settled &amp; Sent pages (100)
+                    <small>Batched summaries and indexed lookups</small>
+                  </div>
+                  <div class="ledger-val">
+                    6.7–13 ms
+                    <small>100 threads per page</small>
+                  </div>
+                </li>
+                <li class="ledger-row">
+                  <div class="ledger-name">
+                    Subject search &amp; HTML sanitise
+                    <small>Single-pass parse5 sanitiser, cached bodies</small>
+                  </div>
+                  <div class="ledger-val">
+                    6–8 ms
+                    <small>vs &gt;15 s search in Apple Mail</small>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <p class="ledger-note">
+            Measured on an Apple silicon Mac against a real 116,000-message Apple Mail store.
+          </p>
+        </div>
+      </section>
+
+      <section aria-labelledby="reply-title">
+        <div class="wrap split">
+          <div class="split-text">
+            <h2 id="reply-title">Start typing. The reply is already open.</h2>
+            <p class="section-lede section-lede-gap">
+              Type a capital letter on any message and Maildust opens the reply with it, picks the
+              address the mail came to, writes the greeting, and puts the cursor where your words
+              go.
+            </p>
+            <ul class="feature-list">
+              <li>
+                <strong>Pre-send care.</strong> Catches a missing attachment, a mismatched name in
+                the greeting, or a From address you never use with these recipients before the mail
+                leaves.
+              </li>
+              <li>
+                <strong>Exact undo send.</strong> Every send waits five seconds in Maildust's own
+                outbox before anything reaches Apple Mail, so <kbd>Z</kbd> stops it cleanly.
+              </li>
+              <li>
+                <strong>Instant attachments.</strong> Drop files anywhere on the window, or press
+                <kbd>⌘⇧S</kbd> for your latest screenshot and <kbd>⌘⇧D</kbd> for your latest
+                download.
+              </li>
+            </ul>
+          </div>
+          <div class="split-media is-reply">
+            <picture data-theme-picture>
+              <source
+                data-theme-source="light"
+                type="image/avif"
+                media="(prefers-color-scheme: light)"
+                srcset="
+                  /src/assets/images/reply-light-644.avif   644w,
+                  /src/assets/images/reply-light-900.avif   900w,
+                  /src/assets/images/reply-light-1288.avif 1288w
+                "
+                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
+              />
+              <source
+                data-theme-source="light"
+                type="image/webp"
+                media="(prefers-color-scheme: light)"
+                srcset="
+                  /src/assets/images/reply-light-644.webp   644w,
+                  /src/assets/images/reply-light-900.webp   900w,
+                  /src/assets/images/reply-light-1288.webp 1288w
+                "
+                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
+              />
+              <source
+                data-theme-source="dark"
+                type="image/avif"
+                media="(prefers-color-scheme: dark)"
+                srcset="
+                  /src/assets/images/reply-644.avif   644w,
+                  /src/assets/images/reply-900.avif   900w,
+                  /src/assets/images/reply-1288.avif 1288w
+                "
+                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
+              />
+              <img
+                class="shot-img"
+                data-theme-img
+                src="/src/assets/images/reply-644.webp"
+                srcset="
+                  /src/assets/images/reply-644.webp   644w,
+                  /src/assets/images/reply-900.webp   900w,
+                  /src/assets/images/reply-1288.webp 1288w
+                "
+                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
+                width="644"
+                height="479"
+                loading="lazy"
+                decoding="async"
+                alt="Maildust composer replying to Priya Natarajan with auto-greeting, folded quote, and formatting bar."
+              />
+            </picture>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="palette-title">
+        <div class="wrap split flip">
+          <div class="split-text">
+            <h2 id="palette-title">Quiet interface. Everything in&nbsp;⌘K.</h2>
+            <p class="section-lede section-lede-gap">
+              No badges, no status dots, no printed shortcuts. Flagged mail stays at the top of one
+              unified inbox, and every rare action, mailbox, theme and setting lives inside the
+              command palette.
+            </p>
+            <ul class="feature-list">
+              <li>
+                <strong>Start from zero on day one.</strong> Keep older mail searchable under
+                Settled without moving or archiving a single message on the server.
+              </li>
+              <li>
+                <strong>Built-in and custom themes.</strong> Switch light or dark, pick built-in
+                palettes (Maildust, Grove, Ocean, Ember) or publish your own theme JSON and CSS.
+              </li>
+              <li>
+                <strong>Small daily helpers.</strong> One key to copy a verification code
+                (<kbd>Y</kbd>), unsubscribe (<kbd>B</kbd>), sweep a sender (<kbd>W</kbd>), open a
+                message's main link (<kbd>L</kbd>), or read as plain text (<kbd>T</kbd>).
+              </li>
+            </ul>
+          </div>
+          <div class="split-media is-palette">
+            <picture data-theme-picture>
+              <source
+                data-theme-source="light"
+                type="image/avif"
+                media="(prefers-color-scheme: light)"
+                srcset="
+                  /src/assets/images/palette-light-644.avif   644w,
+                  /src/assets/images/palette-light-900.avif   900w,
+                  /src/assets/images/palette-light-1288.avif 1288w
+                "
+                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
+              />
+              <source
+                data-theme-source="light"
+                type="image/webp"
+                media="(prefers-color-scheme: light)"
+                srcset="
+                  /src/assets/images/palette-light-644.webp   644w,
+                  /src/assets/images/palette-light-900.webp   900w,
+                  /src/assets/images/palette-light-1288.webp 1288w
+                "
+                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
+              />
+              <source
+                data-theme-source="dark"
+                type="image/avif"
+                media="(prefers-color-scheme: dark)"
+                srcset="
+                  /src/assets/images/palette-644.avif   644w,
+                  /src/assets/images/palette-900.avif   900w,
+                  /src/assets/images/palette-1288.avif 1288w
+                "
+                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
+              />
+              <img
+                class="shot-img"
+                data-theme-img
+                src="/src/assets/images/palette-644.webp"
+                srcset="
+                  /src/assets/images/palette-644.webp   644w,
+                  /src/assets/images/palette-900.webp   900w,
+                  /src/assets/images/palette-1288.webp 1288w
+                "
+                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
+                width="644"
+                height="429"
+                loading="lazy"
+                decoding="async"
+                alt="Maildust command palette open over the inbox."
+              />
+            </picture>
+          </div>
+        </div>
+      </section>
+
+      <section id="agents" aria-labelledby="agents-title">
+        <div class="wrap">
+          <div class="section-head">
+            <h2 id="agents-title">A scoped CLI and MCP server built in.</h2>
+            <p class="section-lede">
+              Let scripts or coding agents search, triage, draft or restyle Maildust locally without
+              handing them OAuth tokens or full mailbox credentials.
+            </p>
+          </div>
+
+          <div class="agents-grid">
+            <ul class="agents-facts">
+              <li>
+                <strong>Standalone or paired with the app</strong>
+                <p>
+                  Use it with <code>Maildust.app</code> or install
+                  <a href="/download/cli">standalone CLI &amp; MCP</a> (<code>1.0 MB</code> archive,
+                  <code>2.7 MB</code> UI-less <code>Maildust Helper.app</code>, no Electron). The
+                  helper starts in <code>579 ms</code>, idles out to <code>0 MB</code> RAM, and
+                  hands off seamlessly if you later open <code>Maildust.app</code>.
+                </p>
+              </li>
+              <li>
+                <strong>2.3 ms native Rust CLI &amp; MCP binary</strong>
+                <p>
+                  <code>maildust</code> and <code>maildust mcp</code> run from a single native arm64
+                  binary with <code>2.9 MB</code> peak footprint. Run <code>maildust init</code> in
+                  your terminal (or <kbd>⌘K</kbd> → Connect an agent) to create a token scoped to
+                  exact accounts and groups (<code>read</code>, <code>organise</code>,
+                  <code>draft</code>, <code>send</code>, <code>appearance</code>).
+                </p>
+              </li>
+              <li>
+                <strong>Dry-run, undo, and safe defaults</strong>
+                <p>
+                  Every bulk action supports <code>--dry-run</code> and returns an undo id.
+                  <code>draft</code> opens the reply in Maildust for you to review;
+                  <code>send</code> uses idempotency keys and can be restricted to known
+                  correspondents.
+                </p>
+              </li>
+              <li>
+                <strong>Even restyling is isolated</strong>
+                <p>
+                  An <code>appearance</code>-only connection can publish themes, backgrounds and CSS
+                  tweaks live while reaching zero mail.
+                </p>
+              </li>
+            </ul>
+
+            <div class="code-card">
+              <div class="code-head">
+                <div class="code-tabs" role="tablist" aria-label="Local integration examples">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-cli"
+                    aria-selected="true"
+                    aria-controls="panel-cli"
+                    data-tab="cli"
+                    tabindex="0"
+                  >
+                    CLI
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-mcp"
+                    aria-selected="false"
+                    aria-controls="panel-mcp"
+                    data-tab="mcp"
+                    tabindex="-1"
+                  >
+                    MCP
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-theme"
+                    aria-selected="false"
+                    aria-controls="panel-theme"
+                    data-tab="theme"
+                    tabindex="-1"
+                  >
+                    Themes
+                  </button>
+                </div>
+                <button class="copy-btn" id="copy-code-btn" type="button">Copy</button>
+                <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
+              </div>
+              <div class="code-body">
+                <pre
+                  class="code-panel"
+                  id="panel-cli"
+                  role="tabpanel"
+                  aria-labelledby="tab-cli"
+                  tabindex="0"
+                ><span class="tok-dim"># First-time standalone setup (or use ⌘K → Connect an agent)</span>
+<span class="tok-hi">maildust</span> init
+<span class="tok-hi">maildust</span> status
+
+<span class="tok-dim"># Inspect your scoped connection and unread inbox</span>
+<span class="tok-hi">maildust</span> overview
+<span class="tok-hi">maildust</span> list <span class="tok-flag">--unread</span> --after 2026-12-01T00:00:00Z
+<span class="tok-hi">maildust</span> search <span class="tok-flag">'lease renewal'</span>
+
+<span class="tok-dim"># Preview a triage action before applying it</span>
+<span class="tok-hi">maildust</span> update c7k2mzq4wde <span class="tok-flag">--action</span> settle --dry-run</pre>
+
+                <pre
+                  class="code-panel"
+                  id="panel-mcp"
+                  role="tabpanel"
+                  aria-labelledby="tab-mcp"
+                  tabindex="0"
+                  hidden
+                >{
+  <span class="tok-hi">"mcpServers"</span>: {
+    <span class="tok-hi">"maildust"</span>: {
+      <span class="tok-hi">"command"</span>: <span class="tok-flag">"/Users/you/.local/bin/maildust"</span>,
+      <span class="tok-hi">"args"</span>: [<span class="tok-flag">"mcp"</span>]
+    }
+  }
+}</pre>
+
+                <pre
+                  class="code-panel"
+                  id="panel-theme"
+                  role="tabpanel"
+                  aria-labelledby="tab-theme"
+                  tabindex="0"
+                  hidden
+                ><span class="tok-dim"># Connection with appearance-only access (sees zero mail)</span>
+<span class="tok-hi">maildust</span> theme-guide
+<span class="tok-hi">maildust</span> publish-theme midnight <span class="tok-flag">--path</span> ~/midnight.json
+<span class="tok-hi">maildust</span> choose-theme <span class="tok-flag">--theme</span> midnight
+
+<span class="tok-dim"># Always one command back to the default</span>
+<span class="tok-hi">maildust</span> choose-theme <span class="tok-flag">--theme</span> maildust</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="how" aria-labelledby="how-title">
+        <div class="wrap">
+          <div class="section-head">
+            <h2 id="how-title">Apple Mail syncs. Maildust does the rest.</h2>
+            <p class="section-lede">
+              Mail already keeps every message on your Mac. Maildust opens that store read-only and
+              hands every write back to Mail, so your mailbox always stays identical across every
+              device.
+            </p>
+          </div>
+
+          <div class="arch-wrap">
+            <svg
+              class="arch-svg"
+              viewBox="0 0 1040 248"
+              role="img"
+              aria-label="Architecture diagram: Apple Mail syncs your accounts into ~/Library/Mail; Maildust reads that store read-only in milliseconds and sends writes back through Mail; the CLI and MCP server talk locally to Maildust over loopback."
+            >
+              <defs>
+                <marker
+                  id="arrow"
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path
+                    d="M1 1.5L8.5 5L1 8.5"
+                    fill="none"
+                    stroke="var(--muted)"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </marker>
+              </defs>
+
+              <rect
+                x="4"
+                y="24"
+                width="224"
+                height="118"
+                rx="12"
+                fill="var(--surface)"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.2"
+              />
+              <text x="24" y="54" fill="var(--muted)" font-size="12" font-weight="500">
+                Hidden in background
+              </text>
+              <text x="24" y="80" fill="var(--text)" font-size="19" font-weight="600">
+                Apple Mail
+              </text>
+              <text x="24" y="103" fill="var(--secondary)" font-size="13">
+                iCloud, Gmail, Exchange, IMAP
+              </text>
+              <text x="24" y="122" fill="var(--secondary)" font-size="13">
+                Stays signed in &amp; keeps syncing
+              </text>
+
+              <line
+                x1="228"
+                y1="83"
+                x2="288"
+                y2="83"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.5"
+                marker-end="url(#arrow)"
+              />
+              <text x="258" y="72" text-anchor="middle" fill="var(--muted)" font-size="12">
+                keeps
+              </text>
+
+              <rect
+                x="294"
+                y="24"
+                width="224"
+                height="118"
+                rx="12"
+                fill="var(--surface)"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.2"
+              />
+              <text x="314" y="54" fill="var(--muted)" font-size="12" font-weight="500">
+                On your Mac
+              </text>
+              <text x="314" y="80" fill="var(--text)" font-size="19" font-weight="600">
+                Local Mail store
+              </text>
+              <text x="314" y="103" fill="var(--read)" font-size="12" class="svg-mono">
+                ~/Library/Mail
+              </text>
+              <text x="314" y="122" fill="var(--secondary)" font-size="13">
+                SQLite WAL + .emlx files
+              </text>
+
+              <line
+                x1="518"
+                y1="83"
+                x2="584"
+                y2="83"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.5"
+                marker-end="url(#arrow)"
+              />
+              <text x="551" y="72" text-anchor="middle" fill="var(--muted)" font-size="12">
+                read-only
+              </text>
+              <text
+                x="551"
+                y="101"
+                text-anchor="middle"
+                fill="var(--read)"
+                font-size="12"
+                class="svg-mono"
+              >
+                0.5 ms
+              </text>
+
+              <rect
+                x="590"
+                y="24"
+                width="210"
+                height="118"
+                rx="12"
+                fill="var(--surface)"
+                stroke="var(--text)"
+                stroke-width="1.4"
+              />
+              <text x="610" y="54" fill="var(--muted)" font-size="12" font-weight="500">
+                What you use
+              </text>
+              <text x="610" y="80" fill="var(--text)" font-size="19" font-weight="600">
+                Maildust
+              </text>
+              <text x="610" y="103" fill="var(--secondary)" font-size="13">
+                Instant lists, search &amp; reader
+              </text>
+              <text x="610" y="122" fill="var(--secondary)" font-size="13">
+                Local snooze &amp; 5 s undo send
+              </text>
+
+              <line
+                x1="800"
+                y1="83"
+                x2="854"
+                y2="83"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.5"
+                marker-start="url(#arrow)"
+                marker-end="url(#arrow)"
+              />
+              <text x="827" y="72" text-anchor="middle" fill="var(--muted)" font-size="12">
+                scoped
+              </text>
+
+              <rect
+                x="860"
+                y="24"
+                width="176"
+                height="118"
+                rx="12"
+                fill="var(--surface)"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.2"
+                stroke-dasharray="4 4"
+              />
+              <text x="880" y="54" fill="var(--muted)" font-size="12" font-weight="500">
+                Optional local API
+              </text>
+              <text x="880" y="80" fill="var(--text)" font-size="19" font-weight="600">
+                CLI &amp; MCP
+              </text>
+              <text x="880" y="103" fill="var(--secondary)" font-size="13">
+                127.0.0.1 + Rust pipe
+              </text>
+              <text x="880" y="122" fill="var(--secondary)" font-size="13">
+                Token &amp; group scoped
+              </text>
+
+              <path
+                d="M 695 142 V 196 Q 695 208 683 208 H 128 Q 116 208 116 196 V 148"
+                fill="none"
+                stroke="var(--hairline-strong)"
+                stroke-width="1.5"
+                marker-end="url(#arrow)"
+              />
+              <rect x="248" y="192" width="316" height="30" rx="15" fill="var(--ground)" />
+              <text x="406" y="211" text-anchor="middle" fill="var(--read)" font-size="13">
+                mark, flag, settle, move &amp; send go back through Mail
+              </text>
+            </svg>
+
+            <div class="guarantees">
+              <div>
+                <h3>Read-only on Mail's files</h3>
+                <p>
+                  Maildust never writes into <code>~/Library/Mail</code>. Every change goes through
+                  one long-lived scripting process so Mail's database stays untouched.
+                </p>
+              </div>
+              <div>
+                <h3>Mail stays invisible</h3>
+                <p>
+                  Apple Mail launches quietly with no Dock icon and never appears, moves, or steals
+                  focus because of something Maildust did.
+                </p>
+              </div>
+              <div>
+                <h3>Zero servers or accounts</h3>
+                <p>
+                  There is no Maildust cloud, sign-in, or telemetry. Snoozed mail stays in your
+                  inbox on the server and your other devices until it is due.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="faq" aria-labelledby="faq-title">
+        <div class="wrap faq-layout">
+          <div>
+            <h2 id="faq-title">Questions</h2>
+            <p class="section-lede faq-lede-gap">
+              Everything that usually comes up on first install.
+            </p>
+          </div>
+          <div class="faq">
+            <details>
+              <summary>
+                Is Maildust free?
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>
+                Yes. Maildust is free and open source under the MIT license. The code is
+                <a href="https://github.com/Stoffbergie/maildust">on GitHub</a>.
+              </p>
+            </details>
+            <details>
+              <summary>
+                Does my mail leave my Mac?
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>
+                No. Maildust reads Apple Mail's store on your Mac and talks only to Mail. There are
+                no Maildust servers or accounts. Pictures in messages load from the sender's
+                servers, as in any mail app.
+              </p>
+            </details>
+            <details>
+              <summary>
+                Which accounts does it work with?
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>
+                Any account Apple Mail supports: iCloud, Gmail, Exchange, Outlook and IMAP. Add them
+                in Mail and they appear in Maildust automatically.
+              </p>
+            </details>
+            <details>
+              <summary>
+                What permissions does Maildust need?
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>
+                Full Disk Access, to read the mail Apple Mail keeps, and Automation, to ask Mail to
+                mark, move and send. First-run onboarding walks you through both step by step.
+              </p>
+            </details>
+            <details>
+              <summary>
+                Is Maildust notarised by Apple, and how do updates work?
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>
+                Yes. Both <code>Maildust.app</code> and <code>Maildust Helper.app</code> are signed
+                with an Apple Developer ID and notarised by Apple. Maildust downloads updates
+                quietly in the background and installs them in one click (or next time you quit)
+                without resetting your macOS permissions.
+              </p>
+            </details>
+            <details>
+              <summary>
+                How do the CLI and MCP server stay safe?
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>
+                Local connections are opt-in and loopback-only. Create a named token inside Maildust
+                or interactively via <code>maildust init</code> when using standalone
+                <code>Maildust Helper.app</code>, choose which accounts and capability groups it
+                gets, and revoke it or inspect its activity log at any time.
+              </p>
+            </details>
+            <details>
+              <summary>
+                Does it run on Intel Macs?
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </summary>
+              <p>Not yet. Releases are built for Macs with Apple silicon.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <div class="closing">
+        <div class="wrap">
+          <div class="closing-band">
+            <div class="closing-left">
+              <img
+                src="/src/assets/images/icon-68.webp"
+                srcset="/src/assets/images/icon-68.webp 1x, /src/assets/images/icon-136.webp 2x"
+                alt=""
+                width="68"
+                height="68"
+                loading="lazy"
+                decoding="async"
+              />
+              <div>
+                <h2>Your inbox, minus the waiting.</h2>
+                <p>Free, open source, and one download away.</p>
+              </div>
+            </div>
+            <div class="closing-right">
+              <div class="actions">
+                <a class="button primary" href="/download" data-download>
+                  <svg width="15" height="17" viewBox="0 0 814 1000" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M788 341c-6 4-108 62-108 190 0 148 130 200 134 201-1 3-21 71-68 141-43 61-87 122-155 122s-86-40-164-40c-77 0-104 41-166 41s-106-57-155-127C49 787 0 652 0 524 0 318 134 209 266 209c70 0 129 46 173 46 42 0 107-49 187-49 31 0 140 3 162 135zM554 158c33-39 56-93 56-147 0-8-1-15-2-21-53 2-116 35-154 79-30 34-58 88-58 143 0 8 1 16 2 19 3 0 9 1 14 1 48 0 108-32 142-74z"
+                    />
+                  </svg>
+                  Download for macOS
+                </a>
+                <a class="button secondary" href="https://github.com/Stoffbergie/maildust"
+                  >GitHub</a
+                >
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap foot-row">
+        <div class="foot-brand">
+          <img
+            src="/src/assets/images/icon-26.webp"
+            srcset="/src/assets/images/icon-26.webp 1x, /src/assets/images/icon-52.webp 2x"
+            alt=""
+            width="18"
+            height="18"
+            loading="lazy"
+            decoding="async"
+          />
+          Maildust · MIT licensed · Not affiliated with Apple
+        </div>
+        <nav aria-label="Footer">
+          <a href="https://github.com/Stoffbergie/maildust">GitHub</a>
+          <a href="https://github.com/Stoffbergie/maildust/releases">Releases</a>
+          <a href="https://github.com/Stoffbergie/maildust/issues">Issues</a>
+          <a href="https://stoff.dev">Made by Stoffberg</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
