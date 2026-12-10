@@ -183,7 +183,6 @@
         --hairline: #1c1c1c;
         --hairline-strong: #282828;
         --frame-ring: rgb(255 255 255 / 0.08);
-        --nav-bg: rgb(10 10 10 / 0.82);
         --text: #eeeeee;
         --body: #d4d4d4;
         --read: #b6b6b6;
@@ -207,14 +206,13 @@
         --hairline: #e9e9e9;
         --hairline-strong: #d6d6d6;
         --frame-ring: rgb(0 0 0 / 0.08);
-        --nav-bg: rgb(252 252 252 / 0.84);
         --text: #171717;
         --body: #2c2c2c;
         --read: #3d3d3d;
         --icon: #5c5c5c;
         --secondary: #5f5f5f;
         --muted: #666666;
-        --flag: #b87406;
+        --flag: #965a00;
         --btn-primary-bg: #171717;
         --btn-primary-fg: #fcfcfc;
         --btn-primary-hover: #000000;
@@ -307,13 +305,20 @@
         z-index: 50;
       }
 
+      .nav-sentinel {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 1px;
+        height: 8px;
+        pointer-events: none;
+      }
+
       header.nav {
         position: sticky;
         top: 0;
         z-index: 30;
-        background: var(--nav-bg);
-        backdrop-filter: saturate(140%) blur(14px);
-        -webkit-backdrop-filter: saturate(140%) blur(14px);
+        background: var(--ground);
         border-bottom: 1px solid transparent;
         transition: border-color 180ms ease;
       }
@@ -1142,11 +1147,18 @@
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
+    <div class="nav-sentinel" id="nav-sentinel" aria-hidden="true"></div>
 
     <header class="nav" id="nav">
       <div class="wrap nav-row">
         <a class="brand" href="/" aria-label="Maildust home">
-          <img src="/images/icon-128.png" alt="" width="26" height="26" />
+          <img
+            src="/images/icon-26.webp"
+            srcset="/images/icon-26.webp 1x, /images/icon-52.webp 2x"
+            alt=""
+            width="26"
+            height="26"
+          />
           Maildust
         </a>
         <nav class="nav-links" aria-label="Main">
@@ -1240,6 +1252,7 @@
                   media="(prefers-color-scheme: light)"
                   srcset="
                     /images/main-light-720.webp   720w,
+                    /images/main-light-1160.webp 1160w,
                     /images/main-light-1440.webp 1440w,
                     /images/main-light.webp      2880w
                   "
@@ -1248,9 +1261,10 @@
                 <img
                   class="shot-img"
                   data-theme-img
-                  src="/images/main-1440.webp"
+                  src="/images/main-1160.webp"
                   srcset="
                     /images/main-720.webp   720w,
+                    /images/main-1160.webp 1160w,
                     /images/main-1440.webp 1440w,
                     /images/main.webp      2880w
                   "
@@ -1415,18 +1429,27 @@
             <picture data-theme-picture>
               <source
                 media="(prefers-color-scheme: light)"
-                srcset="/images/reply-light-900.webp 900w, /images/reply-light.webp 1800w"
+                srcset="
+                  /images/reply-light-660.webp  660w,
+                  /images/reply-light-900.webp  900w,
+                  /images/reply-light.webp     1800w
+                "
                 sizes="(max-width: 960px) calc(100vw - 32px), 660px"
               />
               <img
                 class="shot-img"
                 data-theme-img
-                src="/images/reply-900.webp"
-                srcset="/images/reply-900.webp 900w, /images/reply.webp 1800w"
+                src="/images/reply-660.webp"
+                srcset="
+                  /images/reply-660.webp  660w,
+                  /images/reply-900.webp  900w,
+                  /images/reply.webp     1800w
+                "
                 sizes="(max-width: 960px) calc(100vw - 32px), 660px"
                 width="900"
                 height="670"
                 loading="lazy"
+                decoding="async"
                 alt="Maildust composer replying to Priya Natarajan with auto-greeting, folded quote, and formatting bar."
               />
             </picture>
@@ -1463,18 +1486,27 @@
             <picture data-theme-picture>
               <source
                 media="(prefers-color-scheme: light)"
-                srcset="/images/palette-light-900.webp 900w, /images/palette-light.webp 1800w"
+                srcset="
+                  /images/palette-light-660.webp  660w,
+                  /images/palette-light-900.webp  900w,
+                  /images/palette-light.webp     1800w
+                "
                 sizes="(max-width: 960px) calc(100vw - 32px), 660px"
               />
               <img
                 class="shot-img"
                 data-theme-img
-                src="/images/palette-900.webp"
-                srcset="/images/palette-900.webp 900w, /images/palette.webp 1800w"
+                src="/images/palette-660.webp"
+                srcset="
+                  /images/palette-660.webp  660w,
+                  /images/palette-900.webp  900w,
+                  /images/palette.webp     1800w
+                "
                 sizes="(max-width: 960px) calc(100vw - 32px), 660px"
                 width="900"
                 height="600"
                 loading="lazy"
+                decoding="async"
                 alt="Maildust command palette open over the inbox."
               />
             </picture>
@@ -2008,7 +2040,15 @@
         <div class="wrap">
           <div class="closing-band">
             <div class="closing-left">
-              <img src="/icon-192.png" alt="" width="68" height="68" loading="lazy" />
+              <img
+                src="/images/icon-68.webp"
+                srcset="/images/icon-68.webp 1x, /images/icon-136.webp 2x"
+                alt=""
+                width="68"
+                height="68"
+                loading="lazy"
+                decoding="async"
+              />
               <div>
                 <h2>Your inbox, minus the waiting.</h2>
                 <p>Free, open source, and one download away.</p>
@@ -2038,7 +2078,15 @@
     <footer>
       <div class="wrap foot-row">
         <div class="foot-brand">
-          <img src="/images/icon-128.png" alt="" width="18" height="18" />
+          <img
+            src="/images/icon-26.webp"
+            srcset="/images/icon-26.webp 1x, /images/icon-52.webp 2x"
+            alt=""
+            width="18"
+            height="18"
+            loading="lazy"
+            decoding="async"
+          />
           Maildust · MIT licensed · Not affiliated with Apple
         </div>
         <nav aria-label="Footer">
@@ -2054,12 +2102,11 @@
       (function () {
         var root = document.documentElement;
         var nav = document.getElementById("nav");
+        var navSentinel = document.getElementById("nav-sentinel");
 
-        function markScrolled() {
-          nav.classList.toggle("scrolled", window.scrollY > 8);
-        }
-        markScrolled();
-        window.addEventListener("scroll", markScrolled, { passive: true });
+        new IntersectionObserver(function (entries) {
+          nav.classList.toggle("scrolled", !entries[0].isIntersecting);
+        }).observe(navSentinel);
 
         var themeToggle = document.getElementById("theme-toggle");
         var themeButtons = Array.prototype.slice.call(
