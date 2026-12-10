@@ -320,109 +320,88 @@
           <div class="section-head">
             <h2 id="perf-title">Light on your battery. Instant on your mail.</h2>
             <p class="section-lede">
-              Maildust strips background Apple Mail down to a 104 MB windowless E-core sync engine,
-              tears down its own hidden renderers when idle, and runs event-driven with zero idle
-              wakeups, using 3–5× less total RAM than Apple Mail alone.
+              Maildust strips background Apple Mail to a 104 MB windowless sync engine and reads the
+              116,000-message store directly. Pick an operation to watch the difference in real
+              time.
             </p>
           </div>
 
-          <div class="ledger-grid">
-            <div class="ledger-group">
-              <h3>Footprint &amp; battery <span>idle all day</span></h3>
-              <ul class="ledger-list">
-                <li class="ledger-row">
-                  <div class="ledger-name">
-                    Combined memory (Maildust + Mail)
-                    <small>99 MB Maildust bg + 104 MB windowless Mail</small>
-                  </div>
-                  <div class="ledger-val">
-                    203 MB
-                    <small>347 MB open · Mail alone: 1,080 MB</small>
-                  </div>
-                </li>
-                <li class="ledger-row">
-                  <div class="ledger-name">
-                    Idle CPU &amp; wakeups (10 s)
-                    <small>Zero wakeups across all five processes</small>
-                  </div>
-                  <div class="ledger-val">
-                    0.0%
-                    <small>0 idle wakeups</small>
-                  </div>
-                </li>
-                <li class="ledger-row">
-                  <div class="ledger-name">
-                    Native Rust CLI &amp; MCP
-                    <small>Standalone Helper.app: 1.0 MB download, 0 MB idle</small>
-                  </div>
-                  <div class="ledger-val">
-                    2.3 ms
-                    <small>2.9 MB peak · 579 ms helper start</small>
-                  </div>
-                </li>
-                <li class="ledger-row">
-                  <div class="ledger-name">
-                    Watcher mark-read CPU
-                    <small>Incremental SQLite diffs on Mail store updates</small>
-                  </div>
-                  <div class="ledger-val">
-                    4.0 ms
-                    <small>per store update</small>
-                  </div>
-                </li>
-              </ul>
+          <div class="perf-stage" id="perf-stage">
+            <div class="perf-toolbar">
+              <div class="seg-tabs" role="tablist" aria-label="Benchmark comparison" data-perf-tabs>
+                <button
+                  type="button"
+                  role="tab"
+                  data-perf-tab="open"
+                  aria-selected="true"
+                  tabindex="0"
+                >
+                  Open message
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  data-perf-tab="inbox"
+                  aria-selected="false"
+                  tabindex="-1"
+                >
+                  Load inbox
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  data-perf-tab="search"
+                  aria-selected="false"
+                  tabindex="-1"
+                >
+                  Search 116k
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  data-perf-tab="memory"
+                  aria-selected="false"
+                  tabindex="-1"
+                >
+                  Combined memory
+                </button>
+              </div>
+              <div class="perf-meta">
+                <span class="perf-speedup" id="perf-speedup">31,340× faster</span>
+                <button type="button" class="mini-btn" id="perf-replay">Run again</button>
+              </div>
             </div>
 
-            <div class="ledger-group">
-              <h3>Interactive speed <span>116,000 messages</span></h3>
-              <ul class="ledger-list">
-                <li class="ledger-row">
-                  <div class="ledger-name">
-                    Read &amp; parse a message
-                    <small>Direct read from Mail's local .emlx file</small>
-                  </div>
-                  <div class="ledger-val">
-                    0.05 ms
-                    <small>vs 1,567 ms in Apple Mail</small>
-                  </div>
-                </li>
-                <li class="ledger-row">
-                  <div class="ledger-name">
-                    Unified inbox (100 threads)
-                    <small>0.5 ms SQLite query for newest 50</small>
-                  </div>
-                  <div class="ledger-val">
-                    9.0 ms
-                    <small>vs &gt;15 s in Apple Mail</small>
-                  </div>
-                </li>
-                <li class="ledger-row">
-                  <div class="ledger-name">
-                    Settled &amp; Sent pages (100)
-                    <small>Batched summaries and indexed lookups</small>
-                  </div>
-                  <div class="ledger-val">
-                    6.7–13 ms
-                    <small>100 threads per page</small>
-                  </div>
-                </li>
-                <li class="ledger-row">
-                  <div class="ledger-name">
-                    Subject search &amp; HTML sanitise
-                    <small>Single-pass parse5 sanitiser, cached bodies</small>
-                  </div>
-                  <div class="ledger-val">
-                    6–8 ms
-                    <small>vs &gt;15 s search in Apple Mail</small>
-                  </div>
-                </li>
-              </ul>
+            <div class="race-rows">
+              <div class="race-row">
+                <div class="race-label">
+                  <strong>Maildust</strong>
+                  <span id="perf-note-maildust">Direct read from local .emlx</span>
+                </div>
+                <div class="race-track" aria-hidden="true">
+                  <div class="race-fill is-maildust" id="perf-bar-maildust"></div>
+                </div>
+                <div class="race-val" id="perf-val-maildust">0.05 ms</div>
+              </div>
+
+              <div class="race-row">
+                <div class="race-label">
+                  <span>Apple Mail</span>
+                  <span id="perf-note-apple">Apple Mail (same 116k store)</span>
+                </div>
+                <div class="race-track" aria-hidden="true">
+                  <div class="race-fill is-apple" id="perf-bar-apple"></div>
+                </div>
+                <div class="race-val is-muted" id="perf-val-apple">1,567 ms</div>
+              </div>
+            </div>
+
+            <div class="perf-strip">
+              <span><strong>0.0%</strong> idle CPU · 0 wakeups</span>
+              <span><strong>2.3 ms</strong> Rust CLI · 2.9 MB peak</span>
+              <span><strong>4.0 ms</strong> incremental SQLite diff</span>
             </div>
           </div>
-
-          <p class="ledger-note">
-            Measured on an Apple silicon Mac against a real 116,000-message Apple Mail store.
-          </p>
         </div>
       </section>
 
@@ -431,79 +410,107 @@
           <div class="split-text">
             <h2 id="reply-title">Start typing. The reply is already open.</h2>
             <p class="section-lede section-lede-gap">
-              Type a capital letter on any message and Maildust opens the reply with it, picks the
-              address the mail came to, writes the greeting, and puts the cursor where your words
-              go.
+              No reply button, no wrong sender, no accidental sends. Try each step on the draft.
             </p>
-            <ul class="feature-list">
-              <li>
-                <strong>Pre-send care.</strong> Catches a missing attachment, a mismatched name in
-                the greeting, or a From address you never use with these recipients before the mail
-                leaves.
-              </li>
-              <li>
-                <strong>Exact undo send.</strong> Every send waits five seconds in Maildust's own
-                outbox before anything reaches Apple Mail, so <kbd>Z</kbd> stops it cleanly.
-              </li>
-              <li>
-                <strong>Instant attachments.</strong> Drop files anywhere on the window, or press
-                <kbd>⌘⇧S</kbd> for your latest screenshot and <kbd>⌘⇧D</kbd> for your latest
-                download.
-              </li>
-            </ul>
+            <div class="demo-triggers" role="group" aria-label="Reply demo steps">
+              <button type="button" class="demo-trigger" data-reply-mode="type" aria-pressed="true">
+                <strong>Type a capital letter</strong>
+                <span>Opens the reply with greeting, From address, and cursor ready.</span>
+              </button>
+              <button
+                type="button"
+                class="demo-trigger"
+                data-reply-mode="care"
+                aria-pressed="false"
+              >
+                <strong>Pre-send care &amp; <kbd>⌘⇧S</kbd></strong>
+                <span>Catches a missing attachment and drops in your latest screenshot.</span>
+              </button>
+              <button
+                type="button"
+                class="demo-trigger"
+                data-reply-mode="undo"
+                aria-pressed="false"
+              >
+                <strong>Exact 5 s undo send</strong>
+                <span>Waits in Maildust's local outbox so <kbd>Z</kbd> stops it cleanly.</span>
+              </button>
+            </div>
           </div>
-          <div class="split-media is-reply">
-            <picture data-theme-picture>
-              <source
-                data-theme-source="light"
-                type="image/avif"
-                media="(prefers-color-scheme: light)"
-                srcset="
-                  /src/assets/images/reply-light-644.avif   644w,
-                  /src/assets/images/reply-light-900.avif   900w,
-                  /src/assets/images/reply-light-1288.avif 1288w
-                "
-                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
-              />
-              <source
-                data-theme-source="light"
-                type="image/webp"
-                media="(prefers-color-scheme: light)"
-                srcset="
-                  /src/assets/images/reply-light-644.webp   644w,
-                  /src/assets/images/reply-light-900.webp   900w,
-                  /src/assets/images/reply-light-1288.webp 1288w
-                "
-                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
-              />
-              <source
-                data-theme-source="dark"
-                type="image/avif"
-                media="(prefers-color-scheme: dark)"
-                srcset="
-                  /src/assets/images/reply-644.avif   644w,
-                  /src/assets/images/reply-900.avif   900w,
-                  /src/assets/images/reply-1288.avif 1288w
-                "
-                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
-              />
-              <img
-                class="shot-img"
-                data-theme-img
-                src="/src/assets/images/reply-644.webp"
-                srcset="
-                  /src/assets/images/reply-644.webp   644w,
-                  /src/assets/images/reply-900.webp   900w,
-                  /src/assets/images/reply-1288.webp 1288w
-                "
-                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
-                width="644"
-                height="479"
-                loading="lazy"
-                decoding="async"
-                alt="Maildust composer replying to Priya Natarajan with auto-greeting, folded quote, and formatting bar."
-              />
-            </picture>
+
+          <div
+            class="mock-window reply-window"
+            id="reply-stage"
+            tabindex="0"
+            aria-label="Interactive Maildust reply preview"
+          >
+            <div class="mock-bar">
+              <span class="mock-title">Beacon design sync</span>
+              <span class="mock-sub">Priya Natarajan · Today, 10:58 PM</span>
+            </div>
+            <div class="mock-mail">
+              <p>A short weekly check-in on the Beacon designs while the prototype settles.</p>
+              <p class="mock-sig">Priya</p>
+            </div>
+
+            <div class="reply-prompt" id="reply-type-trigger">
+              <button type="button" class="button primary small">
+                Press <kbd>W</kbd> or click to start replying
+              </button>
+            </div>
+
+            <div class="mock-composer" id="reply-composer" hidden>
+              <div class="composer-meta">
+                <span><strong>To</strong> Priya Natarajan</span>
+                <span><strong>From</strong> Personal · alex.rivera@example.com</span>
+              </div>
+              <div class="composer-body">
+                <p>Hi Priya,</p>
+                <p class="composer-live">
+                  <span id="reply-draft-text"></span
+                  ><span class="mock-caret" aria-hidden="true"></span>
+                </p>
+                <div class="attach-chip" id="reply-attachment-chip" hidden>
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"
+                    />
+                  </svg>
+                  beacon-v4.png · 412 KB
+                </div>
+              </div>
+              <div class="care-banner" id="reply-care-banner" hidden>
+                <span>You mentioned an attachment, but none is attached.</span>
+                <button type="button" class="mini-btn" id="reply-attach-btn">
+                  Attach screenshot <kbd>⌘⇧S</kbd>
+                </button>
+              </div>
+              <div class="composer-foot">
+                <span class="mock-sub">Priya's message folded below</span>
+                <button type="button" class="button primary small" id="reply-send-btn">Send</button>
+              </div>
+            </div>
+
+            <div class="undo-toast" id="reply-undo-toast" hidden>
+              <div class="undo-top">
+                <span>Sending to Priya Natarajan · <strong id="reply-undo-count">5 s</strong></span>
+                <button type="button" class="mini-btn" id="reply-undo-btn">
+                  Undo <kbd>Z</kbd>
+                </button>
+              </div>
+              <div class="undo-track" aria-hidden="true">
+                <div class="undo-bar" id="reply-undo-bar"></div>
+              </div>
+            </div>
+            <span class="sr-only" id="reply-status" role="status" aria-live="polite"></span>
           </div>
         </div>
       </section>
@@ -513,78 +520,168 @@
           <div class="split-text">
             <h2 id="palette-title">Quiet interface. Everything in&nbsp;⌘K.</h2>
             <p class="section-lede section-lede-gap">
-              No badges, no status dots, no printed shortcuts. Flagged mail stays at the top of one
-              unified inbox, and every rare action, mailbox, theme and setting lives inside the
-              command palette.
+              No badges, no status dots, no printed shortcuts. Filter the palette or switch
+              Maildust's built-in themes live.
             </p>
-            <ul class="feature-list">
-              <li>
-                <strong>Start from zero on day one.</strong> Keep older mail searchable under
-                Settled without moving or archiving a single message on the server.
-              </li>
-              <li>
-                <strong>Built-in and custom themes.</strong> Switch light or dark, pick built-in
-                palettes (Maildust, Grove, Ocean, Ember) or publish your own theme JSON and CSS.
-              </li>
-              <li>
-                <strong>Small daily helpers.</strong> One key to copy a verification code
-                (<kbd>Y</kbd>), unsubscribe (<kbd>B</kbd>), sweep a sender (<kbd>W</kbd>), open a
-                message's main link (<kbd>L</kbd>), or read as plain text (<kbd>T</kbd>).
-              </li>
-            </ul>
+            <div class="theme-picker" role="group" aria-label="Built-in Maildust themes">
+              <button
+                type="button"
+                class="theme-chip"
+                data-preview-theme="maildust"
+                aria-pressed="true"
+              >
+                <span class="swatch is-maildust" aria-hidden="true"></span>
+                Maildust
+              </button>
+              <button
+                type="button"
+                class="theme-chip"
+                data-preview-theme="grove"
+                aria-pressed="false"
+              >
+                <span class="swatch is-grove" aria-hidden="true"></span>
+                Grove
+              </button>
+              <button
+                type="button"
+                class="theme-chip"
+                data-preview-theme="ocean"
+                aria-pressed="false"
+              >
+                <span class="swatch is-ocean" aria-hidden="true"></span>
+                Ocean
+              </button>
+              <button
+                type="button"
+                class="theme-chip"
+                data-preview-theme="ember"
+                aria-pressed="false"
+              >
+                <span class="swatch is-ember" aria-hidden="true"></span>
+                Ember
+              </button>
+              <button
+                type="button"
+                class="theme-chip"
+                data-preview-theme="iris"
+                aria-pressed="false"
+              >
+                <span class="swatch is-iris" aria-hidden="true"></span>
+                Iris
+              </button>
+            </div>
+            <div class="quick-actions">
+              <button type="button" class="mini-btn" data-palette-quick="otp">
+                <span id="palette-otp-label">Copy code</span> <kbd>Y</kbd>
+              </button>
+              <button type="button" class="mini-btn" data-palette-quick="settle">
+                Settle older mail <kbd>E</kbd>
+              </button>
+            </div>
           </div>
-          <div class="split-media is-palette">
-            <picture data-theme-picture>
-              <source
-                data-theme-source="light"
-                type="image/avif"
-                media="(prefers-color-scheme: light)"
-                srcset="
-                  /src/assets/images/palette-light-644.avif   644w,
-                  /src/assets/images/palette-light-900.avif   900w,
-                  /src/assets/images/palette-light-1288.avif 1288w
-                "
-                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
-              />
-              <source
-                data-theme-source="light"
-                type="image/webp"
-                media="(prefers-color-scheme: light)"
-                srcset="
-                  /src/assets/images/palette-light-644.webp   644w,
-                  /src/assets/images/palette-light-900.webp   900w,
-                  /src/assets/images/palette-light-1288.webp 1288w
-                "
-                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
-              />
-              <source
-                data-theme-source="dark"
-                type="image/avif"
-                media="(prefers-color-scheme: dark)"
-                srcset="
-                  /src/assets/images/palette-644.avif   644w,
-                  /src/assets/images/palette-900.avif   900w,
-                  /src/assets/images/palette-1288.avif 1288w
-                "
-                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
-              />
-              <img
-                class="shot-img"
-                data-theme-img
-                src="/src/assets/images/palette-644.webp"
-                srcset="
-                  /src/assets/images/palette-644.webp   644w,
-                  /src/assets/images/palette-900.webp   900w,
-                  /src/assets/images/palette-1288.webp 1288w
-                "
-                sizes="(max-width: 960px) calc(100vw - 32px), 644px"
-                width="644"
-                height="429"
-                loading="lazy"
-                decoding="async"
-                alt="Maildust command palette open over the inbox."
-              />
-            </picture>
+
+          <div
+            class="mock-window palette-window"
+            id="palette-preview"
+            data-palette-theme="maildust"
+            aria-label="Interactive command palette and theme preview"
+          >
+            <div class="mock-inbox-bg" aria-hidden="true">
+              <div class="mock-inbox-head">
+                <strong>Inbox</strong>
+                <span id="palette-settled-state">4 unread</span>
+              </div>
+              <div class="mock-thread is-flagged" data-mock-thread="flagged">
+                <span>Lena Fischer</span>
+                <span>Lease renewal for March</span>
+              </div>
+              <div class="mock-thread" data-mock-thread="older">
+                <span>Linear</span>
+                <span>Your login code is 482910</span>
+              </div>
+              <div class="mock-thread" data-mock-thread="older">
+                <span>Marco Bianchi</span>
+                <span>Invoice 2027-014</span>
+              </div>
+              <div class="mock-thread" data-mock-thread="older">
+                <span>Riverside Climbing</span>
+                <span>Renew by Saturday to keep your rate</span>
+              </div>
+            </div>
+
+            <div class="cmd-dialog">
+              <div class="cmd-search">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+                <label class="sr-only" for="palette-filter">Filter commands</label>
+                <input
+                  id="palette-filter"
+                  type="text"
+                  placeholder="Find a command, theme or mailbox…"
+                  autocomplete="off"
+                />
+                <kbd>⌘K</kbd>
+              </div>
+              <div class="cmd-list">
+                <button
+                  type="button"
+                  class="cmd-item"
+                  data-cmd-action="theme:grove"
+                  data-cmd-search="theme grove green palette"
+                >
+                  <span>Theme: Grove</span>
+                  <span class="cmd-hint">Built-in</span>
+                </button>
+                <button
+                  type="button"
+                  class="cmd-item"
+                  data-cmd-action="theme:ocean"
+                  data-cmd-search="theme ocean blue palette"
+                >
+                  <span>Theme: Ocean</span>
+                  <span class="cmd-hint">Built-in</span>
+                </button>
+                <button
+                  type="button"
+                  class="cmd-item"
+                  data-cmd-action="theme:ember"
+                  data-cmd-search="theme ember warm palette"
+                >
+                  <span>Theme: Ember</span>
+                  <span class="cmd-hint">Built-in</span>
+                </button>
+                <button
+                  type="button"
+                  class="cmd-item"
+                  data-cmd-action="otp"
+                  data-cmd-search="copy verification code otp y"
+                >
+                  <span>Copy verification code</span>
+                  <kbd id="palette-otp-hint">Y</kbd>
+                </button>
+                <button
+                  type="button"
+                  class="cmd-item"
+                  data-cmd-action="settle"
+                  data-cmd-search="settle older mail inbox zero e"
+                >
+                  <span>Settle older mail (local)</span>
+                  <kbd>E</kbd>
+                </button>
+              </div>
+            </div>
+
+            <span class="sr-only" id="palette-status" role="status" aria-live="polite"></span>
           </div>
         </div>
       </section>
@@ -594,50 +691,57 @@
           <div class="section-head">
             <h2 id="agents-title">A scoped CLI and MCP server built in.</h2>
             <p class="section-lede">
-              Let scripts or coding agents search, triage, draft or restyle Maildust locally without
-              handing them OAuth tokens or full mailbox credentials.
+              Toggle what a local script or agent can reach. Every token is loopback-only,
+              dry-runnable, and revocable.
             </p>
           </div>
 
           <div class="agents-grid">
-            <ul class="agents-facts">
-              <li>
-                <strong>Standalone or paired with the app</strong>
-                <p>
-                  Use it with <code>Maildust.app</code> or install
-                  <a href="/download/cli">standalone CLI &amp; MCP</a> (<code>1.0 MB</code> archive,
-                  <code>2.7 MB</code> UI-less <code>Maildust Helper.app</code>, no Electron). The
-                  helper starts in <code>579 ms</code>, idles out to <code>0 MB</code> RAM, and
-                  hands off seamlessly if you later open <code>Maildust.app</code>.
-                </p>
-              </li>
-              <li>
-                <strong>2.3 ms native Rust CLI &amp; MCP binary</strong>
-                <p>
-                  <code>maildust</code> and <code>maildust mcp</code> run from a single native arm64
-                  binary with <code>2.9 MB</code> peak footprint. Run <code>maildust init</code> in
-                  your terminal (or <kbd>⌘K</kbd> → Connect an agent) to create a token scoped to
-                  exact accounts and groups (<code>read</code>, <code>organise</code>,
-                  <code>draft</code>, <code>send</code>, <code>appearance</code>).
-                </p>
-              </li>
-              <li>
-                <strong>Dry-run, undo, and safe defaults</strong>
-                <p>
-                  Every bulk action supports <code>--dry-run</code> and returns an undo id.
-                  <code>draft</code> opens the reply in Maildust for you to review;
-                  <code>send</code> uses idempotency keys and can be restricted to known
-                  correspondents.
-                </p>
-              </li>
-              <li>
-                <strong>Even restyling is isolated</strong>
-                <p>
-                  An <code>appearance</code>-only connection can publish themes, backgrounds and CSS
-                  tweaks live while reaching zero mail.
-                </p>
-              </li>
-            </ul>
+            <div class="scope-panel">
+              <div class="scope-block">
+                <span class="scope-label">Runtime</span>
+                <div class="seg-tabs" role="group" aria-label="CLI runtime mode">
+                  <button type="button" data-runtime="helper" aria-pressed="true">
+                    Standalone Helper (1.0 MB)
+                  </button>
+                  <button type="button" data-runtime="app" aria-pressed="false">
+                    With Maildust.app
+                  </button>
+                </div>
+              </div>
+
+              <div class="scope-block">
+                <span class="scope-label">Token capabilities</span>
+                <div class="cap-pills" role="group" aria-label="Capability scopes">
+                  <button type="button" class="cap-pill" data-cap="read" aria-pressed="true">
+                    read
+                  </button>
+                  <button type="button" class="cap-pill" data-cap="organise" aria-pressed="true">
+                    organise
+                  </button>
+                  <button type="button" class="cap-pill" data-cap="draft" aria-pressed="false">
+                    draft
+                  </button>
+                  <button type="button" class="cap-pill" data-cap="send" aria-pressed="false">
+                    send
+                  </button>
+                  <button type="button" class="cap-pill" data-cap="appearance" aria-pressed="false">
+                    appearance
+                  </button>
+                </div>
+              </div>
+
+              <div class="scope-presets">
+                <span>Try a preset:</span>
+                <button type="button" class="link-btn" data-agent-preset="triage">
+                  Triage agent
+                </button>
+                <button type="button" class="link-btn" data-agent-preset="theme">
+                  Theme-only (sees 0 mail)
+                </button>
+                <a class="link-btn" href="/download/cli">Download standalone CLI</a>
+              </div>
+            </div>
 
             <div class="code-card">
               <div class="code-head">
@@ -664,18 +768,8 @@
                   >
                     MCP
                   </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    id="tab-theme"
-                    aria-selected="false"
-                    aria-controls="panel-theme"
-                    data-tab="theme"
-                    tabindex="-1"
-                  >
-                    Themes
-                  </button>
                 </div>
+                <span class="scope-summary" id="agent-scope-summary"></span>
                 <button class="copy-btn" id="copy-code-btn" type="button">Copy</button>
                 <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
               </div>
@@ -686,17 +780,7 @@
                   role="tabpanel"
                   aria-labelledby="tab-cli"
                   tabindex="0"
-                ><span class="tok-dim"># First-time standalone setup (or use ⌘K → Connect an agent)</span>
-<span class="tok-hi">maildust</span> init
-<span class="tok-hi">maildust</span> status
-
-<span class="tok-dim"># Inspect your scoped connection and unread inbox</span>
-<span class="tok-hi">maildust</span> overview
-<span class="tok-hi">maildust</span> list <span class="tok-flag">--unread</span> --after 2026-12-01T00:00:00Z
-<span class="tok-hi">maildust</span> search <span class="tok-flag">'lease renewal'</span>
-
-<span class="tok-dim"># Preview a triage action before applying it</span>
-<span class="tok-hi">maildust</span> update c7k2mzq4wde <span class="tok-flag">--action</span> settle --dry-run</pre>
+                ></pre>
 
                 <pre
                   class="code-panel"
@@ -713,21 +797,6 @@
     }
   }
 }</pre>
-
-                <pre
-                  class="code-panel"
-                  id="panel-theme"
-                  role="tabpanel"
-                  aria-labelledby="tab-theme"
-                  tabindex="0"
-                  hidden
-                ><span class="tok-dim"># Connection with appearance-only access (sees zero mail)</span>
-<span class="tok-hi">maildust</span> theme-guide
-<span class="tok-hi">maildust</span> publish-theme midnight <span class="tok-flag">--path</span> ~/midnight.json
-<span class="tok-hi">maildust</span> choose-theme <span class="tok-flag">--theme</span> midnight
-
-<span class="tok-dim"># Always one command back to the default</span>
-<span class="tok-hi">maildust</span> choose-theme <span class="tok-flag">--theme</span> maildust</pre>
               </div>
             </div>
           </div>
@@ -739,218 +808,87 @@
           <div class="section-head">
             <h2 id="how-title">Apple Mail syncs. Maildust does the rest.</h2>
             <p class="section-lede">
-              Mail already keeps every message on your Mac. Maildust opens that store read-only and
-              hands every write back to Mail, so your mailbox always stays identical across every
-              device.
+              Pick a path to see how Maildust stays instant without touching Apple Mail's files or
+              running a cloud server.
             </p>
           </div>
 
-          <div class="arch-wrap">
-            <svg
-              class="arch-svg"
-              viewBox="0 0 1040 248"
-              role="img"
-              aria-label="Architecture diagram: Apple Mail syncs your accounts into ~/Library/Mail; Maildust reads that store read-only in milliseconds and sends writes back through Mail; the CLI and MCP server talk locally to Maildust over loopback."
-            >
-              <defs>
-                <marker
-                  id="arrow"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
+          <div class="arch-stage">
+            <div class="arch-controls" role="group" aria-label="Architecture data flows">
+              <button type="button" class="mini-btn" data-arch-flow="read" aria-pressed="true">
+                Read (0.5 ms)
+              </button>
+              <button type="button" class="mini-btn" data-arch-flow="write" aria-pressed="false">
+                Write &amp; 5 s undo send
+              </button>
+              <button type="button" class="mini-btn" data-arch-flow="agent" aria-pressed="false">
+                Scoped CLI &amp; MCP
+              </button>
+            </div>
+
+            <div class="arch-diagram" id="arch-diagram" data-flow="read">
+              <div class="arch-row">
+                <div class="arch-node is-daemon" data-node="mail">
+                  <div class="arch-node-head">
+                    <strong>Apple Mail</strong>
+                    <span class="arch-tag">Hidden</span>
+                  </div>
+                  <span>iCloud, Gmail, Exchange, IMAP</span>
+                </div>
+
+                <div class="arch-edge" data-edge="sync" aria-hidden="true">
+                  <span class="arch-edge-label">syncs</span>
+                  <span class="arch-edge-line"></span>
+                </div>
+
+                <div class="arch-node is-store" data-node="store">
+                  <div class="arch-node-head">
+                    <strong>~/Library/Mail</strong>
+                    <span class="arch-tag">Read-only</span>
+                  </div>
+                  <span>SQLite WAL + .emlx files</span>
+                </div>
+
+                <div class="arch-edge" data-edge="read" aria-hidden="true">
+                  <span class="arch-edge-label">0.5 ms</span>
+                  <span class="arch-edge-line"></span>
+                </div>
+
+                <div class="arch-node is-focal" data-node="maildust">
+                  <div class="arch-node-head">
+                    <strong>Maildust</strong>
+                    <span class="arch-tag">Local</span>
+                  </div>
+                  <span>Instant lists, search, 5 s outbox</span>
+                </div>
+
+                <div class="arch-edge" data-edge="agent" aria-hidden="true">
+                  <span class="arch-edge-label">127.0.0.1</span>
+                  <span class="arch-edge-line"></span>
+                </div>
+
+                <div class="arch-node is-sidecar" data-node="cli">
+                  <div class="arch-node-head">
+                    <strong>CLI &amp; MCP</strong>
+                    <span class="arch-tag">Scoped</span>
+                  </div>
+                  <span>2.3 ms Rust binary</span>
+                </div>
+              </div>
+
+              <div class="arch-return" data-edge="write">
+                <span
+                  >mark, flag, settle, move &amp; send hand off back through hidden Apple Mail</span
                 >
-                  <path
-                    d="M1 1.5L8.5 5L1 8.5"
-                    fill="none"
-                    stroke="var(--muted)"
-                    stroke-width="1.6"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  />
-                </marker>
-              </defs>
-
-              <rect
-                x="4"
-                y="24"
-                width="224"
-                height="118"
-                rx="12"
-                fill="var(--surface)"
-                stroke="var(--hairline-strong)"
-                stroke-width="1.2"
-              />
-              <text x="24" y="54" fill="var(--muted)" font-size="12" font-weight="500">
-                Hidden in background
-              </text>
-              <text x="24" y="80" fill="var(--text)" font-size="19" font-weight="600">
-                Apple Mail
-              </text>
-              <text x="24" y="103" fill="var(--secondary)" font-size="13">
-                iCloud, Gmail, Exchange, IMAP
-              </text>
-              <text x="24" y="122" fill="var(--secondary)" font-size="13">
-                Stays signed in &amp; keeps syncing
-              </text>
-
-              <line
-                x1="228"
-                y1="83"
-                x2="288"
-                y2="83"
-                stroke="var(--hairline-strong)"
-                stroke-width="1.5"
-                marker-end="url(#arrow)"
-              />
-              <text x="258" y="72" text-anchor="middle" fill="var(--muted)" font-size="12">
-                keeps
-              </text>
-
-              <rect
-                x="294"
-                y="24"
-                width="224"
-                height="118"
-                rx="12"
-                fill="var(--surface)"
-                stroke="var(--hairline-strong)"
-                stroke-width="1.2"
-              />
-              <text x="314" y="54" fill="var(--muted)" font-size="12" font-weight="500">
-                On your Mac
-              </text>
-              <text x="314" y="80" fill="var(--text)" font-size="19" font-weight="600">
-                Local Mail store
-              </text>
-              <text x="314" y="103" fill="var(--read)" font-size="12" class="svg-mono">
-                ~/Library/Mail
-              </text>
-              <text x="314" y="122" fill="var(--secondary)" font-size="13">
-                SQLite WAL + .emlx files
-              </text>
-
-              <line
-                x1="518"
-                y1="83"
-                x2="584"
-                y2="83"
-                stroke="var(--hairline-strong)"
-                stroke-width="1.5"
-                marker-end="url(#arrow)"
-              />
-              <text x="551" y="72" text-anchor="middle" fill="var(--muted)" font-size="12">
-                read-only
-              </text>
-              <text
-                x="551"
-                y="101"
-                text-anchor="middle"
-                fill="var(--read)"
-                font-size="12"
-                class="svg-mono"
-              >
-                0.5 ms
-              </text>
-
-              <rect
-                x="590"
-                y="24"
-                width="210"
-                height="118"
-                rx="12"
-                fill="var(--surface)"
-                stroke="var(--text)"
-                stroke-width="1.4"
-              />
-              <text x="610" y="54" fill="var(--muted)" font-size="12" font-weight="500">
-                What you use
-              </text>
-              <text x="610" y="80" fill="var(--text)" font-size="19" font-weight="600">
-                Maildust
-              </text>
-              <text x="610" y="103" fill="var(--secondary)" font-size="13">
-                Instant lists, search &amp; reader
-              </text>
-              <text x="610" y="122" fill="var(--secondary)" font-size="13">
-                Local snooze &amp; 5 s undo send
-              </text>
-
-              <line
-                x1="800"
-                y1="83"
-                x2="854"
-                y2="83"
-                stroke="var(--hairline-strong)"
-                stroke-width="1.5"
-                marker-start="url(#arrow)"
-                marker-end="url(#arrow)"
-              />
-              <text x="827" y="72" text-anchor="middle" fill="var(--muted)" font-size="12">
-                scoped
-              </text>
-
-              <rect
-                x="860"
-                y="24"
-                width="176"
-                height="118"
-                rx="12"
-                fill="var(--surface)"
-                stroke="var(--hairline-strong)"
-                stroke-width="1.2"
-                stroke-dasharray="4 4"
-              />
-              <text x="880" y="54" fill="var(--muted)" font-size="12" font-weight="500">
-                Optional local API
-              </text>
-              <text x="880" y="80" fill="var(--text)" font-size="19" font-weight="600">
-                CLI &amp; MCP
-              </text>
-              <text x="880" y="103" fill="var(--secondary)" font-size="13">
-                127.0.0.1 + Rust pipe
-              </text>
-              <text x="880" y="122" fill="var(--secondary)" font-size="13">
-                Token &amp; group scoped
-              </text>
-
-              <path
-                d="M 695 142 V 196 Q 695 208 683 208 H 128 Q 116 208 116 196 V 148"
-                fill="none"
-                stroke="var(--hairline-strong)"
-                stroke-width="1.5"
-                marker-end="url(#arrow)"
-              />
-              <rect x="248" y="192" width="316" height="30" rx="15" fill="var(--ground)" />
-              <text x="406" y="211" text-anchor="middle" fill="var(--read)" font-size="13">
-                mark, flag, settle, move &amp; send go back through Mail
-              </text>
-            </svg>
-
-            <div class="guarantees">
-              <div>
-                <h3>Read-only on Mail's files</h3>
-                <p>
-                  Maildust never writes into <code>~/Library/Mail</code>. Every change goes through
-                  one long-lived scripting process so Mail's database stays untouched.
-                </p>
               </div>
-              <div>
-                <h3>Mail stays invisible</h3>
-                <p>
-                  Apple Mail launches quietly with no Dock icon and never appears, moves, or steals
-                  focus because of something Maildust did.
-                </p>
-              </div>
-              <div>
-                <h3>Zero servers or accounts</h3>
-                <p>
-                  There is no Maildust cloud, sign-in, or telemetry. Snoozed mail stays in your
-                  inbox on the server and your other devices until it is due.
-                </p>
-              </div>
+            </div>
+
+            <p class="arch-caption" id="arch-caption" role="status" aria-live="polite"></p>
+
+            <div class="perf-strip">
+              <span><strong>Read-only</strong> on ~/Library/Mail</span>
+              <span><strong>Invisible</strong> Apple Mail (no Dock icon)</span>
+              <span><strong>Zero</strong> servers, accounts, or telemetry</span>
             </div>
           </div>
         </div>
