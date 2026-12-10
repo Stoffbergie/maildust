@@ -30,7 +30,7 @@ jobs:
           node-version: "26.14.0"
           cache: pnpm
 
-      - run: pnpm install --frozen-lockfile --filter @maildust/site
+      - run: pnpm install --frozen-lockfile
 
       - run: npx --yes wrangler@4.170.0 deploy
         working-directory: site
