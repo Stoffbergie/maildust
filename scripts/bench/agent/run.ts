@@ -1,0 +1,794 @@
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off -- Repeatable end-to-end benchmark and edge-case regression suite for the Maildust CLI and MCP server.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
+import { performance } from "node:perf_hooks";
+
+interface CheckResult {
+  readonly id: string;
+  readonly passed: boolean;
+  readonly detail: string;
+}
+
+interface MetricResult {
+  readonly id: string;
+  readonly value: number;
+  readonly unit: "B" | "ms" | "%";
+  readonly budget?: number;
+}
+
+interface CliRun {
+  readonly status: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly durationMs: number;
+}
+
+const BIDI_PATTERN = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+
+function parseArgValue(argv: ReadonlyArray<string>, flag: string): string | undefined {
+  const prefix = `${flag}=`;
+  const inline = argv.find((arg) => arg.startsWith(prefix));
+  if (inline !== undefined) return inline.slice(prefix.length);
+  const index = argv.indexOf(flag);
+  if (index === -1) return undefined;
+  return argv[index + 1];
+}
+
+function ensureBuilt(
+  repoRoot: string,
+  skipBuild: boolean,
+): { readonly serverBin: string; readonly cliBin: string } {
+  const serverBin = NodePath.join(repoRoot, "apps/server/dist/bin.mjs");
+  const debugCli = NodePath.join(repoRoot, "apps/mcp-pipe/target/debug/maildust-mcp");
+  const releaseCli = NodePath.join(repoRoot, "apps/mcp-pipe/target/release/maildust-mcp");
+  if (!skipBuild) {
+    const serverRes = NodeChildProcess.spawnSync(
+      "pnpm",
+      ["--filter", "@maildust/server", "build"],
+      {
+        cwd: repoRoot,
+        stdio: "inherit",
+      },
+    );
+    if (serverRes.status !== 0) throw new Error("Failed to build @maildust/server");
+    const rustRes = NodeChildProcess.spawnSync(
+      "cargo",
+      ["build", "--manifest-path", "apps/mcp-pipe/Cargo.toml", "--locked", "--bin", "maildust-mcp"],
+      { cwd: repoRoot, stdio: "inherit" },
+    );
+    if (rustRes.status !== 0) throw new Error("Failed to build maildust-mcp");
+    return { serverBin, cliBin: debugCli };
+  }
+  const cliBin = NodeFS.existsSync(debugCli) ? debugCli : releaseCli;
+  if (!NodeFS.existsSync(serverBin) || !NodeFS.existsSync(cliBin)) {
+    throw new Error(`Missing built binaries (${serverBin} or ${cliBin}). Run without --no-build.`);
+  }
+  return { serverBin, cliBin };
+}
+
+class McpClient {
+  private readonly child: NodeChildProcess.ChildProcessWithoutNullStreams;
+  private readonly pending = new Map<
+    number,
+    { readonly resolve: (raw: string) => void; readonly reject: (err: Error) => void }
+  >();
+  private nextId = 1;
+
+  constructor(cliBin: string, env: NodeJS.ProcessEnv) {
+    this.child = NodeChildProcess.spawn(cliBin, ["mcp"], { env, stdio: ["pipe", "pipe", "pipe"] });
+    const rl = NodeReadline.createInterface({ input: this.child.stdout });
+    rl.on("line", (line) => {
+      const trimmed = line.trim();
+      if (trimmed === "") return;
+      try {
+        const parsed = JSON.parse(trimmed) as { readonly id?: number };
+        if (typeof parsed.id === "number") {
+          const waiter = this.pending.get(parsed.id);
+          if (waiter !== undefined) {
+            this.pending.delete(parsed.id);
+            waiter.resolve(trimmed);
+          }
+        }
+      } catch {
+        return;
+      }
+    });
+    this.child.on("exit", (code, signal) => {
+      const err = new Error(
+        `maildust mcp exited early (code=${String(code)}, signal=${String(signal)})`,
+      );
+      for (const [id, waiter] of this.pending) {
+        this.pending.delete(id);
+        waiter.reject(err);
+      }
+    });
+  }
+
+  async request(
+    method: string,
+    params?: unknown,
+  ): Promise<{
+    readonly raw: string;
+    readonly json: Record<string, unknown>;
+    readonly durationMs: number;
+  }> {
+    const id = this.nextId;
+    this.nextId += 1;
+    const payload =
+      params === undefined
+        ? { jsonrpc: "2.0", id, method }
+        : { jsonrpc: "2.0", id, method, params };
+    const started = performance.now();
+    const raw = await new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`MCP request timed out: ${method}`));
+      }, 15_000);
+      this.pending.set(id, {
+        resolve: (line) => {
+          clearTimeout(timer);
+          resolve(line);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      });
+      this.child.stdin.write(`${JSON.stringify(payload)}\n`);
+    });
+    return {
+      raw,
+      json: JSON.parse(raw) as Record<string, unknown>,
+      durationMs: performance.now() - started,
+    };
+  }
+
+  notify(method: string, params?: unknown): void {
+    const payload =
+      params === undefined ? { jsonrpc: "2.0", method } : { jsonrpc: "2.0", method, params };
+    this.child.stdin.write(`${JSON.stringify(payload)}\n`);
+  }
+
+  async callTool(name: string, args: Record<string, unknown>) {
+    const res = await this.request("tools/call", { name, arguments: args });
+    const result = res.json["result"] as
+      | {
+          readonly isError?: boolean;
+          readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>;
+          readonly structuredContent?: Record<string, unknown>;
+        }
+      | undefined;
+    return {
+      rawBytes: Buffer.byteLength(res.raw, "utf8"),
+      durationMs: res.durationMs,
+      isError: result?.isError === true,
+      text: result?.content?.[0]?.text ?? "",
+      data: result?.structuredContent,
+    };
+  }
+
+  close(): void {
+    this.child.stdin.end();
+    this.child.kill("SIGTERM");
+  }
+}
+
+async function waitForFile(path: string, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (NodeFS.existsSync(path)) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`Timed out waiting for ${path}`);
+}
+
+interface BenchContext {
+  readonly tmpHome: string;
+  readonly mcp: McpClient;
+  readonly runCli: (args: ReadonlyArray<string>, stdin?: string) => CliRun;
+  readonly runCliJson: <T>(args: ReadonlyArray<string>, stdin?: string) => T;
+  readonly recordMetric: (
+    id: string,
+    value: number,
+    unit: MetricResult["unit"],
+    budget?: number,
+  ) => void;
+  readonly runCheck: (
+    id: string,
+    fn: () => Promise<{ readonly passed: boolean; readonly detail: string }>,
+  ) => Promise<void>;
+}
+
+async function runMcpChecks(ctx: BenchContext): Promise<{
+  readonly firstAccountId: string;
+  readonly listRows: ReadonlyArray<{ readonly handle: string; readonly subject: string }>;
+}> {
+  const toolsList = await ctx.mcp.request("tools/list");
+  const toolsListBytes = Buffer.byteLength(toolsList.raw, "utf8");
+  const tools =
+    (toolsList.json["result"] as { readonly tools?: ReadonlyArray<Record<string, unknown>> })
+      ?.tools ?? [];
+  ctx.recordMetric("mcp.toolsListBytes", toolsListBytes, "B", 28_000);
+
+  await ctx.runCheck("mcp.zeroArgSchemas", async () => {
+    const zeroArg = tools.filter((t) => t["name"] === "themes" || t["name"] === "themeGuide");
+    const ok =
+      zeroArg.length === 2 &&
+      zeroArg.every((t) => {
+        const schema = t["inputSchema"] as Record<string, unknown> | undefined;
+        return (
+          schema !== undefined &&
+          typeof schema["properties"] === "object" &&
+          schema["properties"] !== null &&
+          schema["additionalProperties"] === false
+        );
+      });
+    return {
+      passed: ok,
+      detail: "themes and themeGuide declare properties:{} and additionalProperties:false",
+    };
+  });
+
+  await ctx.runCheck("mcp.unsubscribeDestructive", async () => {
+    const unsubTool = tools.find((t) => t["name"] === "unsubscribe");
+    const ok =
+      (unsubTool?.["annotations"] as Record<string, unknown> | undefined)?.["destructiveHint"] ===
+      true;
+    return { passed: ok, detail: "unsubscribe marks destructiveHint:true" };
+  });
+
+  const ovAll = await ctx.mcp.callTool("overview", {});
+  const firstAccountId = String(
+    ((ovAll.data?.["accounts"] as ReadonlyArray<{ readonly id: string }>) ?? [])[0]?.id ?? "",
+  );
+  const firstMailbox = String(
+    ((ovAll.data?.["mailboxes"] as ReadonlyArray<{ readonly handle: string }>) ?? [])[0]?.handle ??
+      "",
+  );
+
+  await ctx.runCheck("mcp.overviewNarrowing", async () => {
+    const ovRoles = await ctx.mcp.callTool("overview", { mailboxes: "roles" });
+    const ovNone = await ctx.mcp.callTool("overview", { mailboxes: "none" });
+    const ovOne = await ctx.mcp.callTool("overview", {
+      accounts: [firstAccountId],
+      mailboxes: "roles",
+    });
+    const savingsPct = Number(
+      (((ovAll.rawBytes - ovNone.rawBytes) / Math.max(1, ovAll.rawBytes)) * 100).toFixed(1),
+    );
+    ctx.recordMetric("mcp.overviewDefaultBytes", ovAll.rawBytes, "B");
+    ctx.recordMetric("mcp.overviewNoneBytes", ovNone.rawBytes, "B");
+    ctx.recordMetric("mcp.overviewOneAccountBytes", ovOne.rawBytes, "B");
+    ctx.recordMetric("mcp.overviewNoneSavingsPct", savingsPct, "%");
+    return {
+      passed:
+        !ovAll.isError &&
+        !ovRoles.isError &&
+        !ovNone.isError &&
+        !ovOne.isError &&
+        ((ovNone.data?.["mailboxes"] as ReadonlyArray<unknown>) ?? []).length === 0 &&
+        ((ovOne.data?.["accounts"] as ReadonlyArray<unknown>) ?? []).length === 1 &&
+        savingsPct >= 60,
+      detail: `all=${ovAll.rawBytes}B -> none=${ovNone.rawBytes}B (-${savingsPct}%), oneAccount=${ovOne.rawBytes}B`,
+    };
+  });
+
+  await ctx.runCheck("mcp.rejectUnknownKeys", async () => {
+    const unknownList = await ctx.mcp.callTool("list", { accountId: firstAccountId, limit: 3 });
+    const unknownOverview = await ctx.mcp.callTool("overview", { mailbox: "none" });
+    const unknownThemes = await ctx.mcp.callTool("themes", { foo: "bar" });
+    return {
+      passed:
+        unknownList.isError &&
+        unknownList.text.includes("accountId") &&
+        unknownOverview.isError &&
+        unknownOverview.text.includes("mailbox") &&
+        unknownThemes.isError &&
+        unknownThemes.text.includes("foo"),
+      detail: "unknown keys rejected with allowed-field hints instead of silently ignored",
+    };
+  });
+
+  await ctx.runCheck("mcp.badAccountHint", async () => {
+    const badAccount = await ctx.mcp.callTool("overview", { accounts: ["acct-does-not-exist"] });
+    return {
+      passed: badAccount.isError && badAccount.text.toLowerCase().includes("overview"),
+      detail: badAccount.text,
+    };
+  });
+
+  const listRes = await ctx.mcp.callTool("list", { limit: 15 });
+  const listRows =
+    (listRes.data?.["conversations"] as ReadonlyArray<{
+      readonly handle: string;
+      readonly subject: string;
+    }>) ?? [];
+
+  await ctx.runCheck("edge.wrongHandleKindHint", async () => {
+    const firstConv = listRows[0]?.handle ?? "";
+    const convRes = await ctx.mcp.callTool("conversation", { conversation: firstConv });
+    const firstMsg = String(
+      ((convRes.data?.["messages"] as ReadonlyArray<{ readonly handle: string }>) ?? [])[0]
+        ?.handle ?? "",
+    );
+    const wrongConv = await ctx.mcp.callTool("conversation", { conversation: firstMsg });
+    const wrongMsg = await ctx.mcp.callTool("message", { message: firstConv });
+    return {
+      passed:
+        wrongConv.isError &&
+        wrongConv.text.includes("message handle") &&
+        wrongMsg.isError &&
+        wrongMsg.text.includes("conversation handle"),
+      detail:
+        "m... passed to conversation and c... passed to message report actionable handle-type mismatch",
+    };
+  });
+
+  await ctx.runCheck("edge.mutuallyExclusiveAndBlank", async () => {
+    const conflictList = await ctx.mcp.callTool("list", { place: "trash", mailbox: firstMailbox });
+    const blankSearch = await ctx.mcp.callTool("search", { query: "   " });
+    return {
+      passed:
+        conflictList.isError &&
+        conflictList.text.includes("not both") &&
+        blankSearch.isError &&
+        blankSearch.text.includes("blank"),
+      detail: "list(place+mailbox) and blank search query rejected cleanly",
+    };
+  });
+
+  return { firstAccountId, listRows };
+}
+
+async function runCliReadChecks(ctx: BenchContext): Promise<string> {
+  const cliOverview = ctx.runCli(["overview", "--mailboxes", "roles", "--json"]);
+  ctx.recordMetric("cli.overviewMs", Number(cliOverview.durationMs.toFixed(1)), "ms", 250);
+
+  await ctx.runCheck("cli.unsubscribeAvailableText", async () => {
+    const found = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly handle: string }>;
+    }>(["search", "Renew by Sunday", "--json"]);
+    const handle = found.conversations[0]?.handle;
+    if (handle === undefined) throw new Error("No conversation matched 'Renew by Sunday'");
+    const renewText = ctx.runCli(["conversation", handle]);
+    return {
+      passed:
+        renewText.status === 0 &&
+        renewText.stdout.includes("unsubscribe: available") &&
+        !renewText.stdout.includes("unsubscribe: none"),
+      detail: "conversations offering unsubscribe render `unsubscribe: available` in text mode",
+    };
+  });
+
+  await ctx.runCheck("cli.singleLineListNoBidi", async () => {
+    const listText = ctx.runCli(["list", "--limit", "40"]);
+    const lines = listText.stdout.split("\n").filter((line) => line.trim() !== "");
+    const rows = lines.filter(
+      (line) =>
+        !line.startsWith("conversations:") &&
+        !line.startsWith("hasMore:") &&
+        !line.startsWith("cursor:"),
+    );
+    const allSingleLine = rows.every((line) => line.startsWith("  - "));
+    return {
+      passed: listText.status === 0 && allSingleLine && !BIDI_PATTERN.test(listText.stdout),
+      detail: `${rows.length} rows all single-line, zero raw bidi overrides`,
+    };
+  });
+
+  const leaseSearch = ctx.runCli(["search", "Lease renewal for March", "--json"]);
+  let leaseHandle = "";
+  if (leaseSearch.status === 0) {
+    try {
+      const parsed = JSON.parse(leaseSearch.stdout) as {
+        readonly conversations?: ReadonlyArray<{ readonly handle: string }>;
+      };
+      leaseHandle = parsed.conversations?.[0]?.handle ?? "";
+    } catch {
+      leaseHandle = "";
+    }
+  }
+
+  await ctx.runCheck("cli.truncationFooterAndStitch", async () => {
+    if (leaseHandle === "") throw new Error("Lease conversation not found");
+    const truncText = ctx.runCli([
+      "conversation",
+      leaseHandle,
+      "--latest-only",
+      "--max-chars",
+      "150",
+    ]);
+    const truncJson = ctx.runCliJson<{
+      readonly messages: ReadonlyArray<{
+        readonly handle: string;
+        readonly content: { readonly text: string; readonly totalChars: number };
+      }>;
+    }>(["conversation", leaseHandle, "--latest-only", "--max-chars", "150", "--json"]);
+    const msg = truncJson.messages[0];
+    if (msg === undefined) throw new Error("No message returned for lease conversation");
+    const restJson = ctx.runCliJson<{ readonly content: { readonly text: string } }>([
+      "message",
+      msg.handle,
+      "--offset",
+      "150",
+      "--json",
+    ]);
+    const fullJson = ctx.runCliJson<{ readonly content: { readonly text: string } }>([
+      "message",
+      msg.handle,
+      "--json",
+    ]);
+    const stitched = `${msg.content.text}${restJson.content.text}`;
+    return {
+      passed:
+        truncText.stdout.includes(`showing 150 of ${msg.content.totalChars} characters`) &&
+        stitched === fullJson.content.text,
+      detail: `150 + ${restJson.content.text.length} === ${fullJson.content.text.length} chars exact match`,
+    };
+  });
+
+  await ctx.runCheck("cli.attachmentSecurity", async () => {
+    const stmt = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly handle: string }>;
+    }>(["search", "Your account statement", "--json"]);
+    const stmtHandle = stmt.conversations[0]?.handle;
+    if (stmtHandle === undefined) throw new Error("Statement conversation not found");
+    const conv = ctx.runCliJson<{
+      readonly messages: ReadonlyArray<{
+        readonly attachments: ReadonlyArray<{ readonly handle: string; readonly name: string }>;
+      }>;
+    }>(["conversation", stmtHandle, "--json"]);
+    const atts = conv.messages[0]?.attachments ?? [];
+    const traversal = atts.find((a) => a.name.includes("LaunchAgents"));
+    const bidi = atts.find((a) => BIDI_PATTERN.test(a.name));
+    if (traversal === undefined || bidi === undefined) {
+      throw new Error("Expected traversal and bidi test attachments");
+    }
+    const savedTrav = ctx.runCliJson<{ readonly path: string }>([
+      "attachment",
+      traversal.handle,
+      "--json",
+    ]);
+    const savedBidi = ctx.runCliJson<{ readonly path: string }>([
+      "attachment",
+      bidi.handle,
+      "--json",
+    ]);
+    const travMode = NodeFS.statSync(savedTrav.path).mode & 0o777;
+    const bidiBase = NodePath.basename(savedBidi.path);
+    return {
+      passed:
+        savedTrav.path.startsWith(ctx.tmpHome) &&
+        travMode === 0o600 &&
+        !BIDI_PATTERN.test(bidiBase) &&
+        bidiBase === "invoicefdp.exe",
+      detail: `traversal neutralized inside cache (0600), bidi stripped to ${bidiBase}`,
+    };
+  });
+
+  await ctx.runCheck("cli.nonAsciiSearch", async () => {
+    const geo = ctx.runCliJson<{ readonly conversations: ReadonlyArray<unknown> }>([
+      "search",
+      "RS-განცხადებები",
+      "--json",
+    ]);
+    const emoji = ctx.runCliJson<{ readonly conversations: ReadonlyArray<unknown> }>([
+      "search",
+      "🎉",
+      "--json",
+    ]);
+    return {
+      passed: geo.conversations.length >= 1 && emoji.conversations.length >= 1,
+      detail: `Georgian=${geo.conversations.length}, emoji=${emoji.conversations.length}`,
+    };
+  });
+
+  return leaseHandle;
+}
+
+async function runMutationAndSystemChecks(
+  ctx: BenchContext,
+  leaseHandle: string,
+  listRows: ReadonlyArray<{ readonly handle: string }>,
+): Promise<void> {
+  await ctx.runCheck("edge.snoozeExplicitOffset", async () => {
+    if (leaseHandle === "") throw new Error("Lease conversation not found");
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    const tomorrowDate = tomorrow.toISOString().slice(0, 10);
+    const dateOnly = ctx.runCli([
+      "update",
+      leaseHandle,
+      "--action",
+      "snooze",
+      "--until",
+      tomorrowDate,
+      "--json",
+    ]);
+    const valid = ctx.runCli([
+      "update",
+      leaseHandle,
+      "--action",
+      "snooze",
+      "--until",
+      `${tomorrowDate}T09:00:00+00:00`,
+      "--json",
+    ]);
+    const unsnooze = ctx.runCli(["update", leaseHandle, "--action", "unsnooze", "--json"]);
+    return {
+      passed:
+        dateOnly.status === 2 &&
+        dateOnly.stderr.includes("timezone offset") &&
+        valid.status === 0 &&
+        unsnooze.status === 0,
+      detail: `date-only (${tomorrowDate}) rejected (exit 2), explicit offset snooze + unsnooze succeeded`,
+    };
+  });
+
+  await ctx.runCheck("cli.sweepAndUndoScale", async () => {
+    const found = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly handle: string }>;
+    }>(["search", "Build 4800 passed on main", "--json"]);
+    const buildHandle = found.conversations[0]?.handle;
+    if (buildHandle === undefined) throw new Error("Build conversation not found");
+    const started = performance.now();
+    const sweepRes = ctx.runCliJson<{ readonly changed: number; readonly undo: string | null }>([
+      "sweep",
+      buildHandle,
+      "--json",
+    ]);
+    if (sweepRes.undo === null) throw new Error("Sweep did not return an undo id");
+    const undoRes = ctx.runCliJson<{ readonly changed: number }>(["undo", sweepRes.undo, "--json"]);
+    const sweepUndoMs = Number((performance.now() - started).toFixed(1));
+    ctx.recordMetric("cli.sweepAndUndo1200Ms", sweepUndoMs, "ms", 5_000);
+    return {
+      passed: sweepRes.changed >= 1000 && undoRes.changed === sweepRes.changed,
+      detail: `swept ${sweepRes.changed} and restored ${undoRes.changed} in ${sweepUndoMs} ms`,
+    };
+  });
+
+  await ctx.runCheck("cli.stdinBatchPipeAndUndo", async () => {
+    const stdinHandles = listRows.slice(0, 3).map((r) => r.handle);
+    const batchFlag = ctx.runCliJson<{ readonly changed: number; readonly undo: string | null }>(
+      ["update", "-", "--action", "flag", "--json"],
+      `${stdinHandles.join("\n")}\n`,
+    );
+    const batchUndo =
+      batchFlag.undo === null
+        ? { changed: 0 }
+        : ctx.runCliJson<{ readonly changed: number }>(["undo", batchFlag.undo, "--json"]);
+    return {
+      passed: batchFlag.changed >= 1 && batchUndo.changed === batchFlag.changed,
+      detail: `piped ${stdinHandles.length} handles, flagged ${batchFlag.changed}, undone ${batchUndo.changed}`,
+    };
+  });
+
+  await ctx.runCheck("edge.idempotencyDedupAndConflict", async () => {
+    const sendArgs = [
+      "send",
+      "new",
+      "--from",
+      "alex.rivera@example.com",
+      "--to",
+      "lena.fischer@fastpost.example",
+      "--subject",
+      "Bench idempotency",
+      "--body",
+      "Hello Lena",
+      "--idempotency-key",
+      "bench-key-1",
+      "--json",
+    ];
+    const send1 = ctx.runCliJson<{ readonly send: string }>(sendArgs);
+    const send2 = ctx.runCliJson<{ readonly send: string }>(sendArgs);
+    const conflict = ctx.runCli([
+      "send",
+      "new",
+      "--from",
+      "alex.rivera@example.com",
+      "--to",
+      "marco@bianchi.example",
+      "--subject",
+      "Different message",
+      "--body",
+      "Different body",
+      "--idempotency-key",
+      "bench-key-1",
+      "--json",
+    ]);
+    const replyArgs = [
+      "send",
+      "reply",
+      "--conversation",
+      leaseHandle,
+      "--body",
+      "Signing Friday.",
+      "--idempotency-key",
+      "bench-reply-key-1",
+      "--json",
+    ];
+    const reply1 = ctx.runCliJson<{ readonly send: string }>(replyArgs);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    const reply2 = ctx.runCliJson<{ readonly send: string }>(replyArgs);
+    return {
+      passed:
+        send1.send === send2.send &&
+        conflict.status === 2 &&
+        conflict.stderr.includes("different message") &&
+        reply2.send === reply1.send,
+      detail: `new & reply retries deduplicated (${send1.send}, ${reply1.send}), mismatched payload rejected (exit 2)`,
+    };
+  });
+
+  await ctx.runCheck("mcp.waitLiveWakeup", async () => {
+    const coldWait = await ctx.mcp.callTool("wait", { seconds: 1 });
+    const mark = String(coldWait.data?.["mark"] ?? "");
+    const started = performance.now();
+    const pendingWait = ctx.mcp.callTool("wait", { after: mark, seconds: 5 });
+    await ctx.mcp.callTool("update", { conversations: [leaseHandle], action: "unread" });
+    const woke = await pendingWait;
+    const wakeupMs = Number((performance.now() - started).toFixed(1));
+    ctx.recordMetric("mcp.waitWakeupMs", wakeupMs, "ms", 1_500);
+    const changeCount = ((woke.data?.["changes"] as ReadonlyArray<unknown>) ?? []).length;
+    return {
+      passed: !woke.isError && woke.data?.["timedOut"] === false && changeCount >= 1,
+      detail: `woke in ${wakeupMs} ms with ${changeCount} change(s)`,
+    };
+  });
+
+  await ctx.runCheck("cli.doctorRedacted", async () => {
+    const doctorRes = ctx.runCli(["doctor", "--json"]);
+    return {
+      passed:
+        doctorRes.status === 0 &&
+        !doctorRes.stdout.includes("Agent Bench Secret Name") &&
+        !doctorRes.stdout.includes("@") &&
+        doctorRes.stdout.includes('"version": "V10"'),
+      detail:
+        "doctor reports V10 store and live summary with zero connection name or email address leaks",
+    };
+  });
+}
+
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  const jsonMode = argv.includes("--json");
+  const skipBuild = argv.includes("--no-build");
+  const repoRoot = NodePath.resolve(
+    parseArgValue(argv, "--root") ?? NodePath.resolve(import.meta.dirname, "../../.."),
+  );
+  const { serverBin, cliBin } = ensureBuilt(repoRoot, skipBuild);
+
+  const tmpHome = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "maildust-agent-bench-"));
+  const appSupport = NodePath.join(tmpHome, "Library/Application Support/Maildust");
+  const cfgDir = NodePath.join(tmpHome, ".config/maildust");
+  NodeFS.mkdirSync(appSupport, { recursive: true });
+  NodeFS.mkdirSync(cfgDir, { recursive: true });
+  NodeFS.mkdirSync(NodePath.join(tmpHome, "Library/Mail/V10/MailData"), { recursive: true });
+  NodeFS.writeFileSync(NodePath.join(tmpHome, "Library/Mail/V10/MailData/Envelope Index"), "");
+
+  const token = `mdc_bench_${NodeCrypto.randomBytes(12).toString("hex")}`;
+  const tokenHash = NodeCrypto.createHash("sha256").update(token).digest("hex");
+  NodeFS.writeFileSync(NodePath.join(cfgDir, "token"), `${token}\n`, { mode: 0o600 });
+  NodeFS.writeFileSync(
+    NodePath.join(appSupport, "local-connections-sample.json"),
+    JSON.stringify({
+      connections: [
+        {
+          id: "conn-bench",
+          name: "Agent Bench Secret Name",
+          accountIds: [],
+          allAccounts: true,
+          groups: ["read", "organise", "draft", "send", "appearance"],
+          sendTo: "anyone",
+          createdAt: new Date().toISOString(),
+          tokenHash,
+        },
+      ],
+    }),
+  );
+
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: tmpHome, MAILDUST_MODE: "fake" };
+  const server = NodeChildProcess.spawn(
+    process.execPath,
+    [serverBin, "--owner", "helper", "--auto-port", "--idle-exit-seconds", "0"],
+    { env, stdio: ["ignore", "pipe", "pipe"] },
+  );
+
+  const runCli = (args: ReadonlyArray<string>, stdin?: string): CliRun => {
+    const started = performance.now();
+    const res = NodeChildProcess.spawnSync(cliBin, args, {
+      env,
+      encoding: "utf8",
+      ...(stdin === undefined ? {} : { input: stdin }),
+    });
+    return {
+      status: res.status ?? 1,
+      stdout: res.stdout,
+      stderr: res.stderr,
+      durationMs: performance.now() - started,
+    };
+  };
+
+  const runCliJson = <T>(args: ReadonlyArray<string>, stdin?: string): T => {
+    const res = runCli(args, stdin);
+    if (res.status !== 0) {
+      throw new Error(`maildust ${args.join(" ")} exited ${res.status}: ${res.stderr.trim()}`);
+    }
+    return JSON.parse(res.stdout) as T;
+  };
+
+  const checks: Array<CheckResult> = [];
+  const metrics: Array<MetricResult> = [];
+  const recordMetric = (id: string, value: number, unit: MetricResult["unit"], budget?: number) => {
+    metrics.push(budget === undefined ? { id, value, unit } : { id, value, unit, budget });
+  };
+  const runCheck = async (
+    id: string,
+    fn: () => Promise<{ readonly passed: boolean; readonly detail: string }>,
+  ) => {
+    try {
+      const outcome = await fn();
+      checks.push({ id, ...outcome });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      checks.push({ id, passed: false, detail });
+    }
+  };
+
+  let mcp: McpClient | null = null;
+  const startedAll = performance.now();
+
+  try {
+    await waitForFile(NodePath.join(appSupport, "local-endpoint-sample.json"), 10_000);
+    mcp = new McpClient(cliBin, env);
+    await mcp.request("initialize", {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "maildust-agent-bench", version: "0.1.0" },
+    });
+    mcp.notify("notifications/initialized");
+
+    const ctx: BenchContext = { tmpHome, mcp, runCli, runCliJson, recordMetric, runCheck };
+    const { listRows } = await runMcpChecks(ctx);
+    const leaseHandle = await runCliReadChecks(ctx);
+    await runMutationAndSystemChecks(ctx, leaseHandle, listRows);
+
+    const totalMs = Number((performance.now() - startedAll).toFixed(0));
+    const failedChecks = checks.filter((c) => !c.passed);
+    const failedMetrics = metrics.filter((m) => m.budget !== undefined && m.value > m.budget);
+
+    if (jsonMode) {
+      console.log(JSON.stringify({ totalMs, metrics, checks }, null, 2));
+    } else {
+      console.log(`\nMaildust Agent CLI & MCP Benchmark (${(totalMs / 1000).toFixed(1)}s)\n`);
+      for (const m of metrics) {
+        const budgetText = m.budget === undefined ? "" : ` (budget <= ${m.budget} ${m.unit})`;
+        const status = m.budget !== undefined && m.value > m.budget ? "FAIL" : "PASS";
+        console.log(
+          `  [${status}] ${m.id.padEnd(30)} ${String(m.value).padStart(8)} ${m.unit}${budgetText}`,
+        );
+      }
+      console.log("");
+      for (const c of checks) {
+        console.log(`  [${c.passed ? "PASS" : "FAIL"}] ${c.id.padEnd(32)} ${c.detail}`);
+      }
+      console.log(
+        `\nSummary: ${checks.length - failedChecks.length}/${checks.length} checks passed, ${metrics.length - failedMetrics.length}/${metrics.length} metric budgets met.`,
+      );
+    }
+
+    if (failedChecks.length > 0 || failedMetrics.length > 0) {
+      process.exitCode = 1;
+    }
+  } finally {
+    mcp?.close();
+    server.kill("SIGTERM");
+    NodeFS.rmSync(tmpHome, { recursive: true, force: true });
+  }
+}
+
+await main();
