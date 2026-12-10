@@ -29,9 +29,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="site/public/images/main-light.webp">
-    <source media="(prefers-color-scheme: dark)" srcset="site/public/images/main.webp">
-    <img src="site/public/images/main.webp" alt="Maildust unified inbox on macOS">
+    <source media="(prefers-color-scheme: light)" srcset="site/src/assets/images/main-light-2320.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="site/src/assets/images/main-2320.webp">
+    <img src="site/src/assets/images/main-2320.webp" alt="Maildust unified inbox on macOS">
   </picture>
 </p>
 
