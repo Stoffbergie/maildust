@@ -44,6 +44,7 @@ import {
   narrowedAccount,
   notFound,
   ownerTime,
+  parseAddressInput,
   placeScope,
   resolveMailbox,
   timeInput,
@@ -233,24 +234,20 @@ export const makeHandlers = Effect.gen(function* () {
       .listConversations(request, options)
       .pipe(Effect.flatMap((page) => blockedMail.hideFromInbox(request, page)));
 
-  const SIMPLE_EMAIL = /^[^\s@<>,;:]+@[^\s@<>,;:]+$/;
-
   const normalizeFromAddresses = Effect.fn("LocalAccess.normalizeFromAddresses")(function* (
     raw: ReadonlyArray<string> | undefined,
   ) {
     if (raw === undefined || raw.length === 0) return undefined;
     const normalized: Array<string> = [];
     for (const entry of raw) {
-      const trimmed = entry.trim();
-      const angle = /^[^<>]*<([^<>]+)>$/.exec(trimmed);
-      const address = (angle === null ? trimmed : (angle[1] ?? "")).trim().toLowerCase();
-      if (!SIMPLE_EMAIL.test(address)) {
+      const parsed = parseAddressInput(entry);
+      if (parsed === null) {
         return yield* invalid(
           `Invalid sender address "${entry}" in from.`,
           'Pass email addresses (e.g. name@example.com or "Name <name@example.com>"), call people to look up an address, or search by name in query.',
         );
       }
-      normalized.push(address);
+      normalized.push(parsed.address.toLowerCase());
     }
     return [...new Set(normalized)];
   });

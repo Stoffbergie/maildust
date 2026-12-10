@@ -13,7 +13,13 @@ import * as Path from "effect/Path";
 
 import * as MailStore from "../store/MailStore.ts";
 import { LocalHandles } from "./LocalHandles.ts";
-import { allowedAccounts, invalid, resolveConversation, resolveMessage } from "./localScope.ts";
+import {
+  allowedAccounts,
+  invalid,
+  parseAddressInput,
+  resolveConversation,
+  resolveMessage,
+} from "./localScope.ts";
 
 /** What drafting and sending share: reading attachment files, the message answered, the sender. */
 export const makeLocalComposing = Effect.gen(function* () {
@@ -134,9 +140,10 @@ export const makeLocalComposing = Effect.gen(function* () {
       fromAddress: address,
     });
     if (from !== undefined) {
+      const parsedFrom = parseAddressInput(from)?.address ?? from;
       for (const account of allowed) {
         const identity = account.identities.find((candidate) =>
-          sameAddress(candidate.address, from),
+          sameAddress(candidate.address, parsedFrom),
         );
         if (identity !== undefined) return senderIn(account, identity.address);
       }

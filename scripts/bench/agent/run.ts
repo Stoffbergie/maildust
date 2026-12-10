@@ -386,6 +386,12 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
       )[0]?.handle ?? "",
     );
     const wrongConvSingle = await ctx.mcp.callTool("conversations", { conversations: [firstMsg] });
+    const malformedConvSingle = await ctx.mcp.callTool("conversations", {
+      conversations: ["not-a-handle"],
+    });
+    const bothFailedBatch = await ctx.mcp.callTool("conversations", {
+      conversations: [firstMsg, firstMailbox],
+    });
     const wrongMsg = await ctx.mcp.callTool("message", { message: firstConv });
     const malformedMsg = await ctx.mcp.callTool("message", { message: "c0000000000" });
     const mixedBatch = await ctx.mcp.callTool("conversations", {
@@ -397,10 +403,15 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
         readonly handle: string;
         readonly reason: string;
       }>) ?? [];
+    const bothFailed = (bothFailedBatch.data?.["failed"] as ReadonlyArray<unknown>) ?? [];
     return {
       passed:
         wrongConvSingle.isError &&
         wrongConvSingle.text.includes("message handle") &&
+        malformedConvSingle.isError &&
+        malformedConvSingle.text.startsWith("invalid:") &&
+        !bothFailedBatch.isError &&
+        bothFailed.length === 2 &&
         wrongMsg.isError &&
         wrongMsg.text.includes("conversation handle") &&
         malformedMsg.isError &&
@@ -411,7 +422,7 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
         batchFailed.length === 1 &&
         batchFailed[0]?.handle === firstMsg,
       detail:
-        "single wrong-kind rejected, malformed handle hides raw RegExp, mixed batch deduplicates valid + reports failed",
+        "single wrong-kind/malformed rejected as invalid, multi-handle failures preserved, mixed batch deduplicated",
     };
   });
 
@@ -894,6 +905,39 @@ async function runMutationAndSystemChecks(
       "bench-reply-key-1",
       "--json",
     ];
+    const blankKey = ctx.runCli([
+      "send",
+      "new",
+      "--from",
+      "alex.rivera@example.com",
+      "--to",
+      "Marco Bianchi <marco@bianchi.example>",
+      "--subject",
+      "Blank key",
+      "--body",
+      "Hi",
+      "--idempotency-key",
+      "   ",
+      "--dry-run",
+      "--json",
+    ]);
+    const displayAddrDryRun = ctx.runCliJson<{
+      readonly state: string;
+      readonly to: ReadonlyArray<string>;
+    }>([
+      "send",
+      "new",
+      "--from",
+      "Alex Rivera <alex.rivera@example.com>",
+      "--to",
+      "Marco Bianchi <marco@bianchi.example>",
+      "--subject",
+      "Display name recipient",
+      "--body",
+      "Hi Marco",
+      "--dry-run",
+      "--json",
+    ]);
     const reply1 = ctx.runCliJson<{ readonly send: string }>(replyArgs);
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     const reply2 = ctx.runCliJson<{ readonly send: string }>(replyArgs);
@@ -902,8 +946,87 @@ async function runMutationAndSystemChecks(
         send1.send === send2.send &&
         conflict.status === 2 &&
         conflict.stderr.includes("different message") &&
+        blankKey.status === 2 &&
+        blankKey.stderr.includes("cannot be blank") &&
+        displayAddrDryRun.state === "wouldSend" &&
+        displayAddrDryRun.to.some((entry) => entry.includes("marco@bianchi.example")) &&
         reply2.send === reply1.send,
-      detail: `new & reply retries deduplicated (${send1.send}, ${reply1.send}), mismatched payload rejected (exit 2)`,
+      detail: `new & reply retries deduplicated (${send1.send}, ${reply1.send}), mismatched/blank keys rejected, "Name <addr>" accepted`,
+    };
+  });
+
+  await ctx.runCheck("cli.polishPeopleThemeAndUnsubscribe", async () => {
+    const peopleJson = ctx.runCliJson<{
+      readonly people: ReadonlyArray<{ readonly person: string }>;
+    }>(["people", "a", "--json"]);
+    const peopleText = ctx.runCli(["people", "lena"]);
+    const noUnknownPerson = peopleJson.people.every((p) => p.person.includes("@"));
+    const themeText = ctx.runCli(["theme", "get", "--theme", "grove"]);
+    const badThemePath = NodePath.join(ctx.tmpHome, "bad-theme.json");
+    const badThemeJson = JSON.stringify({
+      name: "Evil",
+      appearance: "dark",
+      canvas: "#000000",
+      accent: "#ffffff",
+      css: "@import url(https://evil.example/x.css);",
+    });
+    NodeFS.writeFileSync(badThemePath, badThemeJson);
+    const badThemePathRes = ctx.runCli([
+      "theme",
+      "publish",
+      "--theme",
+      "evil-bench",
+      "--path",
+      badThemePath,
+    ]);
+    const badThemeFileRes = ctx.runCli([
+      "theme",
+      "publish",
+      "--theme",
+      "evil-bench",
+      "--file",
+      badThemeJson,
+    ]);
+    const overviewAlias = ctx.runCli(["overview", "--account", "acct-personal", "--json"]);
+    const pageNews = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly handle: string }>;
+    }>(["search", "utilities.example", "--json"]);
+    const pageHandle = pageNews.conversations[0]?.handle;
+    const unsubDry =
+      pageHandle === undefined
+        ? null
+        : ctx.runCliJson<{ readonly outcome: string; readonly url?: string }>([
+            "unsubscribe",
+            pageHandle,
+            "--dry-run",
+            "--json",
+          ]);
+    const leaseMsgs = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{
+        readonly messages: ReadonlyArray<{ readonly handle: string }>;
+      }>;
+    }>(["conversations", leaseHandle, "--latest-only", "--json"]);
+    const msgHandle = leaseMsgs.conversations[0]?.messages[0]?.handle ?? "";
+    const pastEnd = ctx.runCli(["message", msgHandle, "--offset", "999999"]);
+    return {
+      passed:
+        noUnknownPerson &&
+        peopleText.status === 0 &&
+        peopleText.stdout.includes("lastSentAt") &&
+        themeText.status === 0 &&
+        !themeText.stdout.includes("text:\n      | oklch") &&
+        badThemePathRes.status === 2 &&
+        badThemePathRes.stderr.includes("is not a theme Maildust can use") &&
+        !badThemePathRes.stderr.includes("@import") &&
+        badThemeFileRes.status === 2 &&
+        badThemeFileRes.stderr.includes("@import") &&
+        overviewAlias.status === 0 &&
+        unsubDry?.outcome === "needsOwner" &&
+        typeof unsubDry.url === "string" &&
+        pastEnd.status === 0 &&
+        pastEnd.stdout.includes("end of body"),
+      detail:
+        "people filters <unknown> & labels dates, theme colors.text inline & --path hides file contents while --file explains CSS error, unsubscribe dry-run returns needsOwner+url, overview --account alias & past-end offset ok",
     };
   });
 

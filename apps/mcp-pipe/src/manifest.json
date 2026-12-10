@@ -1829,7 +1829,6 @@
         "required": [
           "dryRun",
           "changed",
-          "messages",
           "failed",
           "undo"
         ],
@@ -1981,7 +1980,6 @@
         "required": [
           "dryRun",
           "changed",
-          "messages",
           "failed",
           "undo",
           "sender"
@@ -2260,7 +2258,6 @@
         "required": [
           "dryRun",
           "changed",
-          "messages",
           "failed",
           "undo"
         ],
@@ -2309,7 +2306,8 @@
               "reply",
               "replyAll",
               "forward"
-            ]
+            ],
+            "description": "Message kind: new, reply, replyAll, or forward."
           },
           "conversation": {
             "type": "string",
@@ -2401,7 +2399,7 @@
           "replyAll",
           "forward"
         ],
-        "description": ""
+        "description": "Message kind: new, reply, replyAll, or forward."
       },
       "flags": [
         {
@@ -2502,7 +2500,8 @@
               "reply",
               "replyAll",
               "forward"
-            ]
+            ],
+            "description": "Message kind: new, reply, replyAll, or forward."
           },
           "conversation": {
             "type": "string",
@@ -2663,7 +2662,7 @@
           "replyAll",
           "forward"
         ],
-        "description": ""
+        "description": "Message kind: new, reply, replyAll, or forward."
       },
       "flags": [
         {

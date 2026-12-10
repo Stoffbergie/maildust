@@ -138,7 +138,12 @@ export const makeLocalAppearance = Effect.gen(function* () {
 
   const requireThemeId = (themeId: string | undefined, action: string) =>
     themeId === undefined
-      ? invalid(`theme ${action} needs a theme id.`, "Pass theme with a theme id from theme list.")
+      ? invalid(
+          `theme ${action} needs a theme id.`,
+          action === "publish"
+            ? "Pass theme with a new theme id (lower-case letters, digits and dashes)."
+            : "Run theme list to see every theme's id.",
+        )
       : Effect.succeed(themeId);
 
   const getTheme = Effect.fn("LocalAccess.theme.get")(function* (themeId: string) {
@@ -148,7 +153,7 @@ export const makeLocalAppearance = Effect.gen(function* () {
       return yield* new LocalAccessError({
         code: "notFound",
         detail: `There is no theme "${themeId}".`,
-        next: "Call theme with action list to see every theme's id.",
+        next: "Run theme list to see every theme's id.",
       });
     }
     const result: LocalTheme = {
@@ -180,7 +185,7 @@ export const makeLocalAppearance = Effect.gen(function* () {
           new LocalAccessError({
             code: "invalid",
             detail: "The theme file is not JSON.",
-            next: "Fix the JSON and publish again; theme with action guide shows the format.",
+            next: "Fix the JSON and publish again; theme guide shows the format.",
           }),
       ),
     );
@@ -188,12 +193,15 @@ export const makeLocalAppearance = Effect.gen(function* () {
     const state = yield* themes.publish({ themeId, file: parsed }).pipe(
       Effect.mapError((error) => {
         if (fromPath === undefined) {
-          return refused(error, "Fix the theme file as the reason says, then publish again.");
+          return refused(
+            error,
+            "Fix the issue above and publish again; theme guide shows the format.",
+          );
         }
         return new LocalAccessError({
           code: "invalid",
           detail: `The file at ${fromPath} is not a theme Maildust can use.`,
-          next: "Publish its JSON as file to see the reason; theme with action guide shows the format.",
+          next: "Publish its JSON via file to see the exact validation reason (paths never echo file contents); theme guide shows the format.",
         });
       }),
     );
@@ -208,9 +216,7 @@ export const makeLocalAppearance = Effect.gen(function* () {
       const state = yield* themes
         .setBackground({ themeId })
         .pipe(
-          Effect.mapError((error) =>
-            refused(error, "Call theme with action list to see published themes."),
-          ),
+          Effect.mapError((error) => refused(error, "Run theme list to see published themes.")),
         );
       return summaryOf(state);
     }
@@ -228,15 +234,12 @@ export const makeLocalAppearance = Effect.gen(function* () {
 
   const choose = Effect.fn("LocalAccess.theme.choose")(function* (input: LocalThemeInput) {
     if (input.theme === undefined && input.mode === undefined) {
-      return yield* invalid(
-        "Give a theme, a mode, or both.",
-        "Call theme with action list to see the choices.",
-      );
+      return yield* invalid("Give a theme, a mode, or both.", "Run theme list to see the choices.");
     }
     if (input.theme === undefined && input.for !== undefined) {
       return yield* invalid("for needs a theme.", "Pass the theme to use for that appearance.");
     }
-    const next = "Call theme with action list to see every theme and the appearances it has.";
+    const next = "Run theme list to see every theme and the appearances it has.";
     if (input.theme !== undefined) {
       yield* themes
         .select({
@@ -256,11 +259,7 @@ export const makeLocalAppearance = Effect.gen(function* () {
   const remove = Effect.fn("LocalAccess.theme.remove")(function* (themeId: string) {
     const state = yield* themes
       .remove(themeId)
-      .pipe(
-        Effect.mapError((error) =>
-          refused(error, "Call theme with action list to see published themes."),
-        ),
-      );
+      .pipe(Effect.mapError((error) => refused(error, "Run theme list to see published themes.")));
     return summaryOf(state);
   });
 

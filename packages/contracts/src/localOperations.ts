@@ -519,8 +519,8 @@ export const LocalChange = Schema.Struct({
   dryRun: Schema.Boolean,
   /** Conversations changed, or that would change in a dry run. */
   changed: NonNegativeInt,
-  /** Messages changed, or that would change. */
-  messages: NonNegativeInt,
+  /** Messages changed, or that would change (omitted for conversation-only actions like snooze). */
+  messages: Schema.optionalKey(NonNegativeInt),
   failed: Schema.Array(LocalFailure),
   /** Pass to undo to reverse this change; null when nothing changed or it cannot be undone. */
   undo: Schema.NullOr(LocalUndoId),
@@ -581,7 +581,9 @@ export type LocalUndoInput = typeof LocalUndoInput.Type;
 const Recipients = Schema.Array(EmailAddress);
 
 export const LocalDraftInput = Schema.Struct({
-  kind: LocalDraftKind,
+  kind: LocalDraftKind.annotate({
+    description: "Message kind: new, reply, replyAll, or forward.",
+  }),
   conversation: Schema.optionalKey(LocalHandle).annotate({
     description: "For reply/replyAll/forward: conversation handle (answers newest message).",
   }),

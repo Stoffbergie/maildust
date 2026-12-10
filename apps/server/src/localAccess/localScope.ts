@@ -1,6 +1,7 @@
 import {
   LocalAccessError,
   LocalCaller,
+  LocalHandle,
   MailboxId,
   MessageId,
   MessageKey,
@@ -15,9 +16,11 @@ import {
   type MessageSummary,
 } from "@maildust/contracts";
 import { MESSAGE_LINK_SCHEME, parseMessageLink } from "@maildust/shared/messageLinkFormat";
+import { isValidAddress } from "@maildust/shared/replyDraft";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import * as MailStore from "../store/MailStore.ts";
 import { LocalHandles, conversationEntry, type HandleEntry } from "./LocalHandles.ts";
@@ -138,6 +141,45 @@ export const timeInput = Effect.fn("LocalAccess.timeInput")(function* (
     );
   }
   return millis;
+});
+
+const isLocalHandle = Schema.is(LocalHandle);
+
+/**
+ * Parses either a bare email address or `"Display Name <addr@example.com>"`.
+ * Returns null if malformed or containing multiple addresses.
+ */
+export function parseAddressInput(
+  raw: string,
+): { readonly name: string | null; readonly address: string } | null {
+  const trimmed = raw.trim();
+  const angle = /^([^<>]*)<([^<>]+)>$/.exec(trimmed);
+  if (angle !== null) {
+    const rawName = (angle[1] ?? "")
+      .trim()
+      .replace(/^"(.*)"$/, "$1")
+      .trim();
+    const address = (angle[2] ?? "").trim();
+    if (!isValidAddress(address)) return null;
+    return { name: rawName === "" ? null : rawName, address };
+  }
+  if (!isValidAddress(trimmed)) return null;
+  return { name: null, address: trimmed };
+}
+
+/** Parses a list of caller-supplied recipient strings into `Address` records. */
+export const parseAddressList = Effect.fn("LocalAccess.parseAddressList")(function* (
+  list: ReadonlyArray<string> | undefined,
+) {
+  const parsed: Array<Address> = [];
+  for (const entry of list ?? []) {
+    const address = parseAddressInput(entry);
+    if (address === null) {
+      return yield* invalid(`${entry} is not an email address.`, "Fix the address.");
+    }
+    parsed.push(address);
+  }
+  return parsed;
 });
 
 /** Compact formatted address string (`"Name <addr>"` or `"addr"`). */
@@ -297,6 +339,12 @@ export const resolveConversation = Effect.fn("LocalAccess.resolveConversation")(
       }),
     ]);
     return { handle: remembered, conversationId: summary.conversationId, ...found };
+  }
+  if (!isLocalHandle(handle)) {
+    return yield* invalid(
+      `Expected a conversation handle (c...) or maildust-link://message?... URL, got "${handle}".`,
+      "Pass a conversation handle returned by list or search.",
+    );
   }
   const entry = yield* handles.lookup(handle);
   if (entry === undefined) return yield* notFound("conversation");

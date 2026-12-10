@@ -205,11 +205,13 @@ export const executeLocalOperation = Effect.fn("LocalAccess.executeLocalOperatio
     }
     const decoded = yield* Effect.result(Schema.decodeUnknownEffect(rpc.payloadSchema)(rawArgs));
     if (decoded._tag === "Failure") {
+      const reason = decoded.failure.message.replaceAll(/\s*\n\s*/g, " ").trim();
+      const suffix = /[.!?]$/.test(reason) ? "" : ".";
       return {
         ok: false,
         error: new LocalAccessError({
           code: "invalid",
-          detail: `The input is not valid: ${decoded.failure.message.replaceAll(/\s*\n\s*/g, " ")}`,
+          detail: `The input is not valid: ${reason}${suffix}`,
           next: invalidNext(rpc._tag),
         }),
       };

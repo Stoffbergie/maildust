@@ -40,16 +40,24 @@ function inline(value: Json): string | null {
   return null;
 }
 
+const LABELED_INLINE_KEYS = new Set(["ownAddress", "lastSentAt", "lastReceivedAt"]);
+
 function contentLines(content: JsonObject, indent: string): Array<string> {
   const lines = [`${indent}content (${MAIL_CONTENT_NOTE}):`];
   if (content["downloaded"] === false) {
     lines.push(`${indent}  (Apple Mail has not downloaded it yet)`);
     return lines;
   }
-  for (const line of String(content["text"]).split("\n")) lines.push(`${indent}  | ${line}`);
+  const offset = typeof content["offset"] === "number" ? content["offset"] : 0;
+  const totalChars = typeof content["totalChars"] === "number" ? content["totalChars"] : undefined;
+  const bodyText = String(content["text"]);
+  if (bodyText === "" && offset > 0 && totalChars !== undefined && offset >= totalChars) {
+    lines.push(`${indent}  (end of body: offset ${offset} >= ${totalChars} characters)`);
+    return lines;
+  }
+  for (const line of bodyText.split("\n")) lines.push(`${indent}  | ${line}`);
   if (content["truncated"] === true) {
-    const offset = typeof content["offset"] === "number" ? content["offset"] : 0;
-    const end = offset + String(content["text"]).length;
+    const end = offset + bodyText.length;
     const readOn = typeof content["readOn"] === "string" ? ` ${content["readOn"]}` : "";
     const range =
       offset > 0
@@ -76,7 +84,8 @@ function itemLines(item: Json, indent: string): Array<string> {
       continue;
     }
     if (typeof value === "string") {
-      parts.push(sanitizeInline(value));
+      const clean = sanitizeInline(value);
+      parts.push(LABELED_INLINE_KEYS.has(key) ? `${key} ${clean}` : clean);
       continue;
     }
     nested.push([key, value]);
@@ -88,8 +97,12 @@ function itemLines(item: Json, indent: string): Array<string> {
 
 function fieldLines(key: string, value: Json, indent: string): Array<string> {
   if (value === null || value === undefined) return [];
-  if (typeof value === "string" && (key === "text" || value.includes("\n"))) {
-    return [`${indent}${key}:`, ...value.split("\n").map((line) => `${indent}  | ${line}`)];
+  if (typeof value === "string" && ((key === "text" && indent === "") || value.includes("\n"))) {
+    const header =
+      key === "text" && indent === ""
+        ? `${indent}${key} (${MAIL_CONTENT_NOTE}):`
+        : `${indent}${key}:`;
+    return [header, ...value.split("\n").map((line) => `${indent}  | ${line}`)];
   }
   if (isMailContent(key, value)) return contentLines(value, indent);
   if (typeof value === "boolean") return [`${indent}${key}: ${value ? "yes" : "no"}`];

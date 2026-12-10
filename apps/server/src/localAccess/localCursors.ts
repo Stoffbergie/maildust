@@ -22,7 +22,7 @@ interface SavedPage extends PageState {
 
 const expired = invalid(
   "That cursor is not one this server gave, or it has expired.",
-  "List again from the first page.",
+  "Run list or search again from the first page.",
 );
 
 /**
