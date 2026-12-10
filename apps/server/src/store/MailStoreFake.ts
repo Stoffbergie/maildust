@@ -28,6 +28,7 @@ import * as FakeMailData from "../fake/FakeMailData.ts";
 import { inviteFromParts, isCalendarPart } from "../invites/calendarInvite.ts";
 import { type FakeMailState, type FakeMessage, findMessage } from "../fake/fakeSeed.ts";
 import * as MailStore from "./MailStore.ts";
+import { htmlToPlainText } from "./messageHtml.ts";
 import { sanitizeMessageHtml } from "./messageHtml.ts";
 import { withPreviewFacts } from "../attachmentPreview/previewFacts.ts";
 import { bytesAccess } from "../attachmentPreview/randomAccess.ts";
@@ -157,7 +158,8 @@ function isTrashScope(state: FakeMailState, scope: ListScope): boolean {
 }
 
 function matchesQuery(message: FakeMessage, query: string, fields: ReadonlyArray<SearchField>) {
-  const needle = query.toLowerCase();
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return true;
   return fields.some((field) => {
     switch (field) {
       case "subject":
@@ -168,7 +170,10 @@ function matchesQuery(message: FakeMessage, query: string, fields: ReadonlyArray
           (message.summary.from.name ?? "").toLowerCase().includes(needle)
         );
       case "body":
-        return message.text.toLowerCase().includes(needle);
+        if (message.text.toLowerCase().includes(needle)) return true;
+        return (
+          message.html !== null && htmlToPlainText(message.html).toLowerCase().includes(needle)
+        );
     }
   });
 }

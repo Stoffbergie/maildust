@@ -162,12 +162,22 @@ class McpClient {
           readonly structuredContent?: Record<string, unknown>;
         }
       | undefined;
+    const text = result?.content?.[0]?.text ?? "";
+    let data: Record<string, unknown> | undefined;
+    if (result?.isError !== true && text.startsWith("{")) {
+      try {
+        data = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        data = undefined;
+      }
+    }
     return {
       rawBytes: Buffer.byteLength(res.raw, "utf8"),
       durationMs: res.durationMs,
       isError: result?.isError === true,
-      text: result?.content?.[0]?.text ?? "",
-      data: result?.structuredContent,
+      hasStructuredContent: result?.structuredContent !== undefined,
+      text,
+      data,
     };
   }
 
@@ -242,12 +252,14 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
   });
 
   const ovAll = await ctx.mcp.callTool("overview", {});
-  const firstAccountId = String(
-    ((ovAll.data?.["accounts"] as ReadonlyArray<{ readonly id: string }>) ?? [])[0]?.id ?? "",
-  );
+  const ovAccounts =
+    (ovAll.data?.["accounts"] as ReadonlyArray<{
+      readonly id: string;
+      readonly mailboxes?: ReadonlyArray<{ readonly handle: string }>;
+    }>) ?? [];
+  const firstAccountId = String(ovAccounts[0]?.id ?? "");
   const firstMailbox = String(
-    ((ovAll.data?.["mailboxes"] as ReadonlyArray<{ readonly handle: string }>) ?? [])[0]?.handle ??
-      "",
+    ovAccounts.flatMap((account) => account.mailboxes ?? [])[0]?.handle ?? "",
   );
 
   await ctx.runCheck("mcp.overviewNarrowing", async () => {
@@ -260,9 +272,11 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
     const savingsPct = Number(
       (((ovAll.rawBytes - ovNone.rawBytes) / Math.max(1, ovAll.rawBytes)) * 100).toFixed(1),
     );
-    ctx.recordMetric("mcp.overviewDefaultBytes", ovAll.rawBytes, "B");
-    ctx.recordMetric("mcp.overviewNoneBytes", ovNone.rawBytes, "B");
-    ctx.recordMetric("mcp.overviewOneAccountBytes", ovOne.rawBytes, "B");
+    const noneAccounts =
+      (ovNone.data?.["accounts"] as ReadonlyArray<{ readonly mailboxes?: unknown }>) ?? [];
+    ctx.recordMetric("mcp.overviewDefaultBytes", ovAll.rawBytes, "B", 5_000);
+    ctx.recordMetric("mcp.overviewNoneBytes", ovNone.rawBytes, "B", 1_800);
+    ctx.recordMetric("mcp.overviewOneAccountBytes", ovOne.rawBytes, "B", 1_000);
     ctx.recordMetric("mcp.overviewNoneSavingsPct", savingsPct, "%");
     return {
       passed:
@@ -270,10 +284,34 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
         !ovRoles.isError &&
         !ovNone.isError &&
         !ovOne.isError &&
-        ((ovNone.data?.["mailboxes"] as ReadonlyArray<unknown>) ?? []).length === 0 &&
+        !ovAll.hasStructuredContent &&
+        noneAccounts.every((account) => account.mailboxes === undefined) &&
         ((ovOne.data?.["accounts"] as ReadonlyArray<unknown>) ?? []).length === 1 &&
-        savingsPct >= 60,
-      detail: `all=${ovAll.rawBytes}B -> none=${ovNone.rawBytes}B (-${savingsPct}%), oneAccount=${ovOne.rawBytes}B`,
+        savingsPct >= 55,
+      detail: `all=${ovAll.rawBytes}B -> none=${ovNone.rawBytes}B (-${savingsPct}%), oneAccount=${ovOne.rawBytes}B, no structuredContent dupe`,
+    };
+  });
+
+  await ctx.runCheck("mcp.compactEmailPayloads", async () => {
+    const list15 = await ctx.mcp.callTool("list", { limit: 15 });
+    const rows15 =
+      (list15.data?.["conversations"] as ReadonlyArray<{ readonly handle: string }>) ?? [];
+    const batch5 = await ctx.mcp.callTool("conversations", {
+      conversations: rows15.slice(0, 5).map((r) => r.handle),
+    });
+    const guideRes = await ctx.mcp.callTool("themeGuide", {});
+    ctx.recordMetric("mcp.list15Bytes", list15.rawBytes, "B", 5_000);
+    ctx.recordMetric("mcp.conversations5Bytes", batch5.rawBytes, "B", 7_500);
+    ctx.recordMetric("mcp.themeGuideBytes", guideRes.rawBytes, "B", 4_000);
+    return {
+      passed:
+        !list15.isError &&
+        !batch5.isError &&
+        !guideRes.isError &&
+        !list15.hasStructuredContent &&
+        !batch5.hasStructuredContent &&
+        !guideRes.text.startsWith('{"guide":'),
+      detail: `list15=${list15.rawBytes}B, conversations5=${batch5.rawBytes}B, themeGuide=${guideRes.rawBytes}B (raw markdown)`,
     };
   });
 
@@ -331,13 +369,53 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
   await ctx.runCheck("edge.mutuallyExclusiveAndBlank", async () => {
     const conflictList = await ctx.mcp.callTool("list", { place: "trash", mailbox: firstMailbox });
     const blankSearch = await ctx.mcp.callTool("search", { query: "   " });
+    const emptySearch = await ctx.mcp.callTool("search", {});
+    const falseFilterSearch = await ctx.mcp.callTool("search", { attachments: false });
     return {
       passed:
         conflictList.isError &&
         conflictList.text.includes("not both") &&
         blankSearch.isError &&
-        blankSearch.text.includes("blank"),
-      detail: "list(place+mailbox) and blank search query rejected cleanly",
+        blankSearch.text.includes("blank") &&
+        emptySearch.isError &&
+        emptySearch.text.includes("at least one filter") &&
+        falseFilterSearch.isError &&
+        falseFilterSearch.text.includes("at least one filter"),
+      detail:
+        "list(place+mailbox), blank query, and filterless/false-flag empty search rejected cleanly",
+    };
+  });
+
+  await ctx.runCheck("mcp.filterOnlySearch", async () => {
+    const attOnly = await ctx.mcp.callTool("search", { attachments: true, limit: 10 });
+    const fromOnly = await ctx.mcp.callTool("search", {
+      from: ["lena.fischer@fastpost.example"],
+      limit: 10,
+    });
+    const cliAtt = ctx.runCliJson<{ readonly conversations: ReadonlyArray<unknown> }>([
+      "search",
+      "--attachments",
+      "--limit",
+      "10",
+      "--json",
+    ]);
+    const cliFrom = ctx.runCliJson<{ readonly conversations: ReadonlyArray<unknown> }>([
+      "search",
+      "--from",
+      "lena.fischer@fastpost.example",
+      "--json",
+    ]);
+    const attCount = ((attOnly.data?.["conversations"] as ReadonlyArray<unknown>) ?? []).length;
+    const fromCount = ((fromOnly.data?.["conversations"] as ReadonlyArray<unknown>) ?? []).length;
+    return {
+      passed:
+        !attOnly.isError &&
+        !fromOnly.isError &&
+        attCount >= 3 &&
+        fromCount >= 1 &&
+        cliAtt.conversations.length >= 3 &&
+        cliFrom.conversations.length >= 1,
+      detail: `MCP & CLI filter-only search without query: attachments=${attCount}, from=${fromCount}`,
     };
   });
 
@@ -368,10 +446,7 @@ async function runCliReadChecks(ctx: BenchContext): Promise<string> {
     const listText = ctx.runCli(["list", "--limit", "40"]);
     const lines = listText.stdout.split("\n").filter((line) => line.trim() !== "");
     const rows = lines.filter(
-      (line) =>
-        !line.startsWith("conversations:") &&
-        !line.startsWith("hasMore:") &&
-        !line.startsWith("cursor:"),
+      (line) => !line.startsWith("conversations:") && !line.startsWith("cursor:"),
     );
     const allSingleLine = rows.every((line) => line.startsWith("  - "));
     return {
@@ -484,6 +559,55 @@ async function runCliReadChecks(ctx: BenchContext): Promise<string> {
     return {
       passed: geo.conversations.length >= 1 && emoji.conversations.length >= 1,
       detail: `Georgian=${geo.conversations.length}, emoji=${emoji.conversations.length}`,
+    };
+  });
+
+  await ctx.runCheck("cli.htmlAndForwardedSearch", async () => {
+    const htmlHit = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly handle: string }>;
+    }>(["search", "USD100", "--json"]);
+    const fwdHit = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly handle: string }>;
+    }>(["search", "water", "--json"]);
+    const fwdHandle = fwdHit.conversations[0]?.handle;
+    if (fwdHandle === undefined) throw new Error("Forwarded body search for 'water' returned none");
+    const fwdConv = ctx.runCliJson<{
+      readonly messages: ReadonlyArray<{ readonly content: { readonly text: string } }>;
+    }>(["conversation", fwdHandle, "--json"]);
+    const fwdText = fwdConv.messages[0]?.content.text ?? "";
+    return {
+      passed:
+        htmlHit.conversations.length >= 1 &&
+        fwdHit.conversations.length >= 1 &&
+        fwdText.includes("water will be off"),
+      detail: `HTML-only USD100=${htmlHit.conversations.length}, forwarded 'water'=${fwdHit.conversations.length} (readable without --quotes)`,
+    };
+  });
+
+  await ctx.runCheck("cli.inviteAttendeesAndRepeat", async () => {
+    const syncFound = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{ readonly handle: string }>;
+    }>(["search", "Beacon design sync", "--json"]);
+    const syncHandle = syncFound.conversations[0]?.handle;
+    if (syncHandle === undefined) throw new Error("Beacon design sync not found");
+    const syncConv = ctx.runCliJson<{
+      readonly messages: ReadonlyArray<{
+        readonly insights?: {
+          readonly invite?: {
+            readonly repeat?: string;
+            readonly attendees?: ReadonlyArray<string>;
+          };
+        };
+      }>;
+    }>(["conversation", syncHandle, "--json"]);
+    const invite = syncConv.messages[0]?.insights?.invite;
+    const hasRepeat = typeof invite?.repeat === "string" && invite.repeat.length > 0;
+    const hasAttendees =
+      Array.isArray(invite?.attendees) &&
+      invite.attendees.some((a) => a.includes("(pending)") || a.includes("(accepted)"));
+    return {
+      passed: hasRepeat && hasAttendees,
+      detail: `repeat="${invite?.repeat ?? ""}", attendees=${invite?.attendees?.length ?? 0}`,
     };
   });
 
@@ -634,7 +758,7 @@ async function runMutationAndSystemChecks(
     ctx.recordMetric("mcp.waitWakeupMs", wakeupMs, "ms", 1_500);
     const changeCount = ((woke.data?.["changes"] as ReadonlyArray<unknown>) ?? []).length;
     return {
-      passed: !woke.isError && woke.data?.["timedOut"] === false && changeCount >= 1,
+      passed: !woke.isError && woke.data?.["timedOut"] !== true && changeCount >= 1,
       detail: `woke in ${wakeupMs} ms with ${changeCount} change(s)`,
     };
   });

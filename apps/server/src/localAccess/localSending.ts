@@ -55,7 +55,7 @@ import * as SendPipeline from "../send/SendPipeline.ts";
 import * as MailSignatures from "../signatures/MailSignatures.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { makeLocalComposing } from "./localComposing.ts";
-import { invalid } from "./localScope.ts";
+import { formatAddress, invalid } from "./localScope.ts";
 import { mailText } from "./mailText.ts";
 
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
@@ -75,11 +75,11 @@ const FAILURE_WORDS: Record<SendFailureReason, string> = {
 
 interface Preview {
   readonly from: string;
-  readonly to: ReadonlyArray<Address>;
-  readonly cc: ReadonlyArray<Address>;
-  readonly bcc: ReadonlyArray<Address>;
+  readonly to: ReadonlyArray<string>;
+  readonly cc?: ReadonlyArray<string>;
+  readonly bcc?: ReadonlyArray<string>;
   readonly subject: string;
-  readonly attachments: ReadonlyArray<string>;
+  readonly attachments?: ReadonlyArray<string>;
 }
 
 interface KnownSend {
@@ -440,11 +440,13 @@ export const makeLocalSending = Effect.gen(function* () {
     };
     const preview: Preview = {
       from: sender.fromAddress,
-      to,
-      cc,
-      bcc,
+      to: to.map(formatAddress),
+      ...(cc.length === 0 ? {} : { cc: cc.map(formatAddress) }),
+      ...(bcc.length === 0 ? {} : { bcc: bcc.map(formatAddress) }),
       subject,
-      attachments: attachments.map((attachment) => attachment.fileName),
+      ...(attachments.length === 0
+        ? {}
+        : { attachments: attachments.map((attachment) => attachment.fileName) }),
     };
     return { draft, preview };
   });
@@ -475,7 +477,6 @@ export const makeLocalSending = Effect.gen(function* () {
     yield* Deferred.await(earlier.submitted);
     const current = yield* currentState(earlier.sendId);
     const repeated: LocalSend = {
-      dryRun: false,
       send: handle,
       state: current.state,
       ...earlier.preview,
@@ -490,7 +491,6 @@ export const makeLocalSending = Effect.gen(function* () {
       const { draft, preview } = yield* build(input);
       const dry: LocalSend = {
         dryRun: true,
-        send: null,
         state: "wouldSend",
         ...preview,
         text: draft.text,
@@ -552,7 +552,6 @@ export const makeLocalSending = Effect.gen(function* () {
       onSome: (status) => stateOf(status.state),
     });
     const result: LocalSend = {
-      dryRun: false,
       send: handle,
       state: current.state,
       ...preview,

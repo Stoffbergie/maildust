@@ -622,6 +622,19 @@ function searchPlan(
   catalog: MailboxCatalog,
   input: SearchRequest,
 ): Plan | null {
+  const scope = scopePlan(catalog, input.scope);
+  const within = withinMessages(input.messageIds);
+  if (input.query.trim() === "") {
+    const filters = [...scope.filters, ...narrowingFilters(catalog, input.filters)];
+    if (within !== null) {
+      return {
+        filters: [...filters, within],
+        walkIndex: scope.walkIndex,
+        candidates: [{ sql: "SELECT value AS id FROM json_each(?)", params: within.params }],
+      };
+    }
+    return { filters, walkIndex: scope.walkIndex, candidates: scope.candidates };
+  }
   const matchers: Array<Filter> = [];
   const candidates: Array<Filter> = [];
   if (input.fields.includes("subject")) {
@@ -658,13 +671,11 @@ function searchPlan(
     });
   }
   if (matchers.length === 0) return null;
-  const scope = scopePlan(catalog, input.scope);
   const matcher: Filter = {
     sql: `(${matchers.map((filter) => filter.sql).join(" OR ")})`,
     params: matchers.flatMap((filter) => filter.params),
   };
   const filters = [...scope.filters, matcher, ...narrowingFilters(catalog, input.filters)];
-  const within = withinMessages(input.messageIds);
   if (within !== null) {
     const shownMessages = { sql: "SELECT value AS id FROM json_each(?)", params: within.params };
     return {
@@ -706,6 +717,15 @@ function searchMembers(
   catalog: MailboxCatalog,
   input: SearchRequest,
 ): MemberSelection {
+  const within = withinMessages(input.messageIds);
+  const filters = [
+    ...scopePlan(catalog, input.scope).filters,
+    ...narrowingFilters(catalog, input.filters),
+    ...(within === null ? [] : [within]),
+  ];
+  if (input.query.trim() === "") {
+    return { filters, matches: () => true };
+  }
   const empty = new Set<number>();
   const subjectIds = input.fields.includes("subject")
     ? new Set(matchingSubjectIds(store, input.query))
@@ -718,13 +738,8 @@ function searchMembers(
     bodyQuery === null
       ? empty
       : idSet(store, "SELECT rowid AS id FROM search.bodies WHERE bodies MATCH ?", [bodyQuery]);
-  const within = withinMessages(input.messageIds);
   return {
-    filters: [
-      ...scopePlan(catalog, input.scope).filters,
-      ...narrowingFilters(catalog, input.filters),
-      ...(within === null ? [] : [within]),
-    ],
+    filters,
     matches: (row) =>
       subjectIds.has(numberColumn(row, "subjectRowId")) ||
       senderIds.has(numberColumn(row, "senderRowId")) ||
