@@ -52,9 +52,9 @@ Maildust has no accounts or servers of its own. Apple Mail stays signed in and s
 
 Requires a Mac with Apple silicon and Apple Mail set up with your accounts (built and tested on macOS 27).
 
-1. [Download the latest release](https://maildust.stoff.dev/download) and drag Maildust to Applications.
-2. First launch: macOS blocks unnotarised apps, so open **System Settings → Privacy & Security** and click **Open Anyway**.
-3. Follow onboarding to grant **Full Disk Access** (read-only mail store) and **Automation** (mark, move, send via Mail).
+1. [Download the latest release](https://maildust.stoff.dev/download) (signed and notarised by Apple) and drag Maildust to Applications.
+2. Follow onboarding to grant **Full Disk Access** (read-only mail store) and **Automation** (mark, move, send via Mail).
+3. Updates download quietly in the background and install in-app (or next time you quit) without resetting your macOS permissions.
 
 ## CLI and MCP
 
