@@ -70,12 +70,23 @@ fn content_lines(content: &Map<String, Value>, indent: &str) -> Vec<String> {
         lines.push(format!("{indent}  (Apple Mail has not downloaded it yet)"));
         return lines;
     }
+    let offset = content.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let total_num = content.get("totalChars").and_then(Value::as_u64).map(|n| n as usize);
     let text = content.get("text").and_then(Value::as_str).unwrap_or("");
+    if text.is_empty() && offset > 0 {
+        if let Some(total) = total_num {
+            if offset >= total {
+                lines.push(format!(
+                    "{indent}  (end of body: offset {offset} >= {total} characters)"
+                ));
+                return lines;
+            }
+        }
+    }
     for line in text.split('\n') {
         lines.push(format!("{indent}  | {line}"));
     }
     if content.get("truncated").and_then(Value::as_bool) == Some(true) {
-        let offset = content.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
         let end = offset + text.encode_utf16().count();
         let total = content
             .get("totalChars")
@@ -99,6 +110,10 @@ fn content_lines(content: &Map<String, Value>, indent: &str) -> Vec<String> {
     lines
 }
 
+fn is_labeled_inline_key(key: &str) -> bool {
+    matches!(key, "ownAddress" | "lastSentAt" | "lastReceivedAt")
+}
+
 fn item_lines(item: &Value, indent: &str) -> Vec<String> {
     let Some(obj) = item.as_object() else {
         let text = inline(item).unwrap_or_else(|| render_json_line(item));
@@ -119,7 +134,12 @@ fn item_lines(item: &Value, indent: &str) -> Vec<String> {
             continue;
         }
         if let Some(text) = value.as_str() {
-            parts.push(sanitize_inline(text));
+            let clean = sanitize_inline(text);
+            if is_labeled_inline_key(key) {
+                parts.push(format!("{key} {clean}"));
+            } else {
+                parts.push(clean);
+            }
             continue;
         }
         nested.push((key, value));
@@ -137,8 +157,14 @@ fn field_lines(key: &str, value: &Value, indent: &str) -> Vec<String> {
         return Vec::new();
     }
     if let Some(s) = value.as_str() {
-        if key == "text" || s.contains('\n') {
-            let mut lines = vec![format!("{indent}{key}:")];
+        let top_level_text = key == "text" && indent.is_empty();
+        if top_level_text || s.contains('\n') {
+            let header = if top_level_text {
+                format!("{indent}{key} ({MAIL_CONTENT_NOTE}):")
+            } else {
+                format!("{indent}{key}:")
+            };
+            let mut lines = vec![header];
             for line in s.split('\n') {
                 lines.push(format!("{indent}  | {line}"));
             }

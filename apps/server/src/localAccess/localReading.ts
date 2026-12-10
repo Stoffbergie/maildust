@@ -32,6 +32,7 @@ import { mailText } from "./mailText.ts";
 import {
   formatAddress,
   ownerTime,
+  parseAddressInput,
   resolveAttachment,
   resolveConversation,
   resolveMessage,
@@ -52,9 +53,9 @@ interface ReadOptions {
 
 function contentOf(body: MessageBody, handle: string, options: ReadOptions): LocalMailContent {
   const whole = options.format === "html" ? (body.html ?? "") : mailText(body, options.quotes);
-  const offset = Math.min(options.offset, whole.length);
-  const text = whole.slice(offset, offset + options.maxChars);
-  const end = offset + text.length;
+  const clampedOffset = Math.min(options.offset, whole.length);
+  const text = whole.slice(clampedOffset, clampedOffset + options.maxChars);
+  const end = clampedOffset + text.length;
   const truncated = end < whole.length;
   const quotes = options.quotes ? ", quotes true" : "";
   const format = options.format === "html" ? ", format html" : "";
@@ -62,8 +63,8 @@ function contentOf(body: MessageBody, handle: string, options: ReadOptions): Loc
     text,
     ...(options.format === "html" ? { format: "html" as const } : {}),
     ...(body.isDownloaded ? {} : { downloaded: false as const }),
-    ...(offset === 0 ? {} : { offset }),
-    ...(truncated || offset > 0 ? { totalChars: whole.length } : {}),
+    ...(options.offset === 0 ? {} : { offset: options.offset }),
+    ...(truncated || options.offset > 0 ? { totalChars: whole.length } : {}),
     ...(truncated
       ? {
           truncated: true as const,
@@ -292,7 +293,7 @@ export const makeLocalReading = Effect.gen(function* () {
         failed.push({ handle: result.target, reason: result.error.detail });
       }
     }
-    if (found.length === 0 && firstError !== undefined) {
+    if (targets.length === 1 && found.length === 0 && firstError !== undefined) {
       return yield* firstError;
     }
     return { conversations: found, ...(failed.length === 0 ? {} : { failed }) };
@@ -364,6 +365,7 @@ export const makeLocalReading = Effect.gen(function* () {
     });
     const people: Array<LocalPerson> = [];
     for (const person of found.people) {
+      if (parseAddressInput(person.address) === null) continue;
       const correspondent = history.correspondents.find(
         (entry) => entry.address === person.address.toLowerCase(),
       );

@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as MailStore from "../store/MailStore.ts";
 import { LocalDrafts } from "./LocalDrafts.ts";
 import { makeLocalComposing } from "./localComposing.ts";
-import { placeScope } from "./localScope.ts";
+import { parseAddressList, placeScope } from "./localScope.ts";
 
 /** Drafts for the owner to check and send in the app: nothing here sends. */
 export const makeLocalDrafting = Effect.gen(function* () {
@@ -53,15 +53,16 @@ export const makeLocalDrafting = Effect.gen(function* () {
     const answering = isNew ? null : yield* answeringFor(input);
     const sender = isNew ? yield* composing.senderFor(input.from, "appMayChoose") : null;
     const attachments = yield* composing.attachmentsFrom(input.attachments ?? []);
-    const addresses = (list: ReadonlyArray<string> | undefined) =>
-      (list ?? []).map((address) => ({ name: null, address }));
+    const to = yield* parseAddressList(input.to);
+    const cc = yield* parseAddressList(input.cc);
+    const bcc = yield* parseAddressList(input.bcc);
     const outcome = yield* drafts.open({
       kind: input.kind,
       answering,
       sender,
-      to: addresses(input.to),
-      cc: addresses(input.cc),
-      bcc: addresses(input.bcc),
+      to,
+      cc,
+      bcc,
       subject: input.subject ?? "",
       body: input.body ?? "",
       attachments,

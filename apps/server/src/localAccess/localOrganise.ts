@@ -392,7 +392,6 @@ export const makeLocalOrganise = Effect.gen(function* () {
       const change: LocalChange = {
         dryRun: input.dryRun === true,
         changed: eligible.length,
-        messages: 0,
         failed,
         undo: null,
       };
@@ -422,7 +421,6 @@ export const makeLocalOrganise = Effect.gen(function* () {
     const change: LocalChange = {
       dryRun: false,
       changed: done.length,
-      messages: 0,
       failed,
       undo,
     };
@@ -534,11 +532,19 @@ export const makeLocalOrganise = Effect.gen(function* () {
       });
     }
     if (dryRun) {
+      if (first._tag === "page") {
+        return {
+          dryRun,
+          outcome: "needsOwner" as const,
+          method: "page" as const,
+          url: first.url,
+          detail: "The list wants its page finished by a person; open url for the owner.",
+        };
+      }
       return {
         dryRun,
         outcome: "wouldTry" as const,
         method: first._tag,
-        ...(first._tag === "page" ? { url: first.url } : {}),
         detail: `Would unsubscribe by ${first._tag}.`,
       };
     }

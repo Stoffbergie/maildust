@@ -570,7 +570,12 @@ fn parse_operation_args(
                     continue;
                 }
             }
-            let Some(spec) = op.flags.iter().find(|f| f.cli_name == raw_name) else {
+            let flag_name = if op.tag == "overview" && raw_name == "account" {
+                "accounts"
+            } else {
+                raw_name
+            };
+            let Some(spec) = op.flags.iter().find(|f| f.cli_name == flag_name) else {
                 return Err((
                     "invalid".into(),
                     format!("Unknown option: --{raw_name}."),

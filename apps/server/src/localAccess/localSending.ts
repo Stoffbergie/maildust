@@ -55,7 +55,7 @@ import * as SendPipeline from "../send/SendPipeline.ts";
 import * as MailSignatures from "../signatures/MailSignatures.ts";
 import * as MailStore from "../store/MailStore.ts";
 import { makeLocalComposing } from "./localComposing.ts";
-import { formatAddress, invalid } from "./localScope.ts";
+import { formatAddress, invalid, parseAddressList } from "./localScope.ts";
 import { mailText } from "./mailText.ts";
 
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
@@ -191,11 +191,11 @@ function signatureOf(
 
 function withAdded(
   current: ReadonlyArray<Address>,
-  added: ReadonlyArray<string> | undefined,
+  added: ReadonlyArray<Address>,
 ): ReadonlyArray<Address> {
   const known = new Set(current.map((address) => address.address.toLowerCase()));
-  const extra = (added ?? []).filter((address) => !known.has(address.toLowerCase()));
-  return [...current, ...extra.map((address) => ({ name: null, address }))];
+  const extra = added.filter((address) => !known.has(address.address.toLowerCase()));
+  return [...current, ...extra];
 }
 
 async function renderMarkdown(body: string): Promise<string> {
@@ -390,9 +390,9 @@ export const makeLocalSending = Effect.gen(function* () {
         "Ask the owner to allow an account for this connection.",
       );
     }
-    to = withAdded(to, input.to);
-    cc = withAdded(cc, input.cc);
-    const bcc = withAdded([], input.bcc);
+    to = withAdded(to, yield* parseAddressList(input.to));
+    cc = withAdded(cc, yield* parseAddressList(input.cc));
+    const bcc = withAdded([], yield* parseAddressList(input.bcc));
     if (input.kind === "new" && input.from === undefined) {
       sender = yield* usualSender(sender, to, cc, allowed);
     }
@@ -487,6 +487,12 @@ export const makeLocalSending = Effect.gen(function* () {
 
   const send = Effect.fn("LocalAccess.send")(function* (input: LocalSendInput) {
     const caller = yield* LocalCaller;
+    if (input.idempotencyKey !== undefined && input.idempotencyKey.trim() === "") {
+      return yield* invalid(
+        "idempotencyKey cannot be blank.",
+        "Pass a non-empty unique key, or omit idempotencyKey.",
+      );
+    }
     if (input.dryRun === true) {
       const { draft, preview } = yield* build(input);
       const dry: LocalSend = {

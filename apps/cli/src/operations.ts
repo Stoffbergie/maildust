@@ -228,14 +228,15 @@ const printError = (error: LocalAccessError, json: boolean) =>
 
 const decodePayload = (rpc: AnyRpc, payload: unknown) =>
   Schema.decodeUnknownEffect(rpc.payloadSchema)(payload).pipe(
-    Effect.mapError(
-      (issue) =>
-        new LocalAccessError({
-          code: "invalid",
-          detail: `The input is not valid: ${issue.message.replaceAll(/\s*\n\s*/g, " ")}`,
-          next: `Run maildust ${kebab(rpc._tag)} --help, or maildust schema ${kebab(rpc._tag)}.`,
-        }),
-    ),
+    Effect.mapError((issue) => {
+      const reason = issue.message.replaceAll(/\s*\n\s*/g, " ").trim();
+      const suffix = /[.!?]$/.test(reason) ? "" : ".";
+      return new LocalAccessError({
+        code: "invalid",
+        detail: `The input is not valid: ${reason}${suffix}`,
+        next: `Run maildust ${kebab(rpc._tag)} --help, or maildust schema ${kebab(rpc._tag)}.`,
+      });
+    }),
   );
 
 const exitWith = (json: boolean) => (error: LocalAccessError) =>
