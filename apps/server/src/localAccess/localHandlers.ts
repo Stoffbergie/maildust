@@ -257,21 +257,29 @@ export const makeHandlers = Effect.gen(function* () {
   });
 
   return LocalRpcGroup.of({
-    overview: Effect.fn("LocalAccess.overview")(function* () {
+    overview: Effect.fn("LocalAccess.overview")(function* (input) {
       const caller = yield* LocalCaller;
       const allowed = new Set<string>(caller.accountIds);
+      for (const accountId of input.accounts ?? []) {
+        if (!allowed.has(accountId)) return yield* notFound("account");
+      }
+      const selected = new Set<string>(input.accounts ?? caller.accountIds);
+      const mailboxScope = input.mailboxes ?? "all";
       const timeZone = DateTime.zoneMakeLocal();
       const now = DateTime.setZone(yield* DateTime.now, timeZone);
       const [status, accounts, allMailboxes] = yield* Effect.all(
         [
           engine.status,
-          allowed.size === 0 ? Effect.succeed([]) : store.listAccounts,
-          allowed.size === 0 ? Effect.succeed([]) : store.listMailboxes,
+          selected.size === 0 ? Effect.succeed([]) : store.listAccounts,
+          selected.size === 0 || mailboxScope === "none" ? Effect.succeed([]) : store.listMailboxes,
         ],
         { concurrency: "unbounded" },
       );
-      const ownAccounts = accounts.filter((account) => allowed.has(account.id));
-      const mailboxes = allMailboxes.filter((mailbox) => allowed.has(mailbox.accountId));
+      const ownAccounts = accounts.filter((account) => selected.has(account.id));
+      const mailboxes = allMailboxes.filter(
+        (mailbox) =>
+          selected.has(mailbox.accountId) && (mailboxScope === "all" || mailbox.role !== "other"),
+      );
       const mailboxHandles = yield* handles.remember(
         mailboxes.map((mailbox) => mailboxEntry({ accountId: mailbox.accountId, id: mailbox.id })),
       );

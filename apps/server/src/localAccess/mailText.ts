@@ -3,14 +3,13 @@ import { QUOTE_HEADER, isQuotedLine, opensQuoteOrSignature } from "@maildust/sha
 import { decodeEntities } from "../store/messageHtml.ts";
 
 const HIDDEN_ELEMENTS = new Set(["style", "script", "head", "title"]);
+const CELL_ELEMENTS = new Set(["td", "th"]);
 const LINE_ELEMENTS = new Set([
   "br",
   "p",
   "div",
-  "tr",
   "li",
   "blockquote",
-  "table",
   "h1",
   "h2",
   "h3",
@@ -19,6 +18,22 @@ const LINE_ELEMENTS = new Set([
   "h6",
 ]);
 const FOLLOWED_LINK = /^(https?:|mailto:|tel:)/i;
+
+interface TableRowState {
+  readonly tableDepth: number;
+  hasCell: boolean;
+  cellStart: number;
+  cellHasNestedTable: boolean;
+  previousCellNestedTable: boolean;
+}
+
+function hasVisibleText(raw: string): boolean {
+  return decodeEntities(raw).replace(/[\s\u00a0]+/g, "") !== "";
+}
+
+function endsWithBlankLineStart(text: string): boolean {
+  return text === "" || /\n[ \t]*$/.test(text);
+}
 
 function hrefOf(tag: string): string | null {
   const match = /\shref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
@@ -44,7 +59,51 @@ function tidy(text: string): string {
 function textOfHtml(html: string, quotes: boolean): string {
   const lowered = html.toLowerCase();
   let text = "";
-  let link: { readonly href: string; readonly start: number } | null = null;
+  let link: { readonly href: string; start: number } | null = null;
+  let tableDepth = 0;
+  const rows: Array<TableRowState> = [];
+  const currentRow = () => rows.at(-1);
+  const openRow = () => {
+    rows.push({
+      tableDepth,
+      hasCell: false,
+      cellStart: -1,
+      cellHasNestedTable: false,
+      previousCellNestedTable: false,
+    });
+  };
+  const finishCell = (row: TableRowState) => {
+    if (row.cellStart === -1) return;
+    const cellStart = row.cellStart;
+    const nestedTable = row.cellHasNestedTable;
+    row.cellStart = -1;
+    row.cellHasNestedTable = false;
+    const cellRaw = text.slice(cellStart);
+    if (!hasVisibleText(cellRaw)) {
+      if (link === null || link.start < cellStart) text = text.slice(0, cellStart);
+      return;
+    }
+    if (!nestedTable) {
+      const needsPipe = row.hasCell && !row.previousCellNestedTable;
+      const prefix = needsPipe
+        ? `${text.slice(0, cellStart).replace(/[ \t\n]+$/, "")} | `
+        : text.slice(0, cellStart);
+      const trimmedLeading = cellRaw.replace(/^[ \t\n]+/, "");
+      const leadingRemoved = cellRaw.length - trimmedLeading.length;
+      const cellBody = trimmedLeading.replace(/[ \t\n]+$/, "");
+      if (link !== null && link.start >= cellStart) {
+        link.start = prefix.length + Math.max(0, link.start - cellStart - leadingRemoved);
+      }
+      text = `${prefix}${cellBody}`;
+    }
+    row.hasCell = true;
+    row.previousCellNestedTable = nestedTable;
+  };
+  const closeRow = () => {
+    const row = rows.pop();
+    if (row !== undefined) finishCell(row);
+    if (!endsWithBlankLineStart(text)) text += "\n";
+  };
   let index = 0;
   while (index < html.length) {
     const open = html.indexOf("<", index);
@@ -84,8 +143,53 @@ function textOfHtml(html: string, quotes: boolean): string {
       link = null;
       continue;
     }
+    if (name === "table") {
+      if (!closing) {
+        for (const row of rows) {
+          if (row.cellStart !== -1) row.cellHasNestedTable = true;
+        }
+        tableDepth += 1;
+        text += "\n";
+      } else {
+        while ((currentRow()?.tableDepth ?? 0) >= tableDepth && rows.length > 0) closeRow();
+        tableDepth = Math.max(0, tableDepth - 1);
+        text += "\n";
+      }
+      continue;
+    }
+    if (name === "tr") {
+      if (!closing) {
+        if (currentRow()?.tableDepth === tableDepth) closeRow();
+        if (!endsWithBlankLineStart(text)) text += "\n";
+        openRow();
+      } else if (currentRow()?.tableDepth === tableDepth) {
+        closeRow();
+      } else if (!endsWithBlankLineStart(text)) {
+        text += "\n";
+      }
+      continue;
+    }
+    if (CELL_ELEMENTS.has(name)) {
+      if (!closing) {
+        if ((currentRow()?.tableDepth ?? -1) < tableDepth) {
+          if (!endsWithBlankLineStart(text)) text += "\n";
+          openRow();
+        }
+        const row = currentRow();
+        if (row !== undefined) {
+          finishCell(row);
+          row.cellStart = text.length;
+          row.cellHasNestedTable = false;
+        }
+      } else {
+        const row = currentRow();
+        if (row !== undefined && row.tableDepth === tableDepth) finishCell(row);
+      }
+      continue;
+    }
     if (LINE_ELEMENTS.has(name)) text += "\n";
   }
+  while (rows.length > 0) closeRow();
   return tidy(decodeEntities(text));
 }
 

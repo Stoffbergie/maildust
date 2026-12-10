@@ -5,7 +5,13 @@ interface Example {
 
 /** Usage examples per operation, shown in each command's help. */
 export const EXAMPLES: Readonly<Record<string, ReadonlyArray<Example>>> = {
-  overview: [{ command: "maildust overview", description: "What this connection may do and see" }],
+  overview: [
+    { command: "maildust overview", description: "What this connection may do and see" },
+    {
+      command: "maildust overview --mailboxes roles",
+      description: "Only main mailboxes (inbox, archive, sent, drafts, junk, trash)",
+    },
+  ],
   list: [
     { command: "maildust list", description: "The newest inbox conversations" },
     {
