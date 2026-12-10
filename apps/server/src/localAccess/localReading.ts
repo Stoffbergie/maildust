@@ -112,6 +112,7 @@ function shownAttachments(detail: MessageDetail) {
 
 function safeFileName(name: string): string {
   const cleaned = name
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
     .replace(/[\u0000-\u001f/\\:]/g, "_")
     .replace(/^\.+/, "")
     .trim();

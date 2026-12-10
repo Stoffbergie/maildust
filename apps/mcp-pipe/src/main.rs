@@ -43,9 +43,22 @@ Errors start with a stable code (notRunning, unauthorized, notPermitted, notFoun
 fn fallback_overview_tool() -> Value {
     json!({
         "name": "overview",
-        "description": "Start here. Returns what this connection may do, the accounts it may use with their sending addresses, the places and mailboxes with their handles, counts per account, any problem with the app or Apple Mail, and the current time and time zone.",
+        "description": "Start here. Returns what this connection may do, the accounts it may use with their sending addresses, the places and mailboxes with their handles, counts per account, any problem with the app or Apple Mail, and the current time and time zone. Narrow with accounts or mailboxes (roles or none) to keep responses small.",
         "inputSchema": {
             "type": "object",
+            "properties": {
+                "accounts": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 },
+                    "minItems": 1,
+                    "description": "Only these account ids; omit for every account this connection may use."
+                },
+                "mailboxes": {
+                    "type": "string",
+                    "enum": ["all", "roles", "none"],
+                    "description": "Which mailboxes to list: all (the default), roles (only inbox, archive, sent, drafts, junk and trash), or none."
+                }
+            },
             "additionalProperties": false
         },
         "annotations": {

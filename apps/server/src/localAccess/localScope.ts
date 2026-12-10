@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as MailStore from "../store/MailStore.ts";
-import { LocalHandles, conversationEntry } from "./LocalHandles.ts";
+import { LocalHandles, conversationEntry, type HandleEntry } from "./LocalHandles.ts";
 
 const TRASH: ListScope = { _tag: "place", role: "trash" };
 
@@ -26,8 +26,49 @@ export const notFound = (what: string) =>
   new LocalAccessError({
     code: "notFound",
     detail: `No such ${what}.`,
-    next: "List or search again for a current handle.",
+    next:
+      what === "account" || what === "mailbox"
+        ? "Call overview to see the accounts and mailboxes this connection may use."
+        : "List or search again for a current handle.",
   });
+
+const HANDLE_PREFIX_HINT: Readonly<Record<HandleEntry["kind"], string>> = {
+  conversation: "conversation handle (c…)",
+  message: "message handle (m…)",
+  mailbox: "mailbox handle (b…)",
+  attachment: "attachment handle (a…)",
+};
+
+const HANDLE_TOOL_HINT: Readonly<Record<HandleEntry["kind"], string>> = {
+  conversation: "Call conversation with it",
+  message: "Call message with it",
+  mailbox: "Pass it as mailbox to list or update",
+  attachment: "Call attachment with it",
+};
+
+function wrongHandleKind(
+  actual: HandleEntry["kind"],
+  expected: HandleEntry["kind"],
+): LocalAccessError {
+  return invalid(
+    `That is a ${actual} handle, not a ${expected} handle.`,
+    `${HANDLE_TOOL_HINT[actual]}, or pass a ${HANDLE_PREFIX_HINT[expected]}.`,
+  );
+}
+
+const refuseMismatchedHandle = Effect.fn("LocalAccess.refuseMismatchedHandle")(function* (
+  entry: HandleEntry,
+  expected: "mailbox" | "message" | "attachment" | "conversation",
+  allowed: ReadonlySet<string>,
+) {
+  if ("accountId" in entry) {
+    if (allowed.has(entry.accountId)) return yield* wrongHandleKind(entry.kind, expected);
+    return yield* notFound(expected);
+  }
+  const visible = yield* matchingMessages(entry.conversationId, allowed, new Set(entry.keys));
+  if (visible !== undefined) return yield* wrongHandleKind("conversation", expected);
+  return yield* notFound(expected);
+});
 
 export const invalid = (detail: string, next: string) =>
   new LocalAccessError({ code: "invalid", detail, next });
@@ -60,12 +101,22 @@ export const narrowedAccount = Effect.fn("LocalAccess.narrowedAccount")(function
   return undefined;
 });
 
+const ISO_OFFSET_TIME =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i;
+
 /** A time from a caller, as milliseconds, or a refusal saying how to write it. */
 export const timeInput = Effect.fn("LocalAccess.timeInput")(function* (
   name: string,
   value: string | undefined,
+  options: { readonly requireOffset?: boolean } = {},
 ) {
   if (value === undefined) return undefined;
+  if (options.requireOffset === true && !ISO_OFFSET_TIME.test(value.trim())) {
+    return yield* invalid(
+      `${name} needs an explicit time and timezone offset.`,
+      "Give an ISO 8601 date, time and offset, such as 2026-12-04T09:00:00+04:00 or 2026-12-04T09:00:00Z.",
+    );
+  }
   const millis = Date.parse(value);
   if (!Number.isFinite(millis)) {
     return yield* invalid(
@@ -108,9 +159,9 @@ export const resolveMailbox = Effect.fn("LocalAccess.resolveMailbox")(function* 
   const store = yield* MailStore.MailStore;
   const allowed = yield* allowedAccounts;
   const entry = yield* handles.lookup(handle);
-  if (entry === undefined || entry.kind !== "mailbox" || !allowed.has(entry.accountId)) {
-    return yield* notFound("mailbox");
-  }
+  if (entry === undefined) return yield* notFound("mailbox");
+  if (entry.kind !== "mailbox") return yield* refuseMismatchedHandle(entry, "mailbox", allowed);
+  if (!allowed.has(entry.accountId)) return yield* notFound("mailbox");
   const mailboxes = yield* store.listMailboxes;
   const mailbox = mailboxes.find((candidate) => candidate.id === entry.mailboxId);
   if (mailbox === undefined || !allowed.has(mailbox.accountId)) return yield* notFound("mailbox");
@@ -150,9 +201,9 @@ export const resolveMessage = Effect.fn("LocalAccess.resolveMessage")(function* 
   const store = yield* MailStore.MailStore;
   const allowed = yield* allowedAccounts;
   const entry = yield* handles.lookup(handle);
-  if (entry === undefined || entry.kind !== "message" || !allowed.has(entry.accountId)) {
-    return yield* notFound("message");
-  }
+  if (entry === undefined) return yield* notFound("message");
+  if (entry.kind !== "message") return yield* refuseMismatchedHandle(entry, "message", allowed);
+  if (!allowed.has(entry.accountId)) return yield* notFound("message");
   const copies = yield* store.findMessagesByKey(entry.key);
   const copy = copies.find((candidate) => candidate.accountId === entry.accountId);
   if (copy === undefined) return yield* notFound("message");
@@ -166,9 +217,11 @@ export const resolveAttachment = Effect.fn("LocalAccess.resolveAttachment")(func
   const store = yield* MailStore.MailStore;
   const allowed = yield* allowedAccounts;
   const entry = yield* handles.lookup(handle);
-  if (entry === undefined || entry.kind !== "attachment" || !allowed.has(entry.accountId)) {
-    return yield* notFound("attachment");
+  if (entry === undefined) return yield* notFound("attachment");
+  if (entry.kind !== "attachment") {
+    return yield* refuseMismatchedHandle(entry, "attachment", allowed);
   }
+  if (!allowed.has(entry.accountId)) return yield* notFound("attachment");
   const copies = yield* store.findMessagesByKey(entry.key);
   const copy = copies.find((candidate) => candidate.accountId === entry.accountId);
   if (copy === undefined) return yield* notFound("attachment");
@@ -222,7 +275,10 @@ export const resolveConversation = Effect.fn("LocalAccess.resolveConversation")(
     return { handle: remembered, conversationId: summary.conversationId, ...found };
   }
   const entry = yield* handles.lookup(handle);
-  if (entry === undefined || entry.kind !== "conversation") return yield* notFound("conversation");
+  if (entry === undefined) return yield* notFound("conversation");
+  if (entry.kind !== "conversation") {
+    return yield* refuseMismatchedHandle(entry, "conversation", allowed);
+  }
   const keys = new Set<string>(entry.keys);
   const found = yield* store.conversationIdsForKeys(entry.keys.map((key) => [key]));
   const candidates = new Set([entry.conversationId, ...found.flat()]);

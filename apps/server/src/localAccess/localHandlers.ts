@@ -38,6 +38,7 @@ import { localAccessError } from "./localErrors.ts";
 import {
   allowedAccounts,
   conversationHandles,
+  invalid,
   narrowedAccount,
   notFound,
   ownerTime,
@@ -235,6 +236,12 @@ export const makeHandlers = Effect.gen(function* () {
     readonly mailbox?: string;
     readonly account?: AccountId;
   }) {
+    if (input.place !== undefined && input.mailbox !== undefined) {
+      return yield* invalid(
+        "Pass either place or mailbox, not both.",
+        "Omit place when listing a mailbox handle, or omit mailbox when listing a place.",
+      );
+    }
     const accountId = yield* narrowedAccount(input.account);
     if (input.mailbox === undefined) return placeScope(input.place ?? "inbox", accountId);
     const mailbox = yield* services(resolveMailbox(input.mailbox));
@@ -333,6 +340,12 @@ export const makeHandlers = Effect.gen(function* () {
       });
     }, Effect.mapError(localAccessError)),
     search: Effect.fn("LocalAccess.search")(function* (input) {
+      if (input.query.trim() === "") {
+        return yield* invalid(
+          "Search query cannot be blank.",
+          "Give one or more words to search for.",
+        );
+      }
       const accountId = yield* narrowedAccount(input.account);
       const after = yield* timeInput("after", input.after);
       const before = yield* timeInput("before", input.before);

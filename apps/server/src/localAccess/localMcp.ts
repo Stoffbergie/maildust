@@ -31,7 +31,6 @@ interface McpToolDescriptor {
     readonly name: string;
     readonly description: string;
     readonly inputSchema: unknown;
-    readonly outputSchema: unknown;
     readonly annotations: {
       readonly readOnlyHint: boolean;
       readonly destructiveHint: boolean;
@@ -44,10 +43,39 @@ interface McpToolDescriptor {
 let cachedTools: ReadonlyArray<McpToolDescriptor> | null = null;
 const encodeJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
+const MAX_SAFE = Number.MAX_SAFE_INTEGER;
+const MIN_SAFE = Number.MIN_SAFE_INTEGER;
+
+function compactJsonSchema(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(compactJsonSchema);
+  if (!Predicate.isObject(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === "additionalProperties" && entry === true) continue;
+    if (key === "maximum" && entry === MAX_SAFE) continue;
+    if (key === "minimum" && entry === MIN_SAFE) continue;
+    out[key] = compactJsonSchema(entry);
+  }
+  return out;
+}
+
 function inputSchemaOf(rpc: LocalRpc): unknown {
   const fields = "fields" in rpc.payloadSchema ? rpc.payloadSchema.fields : {};
-  if (Object.keys(fields).length === 0) return Tool.getJsonSchemaFromSchema(Tool.EmptyParams);
-  return Tool.getJsonSchemaFromSchema(rpc.payloadSchema);
+  if (Object.keys(fields).length === 0) {
+    return { type: "object", properties: {}, additionalProperties: false };
+  }
+  const raw = compactJsonSchema(Tool.getJsonSchemaFromSchema(rpc.payloadSchema));
+  if (!Predicate.isObject(raw)) return raw;
+  return {
+    ...raw,
+    properties: Predicate.isObject(raw["properties"]) ? raw["properties"] : {},
+    additionalProperties: false,
+  };
+}
+
+function allowedFieldNames(rpc: LocalRpc): ReadonlyArray<string> {
+  if (!("fields" in rpc.payloadSchema)) return [];
+  return Object.keys(rpc.payloadSchema.fields);
 }
 
 function getToolDescriptors(): ReadonlyArray<McpToolDescriptor> {
@@ -61,7 +89,6 @@ function getToolDescriptors(): ReadonlyArray<McpToolDescriptor> {
         name: rpc._tag,
         description: operation.description,
         inputSchema: inputSchemaOf(rpc),
-        outputSchema: Tool.getJsonSchemaFromSchema(rpc.successSchema),
         annotations: {
           readOnlyHint: operation.readOnly,
           destructiveHint: operation.destructive,
@@ -157,6 +184,24 @@ export const executeLocalOperation = Effect.fn("LocalAccess.executeLocalOperatio
     const authorized = yield* Effect.result(authorize(connection, rpc, rawArgs));
     if (authorized._tag === "Failure") {
       return { ok: false, error: authorized.failure };
+    }
+    if (Predicate.isObject(rawArgs) && !Array.isArray(rawArgs)) {
+      const allowedKeys = allowedFieldNames(rpc);
+      const allowedSet = new Set(allowedKeys);
+      const unknownKeys = Object.keys(rawArgs).filter((key) => !allowedSet.has(key));
+      if (unknownKeys.length > 0) {
+        return {
+          ok: false,
+          error: new LocalAccessError({
+            code: "invalid",
+            detail: `Unknown field(s) for ${rpc._tag}: ${unknownKeys.join(", ")}.`,
+            next:
+              allowedKeys.length === 0
+                ? `${rpc._tag} takes no arguments.`
+                : `Allowed fields for ${rpc._tag}: ${allowedKeys.join(", ")}.`,
+          }),
+        };
+      }
     }
     const decoded = yield* Effect.result(Schema.decodeUnknownEffect(rpc.payloadSchema)(rawArgs));
     if (decoded._tag === "Failure") {
