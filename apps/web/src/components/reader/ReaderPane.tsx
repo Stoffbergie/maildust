@@ -31,14 +31,17 @@ import {
 } from "~/state/messageView";
 import { conversationDetailAtom, openLatestDetailAtom } from "~/state/openMessage";
 import { visibleListFamily } from "~/state/lists";
+import { mailboxes } from "~/state/mailData";
 import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
 import { conversationReadyAtom, lightEnoughToPrepareAtom } from "~/state/reader";
 import {
   acknowledgeOpenConversation,
   actOnRows,
+  canSettleRows,
   currentListKeyAtom,
   openConversationAtom,
   resolvedSelectionAtom,
+  targetListKeyOf,
   targetRowsOf,
   toggleFlagOnRows,
   toggleReadOnRows,
@@ -185,9 +188,16 @@ function Actions({
 }) {
   const resolved = useAtomValue(resolvedSelectionAtom);
   const open = useAtomValue(openConversationAtom);
+  const onScreenListKey = useAtomValue(currentListKeyAtom);
+  const allMailboxes = useAtomValue(mailboxes.atom).value ?? [];
   const picked = resolved.picked.size;
   const targets = row === null && picked === 0 ? [] : targetRowsOf(resolved, open);
   const none = targets.length === 0;
+  const canSettle = canSettleRows(
+    targets,
+    targetListKeyOf(resolved, open, onScreenListKey),
+    allMailboxes,
+  );
   const onceShown = (run: () => void) => () => {
     if (!settling) run();
   };
@@ -202,7 +212,7 @@ function Actions({
     >
       <IconButton
         label="Settle"
-        disabled={none}
+        disabled={none || !canSettle}
         onClick={onceShown(() => actOnRows({ _tag: "archive" }))}
       >
         <CheckIcon {...ICON} />

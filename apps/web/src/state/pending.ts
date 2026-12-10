@@ -89,6 +89,20 @@ function removesFromList(pending: PendingAction, source: ListSource, flagged: bo
     pending.destination?.role === "trash" || pending.destination?.role === "junk";
   if (source._tag === "search") return isTrash;
   const location = locationOf(source.scopeKey);
+  if (
+    pending.action._tag === "archive" &&
+    location._tag === "place" &&
+    location.place === "archive"
+  ) {
+    return false;
+  }
+  if (
+    location._tag === "mailbox" &&
+    pending.destination !== null &&
+    pending.destination.id === location.mailboxId
+  ) {
+    return false;
+  }
   const keepsMovedMail =
     location._tag === "place" && (location.place === "flagged" || location.place === "unread");
   if (keepsMovedMail) return isTrash || leavesForTrash;

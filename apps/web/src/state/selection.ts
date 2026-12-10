@@ -1,6 +1,7 @@
 import type {
   ConversationId,
   ConversationSummary,
+  Mailbox,
   MessageAction,
   MessageId,
   MessageSummary,
@@ -23,6 +24,7 @@ import {
   currentScopeAtom,
   listKeyFor,
   listSourceFromKey,
+  locationOf,
   memberSummary,
 } from "./scopes";
 import { endSearch, isSearching, searchAtom, searchFiltersOf } from "./search";
@@ -474,13 +476,22 @@ export function targetRows(): ReadonlyArray<ConversationSummary> {
  * The list the rows an action applies to were taken from: the one on screen, or the open
  * conversation's own list while the one on screen does not hold it.
  */
-export function targetListKey(): ListKey {
-  const resolved = readResolved();
-  const open = appAtomRegistry.get(openConversationAtom);
-  const onScreen = appAtomRegistry.get(currentListKeyAtom);
+export function targetListKeyOf(
+  resolved: ResolvedSelection,
+  open: OpenConversation | null,
+  onScreen: ListKey,
+): ListKey {
   if (resolved.picked.size > 0 || open === null) return onScreen;
   const listed = resolved.rows.some((row) => row.conversationId === open.row.conversationId);
   return listed ? onScreen : open.listKey;
+}
+
+export function targetListKey(): ListKey {
+  return targetListKeyOf(
+    readResolved(),
+    appAtomRegistry.get(openConversationAtom),
+    appAtomRegistry.get(currentListKeyAtom),
+  );
 }
 
 /** The rows an action applies to, worked out from a selection and an open conversation. */
@@ -614,6 +625,42 @@ function patchOpenRow(
   };
 }
 
+/** Whether settling any of `rows` from `listKey` would move mail out of its current home. */
+export function canSettleRows(
+  rows: ReadonlyArray<ConversationSummary>,
+  listKey: ListKey,
+  allMailboxes: ReadonlyArray<Mailbox>,
+): boolean {
+  if (rows.length === 0) return false;
+  const source = listSourceFromKey(listKey);
+  const targets = messagesFor({ _tag: "archive" }, rows, isInboxSource(source));
+  if (targets.length === 0) return false;
+  const archiveIds = new Set(
+    allMailboxes.filter((mailbox) => mailbox.role === "archive").map((mailbox) => mailbox.id),
+  );
+  if (source._tag === "scope") {
+    const location = locationOf(source.scopeKey);
+    if (location._tag === "place" && location.place === "archive") return false;
+    if (location._tag === "mailbox") return !archiveIds.has(location.mailboxId);
+  }
+  if (allMailboxes.length === 0) return true;
+  const inboxIds = new Set(
+    allMailboxes.filter((mailbox) => mailbox.role === "inbox").map((mailbox) => mailbox.id),
+  );
+  return targets.some(
+    (message) =>
+      message.labels.some((label) => inboxIds.has(label)) || !archiveIds.has(message.mailboxId),
+  );
+}
+
+export function canSettleTargets(): boolean {
+  return canSettleRows(
+    targetRows(),
+    targetListKey(),
+    appAtomRegistry.get(mailboxes.atom).value ?? [],
+  );
+}
+
 /**
  * Acts on the picked rows or the focused one. Moving conversations away moves the keyboard on
  * to the next one first, and keeps the reader open on it, so the next step is already there.
@@ -629,7 +676,21 @@ export function actOnRows(
   } = {},
 ) {
   const rows = explicitRows ?? targetRows();
-  const fromInbox = isInboxSource(listSourceFromKey(readResolved().listKey));
+  let listKey: ListKey;
+  if (options.scopeKey !== undefined) {
+    listKey = listKeyFor({ _tag: "scope", scopeKey: options.scopeKey });
+  } else if (explicitRows !== undefined) {
+    listKey = readResolved().listKey;
+  } else {
+    listKey = targetListKey();
+  }
+  if (
+    action._tag === "archive" &&
+    !canSettleRows(rows, listKey, appAtomRegistry.get(mailboxes.atom).value ?? [])
+  ) {
+    return;
+  }
+  const fromInbox = isInboxSource(listSourceFromKey(listKey));
   const targets = messagesFor(action, rows, fromInbox);
   if (targets.length === 0) return;
   settleAwaitingFor(rows);
