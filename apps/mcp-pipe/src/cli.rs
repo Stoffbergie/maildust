@@ -273,6 +273,10 @@ fn print_root_help(manifest: &Manifest) {
         "status"
     ));
     out.push_str(&format!(
+        "\n  {:<20} Print a redacted compatibility and health report safe to share in bug reports.",
+        "doctor"
+    ));
+    out.push_str(&format!(
         "\n  {:<20} Print each operation's group, effects, and input and output JSON Schemas, as JSON.",
         "schema"
     ));
@@ -879,6 +883,9 @@ pub fn run_cli(args: &[String]) -> i32 {
     }
     if cmd == "status" {
         return crate::init::run_status(rest, &write_stdout_line, &print_error);
+    }
+    if cmd == "doctor" {
+        return crate::init::run_doctor(rest, &write_stdout_line, &print_error);
     }
     if cmd == "schema" {
         return run_schema(&manifest, rest);

@@ -17,7 +17,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
-import { hasSupportedSchema, SEARCH_INDEX_SCHEMA } from "./mailStoreSchema.ts";
+import { inspectSchema, SEARCH_INDEX_SCHEMA, stripMissingIndexHints } from "./mailStoreSchema.ts";
 
 const INDEX_FILE_NAME = "Envelope Index";
 const SEARCH_INDEX_FILE_NAME = "search-index.sqlite";
@@ -101,13 +101,13 @@ function versionNumber(name: string): number | null {
   return Number(match[1]);
 }
 
-function makeStatementCache(database: DatabaseSync) {
+function makeStatementCache(database: DatabaseSync, availableIndexes: ReadonlySet<string>) {
   const statements = new Map<string, StatementSync>();
   return (sql: string) => {
     const cached = statements.get(sql);
     if (cached !== undefined) return cached;
     if (statements.size >= MAX_CACHED_STATEMENTS) statements.clear();
-    const prepared = database.prepare(sql);
+    const prepared = database.prepare(stripMissingIndexHints(sql, availableIndexes));
     statements.set(sql, prepared);
     return prepared;
   };
@@ -167,9 +167,19 @@ const make = Effect.gen(function* () {
         new DatabaseSync(found.indexPath, { readOnly: true, timeout: BUSY_TIMEOUT_MILLIS }),
       catch: () => unavailable("unreadable"),
     });
+    const inspection = yield* Effect.try({
+      try: () => inspectSchema(mail),
+      catch: () => unavailable("unreadable"),
+    }).pipe(Effect.tapError(() => Effect.sync(() => closeQuietly(mail))));
+    if (!inspection.supported) {
+      yield* Effect.logWarning("Apple Mail's store schema is missing required columns", {
+        missingColumns: inspection.missingColumns,
+      });
+      closeQuietly(mail);
+      return yield* unavailable("unsupportedSchema");
+    }
     const storeId = yield* Effect.try({
       try: () => {
-        if (!hasSupportedSchema(mail)) return null;
         const row = mail.prepare("SELECT value FROM properties WHERE key = 'UUID'").get();
         return typeof row?.value === "string" ? row.value : null;
       },
@@ -178,6 +188,11 @@ const make = Effect.gen(function* () {
     if (storeId === null) {
       closeQuietly(mail);
       return yield* unavailable("unsupportedSchema");
+    }
+    if (inspection.missingIndexes.length > 0) {
+      yield* Effect.logInfo("Apple Mail's store omits optional indexes; falling back to planner", {
+        missingIndexes: inspection.missingIndexes,
+      });
     }
     const search = yield* openSearchWriter().pipe(
       Effect.tapError(() => Effect.sync(() => closeQuietly(mail))),
@@ -197,7 +212,7 @@ const make = Effect.gen(function* () {
       location: { ...found, storeId },
       mail,
       searchWriter: search.writer,
-      statement: makeStatementCache(mail),
+      statement: makeStatementCache(mail, inspection.availableIndexes),
     };
     return store;
   });
