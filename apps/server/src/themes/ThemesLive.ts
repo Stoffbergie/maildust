@@ -223,6 +223,7 @@ const make = Effect.gen(function* () {
             new ThemeRefusedError({
               themeId: input.themeId,
               reason: `There is no theme "${input.themeId}". Themes: ${known}.`,
+              missing: true,
             }),
           );
         }
@@ -283,7 +284,13 @@ const make = Effect.gen(function* () {
       const refuse = (reason: string) => new ThemeRefusedError({ themeId: input.themeId, reason });
       const state = yield* SubscriptionRef.get(current);
       const theme = state.themes.find((candidate) => candidate.id === input.themeId);
-      if (theme === undefined) return yield* refuse(`There is no theme "${input.themeId}".`);
+      if (theme === undefined) {
+        return yield* new ThemeRefusedError({
+          themeId: input.themeId,
+          reason: `There is no theme "${input.themeId}".`,
+          missing: true,
+        });
+      }
       if (theme.source === "builtIn") {
         return yield* refuse(
           `"${input.themeId}" is a built-in theme, which takes no background image. Publish a theme of your own.`,
@@ -329,7 +336,13 @@ const make = Effect.gen(function* () {
       const published = state.themes.some(
         (theme) => theme.id === themeId && theme.source === "folder",
       );
-      if (!published) return yield* refuse(`There is no published theme "${themeId}".`);
+      if (!published) {
+        return yield* new ThemeRefusedError({
+          themeId,
+          reason: `There is no published theme "${themeId}".`,
+          missing: true,
+        });
+      }
       const removeFiles = Effect.gen(function* () {
         yield* fileSystem.remove(`${themesDirectory}/${themeId}${THEME_FILE_SUFFIX}`, {
           force: true,

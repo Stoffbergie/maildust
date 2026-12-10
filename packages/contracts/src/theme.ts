@@ -123,7 +123,11 @@ export type SetThemeModeInput = typeof SetThemeModeInput.Type;
 /** A theme was not made current or not published; `reason` is a sentence saying why. */
 export class ThemeRefusedError extends Schema.TaggedError<ThemeRefusedError>()(
   "ThemeRefusedError",
-  { themeId: Schema.optional(Schema.String), reason: Schema.String },
+  {
+    themeId: Schema.optional(Schema.String),
+    reason: Schema.String,
+    missing: Schema.optionalKey(Schema.Literal(true)),
+  },
 ) {
   override get message(): string {
     return this.reason;

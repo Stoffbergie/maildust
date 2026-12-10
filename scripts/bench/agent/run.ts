@@ -1132,11 +1132,40 @@ async function runMutationAndSystemChecks(
           ]);
     const leaseMsgs = ctx.runCliJson<{
       readonly conversations: ReadonlyArray<{
-        readonly messages: ReadonlyArray<{ readonly handle: string }>;
+        readonly accountId?: string;
+        readonly messages: ReadonlyArray<{ readonly handle: string; readonly at: string }>;
       }>;
     }>(["conversations", leaseHandle, "--latest-only", "--json"]);
     const msgHandle = leaseMsgs.conversations[0]?.messages[0]?.handle ?? "";
     const pastEnd = ctx.runCli(["message", msgHandle, "--offset", "999999"]);
+    const badUndo = ctx.runCli(["undo", "not-a-handle"]);
+    const overviewHelp = ctx.runCli(["overview", "--help"]);
+    const missingThemeChoose = await ctx.mcp.callTool("theme", {
+      action: "choose",
+      theme: "no-such-theme-xyz",
+    });
+    const missingThemeRemove = await ctx.mcp.callTool("theme", {
+      action: "remove",
+      theme: "no-such-theme-xyz",
+    });
+    const ovAll = await ctx.mcp.callTool("overview", { mailboxes: "all" });
+    const allAccts =
+      (ovAll.data?.["accounts"] as ReadonlyArray<{
+        readonly id: string;
+        readonly mailboxes?: ReadonlyArray<{ readonly handle: string }>;
+      }>) ?? [];
+    const leaseAcctId = leaseMsgs.conversations[0]?.accountId ?? "";
+    const otherMailbox = allAccts.find(
+      (acct) => acct.id !== leaseAcctId && (acct.mailboxes?.length ?? 0) > 0,
+    )?.mailboxes?.[0]?.handle;
+    if (otherMailbox === undefined) {
+      throw new Error("No mailbox in another account in fixture");
+    }
+    const crossAcctMove = await ctx.mcp.callTool("update", {
+      conversations: [leaseHandle],
+      action: "move",
+      mailbox: otherMailbox,
+    });
     return {
       passed:
         noUnknownPerson &&
@@ -1153,6 +1182,15 @@ async function runMutationAndSystemChecks(
         badThemeFileRes.stderr.includes("@import") &&
         badSchemaThemeRes.status === 2 &&
         badSchemaThemeRes.stderr.includes('at ["name"].') &&
+        missingThemeChoose.isError &&
+        missingThemeChoose.text.startsWith("notFound:") &&
+        missingThemeRemove.isError &&
+        missingThemeRemove.text.startsWith("notFound:") &&
+        badUndo.status === 2 &&
+        badUndo.stderr.startsWith("invalid:") &&
+        overviewHelp.stdout.includes("Alias: --account") &&
+        crossAcctMove.isError &&
+        crossAcctMove.text.startsWith("invalid:") &&
         cliUpdateBadHandle.status === 2 &&
         cliUpdateBadHandle.stderr.startsWith("invalid:") &&
         undoBlockRes?.changed === 1 &&
@@ -1163,7 +1201,7 @@ async function runMutationAndSystemChecks(
         pastEnd.status === 0 &&
         pastEnd.stdout.includes("end of body"),
       detail:
-        "people, theme (colors.text, light:{}, --path/--file, schema punctuation), update invalid exit 2, block undo changed:1 without messages, unsubscribe dry-run & past-end offset ok",
+        "people, theme (colors.text, light:{}, notFound on missing themes, --path/--file), bad undo exit 2, cross-account move invalid, overview --account help & past-end offset ok",
     };
   });
 
@@ -1178,6 +1216,12 @@ async function runMutationAndSystemChecks(
     ctx.recordMetric("mcp.waitWakeupMs", wakeupMs, "ms", 1_500);
     const changeCount = ((woke.data?.["changes"] as ReadonlyArray<unknown>) ?? []).length;
     const nextMark = String(woke.data?.["mark"] ?? "");
+    const leaseLatestBeforeSnooze = ctx.runCliJson<{
+      readonly conversations: ReadonlyArray<{
+        readonly messages: ReadonlyArray<{ readonly at: string }>;
+      }>;
+    }>(["conversations", leaseHandle, "--latest-only", "--json"]);
+    const expectedLatestAt = leaseLatestBeforeSnooze.conversations[0]?.messages[0]?.at ?? "";
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
     const pendingSnoozeWait = ctx.mcp.callTool("wait", { after: nextMark, seconds: 5 });
     const snoozed = await ctx.mcp.callTool("update", {
@@ -1200,11 +1244,17 @@ async function runMutationAndSystemChecks(
       await ctx.mcp.callTool("undo", { undo: snoozeUndo });
     }
     const snoozeChanges =
-      (snoozeWoke.data?.["changes"] as ReadonlyArray<{ readonly snooze?: string }>) ?? [];
+      (snoozeWoke.data?.["changes"] as ReadonlyArray<{
+        readonly at?: string;
+        readonly snooze?: string;
+      }>) ?? [];
     const replyChanges =
       (replyWoke.data?.["changes"] as ReadonlyArray<{ readonly snooze?: string }>) ?? [];
     const hasSnoozeStatus = snoozeChanges.some(
-      (change) => typeof change.snooze === "string" && change.snooze.startsWith("until "),
+      (change) =>
+        typeof change.snooze === "string" &&
+        change.snooze.startsWith("until ") &&
+        change.at === expectedLatestAt,
     );
     const replyHasSnoozeStatus = replyChanges.some(
       (change) => typeof change.snooze === "string" && change.snooze.startsWith("until "),
@@ -1218,7 +1268,7 @@ async function runMutationAndSystemChecks(
         hasSnoozeStatus &&
         !replyWoke.isError &&
         replyHasSnoozeStatus,
-      detail: `woke in ${wakeupMs} ms with ${changeCount} change(s), snooze + reply-in-snoozed-thread wakeups included snooze status`,
+      detail: `woke in ${wakeupMs} ms with ${changeCount} change(s), multi-message snooze wakeup reported newest msg (${expectedLatestAt}) + snooze status`,
     };
   });
 

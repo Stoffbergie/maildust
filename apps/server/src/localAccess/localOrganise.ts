@@ -448,6 +448,19 @@ export const makeLocalOrganise = Effect.gen(function* () {
       }
       target = yield* services(resolveMailbox(input.mailbox));
     }
+    const singleResolved = resolved.length === 1 ? resolved[0] : undefined;
+    if (
+      target !== undefined &&
+      input.dryRun !== true &&
+      singleResolved !== undefined &&
+      failed.length === 0 &&
+      !singleResolved.messages.some((message) => message.accountId === target.accountId)
+    ) {
+      return yield* invalid(
+        "That mailbox is in another account.",
+        "Pick a mailbox from overview in the same account as the conversation.",
+      );
+    }
     const facts = yield* mailboxFacts;
     const picked = resolved.flatMap((conversation) => {
       const messages = chosenMessages(action, conversation.messages, facts, target);

@@ -64,7 +64,7 @@ Every text colour keeps at least ${READABLE}:1 against each fill it can sit on. 
 
 ${hooks}
 
-A background image published with \`theme\` (\`action: "background"\`) is in the CSS variable \`${THEME_BACKGROUND_VARIABLE}\` as a url(), for example \`[data-panes] { background: var(${THEME_BACKGROUND_VARIABLE}) center / cover; }\`.
+A background image published with \`theme background\` is in the CSS variable \`${THEME_BACKGROUND_VARIABLE}\` as a url(), for example \`[data-panes] { background: var(${THEME_BACKGROUND_VARIABLE}) center / cover; }\`.
 
 CSS may not load anything: no @import, image-set() or src(), no url() other than data: or #id, and no backslash escapes outside strings. A theme with any of these is refused with the reason.
 
@@ -76,11 +76,11 @@ CSS may not load anything: no @import, image-set() or src(), no url() other than
 
 ## Steps
 
-1. \`theme\` with \`action: "list"\` shows every theme and the current choice; \`action: "get"\` returns one theme's file to start from.
-2. \`action: "publish"\` checks and saves your file under an id. A refusal says what to fix.
-3. \`action: "background"\` adds or removes a background image.
-4. \`action: "choose"\` uses it in every window at once, for light, dark or both, and \`mode\` sets whether the app follows the system. Choosing \`${DEFAULT_THEME_ID}\` always works and undoes everything.
-5. \`action: "remove"\` deletes a theme you published.
+1. \`theme list\` shows every theme and the current choice; \`theme get\` returns one theme's file to start from.
+2. \`theme publish\` checks and saves your file under an id. A refusal says what to fix.
+3. \`theme background\` adds or removes a background image.
+4. \`theme choose\` uses it in every window at once, for light, dark or both, and \`mode\` sets whether the app follows the system. Choosing \`${DEFAULT_THEME_ID}\` always works and undoes everything.
+5. \`theme remove\` deletes a theme you published.
 `;
 }
 
@@ -100,10 +100,11 @@ function summaryOf(state: ThemeState): LocalThemes {
 }
 
 function refused(error: ThemeRefusedError, next: string): LocalAccessError {
+  const missing = error.missing === true;
   return new LocalAccessError({
-    code: "invalid",
+    code: missing ? "notFound" : "invalid",
     detail: formatSchemaDetail(error.reason),
-    next,
+    next: missing ? "Run theme list to see every theme's id." : next,
   });
 }
 
