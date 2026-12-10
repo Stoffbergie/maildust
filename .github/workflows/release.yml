@@ -15,7 +15,7 @@ jobs:
   build:
     name: Build macOS app
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -90,12 +90,9 @@ jobs:
       - name: Build standalone helper bundle
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: pnpm run build:helper -- --skip-build
 
-      - name: Pack and notarize the disk image
+      - name: Pack disk image and notarize DMG + Helper in parallel
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -111,13 +108,47 @@ jobs:
           if [ -n "$APPLE_SIGNING_IDENTITY" ]; then
             codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" Maildust-arm64.dmg
             if [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
-              xcrun notarytool submit Maildust-arm64.dmg \
-                --apple-id "$APPLE_ID" \
-                --password "$APPLE_PASSWORD" \
-                --team-id "$APPLE_TEAM_ID" \
-                --wait
+              HELPER_APP="release/mac-arm64/Maildust Helper.app"
+              HELPER_ZIP="$RUNNER_TEMP/Maildust-Helper.zip"
+              ditto -c -k --keepParent "$HELPER_APP" "$HELPER_ZIP"
+
+              submit_notary() {
+                xcrun notarytool submit "$1" \
+                  --apple-id "$APPLE_ID" \
+                  --password "$APPLE_PASSWORD" \
+                  --team-id "$APPLE_TEAM_ID" \
+                  --output-format json \
+                | node -e 'const d = JSON.parse(require("node:fs").readFileSync(0, "utf8")); if (!d.id) process.exit(1); console.log(d.id);'
+              }
+
+              wait_notary() {
+                local label="$1"
+                local id="$2"
+                local out
+                out="$(xcrun notarytool wait "$id" \
+                  --apple-id "$APPLE_ID" \
+                  --password "$APPLE_PASSWORD" \
+                  --team-id "$APPLE_TEAM_ID" \
+                  --output-format json)"
+                echo "[$label] $out"
+                printf '%s' "$out" | node -e 'const d = JSON.parse(require("node:fs").readFileSync(0, "utf8")); if (d.status !== "Accepted") process.exit(1);'
+              }
+
+              DMG_ID="$(submit_notary Maildust-arm64.dmg)"
+              HELPER_ID="$(submit_notary "$HELPER_ZIP")"
+              rm -f "$HELPER_ZIP"
+
+              wait_notary dmg "$DMG_ID" &
+              PID_DMG=$!
+              wait_notary helper "$HELPER_ID" &
+              PID_HELPER=$!
+              wait "$PID_DMG"
+              wait "$PID_HELPER"
+
               xcrun stapler staple Maildust-arm64.dmg
               xcrun stapler validate Maildust-arm64.dmg
+              xcrun stapler staple "$HELPER_APP"
+              xcrun stapler validate "$HELPER_APP"
             fi
           fi
 

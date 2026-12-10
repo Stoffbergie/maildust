@@ -121,6 +121,7 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
     setState(onUpdateNotAvailable(state));
   };
   const onError = (error: Error) => {
+    installStarted = false;
     console.error("[updates]", error);
     setState(onUpdateError(state, shortErrorMessage(error)));
   };

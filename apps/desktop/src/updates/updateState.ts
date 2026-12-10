@@ -78,10 +78,11 @@ export function onUpdateNotAvailable(state: DesktopUpdateState): DesktopUpdateSt
 }
 
 export function onUpdateError(state: DesktopUpdateState, message: string): DesktopUpdateState {
-  if (state.status === "disabled" || state.status === "downloaded") return state;
+  if (state.status === "disabled") return state;
   return {
     ...state,
     status: "error",
+    downloadedVersion: null,
     progressPercent: null,
     message,
   };
