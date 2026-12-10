@@ -8,6 +8,7 @@ allowBuilds:
   electron: false
   electron-winstaller: false
   esbuild: true
+  workerd: false
 
 catalog:
   "@effect/atom-react": 4.2.0

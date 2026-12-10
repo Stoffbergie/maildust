@@ -10,6 +10,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "wrangler": "4.170.0"
   }
 }
