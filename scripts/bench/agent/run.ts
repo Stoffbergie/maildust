@@ -1102,6 +1102,18 @@ async function runMutationAndSystemChecks(
       "--file",
       '{"nope":true}',
     ]);
+    const pathPassedToFileRes = ctx.runCli([
+      "theme",
+      "publish",
+      "--theme",
+      "path-in-file-bench",
+      "--file",
+      badThemePath,
+    ]);
+    const stdinBodyDryRun = ctx.runCliJson<{ readonly text: string }>(
+      ["send", "reply", "--conversation", leaseHandle, "--body", "-", "--dry-run", "--json"],
+      "Clean stdin body\n",
+    );
     const maildustThemeText = ctx.runCli(["theme", "get", "--theme", "maildust"]);
     const cliUpdateBadHandle = ctx.runCli(["update", "not-a-handle", "--action", "read"]);
     const blockRes = ctx.runCliJson<{ readonly undo: string | null }>([
@@ -1207,6 +1219,10 @@ async function runMutationAndSystemChecks(
         badThemeFileRes.stderr.includes("@import") &&
         badSchemaThemeRes.status === 2 &&
         badSchemaThemeRes.stderr.includes('at ["name"].') &&
+        pathPassedToFileRes.status === 2 &&
+        pathPassedToFileRes.stderr.includes("via path instead of file") &&
+        stdinBodyDryRun.text.startsWith("Clean stdin body\n\n") &&
+        !stdinBodyDryRun.text.startsWith("Clean stdin body\n\n\n") &&
         missingThemeChoose.isError &&
         missingThemeChoose.text.startsWith("notFound:") &&
         missingThemeRemove.isError &&

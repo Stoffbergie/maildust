@@ -195,7 +195,7 @@ const readStdin = Effect.gen(function* () {
   return yield* stdio.stdin.pipe(Stream.decodeText(), Stream.mkString);
 });
 
-/** Values given as `-` come from stdin: text as is, a list one item per line. */
+/** Values given as `-` come from stdin: text minus one trailing newline, a list one item per line. */
 const withStdin = Effect.fn("cli.withStdin")(function* (fields: Record<string, unknown>) {
   const fromStdin = Object.entries(fields).filter(
     ([, value]) => value === "-" || (Array.isArray(value) && value.includes("-")),
@@ -221,7 +221,7 @@ const withStdin = Effect.fn("cli.withStdin")(function* (fields: Record<string, u
           .split("\n")
           .map((line) => line.trim())
           .filter((line) => line !== "")
-      : text;
+      : text.replace(/\r?\n$/, "");
   }
   return payload;
 });
