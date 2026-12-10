@@ -1818,8 +1818,7 @@
           "undo": {
             "anyOf": [
               {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
               },
               {
                 "type": "null"
@@ -1965,8 +1964,7 @@
           "undo": {
             "anyOf": [
               {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
               },
               {
                 "type": "null"
@@ -2141,8 +2139,7 @@
           "undo": {
             "anyOf": [
               {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
               },
               {
                 "type": "null"
@@ -2196,7 +2193,6 @@
         "properties": {
           "undo": {
             "type": "string",
-            "minLength": 1,
             "description": "Undo id returned by update, sweep or block."
           },
           "dryRun": {
@@ -2247,8 +2243,7 @@
           "undo": {
             "anyOf": [
               {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
               },
               {
                 "type": "null"

@@ -489,7 +489,11 @@ export type LocalPeople = typeof LocalPeople.Type;
 export const LOCAL_MAX_BATCH = 100;
 
 /** Opaque: pass it to undo to reverse the change it came with. */
-export const LocalUndoId = NonEmptyString;
+export const LocalUndoId = Schema.String.check(
+  Schema.isPattern(/^u[A-Za-z0-9_-]{11}$/, {
+    message: "Expected an undo id (u...) returned by update, sweep or block",
+  }),
+);
 
 const DryRunCount = Schema.optionalKey(Schema.Boolean).annotate({
   description: "Preview affected count without making changes.",

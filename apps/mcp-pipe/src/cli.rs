@@ -428,7 +428,11 @@ fn print_operation_help(op: &OperationSpec) {
             }
         };
         let value_hint = if flag.kind == ArgKind::Array {
-            " Repeat for more, or give - to read them from stdin.".to_string()
+            if op.tag == "overview" && flag.cli_name == "accounts" {
+                " Alias: --account. Repeat for more, or give - to read them from stdin.".to_string()
+            } else {
+                " Repeat for more, or give - to read them from stdin.".to_string()
+            }
         } else if flag.kind == ArgKind::String
             && (flag.cli_name == "body" || flag.cli_name == "file")
         {

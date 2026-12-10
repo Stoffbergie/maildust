@@ -83,7 +83,9 @@ export const makeLocalWaiting = Effect.gen(function* () {
       const copies = yield* store.findMessagesByKey(key);
       const visible = copies.filter((copy) => allowed.has(copy.accountId));
       const message = visible.find((copy) => inboxOf(copy) !== undefined) ?? visible[0];
-      if (message === undefined || byConversation.has(message.conversationId)) continue;
+      if (message === undefined) continue;
+      const existing = byConversation.get(message.conversationId);
+      if (existing !== undefined && existing.message.receivedAt >= message.receivedAt) continue;
       const mailboxId = inboxOf(message) ?? message.mailboxId;
       byConversation.set(message.conversationId, { message, mailboxId });
     }
