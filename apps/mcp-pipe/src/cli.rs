@@ -188,19 +188,35 @@ fn is_true_literal(value: &str) -> bool {
     matches!(value, "true" | "yes" | "on" | "1" | "y")
 }
 
-fn read_boolean(inline_val: Option<&str>, next: Option<&String>) -> (bool, bool) {
+fn read_boolean(
+    flag_name: &str,
+    inline_val: Option<&str>,
+    next: Option<&String>,
+    help_next: &str,
+) -> Result<(bool, bool), ToolError> {
     if let Some(val) = inline_val {
-        return (!is_false_literal(val), false);
+        let lowered = val.to_ascii_lowercase();
+        if is_false_literal(&lowered) {
+            return Ok((false, false));
+        }
+        if is_true_literal(&lowered) {
+            return Ok((true, false));
+        }
+        return Err((
+            "invalid".into(),
+            format!("Expected true or false for --{flag_name}, got '{val}'."),
+            help_next.to_string(),
+        ));
     }
     if let Some(token) = next {
         if is_false_literal(token) {
-            return (false, true);
+            return Ok((false, true));
         }
         if is_true_literal(token) {
-            return (true, true);
+            return Ok((true, true));
         }
     }
-    (true, false)
+    Ok((true, false))
 }
 
 fn take_value(
@@ -242,13 +258,15 @@ fn asks_for_json(args: &[String]) -> bool {
         if arg == "--no-json" {
             json_mode = false;
         } else if let Some(val) = arg.strip_prefix("--json=") {
-            let (value, _) = read_boolean(Some(val), None);
-            json_mode = value;
+            if let Ok((value, _)) = read_boolean("json", Some(val), None, "") {
+                json_mode = value;
+            }
         } else if arg == "--json" {
-            let (value, consumed) = read_boolean(None, args.get(i + 1));
-            json_mode = value;
-            if consumed {
-                i += 1;
+            if let Ok((value, consumed)) = read_boolean("json", None, args.get(i + 1), "") {
+                json_mode = value;
+                if consumed {
+                    i += 1;
+                }
             }
         }
         i += 1;
@@ -410,13 +428,17 @@ fn print_operation_help(op: &OperationSpec) {
             }
         };
         let value_hint = if flag.kind == ArgKind::Array {
-            " Repeat for more, or give - to read them from stdin."
+            " Repeat for more, or give - to read them from stdin.".to_string()
         } else if flag.kind == ArgKind::String
             && (flag.cli_name == "body" || flag.cli_name == "file")
         {
-            " Or - to read from stdin."
+            " Or - to read from stdin.".to_string()
+        } else if flag.kind == ArgKind::Boolean
+            && (flag.cli_name == "unread" || flag.cli_name == "attachments")
+        {
+            format!(" Pass --no-{} or --{}=false for false.", flag.cli_name, flag.cli_name)
         } else {
-            ""
+            String::new()
         };
         let req = if flag.required { " (required)" } else { "" };
         let column = format!("--{}{}", flag.cli_name, meta);
@@ -548,7 +570,7 @@ fn parse_operation_args(
                 None => (body, None),
             };
             if raw_name == "json" {
-                let (value, consumed) = read_boolean(inline_val, args.get(i + 1));
+                let (value, consumed) = read_boolean("json", inline_val, args.get(i + 1), &help_next)?;
                 json_mode = value;
                 if consumed {
                     i += 1;
@@ -557,12 +579,19 @@ fn parse_operation_args(
                 continue;
             }
             if raw_name == "no-json" {
+                if inline_val.is_some() {
+                    return Err((
+                        "invalid".into(),
+                        "--no-json takes no value; use --json=false.".into(),
+                        help_next,
+                    ));
+                }
                 json_mode = false;
                 i += 1;
                 continue;
             }
             if op.tag == "wait" && raw_name == "follow" {
-                let (value, consumed) = read_boolean(inline_val, args.get(i + 1));
+                let (value, consumed) = read_boolean("follow", inline_val, args.get(i + 1), &help_next)?;
                 follow = value;
                 if consumed {
                     i += 1;
@@ -571,6 +600,13 @@ fn parse_operation_args(
                 continue;
             }
             if op.tag == "wait" && raw_name == "no-follow" {
+                if inline_val.is_some() {
+                    return Err((
+                        "invalid".into(),
+                        "--no-follow takes no value; use --follow=false.".into(),
+                        help_next,
+                    ));
+                }
                 follow = false;
                 i += 1;
                 continue;
@@ -581,6 +617,16 @@ fn parse_operation_args(
                     .iter()
                     .find(|f| f.cli_name == negated && f.kind == ArgKind::Boolean)
                 {
+                    if inline_val.is_some() {
+                        return Err((
+                            "invalid".into(),
+                            format!(
+                                "--{raw_name} takes no value; use --{}=false.",
+                                spec.cli_name
+                            ),
+                            help_next,
+                        ));
+                    }
                     payload.insert(spec.name.clone(), Value::Bool(false));
                     i += 1;
                     continue;
@@ -600,7 +646,8 @@ fn parse_operation_args(
             };
             match spec.kind {
                 ArgKind::Boolean => {
-                    let (value, consumed) = read_boolean(inline_val, args.get(i + 1));
+                    let (value, consumed) =
+                        read_boolean(&spec.cli_name, inline_val, args.get(i + 1), &help_next)?;
                     if consumed {
                         i += 1;
                     }

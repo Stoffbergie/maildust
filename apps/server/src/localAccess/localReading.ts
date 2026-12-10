@@ -32,6 +32,7 @@ import { mailText } from "./mailText.ts";
 import {
   allFailedError,
   formatAddress,
+  invalid,
   ownerTime,
   parseAddressInput,
   resolveAttachment,
@@ -53,16 +54,18 @@ interface ReadOptions {
 }
 
 function contentOf(body: MessageBody, handle: string, options: ReadOptions): LocalMailContent {
-  const whole = options.format === "html" ? (body.html ?? "") : mailText(body, options.quotes);
+  const hasHtml = body.html !== null && body.html.trim() !== "";
+  const isHtml = options.format === "html" && hasHtml;
+  const whole = isHtml ? (body.html ?? "") : mailText(body, options.quotes);
   const clampedOffset = Math.min(options.offset, whole.length);
   const text = whole.slice(clampedOffset, clampedOffset + options.maxChars);
   const end = clampedOffset + text.length;
   const truncated = end < whole.length;
   const quotes = options.quotes ? ", quotes true" : "";
-  const format = options.format === "html" ? ", format html" : "";
+  const format = isHtml ? ", format html" : "";
   return {
     text,
-    ...(options.format === "html" ? { format: "html" as const } : {}),
+    ...(isHtml ? { format: "html" as const } : {}),
     ...(body.isDownloaded ? {} : { downloaded: false as const }),
     ...(options.offset === 0 ? {} : { offset: options.offset }),
     ...(truncated || options.offset > 0 ? { totalChars: whole.length } : {}),
@@ -349,6 +352,12 @@ export const makeLocalReading = Effect.gen(function* () {
    * account together, so only a connection that may use every account can ask.
    */
   const people = Effect.fn("LocalAccess.people")(function* (input: LocalPeopleInput) {
+    if (input.query.trim() === "") {
+      return yield* invalid(
+        "People query cannot be blank.",
+        "Pass part of a name, email address, or domain.",
+      );
+    }
     const caller = yield* LocalCaller;
     const accounts = yield* store.listAccounts;
     const everyAccount = accounts.every((account) => caller.accountIds.includes(account.id));

@@ -469,6 +469,14 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
     const cliReadOnly = ctx.runCliJson<{
       readonly conversations: ReadonlyArray<{ readonly unread?: number }>;
     }>(["list", "--no-unread", "--limit", "10", "--json"]);
+    const cliBadBool = ctx.runCli(["list", "--unread=maybe"]);
+    const cliEmptyBool = ctx.runCli(["list", "--unread="]);
+    const cliBadJsonBool = ctx.runCli(["list", "--json=bogus"]);
+    const cliNegatedWithVal = ctx.runCli(["list", "--no-unread=true"]);
+    const listHelp = ctx.runCli(["list", "--help"]);
+    const blockHelp = ctx.runCli(["block", "--help"]);
+    const unsubHelp = ctx.runCli(["unsubscribe", "--help"]);
+    const blankPeople = await ctx.mcp.callTool("people", { query: "   " });
     const invertedDates = await ctx.mcp.callTool("list", {
       after: "2026-12-10T00:00:00Z",
       before: "2026-12-01T00:00:00Z",
@@ -497,6 +505,18 @@ async function runMcpChecks(ctx: BenchContext): Promise<{
         cliNoAttachments.conversations.every((row) => row.attachments !== true) &&
         cliReadOnly.conversations.length >= 1 &&
         cliReadOnly.conversations.every((row) => row.unread === undefined) &&
+        cliBadBool.status === 2 &&
+        cliBadBool.stderr.includes("Expected true or false") &&
+        cliEmptyBool.status === 2 &&
+        cliBadJsonBool.status === 2 &&
+        cliBadJsonBool.stderr.includes("Expected true or false") &&
+        cliNegatedWithVal.status === 2 &&
+        cliNegatedWithVal.stderr.includes("takes no value") &&
+        listHelp.stdout.includes("--no-unread") &&
+        blockHelp.stdout.includes("sender to block") &&
+        unsubHelp.stdout.includes("list to unsubscribe from") &&
+        blankPeople.isError &&
+        blankPeople.text.startsWith("invalid:") &&
         invertedDates.isError &&
         invertedDates.text.includes("earlier than before") &&
         wrongAccountMailbox.isError &&
@@ -759,10 +779,20 @@ async function runCliReadChecks(ctx: BenchContext): Promise<string> {
     const meterHandle = meterHit.conversations[0]?.handle ?? "";
     const meterConv = ctx.runCliJson<{
       readonly conversations: ReadonlyArray<{
-        readonly messages: ReadonlyArray<{ readonly content: { readonly text: string } }>;
+        readonly messages: ReadonlyArray<{
+          readonly handle: string;
+          readonly content: { readonly text: string };
+        }>;
       }>;
     }>(["conversations", meterHandle, "--json"]);
-    const meterText = meterConv.conversations[0]?.messages[0]?.content.text ?? "";
+    const meterMsg = meterConv.conversations[0]?.messages[0];
+    const meterText = meterMsg?.content.text ?? "";
+    const meterHtmlFallback =
+      meterMsg === undefined
+        ? null
+        : ctx.runCliJson<{
+            readonly content: { readonly text: string; readonly format?: string };
+          }>(["message", meterMsg.handle, "--format", "html", "--json"]);
     const paintHit = ctx.runCliJson<{
       readonly conversations: ReadonlyArray<{ readonly handle: string }>;
     }>(["search", "Painting the hallway", "--json"]);
@@ -785,6 +815,9 @@ async function runCliReadChecks(ctx: BenchContext): Promise<string> {
         invSnippet.toLowerCase().includes("invoice") &&
         fwdText.includes("water will be off") &&
         meterText.includes("meter will be read") &&
+        meterHtmlFallback !== null &&
+        meterHtmlFallback.content.text.includes("meter will be read") &&
+        meterHtmlFallback.content.format === undefined &&
         paintText.includes("Yes, any colour you like"),
       detail: `HTML + plain-text quoted forward + inline reply bodies all readable, Invoice 2437 snippet="${invSnippet.slice(0, 40)}"`,
     };
@@ -1144,9 +1177,48 @@ async function runMutationAndSystemChecks(
     const wakeupMs = Number((performance.now() - started).toFixed(1));
     ctx.recordMetric("mcp.waitWakeupMs", wakeupMs, "ms", 1_500);
     const changeCount = ((woke.data?.["changes"] as ReadonlyArray<unknown>) ?? []).length;
+    const nextMark = String(woke.data?.["mark"] ?? "");
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const pendingSnoozeWait = ctx.mcp.callTool("wait", { after: nextMark, seconds: 5 });
+    const snoozed = await ctx.mcp.callTool("update", {
+      conversations: [leaseHandle],
+      action: "snooze",
+      until: `${tomorrow}T09:00:00+00:00`,
+    });
+    const snoozeWoke = await pendingSnoozeWait;
+    const snoozeMark = String(snoozeWoke.data?.["mark"] ?? "");
+    const pendingReplyWait = ctx.mcp.callTool("wait", { after: snoozeMark, seconds: 5 });
+    await ctx.mcp.callTool("send", {
+      kind: "reply",
+      conversation: leaseHandle,
+      body: "Follow-up while snoozed",
+      idempotencyKey: "bench-snooze-reply-1",
+    });
+    const replyWoke = await pendingReplyWait;
+    const snoozeUndo = snoozed.data?.["undo"];
+    if (typeof snoozeUndo === "string") {
+      await ctx.mcp.callTool("undo", { undo: snoozeUndo });
+    }
+    const snoozeChanges =
+      (snoozeWoke.data?.["changes"] as ReadonlyArray<{ readonly snooze?: string }>) ?? [];
+    const replyChanges =
+      (replyWoke.data?.["changes"] as ReadonlyArray<{ readonly snooze?: string }>) ?? [];
+    const hasSnoozeStatus = snoozeChanges.some(
+      (change) => typeof change.snooze === "string" && change.snooze.startsWith("until "),
+    );
+    const replyHasSnoozeStatus = replyChanges.some(
+      (change) => typeof change.snooze === "string" && change.snooze.startsWith("until "),
+    );
     return {
-      passed: !woke.isError && woke.data?.["timedOut"] !== true && changeCount >= 1,
-      detail: `woke in ${wakeupMs} ms with ${changeCount} change(s)`,
+      passed:
+        !woke.isError &&
+        woke.data?.["timedOut"] !== true &&
+        changeCount >= 1 &&
+        !snoozeWoke.isError &&
+        hasSnoozeStatus &&
+        !replyWoke.isError &&
+        replyHasSnoozeStatus,
+      detail: `woke in ${wakeupMs} ms with ${changeCount} change(s), snooze + reply-in-snoozed-thread wakeups included snooze status`,
     };
   });
 
