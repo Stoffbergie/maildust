@@ -111,6 +111,9 @@ export interface ComposeDraft {
   readonly quoted: QuotedOriginal | null;
   readonly status: DraftStatus;
   readonly createdAt: number;
+  readonly updatedAt?: number;
+  /** Durable id of the local agent draft request that created this draft, for idempotent replay. */
+  readonly localRequestId?: string;
   /** Set once the user picks who it is from, so the app stops choosing for them. */
   readonly fromChosen?: boolean;
   /** Settle the conversation once Mail has the reply: replying is what settles it. */
@@ -157,8 +160,9 @@ export function readDraft(id: string): ComposeDraft | undefined {
 }
 
 export function updateDraft(id: string, patch: Partial<ComposeDraft>) {
+  const now = Date.now();
   appAtomRegistry.update(draftsAtom, (current) =>
-    current.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)),
+    current.map((draft) => (draft.id === id ? { ...draft, ...patch, updatedAt: now } : draft)),
   );
 }
 
@@ -166,8 +170,11 @@ export function updateDraftWith(
   id: string,
   change: (draft: ComposeDraft) => Partial<ComposeDraft>,
 ) {
+  const now = Date.now();
   appAtomRegistry.update(draftsAtom, (current) =>
-    current.map((draft) => (draft.id === id ? { ...draft, ...change(draft) } : draft)),
+    current.map((draft) =>
+      draft.id === id ? { ...draft, ...change(draft), updatedAt: now } : draft,
+    ),
   );
 }
 
@@ -260,9 +267,13 @@ function blankDraft(): ComposeDraft {
   };
 }
 
-function openDraft(draft: ComposeDraft, instant = false) {
+function stageDraft(draft: ComposeDraft, open: boolean, instant = false) {
   appAtomRegistry.update(draftsAtom, (current) => [...current, draft]);
-  showInComposer(draft.id, instant);
+  if (open) showInComposer(draft.id, instant);
+}
+
+function openDraft(draft: ComposeDraft, instant = false) {
+  stageDraft(draft, true, instant);
 }
 
 /**
@@ -294,7 +305,7 @@ export function replyDraftFor(
   );
 }
 
-/** What a new message can start with: from a mail link, or files opened with the app. */
+/** What a new message can start with: from a mail link, files, or a local connection. */
 export interface MessagePrefill {
   readonly to?: ReadonlyArray<Address>;
   readonly cc?: ReadonlyArray<Address>;
@@ -302,9 +313,11 @@ export interface MessagePrefill {
   readonly subject?: string;
   readonly body?: string;
   readonly attachments?: ReadonlyArray<ComposeAttachment>;
+  readonly localRequestId?: string;
+  readonly open?: boolean;
 }
 
-/** Opens the composer on a new message filled in with what it starts from, and returns its id. */
+/** Creates a new message filled in with what it starts from, opens it unless `open` is false, and returns its id. */
 export function startMessageWith(prefill: MessagePrefill): string {
   const cc = prefill.cc ?? [];
   const bcc = prefill.bcc ?? [];
@@ -321,8 +334,9 @@ export function startMessageWith(prefill: MessagePrefill): string {
     html,
     text: body,
     attachments: prefill.attachments ?? [],
+    ...(prefill.localRequestId === undefined ? {} : { localRequestId: prefill.localRequestId }),
   };
-  openDraft(draft);
+  stageDraft(draft, prefill.open !== false);
   return draft.id;
 }
 
@@ -336,7 +350,9 @@ export function startMessageFromLink(href: string) {
 export function startNewMessage(instant = false) {
   const unsent = appAtomRegistry
     .get(draftsAtom)
-    .find((draft) => draft.kind === "new" && draft.status._tag === "editing" && isEmpty(draft));
+    .find(
+      (draft) => draft.kind === "new" && draft.status._tag === "editing" && isDraftEmpty(draft),
+    );
   if (unsent !== undefined) {
     showInComposer(unsent.id, instant);
     return;
@@ -361,7 +377,9 @@ export function closeCompose() {
   appAtomRegistry.set(openDraftIdAtom, null);
   if (id === null) return;
   const draft = readDraft(id);
-  if (draft !== undefined && draft.status._tag === "editing" && isEmpty(draft)) removeDraft(id);
+  if (draft !== undefined && draft.status._tag === "editing" && isDraftEmpty(draft)) {
+    removeDraft(id);
+  }
 }
 
 /** Throws a draft away. Undo brings it back as it was. */
@@ -369,7 +387,7 @@ export function discardDraft(id: string) {
   const draft = readDraft(id);
   if (draft === undefined) return;
   removeDraft(id);
-  if (isEmpty(draft)) return;
+  if (isDraftEmpty(draft)) return;
   const restore = () => {
     clearUndo(restore);
     dismissToast(`discard-${id}`);
@@ -385,7 +403,7 @@ export function discardDraft(id: string) {
   });
 }
 
-function isEmpty(draft: ComposeDraft): boolean {
+export function isDraftEmpty(draft: ComposeDraft): boolean {
   if (draft.pendingAttachments > 0) return false;
   if (draft.kind !== "new") {
     return draft.text.trim() === "" && draft.attachments.length === 0 && draft.kind !== "forward";
@@ -434,13 +452,16 @@ export function startReply(
      */
     readonly inboxAtReply?: ReadonlyArray<MessageKey> | null;
     readonly instant?: boolean;
+    readonly open?: boolean;
+    readonly localRequestId?: string;
   } = {},
 ): { readonly draftId: string; readonly alreadyWriting: boolean } {
   const { summary } = detail;
   const instant = options.instant === true;
+  const open = options.open !== false;
   const existing = replyDraftFor(appAtomRegistry.get(draftsAtom), summary.conversationId);
   if (existing !== undefined) {
-    showInComposer(existing.id, instant);
+    if (open) showInComposer(existing.id, instant);
     return { draftId: existing.id, alreadyWriting: true };
   }
   const sender = replySender(detail, allAccounts());
@@ -459,11 +480,12 @@ export function startReply(
     subject: replySubject(kind, detail),
     replyContext: replyContextFor(kind, detail),
     quoted: quoteOf(kind, detail, options.selection ?? null),
+    ...(options.localRequestId === undefined ? {} : { localRequestId: options.localRequestId }),
     ...(kind === "forward" || options.inboxAtReply === undefined || options.inboxAtReply === null
       ? {}
       : { inboxAtReply: options.inboxAtReply }),
   };
-  openDraft(draft, instant);
+  stageDraft(draft, open, instant);
   if (kind === "forward") void attachOriginalFiles(draft.id, detail);
   return { draftId: draft.id, alreadyWriting: false };
 }

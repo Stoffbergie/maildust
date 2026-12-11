@@ -4,6 +4,7 @@ import { useState } from "react";
 import type * as React from "react";
 
 import { askToDelete } from "~/state/blocking";
+import { type ComposeDraft, discardDraft, reopenDraft } from "~/state/compose";
 import { mailboxes } from "~/state/mailData";
 import { detailAtomFor } from "~/state/reader";
 import { actOnRows, canSettleRows, currentListKeyAtom } from "~/state/selection";
@@ -12,12 +13,15 @@ import { askToUnsubscribeFrom } from "~/state/unsubscribe";
 
 import { ContextMenu, ContextMenuTrigger, MenuItem, MenuPopup, MenuSeparator } from "../ui/menu";
 
-export interface RowMenuTarget {
-  readonly open: boolean;
-  readonly rows: ReadonlyArray<ConversationSummary>;
-}
+export type RowMenuTarget =
+  | {
+      readonly open: boolean;
+      readonly kind: "rows";
+      readonly rows: ReadonlyArray<ConversationSummary>;
+    }
+  | { readonly open: boolean; readonly kind: "draft"; readonly draft: ComposeDraft };
 
-export const CLOSED_ROW_MENU: RowMenuTarget = { open: false, rows: [] };
+export const CLOSED_ROW_MENU: RowMenuTarget = { open: false, kind: "rows", rows: [] };
 
 function clickedRow(
   target: EventTarget,
@@ -28,6 +32,17 @@ function clickedRow(
   const conversationId = element?.dataset.conversationId;
   if (conversationId === undefined) return undefined;
   return listRows.find((row) => row.conversationId === conversationId);
+}
+
+function clickedDraft(
+  target: EventTarget,
+  drafts: ReadonlyArray<ComposeDraft>,
+): ComposeDraft | undefined {
+  if (!(target instanceof Element)) return undefined;
+  const element = target.closest<HTMLElement>("[data-draft-id]");
+  const draftId = element?.dataset.draftId;
+  if (draftId === undefined) return undefined;
+  return drafts.find((draft) => draft.id === draftId);
 }
 
 function rowsActedOn(
@@ -84,14 +99,26 @@ function RowMenuItems({ rows }: { readonly rows: ReadonlyArray<ConversationSumma
   );
 }
 
+function DraftMenuItems({ draft }: { readonly draft: ComposeDraft }) {
+  return (
+    <>
+      <MenuItem onClick={() => reopenDraft(draft.id)}>Continue draft</MenuItem>
+      <MenuSeparator />
+      <MenuItem onClick={() => discardDraft(draft.id)}>Discard draft</MenuItem>
+    </>
+  );
+}
+
 export function RowMenu({
   listRows,
+  drafts,
   picked,
   target,
   onTargetChange,
   children,
 }: {
   readonly listRows: ReadonlyArray<ConversationSummary>;
+  readonly drafts: ReadonlyArray<ComposeDraft>;
   readonly picked: ReadonlySet<ConversationId> | null;
   readonly target: RowMenuTarget;
   readonly onTargetChange: React.Dispatch<React.SetStateAction<RowMenuTarget>>;
@@ -106,16 +133,25 @@ export function RowMenu({
       <ContextMenuTrigger
         render={children}
         onContextMenu={(event) => {
+          const draft = clickedDraft(event.target, drafts);
+          if (draft !== undefined) {
+            onTargetChange({ open: true, kind: "draft", draft });
+            return;
+          }
           const row = clickedRow(event.target, listRows);
           if (row === undefined) {
             event.preventBaseUIHandler();
             return;
           }
-          onTargetChange({ open: true, rows: rowsActedOn(row, listRows, picked) });
+          onTargetChange({ open: true, kind: "rows", rows: rowsActedOn(row, listRows, picked) });
         }}
       />
       <MenuPopup data-row-menu="">
-        <RowMenuItems rows={target.rows} />
+        {target.kind === "draft" ? (
+          <DraftMenuItems draft={target.draft} />
+        ) : (
+          <RowMenuItems rows={target.rows} />
+        )}
       </MenuPopup>
     </ContextMenu>
   );

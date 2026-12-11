@@ -136,3 +136,10 @@ export function startDraftPersistence(): Promise<void> {
   });
   return ready;
 }
+
+/** Saves any pending draft changes immediately, waiting for initial restore first. */
+export async function flushDraftPersistence(): Promise<SaveResult> {
+  await startDraftPersistence();
+  clearTimeout(saveTimer);
+  return saveNow();
+}

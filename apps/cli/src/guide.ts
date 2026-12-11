@@ -56,7 +56,7 @@ maildust undo u5fj2kq7wxa
 
 ## Draft or send
 
-Prefer \`draft\` when \`overview\` reports \`windowOpen: yes\`: it opens the message in Maildust for the owner to check and send, and sends nothing.
+Prefer \`draft\` over \`send\`: when Maildust's window is open it opens the message in the composer, and when closed it queues the draft at the top of the owner's inbox to review and send. Nothing is sent.
 
 \`\`\`sh
 echo 'Thanks, signing it this week.' | maildust draft reply --conversation c7k2mzq4wde --body -

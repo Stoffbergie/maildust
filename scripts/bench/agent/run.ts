@@ -617,9 +617,9 @@ async function runCliReadChecks(ctx: BenchContext): Promise<string> {
   await ctx.runCheck("cli.unsubscribeAvailableText", async () => {
     const found = ctx.runCliJson<{
       readonly conversations: ReadonlyArray<{ readonly handle: string }>;
-    }>(["search", "Renew by Sunday", "--json"]);
+    }>(["search", "to keep your rate", "--json"]);
     const handle = found.conversations[0]?.handle;
-    if (handle === undefined) throw new Error("No conversation matched 'Renew by Sunday'");
+    if (handle === undefined) throw new Error("No conversation matched 'to keep your rate'");
     const renewText = ctx.runCli(["conversation", handle]);
     return {
       passed:
@@ -1317,6 +1317,32 @@ async function runMutationAndSystemChecks(
         !replyWoke.isError &&
         replyHasSnoozeStatus,
       detail: `woke in ${wakeupMs} ms with ${changeCount} change(s), multi-message snooze wakeup reported newest msg (${expectedLatestAt}) + snooze status`,
+    };
+  });
+
+  await ctx.runCheck("mcp.queuedDraftWhenHeadless", async () => {
+    const queuedReply = await ctx.mcp.callTool("draft", {
+      kind: "reply",
+      conversation: leaseHandle,
+      body: "Queued reply while Maildust is closed.",
+    });
+    const queuedNew = ctx.runCliJson<{ readonly outcome: string; readonly detail: string }>([
+      "draft",
+      "new",
+      "--to",
+      "alex@example.com",
+      "--subject",
+      "Queued note",
+      "--body",
+      "Saved for review in Inbox.",
+      "--json",
+    ]);
+    return {
+      passed:
+        !queuedReply.isError &&
+        queuedReply.data?.["outcome"] === "queued" &&
+        queuedNew.outcome === "queued",
+      detail: "headless MCP reply draft and CLI new draft both queue cleanly when window is closed",
     };
   });
 
