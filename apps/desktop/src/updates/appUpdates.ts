@@ -15,6 +15,7 @@ import {
   GET_APP_UPDATE_STATE_CHANNEL,
   INSTALL_APP_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
+import { createUpdateFileLogger, type UpdateLogger } from "./updateLogger.ts";
 import {
   initialUpdateState,
   onCheckStarted,
@@ -94,6 +95,7 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
   let enabled = false;
   let installStarted = false;
   let disposed = false;
+  let logger: UpdateLogger | null = null;
   let inFlightCheck: Promise<DesktopUpdateState> | null = null;
   let startupTimer: ReturnType<typeof setTimeout> | undefined;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
@@ -109,15 +111,18 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
   }
 
   const onAvailable = (info: { readonly version: string }) => {
+    logger?.info(`Update available: v${info.version}`);
     setState(onUpdateAvailable(state, info.version));
   };
   const onProgress = (info: { readonly percent: number }) => {
     setState(onDownloadProgress(state, info.percent));
   };
   const onDownloaded = (info: { readonly version: string }) => {
+    logger?.info(`Update downloaded: v${info.version}`);
     setState(onUpdateDownloaded(state, info.version));
   };
   const onNotAvailable = () => {
+    logger?.info("No update available");
     setState(onUpdateNotAvailable(state));
   };
   const onError = (error: Error) => {
@@ -140,11 +145,18 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
     const check = autoUpdater
       .checkForUpdates()
       .then((result) => {
-        void result?.downloadPromise?.catch(() => undefined);
+        void result?.downloadPromise?.catch((error: unknown) => {
+          if (disposed || (state.status !== "available" && state.status !== "downloading")) return;
+          console.error("[updates] download failed:", error);
+          logger?.error(error);
+          setState(onUpdateError(state, shortErrorMessage(error)));
+        });
         return state;
       })
       .catch((error: unknown) => {
+        if (disposed || state.status === "error") return state;
         console.error("[updates] check failed:", error);
+        logger?.error(error);
         return setState(onUpdateError(state, shortErrorMessage(error)));
       })
       .finally(() => {
@@ -160,7 +172,9 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
       return setState(initialUpdateState(currentVersion, disabledReason));
     }
     enabled = true;
-    autoUpdater.logger = null;
+    logger = createUpdateFileLogger(NodePath.join(Electron.app.getPath("logs"), "updates.log"));
+    autoUpdater.logger = logger;
+    logger.info(`Updater enabled for v${currentVersion}`);
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.allowPrerelease = false;
@@ -208,6 +222,7 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
     } catch (error: unknown) {
       installStarted = false;
       console.error("[updates] quitAndInstall failed:", error);
+      logger?.error(error);
       setState(onUpdateError(state, shortErrorMessage(error)));
       return false;
     }
@@ -225,6 +240,8 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
       autoUpdater.removeListener("update-downloaded", onDownloaded);
       autoUpdater.removeListener("update-not-available", onNotAvailable);
       autoUpdater.removeListener("error", onError);
+      autoUpdater.logger = null;
+      logger = null;
     }
     Electron.ipcMain.removeHandler(GET_APP_UPDATE_STATE_CHANNEL);
     Electron.ipcMain.removeHandler(CHECK_FOR_APP_UPDATES_CHANNEL);
