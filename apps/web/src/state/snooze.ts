@@ -91,11 +91,15 @@ export async function snoozeConversations(
   const source = listSourceFromKey(appAtomRegistry.get(currentListKeyAtom));
   const takenFrom = listSourceFromKey(targetListKey());
   if (isInboxSource(source)) stepPastRows(conversationIds);
-  const overrideId = addOverride("snoozedByOwner", rows, takenFrom);
+  const wakeAtIso = DateTime.formatIso(DateTime.makeUnsafe(wakeAt.getTime()));
+  const overrideId = addOverride("snoozedByOwner", rows, takenFrom, {
+    wakeAt: wakeAtIso,
+    reason,
+  });
   const problem = await sendSnoozeCommand(
     {
       _tag: "snooze",
-      wakeAt: DateTime.formatIso(DateTime.makeUnsafe(wakeAt.getTime())),
+      wakeAt: wakeAtIso,
       reason,
     },
     rows,
@@ -114,7 +118,12 @@ export async function snoozeConversations(
     undone = true;
     clearUndo(run);
     removeOverride(overrideId);
+    const cancelId = addOverride("cancelledByOwner", rows, {
+      _tag: "scope",
+      scopeKey: "snoozed",
+    });
     void sendSnoozeCommand({ _tag: "cancel" }, rows).then((undoProblem) => {
+      settleOverride(cancelId, undoProblem === null);
       if (undoProblem === null) return;
       showToast({ title: "Couldn't undo the snooze", description: undoProblem, tone: "error" });
     });

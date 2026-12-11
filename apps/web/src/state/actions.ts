@@ -2,6 +2,9 @@ import {
   MAIL_METHODS,
   MAX_ACTION_MESSAGES,
   MailControllerUnavailableError,
+  type AccountId,
+  type ConversationId,
+  type ConversationSummary,
   type MailControllerUnavailableReason,
   type MailboxId,
   type MessageAction,
@@ -27,7 +30,12 @@ import {
   accountsNamed,
   missingMailboxSentence,
 } from "./missingMailboxes";
-import { isMoveAction, type PendingAction, pendingActionsAtom } from "./pending";
+import {
+  isMoveAction,
+  type PendingAction,
+  type PendingDestination,
+  pendingActionsAtom,
+} from "./pending";
 import { refreshReaderForChange } from "./reader";
 import { type ScopeKey, currentScopeAtom, refInScope } from "./scopes";
 
@@ -79,7 +87,10 @@ function replacePending(id: number, next: PendingAction | null) {
   });
 }
 
-function resolveDestination(action: MessageAction, target: MessageSummary) {
+function resolveDestination(
+  action: MessageAction,
+  target: MessageSummary,
+): PendingDestination | null {
   const all = appAtomRegistry.get(mailboxes.atom).value ?? [];
   if (action._tag === "move") {
     const mailbox = all.find((candidate) => candidate.id === action.mailboxId);
@@ -90,6 +101,19 @@ function resolveDestination(action: MessageAction, target: MessageSummary) {
     return mailbox === undefined ? null : { id: mailbox.id, role: mailbox.role };
   }
   return null;
+}
+
+function resolveDestinations(
+  action: MessageAction,
+  targets: ReadonlyArray<MessageSummary>,
+): ReadonlyMap<AccountId, PendingDestination> {
+  const destinations = new Map<AccountId, PendingDestination>();
+  for (const target of targets) {
+    if (destinations.has(target.accountId)) continue;
+    const resolved = resolveDestination(action, target);
+    if (resolved !== null) destinations.set(target.accountId, resolved);
+  }
+  return destinations;
 }
 
 function failureTitle(action: MessageAction, count: number): string {
@@ -222,6 +246,7 @@ function moveBackFor(
   targets: ReadonlyArray<MessageSummary>,
   outcomes: ReadonlyArray<MessageActionOutcome>,
   scopeKey: ScopeKey,
+  sourceRows: ReadonlyArray<ConversationSummary>,
 ): MoveBack | null {
   const movedBack: Array<{ readonly home: MailboxId; readonly now: MessageSummary }> = [];
   outcomes.forEach((outcome, index) => {
@@ -232,6 +257,7 @@ function moveBackFor(
     movedBack.push({ home, now: outcome.message });
   });
   if (movedBack.length === 0) return null;
+  const rowsByConversation = new Map(sourceRows.map((row) => [row.conversationId, row]));
   return async () => {
     const byHome = new Map<MailboxId, Array<MessageSummary>>();
     for (const entry of movedBack) {
@@ -240,9 +266,17 @@ function moveBackFor(
       byHome.set(entry.home, group);
     }
     await Promise.all(
-      [...byHome].map(([mailboxId, group]) =>
-        actOnMessages({ _tag: "move", mailboxId }, group, { quiet: true }),
-      ),
+      [...byHome].map(([mailboxId, group]) => {
+        const groupRows = [
+          ...new Map(
+            group.flatMap((message) => {
+              const row = rowsByConversation.get(message.conversationId);
+              return row === undefined ? [] : [[row.conversationId, row] as const];
+            }),
+          ).values(),
+        ];
+        return actOnMessages({ _tag: "move", mailboxId }, group, { quiet: true, rows: groupRows });
+      }),
     );
   };
 }
@@ -252,13 +286,14 @@ function offerUndo(
   targets: ReadonlyArray<MessageSummary>,
   outcomes: ReadonlyArray<MessageActionOutcome>,
   scopeKey: ScopeKey,
+  sourceRows: ReadonlyArray<ConversationSummary>,
   labelOverride: string | undefined,
 ) {
   if (!isMoveAction(action)) return;
   const appliedCount = outcomes.filter((outcome) => outcome._tag === "applied").length;
   if (appliedCount === 0) return;
   const label = labelOverride ?? undoLabel(action, appliedCount);
-  const moveBack = moveBackFor(targets, outcomes, scopeKey);
+  const moveBack = moveBackFor(targets, outcomes, scopeKey, sourceRows);
   if (moveBack === null) {
     showToast({ title: label });
     return;
@@ -321,6 +356,7 @@ interface ActOptions {
   readonly scopeKey?: ScopeKey;
   readonly collectUndo?: boolean;
   readonly onlyFromInbox?: boolean;
+  readonly rows?: ReadonlyArray<ConversationSummary>;
 }
 
 /**
@@ -345,6 +381,8 @@ export async function actOnMessages(
     readonly collectUndo?: boolean;
     /** Leaves alone, uncounted, any message Mail finds outside an inbox when it acts. */
     readonly onlyFromInbox?: boolean;
+    /** The conversations being acted on, so destination lists can show them at once. */
+    readonly rows?: ReadonlyArray<ConversationSummary>;
   } = {},
 ): Promise<Collected> {
   const needed = neededMailbox(action);
@@ -374,14 +412,21 @@ async function actOnPossible(
 ): Promise<Collected> {
   if (allTargets.length === 0) return NOTHING_COLLECTED;
   const id = nextPendingId++;
-  const firstTarget = allTargets[0];
-  const destination = firstTarget === undefined ? null : resolveDestination(action, firstTarget);
+  const actedAt = Date.now();
+  const destinations = resolveDestinations(action, allTargets);
+  const targetConversationIds = new Set<ConversationId>(
+    allTargets.map((target) => target.conversationId),
+  );
+  const rows = (options.rows ?? []).filter((row) => targetConversationIds.has(row.conversationId));
   const entry: PendingAction = {
     id,
     action,
+    actedAt,
     targets: allTargets,
     targetIds: new Set(allTargets.map((target) => target.id)),
-    destination,
+    rows,
+    conversationIds: targetConversationIds,
+    destinations,
     confirmedAt: null,
   };
   addPending(entry);
@@ -412,10 +457,15 @@ async function actOnPossible(
     replacePending(id, null);
   } else {
     const appliedTargets = targets.filter((target) => appliedIds.has(target.id));
+    const appliedConversations = new Set<ConversationId>(
+      appliedTargets.map((target) => target.conversationId),
+    );
     replacePending(id, {
       ...entry,
       targets: appliedTargets,
       targetIds: new Set(appliedTargets.map((target) => target.id)),
+      rows: entry.rows.filter((row) => appliedConversations.has(row.conversationId)),
+      conversationIds: appliedConversations,
       confirmedAt: Date.now(),
     });
   }
@@ -468,12 +518,12 @@ async function actOnPossible(
   }
   const collected: Collected = {
     applied: appliedIds.size,
-    moveBack: options.collectUndo === true ? moveBackFor(targets, outcomes, scopeKey) : null,
+    moveBack: options.collectUndo === true ? moveBackFor(targets, outcomes, scopeKey, rows) : null,
   };
   if (options.quiet || options.collectUndo === true) return collected;
   const allApplied = failure === null && failedReasons.length === 0;
   const label = allApplied ? options.label : undefined;
-  offerUndo(action, targets, outcomes, scopeKey, label);
+  offerUndo(action, targets, outcomes, scopeKey, rows, label);
   return collected;
 }
 

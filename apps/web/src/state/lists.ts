@@ -28,6 +28,7 @@ import { inboxStart, mailboxes } from "./mailData";
 import { isInboxSource, orderInbox } from "./inboxOrder";
 import { applyPendingToRows, isBeingSettled, pendingActionsAtom } from "./pending";
 import { conversationViewKey, refreshConversationView } from "./reader";
+import { isNewer, rowTime } from "./rowOrder";
 import { factsOfRow, factsWhereFound } from "./rowPlacement";
 import { applySnoozeOverrides, snoozeOverridesAtom } from "./snoozeOverrides";
 import {
@@ -210,7 +211,14 @@ export const visibleListFamily = Atom.family((listKey: ListKey) =>
     const state = get(listStateFamily(listKey));
     const source = listSourceFromKey(listKey);
     const pending = get(pendingActionsAtom);
-    const afterActions = applyPendingToRows(state.rows, pending, source, state.requestedAt);
+    const allMailboxes = get(mailboxes.atom).value ?? [];
+    const afterActions = applyPendingToRows(
+      state.rows,
+      pending,
+      source,
+      state.requestedAt,
+      allMailboxes,
+    );
     const afterSnoozes = applySnoozeOverrides(
       afterActions,
       get(snoozeOverridesAtom),
@@ -300,18 +308,6 @@ function readState(listKey: ListKey): ListState {
 function writeState(listKey: ListKey, next: ListState) {
   if (!controllers.has(listKey)) return;
   appAtomRegistry.set(listStateFamily(listKey), next);
-}
-
-/** When a row sorts among loaded rows: when it was settled in Maildust, else its newest message. */
-function rowTime(row: ConversationSummary): number {
-  return Date.parse(row.settledAt ?? row.latest.receivedAt);
-}
-
-function isNewer(left: ConversationSummary, right: ConversationSummary): boolean {
-  if (rowTime(left) !== rowTime(right)) return rowTime(left) > rowTime(right);
-  const leftSettled = left.settledAt !== undefined;
-  if (leftSettled !== (right.settledAt !== undefined)) return leftSettled;
-  return Number(left.latest.id) > Number(right.latest.id);
 }
 
 function pageSortTime(row: ConversationSummary): number {

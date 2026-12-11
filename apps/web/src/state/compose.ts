@@ -856,6 +856,7 @@ async function settleAfterSend(draftId: string) {
     label: "Settled",
     scopeKey: placeScopeKey("inbox", null),
     onlyFromInbox: true,
+    rows: [draft.conversationRow],
   });
 }
 

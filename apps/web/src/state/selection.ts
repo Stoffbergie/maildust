@@ -713,6 +713,7 @@ export function actOnRows(
   }
   const label = doneLabel(action, rows.length);
   void actOnMessages(action, targets, {
+    rows,
     ...(label === undefined ? {} : { label }),
     ...(options.scopeKey === undefined ? {} : { scopeKey: options.scopeKey }),
   }).then((collected) => {
