@@ -107,7 +107,7 @@ jobs:
               PREV_ZIP="$(ls "$PREV_DIR"/Maildust-*-arm64.zip | head -n 1)"
               ditto -x -k "$PREV_ZIP" "$PREV_DIR/unpacked"
               PREV_ELECTRON="$(plutil -extract CFBundleVersion raw "$PREV_DIR/unpacked/Maildust.app/Contents/Frameworks/Electron Framework.framework/Resources/Info.plist" 2>/dev/null || true)"
-              NEW_ELECTRON="$(plutil -extract CFBundleVersion raw release/mac-arm64/Maildust.app/Contents/Frameworks/Electron Framework.framework/Resources/Info.plist 2>/dev/null || true)"
+              NEW_ELECTRON="$(plutil -extract CFBundleVersion raw "release/mac-arm64/Maildust.app/Contents/Frameworks/Electron Framework.framework/Resources/Info.plist" 2>/dev/null || true)"
               if [ -n "$PREV_ELECTRON" ] && [ "$PREV_ELECTRON" = "$NEW_ELECTRON" ]; then
                 echo "Verifying cross-version update pack from $PREV_TAG (Electron $PREV_ELECTRON)..."
                 node scripts/verify-update-pack.ts \
