@@ -108,24 +108,27 @@ function sleepSync(millis: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, millis);
 }
 
+const APP_BUNDLE_IDS = ["dev.stoff.maildust", "app.mailbridge.desktop"] as const;
+
 function quitRunningApp(): void {
-  const bundleId = "app.mailbridge.desktop";
-  if (!isRunning(bundleId)) return;
-  console.log(`[${LOG_PREFIX}] quit running Maildust`);
-  NodeChildProcess.spawnSync("osascript", ["-e", `tell application id "${bundleId}" to quit`], {
-    stdio: "ignore",
-  });
-  for (let attempt = 0; attempt < QUIT_POLL_ATTEMPTS && isRunning(bundleId); attempt += 1) {
-    sleepSync(QUIT_POLL_INTERVAL_MILLIS);
-  }
-  if (isRunning(bundleId)) {
-    NodeChildProcess.spawnSync("pkill", ["-x", "Maildust"], { stdio: "ignore" });
-    for (let attempt = 0; attempt < 20 && isRunning(bundleId); attempt += 1) {
+  for (const bundleId of APP_BUNDLE_IDS) {
+    if (!isRunning(bundleId)) continue;
+    console.log(`[${LOG_PREFIX}] quit running Maildust (${bundleId})`);
+    NodeChildProcess.spawnSync("osascript", ["-e", `tell application id "${bundleId}" to quit`], {
+      stdio: "ignore",
+    });
+    for (let attempt = 0; attempt < QUIT_POLL_ATTEMPTS && isRunning(bundleId); attempt += 1) {
       sleepSync(QUIT_POLL_INTERVAL_MILLIS);
     }
-  }
-  if (isRunning(bundleId)) {
-    throw new Error("Maildust is still running; quit it manually and retry.");
+    if (isRunning(bundleId)) {
+      NodeChildProcess.spawnSync("pkill", ["-x", "Maildust"], { stdio: "ignore" });
+      for (let attempt = 0; attempt < 20 && isRunning(bundleId); attempt += 1) {
+        sleepSync(QUIT_POLL_INTERVAL_MILLIS);
+      }
+    }
+    if (isRunning(bundleId)) {
+      throw new Error("Maildust is still running; quit it manually and retry.");
+    }
   }
 }
 

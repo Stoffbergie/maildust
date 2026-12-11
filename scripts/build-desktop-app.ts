@@ -13,7 +13,7 @@ import {
 } from "./lib/signing.ts";
 
 const PRODUCT_NAME = "Maildust";
-const APP_ID = "app.mailbridge.desktop";
+const APP_ID = "dev.stoff.maildust";
 const RELEASE_OWNER = "Stoffbergie";
 const RELEASE_REPO = "maildust";
 
