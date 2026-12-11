@@ -20,6 +20,8 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
 
+import desktopPackage from "../../../desktop/package.json" with { type: "json" };
+
 const ALWAYS_LISTED = "overview";
 const OPEN_WORLD = new Set(["send", "unsubscribe"]);
 
@@ -290,7 +292,7 @@ export const handleMcpMessage = Effect.fn("LocalAccess.handleMcpMessage")(functi
         body: jsonRpcOk(id, {
           protocolVersion: LOCAL_MCP_PROTOCOL_VERSION,
           capabilities: { tools: { listChanged: true } },
-          serverInfo: { name: "maildust", version: "0.1.0" },
+          serverInfo: { name: "maildust", version: desktopPackage.version },
           instructions: LOCAL_MCP_INSTRUCTIONS,
         }),
       };

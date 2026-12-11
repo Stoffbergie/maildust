@@ -1452,12 +1452,33 @@ async function main(): Promise<void> {
   try {
     await waitForFile(NodePath.join(appSupport, "local-endpoint-sample.json"), 10_000);
     mcp = new McpClient(cliBin, env);
-    await mcp.request("initialize", {
+    const initResponse = await mcp.request("initialize", {
       protocolVersion: "2025-11-25",
       capabilities: {},
       clientInfo: { name: "maildust-agent-bench", version: "0.1.0" },
     });
     mcp.notify("notifications/initialized");
+
+    await runCheck("version.matchesDesktop", async () => {
+      const desktopPkg = JSON.parse(
+        NodeFS.readFileSync(NodePath.join(repoRoot, "apps/desktop/package.json"), "utf8"),
+      ) as { readonly version?: string };
+      const expected = desktopPkg.version ?? "";
+      const cliVersion = runCli(["--version"]);
+      const initResult = initResponse.json["result"] as
+        | { readonly serverInfo?: { readonly version?: string } }
+        | undefined;
+      const mcpVersion = initResult?.serverInfo?.version ?? "";
+      const passed =
+        expected !== "" &&
+        cliVersion.status === 0 &&
+        cliVersion.stdout.trim() === `maildust v${expected}` &&
+        mcpVersion === expected;
+      return {
+        passed,
+        detail: `expected=${expected} cli=${JSON.stringify(cliVersion.stdout.trim())} mcp=${JSON.stringify(mcpVersion)}`,
+      };
+    });
 
     const ctx: BenchContext = { tmpHome, mcp, runCli, runCliJson, recordMetric, runCheck };
     const { listRows } = await runMcpChecks(ctx);

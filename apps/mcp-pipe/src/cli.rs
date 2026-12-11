@@ -100,6 +100,10 @@ fn parse_arg_spec(value: &Value) -> ArgSpec {
     }
 }
 
+pub(crate) fn manifest_version() -> String {
+    load_manifest().version
+}
+
 fn load_manifest() -> Manifest {
     let parsed: Value = serde_json::from_str(MANIFEST_JSON).expect("valid embedded manifest.json");
     let root = parsed.as_object().expect("manifest root object");

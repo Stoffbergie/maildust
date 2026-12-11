@@ -17,7 +17,6 @@ use std::time::{Duration, Instant, SystemTime};
 
 const PROTOCOL_VERSION: &str = "2025-11-25";
 const SERVER_NAME: &str = "maildust";
-const SERVER_VERSION: &str = "0.1.0";
 const LOCAL_MCP_PATH: &str = "/local/mcp";
 const GROUPS_HEADER: &str = "x-maildust-groups";
 const START_TIMEOUT: Duration = Duration::from_secs(30);
@@ -878,6 +877,7 @@ fn main() {
 }
 
 fn run_mcp() {
+    let server_version = cli::manifest_version();
     let stdin = io::stdin();
     let stdout = Arc::new(Mutex::new(io::stdout()));
     let pipe = Arc::new(SharedPipe::new());
@@ -925,7 +925,7 @@ fn run_mcp() {
                         json!({
                             "protocolVersion": PROTOCOL_VERSION,
                             "capabilities": { "tools": { "listChanged": true } },
-                            "serverInfo": { "name": SERVER_NAME, "version": SERVER_VERSION },
+                            "serverInfo": { "name": SERVER_NAME, "version": server_version },
                             "instructions": INSTRUCTIONS
                         }),
                     ),

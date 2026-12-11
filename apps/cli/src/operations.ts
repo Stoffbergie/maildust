@@ -17,11 +17,12 @@ import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import { Argument, Command, Flag } from "effect/cli";
 
+import desktopPackage from "../../desktop/package.json" with { type: "json" };
 import { callOperation } from "./client.ts";
 import { EXAMPLES } from "./examples.ts";
 import { renderJson, renderJsonLine, renderText } from "./render.ts";
 
-export const CLI_VERSION = "0.1.0";
+export const CLI_VERSION: string = desktopPackage.version;
 
 /** Exit codes by error, so a script can tell a refusal from a typo from a closed app. */
 export const EXIT_CODES: Record<LocalErrorCode, number> = {
