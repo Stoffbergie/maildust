@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Website & Docs
+    url: https://maildust.stoff.dev
+    about: Downloads, architecture overview, and FAQ

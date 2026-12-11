@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest an improvement or workflow idea for Maildust
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What workflow or problem are you trying to solve?
+      placeholder: When I'm triaging mail...
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed behavior
+      placeholder: Describe how you'd expect it to feel or work.
+    validations:
+      required: false
