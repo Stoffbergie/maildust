@@ -1,32 +1,135 @@
 import type { DesktopUpdateState } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
-import { showToast } from "../lib/toasts";
+import { type ToastProgress, closeToast, showToast } from "../lib/toasts";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
 export const appUpdateAtom = Atom.make<DesktopUpdateState | null>(null).pipe(Atom.keepAlive);
 
+const UPDATE_TOAST_ID = "app-update";
+
 let announcedVersion: string | null = null;
+let dismissedDownloadKey: string | null = null;
+let manualCheckPending = false;
+let downloadToastShown = false;
+
+function downloadKeyOf(state: DesktopUpdateState): string {
+  return state.availableVersion ?? "pending";
+}
+
+function downloadProgressOf(state: DesktopUpdateState): ToastProgress {
+  if (
+    state.status === "downloading" &&
+    state.progressPercent !== null &&
+    state.progressPercent > 0
+  ) {
+    return { kind: "determinate", percent: state.progressPercent };
+  }
+  return { kind: "indeterminate" };
+}
+
+function showCheckingToast(): void {
+  showToast({
+    id: UPDATE_TOAST_ID,
+    title: "Checking for updates…",
+    progress: { kind: "indeterminate" },
+    timeout: 0,
+    onClose: () => {
+      manualCheckPending = false;
+    },
+  });
+}
+
+function showDownloadToast(state: DesktopUpdateState): void {
+  const key = downloadKeyOf(state);
+  if (dismissedDownloadKey === key) return;
+  downloadToastShown = true;
+  showToast({
+    id: UPDATE_TOAST_ID,
+    title:
+      state.availableVersion === null
+        ? "Downloading update…"
+        : `Downloading Maildust v${state.availableVersion}`,
+    progress: downloadProgressOf(state),
+    timeout: 0,
+    onClose: () => {
+      dismissedDownloadKey = key;
+      downloadToastShown = false;
+    },
+  });
+}
 
 function applyUpdateState(next: DesktopUpdateState | null): void {
   if (next === null) return;
   appAtomRegistry.set(appUpdateAtom, next);
-  if (
-    next.status === "downloaded" &&
-    next.downloadedVersion !== null &&
-    next.downloadedVersion !== announcedVersion
-  ) {
-    announcedVersion = next.downloadedVersion;
-    showToast({
-      id: "app-update-ready",
-      title: `Maildust ${next.downloadedVersion} is ready`,
-      description: "Restart now, or it will install next time you quit.",
-      timeout: 10_000,
-      action: {
-        label: "Restart",
-        run: () => void installAppUpdate(),
-      },
-    });
+  switch (next.status) {
+    case "checking":
+      if (manualCheckPending) showCheckingToast();
+      return;
+    case "available":
+    case "downloading":
+      manualCheckPending = false;
+      showDownloadToast(next);
+      return;
+    case "downloaded": {
+      const progressToastVisible = downloadToastShown || manualCheckPending;
+      manualCheckPending = false;
+      downloadToastShown = false;
+      dismissedDownloadKey = null;
+      if (next.downloadedVersion === null) {
+        if (progressToastVisible) closeToast(UPDATE_TOAST_ID);
+        return;
+      }
+      if (next.downloadedVersion === announcedVersion && !progressToastVisible) return;
+      announcedVersion = next.downloadedVersion;
+      showToast({
+        id: UPDATE_TOAST_ID,
+        title: `Maildust ${next.downloadedVersion} is ready`,
+        description: "Restart now, or it will install next time you quit.",
+        timeout: 10_000,
+        action: {
+          label: "Restart",
+          run: () => void installAppUpdate(),
+        },
+      });
+      return;
+    }
+    case "upToDate":
+      if (!manualCheckPending) return;
+      manualCheckPending = false;
+      showToast({
+        id: UPDATE_TOAST_ID,
+        title: `Maildust is up to date (v${next.currentVersion})`,
+      });
+      return;
+    case "disabled":
+      if (!manualCheckPending) return;
+      manualCheckPending = false;
+      showToast({
+        id: UPDATE_TOAST_ID,
+        title: next.message ?? "Updates are not available in this build",
+      });
+      return;
+    case "error": {
+      const wasManual = manualCheckPending;
+      const wasDownloading = downloadToastShown;
+      manualCheckPending = false;
+      downloadToastShown = false;
+      if (!wasManual && !wasDownloading) return;
+      showToast({
+        id: UPDATE_TOAST_ID,
+        title: wasDownloading ? "Update download failed" : "Couldn't check for updates",
+        description: next.message ?? undefined,
+        tone: "error",
+      });
+      return;
+    }
+    case "idle":
+      if (manualCheckPending) {
+        manualCheckPending = false;
+        closeToast(UPDATE_TOAST_ID);
+      }
+      return;
   }
 }
 
@@ -86,36 +189,31 @@ export async function checkForAppUpdates(): Promise<void> {
     await installAppUpdate();
     return;
   }
-  const result = await desktop.checkForAppUpdates();
-  applyUpdateState(result);
-  if (result === null) return;
-  switch (result.status) {
-    case "disabled":
-      showToast({ title: result.message ?? "Updates are not available in this build" });
+  dismissedDownloadKey = null;
+  if (current?.status === "available" || current?.status === "downloading") {
+    showDownloadToast(current);
+    return;
+  }
+  manualCheckPending = true;
+  showCheckingToast();
+  try {
+    const result = await desktop.checkForAppUpdates();
+    if (result === null) {
+      if (manualCheckPending) {
+        manualCheckPending = false;
+        closeToast(UPDATE_TOAST_ID);
+      }
       return;
-    case "upToDate":
-      showToast({ title: `Maildust is up to date (v${result.currentVersion})` });
-      return;
-    case "available":
-    case "downloading":
+    }
+    applyUpdateState(result);
+  } catch {
+    if (manualCheckPending) {
+      manualCheckPending = false;
       showToast({
-        title:
-          result.availableVersion === null
-            ? "Downloading update…"
-            : `Downloading Maildust v${result.availableVersion}…`,
-      });
-      return;
-    case "downloaded":
-      return;
-    case "error":
-      showToast({
+        id: UPDATE_TOAST_ID,
         title: "Couldn't check for updates",
-        description: result.message ?? undefined,
         tone: "error",
       });
-      return;
-    case "idle":
-    case "checking":
-      return;
+    }
   }
 }
