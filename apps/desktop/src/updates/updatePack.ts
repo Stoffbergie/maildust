@@ -7,7 +7,7 @@ import * as NodeZlib from "node:zlib";
 
 export const APP_BUNDLE_ID = "dev.stoff.maildust";
 export const APPLE_TEAM_ID = "8HFP39249L";
-export const PINNED_CODESIGN_REQUIREMENT = `identifier "${APP_BUNDLE_ID}" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "${APPLE_TEAM_ID}"`;
+export const PINNED_CODESIGN_REQUIREMENT = `=identifier "${APP_BUNDLE_ID}" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "${APPLE_TEAM_ID}"`;
 
 const PACK_MAGIC = Buffer.from("MDPK", "ascii");
 const PACK_FORMAT_VERSION = 1;
