@@ -1,6 +1,7 @@
 import { defineConfig } from "vite-plus";
 
-const isMainProcessExternal = (id: string) => id === "electron" || id.startsWith("electron/");
+const isMainProcessExternal = (id: string) =>
+  id === "electron" || id.startsWith("electron/") || id === "original-fs";
 
 export default defineConfig({
   run: {

@@ -1,7 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalTimers:off globalDate:off -- Coordinates fast pack-based macOS updates with full-zip fallback and atomic swap.
 import * as NodeChildProcess from "node:child_process";
-import * as NodeFS from "node:fs";
-import * as NodeFSPromises from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
@@ -16,6 +14,7 @@ import {
   GET_APP_UPDATE_STATE_CHANNEL,
   INSTALL_APP_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
+import { rawFs, rawFsPromises } from "./rawFs.ts";
 import { downloadFileResilient } from "./resilientDownload.ts";
 import { createUpdateFileLogger, type UpdateLogger } from "./updateLogger.ts";
 import {
@@ -106,10 +105,10 @@ async function checkDeveloperIdSignature(bundlePath: string): Promise<boolean> {
 function isWritableOwnedBundle(bundlePath: string): boolean {
   try {
     const parentDir = NodePath.dirname(bundlePath);
-    NodeFS.accessSync(parentDir, NodeFS.constants.W_OK);
-    NodeFS.accessSync(bundlePath, NodeFS.constants.W_OK);
+    rawFs.accessSync(parentDir, rawFs.constants.W_OK);
+    rawFs.accessSync(bundlePath, rawFs.constants.W_OK);
     if (typeof process.getuid === "function") {
-      const stat = NodeFS.statSync(bundlePath);
+      const stat = rawFs.statSync(bundlePath);
       if (stat.uid !== process.getuid()) return false;
     }
     return true;
@@ -218,7 +217,7 @@ async function readStagedBundleMetadata(
 function readBundleVersionSync(appPath: string): string | null {
   const plistPath = NodePath.join(appPath, "Contents", "Info.plist");
   try {
-    const raw = NodeFS.readFileSync(plistPath, "utf8");
+    const raw = rawFs.readFileSync(plistPath, "utf8");
     const match = /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(raw);
     if (match?.[1] !== undefined) return match[1].trim();
   } catch {}
@@ -263,16 +262,16 @@ async function verifyStagedBundle(
     throw new Error(`Staged bundle signature verification failed: ${verify.stderr.trim()}`);
   }
   const swapperPath = NodePath.join(stagedAppPath, "Contents", "Resources", "cli", "maildust");
-  if (!NodeFS.existsSync(swapperPath)) {
+  if (!rawFs.existsSync(swapperPath)) {
     throw new Error("Staged bundle is missing the update swapper binary");
   }
 }
 
 async function extractZipToStage(zipPath: string, stagedAppPath: string): Promise<void> {
   const extractDir = `${stagedAppPath}.extract`;
-  await NodeFSPromises.rm(extractDir, { recursive: true, force: true });
-  await NodeFSPromises.rm(stagedAppPath, { recursive: true, force: true });
-  await NodeFSPromises.mkdir(extractDir, { recursive: true, mode: 0o755 });
+  await rawFsPromises.rm(extractDir, { recursive: true, force: true });
+  await rawFsPromises.rm(stagedAppPath, { recursive: true, force: true });
+  await rawFsPromises.mkdir(extractDir, { recursive: true, mode: 0o755 });
   try {
     const result = await execCommand(
       "ditto",
@@ -283,40 +282,40 @@ async function extractZipToStage(zipPath: string, stagedAppPath: string): Promis
       throw new Error(`Could not extract update archive: ${result.stderr.trim()}`);
     }
     const extractedApp = NodePath.join(extractDir, "Maildust.app");
-    if (!NodeFS.existsSync(extractedApp)) {
+    if (!rawFs.existsSync(extractedApp)) {
       throw new Error("Update archive did not contain Maildust.app");
     }
-    await NodeFSPromises.rename(extractedApp, stagedAppPath);
+    await rawFsPromises.rename(extractedApp, stagedAppPath);
   } finally {
-    await NodeFSPromises.rm(extractDir, { recursive: true, force: true });
+    await rawFsPromises.rm(extractDir, { recursive: true, force: true });
   }
 }
 
 function writeJsonSynced(filePath: string, value: unknown): void {
   const payload = Buffer.from(`${JSON.stringify(value, null, 2)}\n`, "utf8");
-  NodeFS.mkdirSync(NodePath.dirname(filePath), { recursive: true });
-  const fd = NodeFS.openSync(filePath, "w", 0o600);
+  rawFs.mkdirSync(NodePath.dirname(filePath), { recursive: true });
+  const fd = rawFs.openSync(filePath, "w", 0o600);
   try {
     let written = 0;
     while (written < payload.length) {
-      written += NodeFS.writeSync(fd, payload, written, payload.length - written, written);
+      written += rawFs.writeSync(fd, payload, written, payload.length - written, written);
     }
-    NodeFS.fsyncSync(fd);
+    rawFs.fsyncSync(fd);
   } finally {
-    NodeFS.closeSync(fd);
+    rawFs.closeSync(fd);
   }
 }
 
 function readJsonSafe<T>(filePath: string): T | null {
   try {
-    return JSON.parse(NodeFS.readFileSync(filePath, "utf8")) as T;
+    return JSON.parse(rawFs.readFileSync(filePath, "utf8")) as T;
   } catch {
     return null;
   }
 }
 
 function removePathQuietly(targetPath: string): void {
-  void NodeFSPromises.rm(targetPath, { recursive: true, force: true }).catch(() => undefined);
+  void rawFsPromises.rm(targetPath, { recursive: true, force: true }).catch(() => undefined);
 }
 
 /**
@@ -404,8 +403,8 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
   function launchSwapper(relaunch: boolean): boolean {
     if (!enabled || bundlePath === null || stagedUpdate === null) return false;
     if (
-      !NodeFS.existsSync(stagedUpdate.stagedAppPath) ||
-      !NodeFS.existsSync(stagedUpdate.swapperPath)
+      !rawFs.existsSync(stagedUpdate.stagedAppPath) ||
+      !rawFs.existsSync(stagedUpdate.swapperPath)
     ) {
       logger?.error("Staged update is no longer on disk");
       stagedUpdate = null;
@@ -467,7 +466,7 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
     const { stagedAppPath } = siblingBundlePaths(appPath);
     const packPath = NodePath.join(cacheDir, `Maildust-${feed.version}-arm64.pack.zst`);
     const zipPath = NodePath.join(cacheDir, `Maildust-${feed.version}-arm64.zip`);
-    await NodeFSPromises.mkdir(cacheDir, { recursive: true });
+    await rawFsPromises.mkdir(cacheDir, { recursive: true });
 
     const runningElectron = process.versions.electron;
     const canTryPack =
@@ -490,7 +489,7 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
           },
           signal,
         });
-        const packBuffer = await NodeFSPromises.readFile(packPath);
+        const packBuffer = await rawFsPromises.readFile(packPath);
         const applied = await applyUpdatePack({
           packBuffer,
           installedAppPath: appPath,
@@ -507,11 +506,11 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
         }
       } catch (error: unknown) {
         if (signal.aborted || disposed) throw error;
-        await NodeFSPromises.rm(stagedAppPath, { recursive: true, force: true });
+        await rawFsPromises.rm(stagedAppPath, { recursive: true, force: true });
         const reason = error instanceof Error ? error.message : String(error);
         logger?.warn(`Update pack failed (${reason}); falling back to full zip`);
       } finally {
-        await NodeFSPromises.rm(packPath, { force: true });
+        await rawFsPromises.rm(packPath, { force: true });
       }
     } else {
       logger?.info(
@@ -540,10 +539,10 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
         await extractZipToStage(zipPath, stagedAppPath);
         await verifyStagedBundle(stagedAppPath, feed.version, currentVersion);
       } catch (error: unknown) {
-        await NodeFSPromises.rm(stagedAppPath, { recursive: true, force: true });
+        await rawFsPromises.rm(stagedAppPath, { recursive: true, force: true });
         throw error;
       } finally {
-        await NodeFSPromises.rm(zipPath, { force: true });
+        await rawFsPromises.rm(zipPath, { force: true });
       }
     }
 
