@@ -293,12 +293,12 @@ function listItems(
 }
 
 /**
- * The inbox when nothing needs the owner: one line, while Mail is being asked for new mail a line
- * saying so, and when anything is snoozed, its next return.
+ * The inbox when nothing needs the owner: one line, and when anything is snoozed, its next return.
+ * Mail is still asked quietly in the background while the window is in front.
  */
 function InboxZero() {
   const nextWakeAt = useAtomValue(triageCountsAtom).nextWakeAt;
-  const checking = useCheckingForMail();
+  useCheckingForMail();
   return (
     <div className="flex flex-col px-6 pt-3" data-inbox-zero="">
       <p className="text-ui font-semibold text-fg">Nothing needs you</p>
@@ -307,11 +307,6 @@ function InboxZero() {
           Next back {longWakeTime(new Date(nextWakeAt))}
         </p>
       )}
-      {checking ? (
-        <p className="text-meta text-secondary" role="status">
-          Checking for new mail…
-        </p>
-      ) : null}
     </div>
   );
 }

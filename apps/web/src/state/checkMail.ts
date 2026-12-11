@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { MAIL_METHODS } from "@maildust/contracts";
 import * as Exit from "effect/Exit";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import * as MailClient from "../rpc/client";
 import { runMail } from "../rpc/runtime";
@@ -21,14 +21,13 @@ function useMailCanCheck(): boolean {
 }
 
 /**
- * While the empty inbox is on screen and the window is in front, asks Mail to check for new mail
- * every few seconds for about twenty seconds, since someone looking at an empty inbox is usually
- * waiting for something. Coming back to the window starts again; a check Mail refuses stops it.
- * True while it is checking.
+ * While the empty inbox is on screen and the window is in front, quietly asks Mail to check for
+ * new mail every few seconds for about twenty seconds, since someone looking at an empty inbox is
+ * usually waiting for something. Coming back to the window starts again; a check Mail refuses
+ * stops it.
  */
-export function useCheckingForMail(): boolean {
+export function useCheckingForMail(): void {
   const canCheck = useMailCanCheck();
-  const [checking, setChecking] = useState(false);
   useEffect(() => {
     let repeat: ReturnType<typeof setInterval> | undefined;
     let finish: ReturnType<typeof setTimeout> | undefined;
@@ -37,7 +36,6 @@ export function useCheckingForMail(): boolean {
       burst += 1;
       clearInterval(repeat);
       clearTimeout(finish);
-      setChecking(false);
     };
     const checkMail = async () => {
       if (checkOnItsWay) return;
@@ -52,7 +50,6 @@ export function useCheckingForMail(): boolean {
     const start = () => {
       stop();
       if (!canCheck || !document.hasFocus()) return;
-      setChecking(true);
       void checkMail();
       repeat = setInterval(() => void checkMail(), CHECK_EVERY_MILLIS);
       finish = setTimeout(stop, CHECK_FOR_MILLIS);
@@ -66,5 +63,4 @@ export function useCheckingForMail(): boolean {
       stop();
     };
   }, [canCheck]);
-  return checking;
 }
