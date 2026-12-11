@@ -12,7 +12,7 @@ import {
 } from "./lib/signing.ts";
 
 const PRODUCT_NAME = "Maildust Helper";
-const HELPER_BUNDLE_ID = "app.mailbridge.helper";
+const HELPER_BUNDLE_ID = "dev.stoff.maildust.helper";
 
 const repoRoot = NodePath.join(import.meta.dirname, "..");
 const desktopDirectory = NodePath.join(repoRoot, "apps/desktop");
