@@ -47,6 +47,12 @@
     <link rel="stylesheet" href="/src/styles/site.css" />
     <script>
       (function () {
+        var reducedMotion =
+          window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var saveData = navigator.connection && navigator.connection.saveData === true;
+        if (reducedMotion || saveData) {
+          document.documentElement.dataset.deferVideo = "true";
+        }
         try {
           var saved = localStorage.getItem("maildust-site-theme");
           if (saved === "light" || saved === "dark") {
@@ -245,9 +251,98 @@
             </div>
           </div>
 
-          <div class="hero-stage">
+          <div class="hero-stage" id="hero-stage" data-hero-view="video">
             <figure class="shot-frame">
-              <picture data-theme-picture>
+              <div class="hero-video-wrap" id="hero-video-wrap">
+                <video
+                  class="hero-video"
+                  id="hero-video"
+                  src="/media/maildust-demo-v0.3.mp4"
+                  poster="/media/maildust-demo-poster-v0.3.webp"
+                  width="1920"
+                  height="1080"
+                  muted
+                  loop
+                  playsinline
+                  preload="metadata"
+                  aria-label="30-second product walkthrough of Maildust showing keyboard triage, automated sender badges, people filtering, instant replies with snippets, the command palette, light and dark themes, and the local CLI and MCP server."
+                ></video>
+                <div class="hero-video-controls">
+                  <button
+                    class="video-ctrl-btn"
+                    id="hero-video-play"
+                    type="button"
+                    aria-label="Pause demo video"
+                    title="Pause"
+                  >
+                    <svg
+                      class="icon-pause"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 16 16"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <rect x="3" y="2.5" width="3.5" height="11" rx="1" />
+                      <rect x="9.5" y="2.5" width="3.5" height="11" rx="1" />
+                    </svg>
+                    <svg
+                      class="icon-play"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 16 16"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M4 2.8a.8.8 0 0 1 1.22-.68l8.4 5.2a.8.8 0 0 1 0 1.36l-8.4 5.2A.8.8 0 0 1 4 13.2V2.8Z"
+                      />
+                    </svg>
+                  </button>
+                  <button
+                    class="video-ctrl-btn is-sound"
+                    id="hero-video-mute"
+                    type="button"
+                    aria-pressed="false"
+                    title="Sound"
+                  >
+                    <svg
+                      class="icon-muted"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+                      <line x1="22" y1="9" x2="16" y2="15" />
+                      <line x1="16" y1="9" x2="22" y2="15" />
+                    </svg>
+                    <svg
+                      class="icon-unmuted"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                    </svg>
+                    <span class="video-ctrl-label">Sound</span>
+                  </button>
+                </div>
+              </div>
+              <picture class="hero-picture" data-theme-picture>
                 <source
                   data-theme-source="light"
                   type="image/avif"
@@ -298,16 +393,17 @@
                   width="1160"
                   height="725"
                   alt="The Maildust inbox: unified sidebar of places and accounts, conversation list with flagged mail at the top, and an open calendar invite."
-                  fetchpriority="high"
+                  decoding="async"
                 />
               </picture>
             </figure>
             <div class="stage-bar">
               <span>Unified inbox across iCloud, Gmail, Exchange and IMAP.</span>
-              <div class="appearance-switch" role="group" aria-label="Appearance preview">
+              <div class="appearance-switch" role="group" aria-label="Hero preview">
                 <div class="appearance-thumb" aria-hidden="true"></div>
-                <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
-                <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+                <button type="button" data-hero-mode="video" aria-pressed="true">Demo</button>
+                <button type="button" data-hero-mode="dark" aria-pressed="false">Dark</button>
+                <button type="button" data-hero-mode="light" aria-pressed="false">Light</button>
               </div>
             </div>
           </div>
@@ -652,9 +748,9 @@
                   role="tabpanel"
                   aria-labelledby="tab-cli"
                   tabindex="0"
-                ><span class="tok-dim"># Install standalone CLI &amp; MCP (or ⌘K → Connect an agent in the app)</span>
+                ><span class="tok-dim"># Install standalone CLI &amp; MCP and wire up Claude, Cursor, or Codex</span>
 <span class="tok-hi">brew</span> install <span class="tok-flag">stoffbergie/tap/maildust-cli</span>
-<span class="tok-hi">maildust</span> init &amp;&amp; <span class="tok-hi">maildust</span> doctor
+<span class="tok-hi">maildust</span> init <span class="tok-flag">--claude</span> <span class="tok-flag">--claude-code</span> &amp;&amp; <span class="tok-hi">maildust</span> doctor
 
 <span class="tok-dim"># Inspect your scoped connection and unread inbox</span>
 <span class="tok-hi">maildust</span> overview

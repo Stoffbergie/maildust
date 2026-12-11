@@ -5,7 +5,7 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
   Cross-Origin-Opener-Policy: same-origin
-  Content-Security-Policy: default-src 'self'; script-src %%CSP_SCRIPT_HASHES%% 'unsafe-inline' 'strict-dynamic' https:; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'
+  Content-Security-Policy: default-src 'self'; script-src %%CSP_SCRIPT_HASHES%% 'unsafe-inline' 'strict-dynamic' https:; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'
 
 /
   Cache-Control: public, max-age=300, stale-while-revalidate=86400
@@ -17,6 +17,9 @@
   Cache-Control: public, max-age=31536000, immutable
 
 /images/*
+  Cache-Control: public, max-age=31536000
+
+/media/*
   Cache-Control: public, max-age=31536000
 
 /favicon.ico
