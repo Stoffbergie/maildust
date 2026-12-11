@@ -1,4 +1,5 @@
 type Theme = "dark" | "light";
+type HeroMode = "video" | Theme;
 
 const TAB_KEYS = ["cli", "mcp", "theme"] as const;
 type TabKey = (typeof TAB_KEYS)[number];
@@ -21,8 +22,82 @@ if (nav && navSentinel) {
 }
 
 const themeToggle = document.getElementById("theme-toggle");
-const themeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-set-theme]"));
+const heroStage = document.getElementById("hero-stage");
+const heroModeButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>("[data-hero-mode]"),
+);
+const heroVideoWrap = document.getElementById("hero-video-wrap");
+const heroVideo = document.getElementById("hero-video") as HTMLVideoElement | null;
+const heroPlayBtn = document.getElementById("hero-video-play");
+const heroMuteBtn = document.getElementById("hero-video-mute");
+const heroDemoBtn = document.querySelector<HTMLButtonElement>('[data-hero-mode="video"]');
 const themePictures = Array.from(document.querySelectorAll<HTMLElement>("[data-theme-picture]"));
+const prefersReducedMotion =
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+const saveData =
+  (navigator as Navigator & { readonly connection?: { readonly saveData?: boolean } }).connection
+    ?.saveData === true;
+const deferVideoAutoplay = prefersReducedMotion || saveData;
+
+let heroView: "video" | "screenshot" = deferVideoAutoplay ? "screenshot" : "video";
+let videoFailed = Boolean(heroVideo?.error);
+let pausedByUser = deferVideoAutoplay;
+let pausedByScroll = false;
+
+function currentTheme(): Theme {
+  return root.dataset.theme === "light" ? "light" : "dark";
+}
+
+function syncHeroVideoControls() {
+  if (!heroVideo || !heroVideoWrap) {
+    return;
+  }
+  const paused = heroVideo.paused;
+  heroVideoWrap.dataset.paused = String(paused);
+  if (heroPlayBtn) {
+    const label = paused ? "Play demo video" : "Pause demo video";
+    heroPlayBtn.setAttribute("aria-label", label);
+    heroPlayBtn.setAttribute("title", paused ? "Play" : "Pause");
+  }
+  if (heroMuteBtn) {
+    const unmuted = !heroVideo.muted;
+    heroMuteBtn.setAttribute("aria-pressed", String(unmuted));
+    heroMuteBtn.setAttribute("title", unmuted ? "Sound on" : "Sound off");
+  }
+}
+
+function disableHeroVideo() {
+  videoFailed = true;
+  if (heroDemoBtn) {
+    heroDemoBtn.disabled = true;
+  }
+  syncHeroStage(currentTheme(), false);
+}
+
+function syncHeroStage(mode: HeroMode, autoplayVideo: boolean) {
+  if (!heroStage) {
+    return;
+  }
+  const resolvedMode: HeroMode = mode === "video" && videoFailed ? currentTheme() : mode;
+  heroView = resolvedMode === "video" ? "video" : "screenshot";
+  heroStage.dataset.heroView = heroView;
+  heroStage.dataset.heroActive = resolvedMode;
+  for (const button of heroModeButtons) {
+    button.setAttribute("aria-pressed", String(button.dataset.heroMode === resolvedMode));
+  }
+  if (heroVideo) {
+    if (heroView === "video") {
+      if (autoplayVideo && !pausedByUser) {
+        heroVideo.play().catch(() => {
+          syncHeroVideoControls();
+        });
+      }
+    } else {
+      heroVideo.pause();
+    }
+    syncHeroVideoControls();
+  }
+}
 
 function syncThemeImages(next: Theme, animate: boolean) {
   for (const picture of themePictures) {
@@ -54,9 +129,6 @@ function syncThemeImages(next: Theme, animate: boolean) {
 
 function applyTheme(next: Theme, persist: boolean) {
   root.dataset.theme = next;
-  for (const button of themeButtons) {
-    button.setAttribute("aria-pressed", String(button.dataset.setTheme === next));
-  }
   if (themeToggle) {
     const toggleLabel =
       next === "light" ? "Switch to dark appearance" : "Switch to light appearance";
@@ -64,6 +136,9 @@ function applyTheme(next: Theme, persist: boolean) {
     themeToggle.setAttribute("title", toggleLabel);
   }
   syncThemeImages(next, persist);
+  if (heroView === "screenshot") {
+    syncHeroStage(next, false);
+  }
   if (persist) {
     try {
       localStorage.setItem("maildust-site-theme", next);
@@ -73,17 +148,96 @@ function applyTheme(next: Theme, persist: boolean) {
   }
 }
 
-applyTheme(root.dataset.theme === "light" ? "light" : "dark", false);
+const initialTheme = currentTheme();
+applyTheme(initialTheme, false);
+if (videoFailed) {
+  disableHeroVideo();
+} else {
+  syncHeroStage(heroView === "video" ? "video" : initialTheme, !deferVideoAutoplay);
+}
 
 themeToggle?.addEventListener("click", () => {
-  applyTheme(root.dataset.theme === "light" ? "dark" : "light", true);
+  applyTheme(currentTheme() === "light" ? "dark" : "light", true);
 });
 
-for (const button of themeButtons) {
+for (const button of heroModeButtons) {
   button.addEventListener("click", () => {
-    const next = button.dataset.setTheme === "light" ? "light" : "dark";
+    const mode = button.dataset.heroMode;
+    if (mode === "video") {
+      if (videoFailed) {
+        return;
+      }
+      pausedByUser = false;
+      pausedByScroll = false;
+      syncHeroStage("video", true);
+      return;
+    }
+    const next: Theme = mode === "light" ? "light" : "dark";
+    syncHeroStage(next, false);
     applyTheme(next, true);
   });
+}
+
+function toggleHeroPlay() {
+  if (!heroVideo || videoFailed) {
+    return;
+  }
+  if (heroVideo.paused) {
+    pausedByUser = false;
+    pausedByScroll = false;
+    heroVideo.play().catch(() => {
+      syncHeroVideoControls();
+    });
+  } else {
+    pausedByUser = true;
+    heroVideo.pause();
+  }
+  syncHeroVideoControls();
+}
+
+heroPlayBtn?.addEventListener("click", toggleHeroPlay);
+heroVideo?.addEventListener("click", toggleHeroPlay);
+
+heroMuteBtn?.addEventListener("click", () => {
+  if (!heroVideo || videoFailed) {
+    return;
+  }
+  heroVideo.muted = !heroVideo.muted;
+  if (!heroVideo.muted && heroVideo.paused) {
+    pausedByUser = false;
+    heroVideo.play().catch(() => {
+      syncHeroVideoControls();
+    });
+  }
+  syncHeroVideoControls();
+});
+
+heroVideo?.addEventListener("play", syncHeroVideoControls);
+heroVideo?.addEventListener("pause", syncHeroVideoControls);
+heroVideo?.addEventListener("volumechange", syncHeroVideoControls);
+heroVideo?.addEventListener("error", disableHeroVideo);
+
+if (heroStage && heroVideo) {
+  new IntersectionObserver(
+    (entries) => {
+      const latest = entries[entries.length - 1];
+      if (!latest || heroView !== "video") {
+        return;
+      }
+      if (!latest.isIntersecting) {
+        if (!heroVideo.paused) {
+          pausedByScroll = true;
+          heroVideo.pause();
+        }
+      } else if (pausedByScroll && !pausedByUser) {
+        pausedByScroll = false;
+        heroVideo.play().catch(() => {
+          syncHeroVideoControls();
+        });
+      }
+    },
+    { threshold: 0.2 },
+  ).observe(heroStage);
 }
 
 const tabList = document.querySelector<HTMLElement>(".code-tabs");
