@@ -1,0 +1,56 @@
+name: Bug report
+description: Report a bug in Maildust, the standalone CLI, or the MCP server
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Including `maildust doctor` output (automatically redacted) helps us reproduce macOS and Apple Mail store issues quickly.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected instead.
+      placeholder: Expected... but saw...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Maildust...
+        2. Press...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Maildust version
+      placeholder: e.g. 0.3.1
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac model
+      placeholder: e.g. macOS 15.4 on MacBook Pro M3
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install Maildust?
+      options:
+        - Homebrew (maildust desktop cask)
+        - Homebrew (maildust-cli standalone cask)
+        - DMG download
+        - Built from source
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `maildust doctor` (optional, redacted)
+      description: Run `maildust doctor` in Terminal. It omits email addresses, tokens, and connection names.
+      render: shell
