@@ -4,6 +4,7 @@ import { DesktopMailClient } from "../backend/DesktopMailClient.ts";
 import { isHiddenVerification } from "../electron/hiddenVerification.ts";
 import { deliverInbound } from "../electron/inbound.ts";
 import { readJsonFile, userDataFile, writeJsonFile } from "../electron/jsonFile.ts";
+import { readUiStateValue } from "../electron/uiState.ts";
 import { MESSAGE_LINK_CHANNEL } from "../ipc/channels.ts";
 import { OPEN_INBOX_CHANNEL } from "./channels.ts";
 import { electronNotifier, keepEarlierNotifications } from "./electronNotifier.ts";
@@ -53,5 +54,6 @@ export const keepNewMailNotifications = Effect.gen(function* () {
     isInFront: isConversationInFront,
     open: openTarget,
     earlier,
+    peopleOnly: () => readUiStateValue("notifications.peopleOnly") === true,
   });
 }).pipe(Effect.withSpan("desktop.newMailNotifications"));

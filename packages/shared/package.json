@@ -98,6 +98,14 @@
     "./placement": {
       "types": "./src/placement.ts",
       "import": "./src/placement.ts"
+    },
+    "./inviteReply": {
+      "types": "./src/inviteReply.ts",
+      "import": "./src/inviteReply.ts"
+    },
+    "./senderKind": {
+      "types": "./src/senderKind.ts",
+      "import": "./src/senderKind.ts"
     }
   },
   "scripts": {

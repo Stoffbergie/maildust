@@ -8,6 +8,7 @@ export type PaletteMode =
   | "commands"
   | "move"
   | "blocked"
+  | "snippets"
   | "theme"
   | "appearance"
   | "connect"

@@ -40,6 +40,8 @@ export interface OpenMailStore {
   readonly mail: DatabaseSync;
   /** Maildust's own search index, the only database Maildust writes. */
   readonly searchWriter: DatabaseSync;
+  /** Whether Apple Mail's `messages` table exposes the optional `list_id_hash` column. */
+  readonly hasListIdHash: boolean;
   /** A prepared statement on `mail`, prepared once per distinct SQL text. */
   readonly statement: (sql: string) => StatementSync;
 }
@@ -212,6 +214,7 @@ const make = Effect.gen(function* () {
       location: { ...found, storeId },
       mail,
       searchWriter: search.writer,
+      hasListIdHash: inspection.hasListIdHash,
       statement: makeStatementCache(mail, inspection.availableIndexes),
     };
     return store;

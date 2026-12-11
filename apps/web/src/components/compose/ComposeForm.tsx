@@ -95,6 +95,11 @@ function isSendLaterShortcut(event: React.KeyboardEvent) {
   return mod && event.shiftKey && !event.altKey && event.key.toLowerCase() === "l";
 }
 
+function isSnippetShortcut(event: KeyboardEvent | React.KeyboardEvent) {
+  const mod = isMac ? event.metaKey : event.ctrlKey;
+  return mod && !event.shiftKey && !event.altKey && event.key === ";";
+}
+
 function isLinkShortcut(event: KeyboardEvent) {
   const mod = isMac ? event.metaKey : event.ctrlKey;
   return mod && !event.shiftKey && event.key.toLowerCase() === "k";
@@ -244,6 +249,7 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
   const [showBcc, setShowBcc] = useState(draft.bcc.length > 0);
   const [focusField, setFocusField] = useState<"cc" | "bcc" | null>(null);
   const [linkCard, setLinkCard] = useState<LinkCardRequest | null>(null);
+  const [snippetsOpen, setSnippetsOpen] = useState(false);
   const [remindOpenedAt, setRemindOpenedAt] = useState<number | null>(null);
   const [sendLaterOpenedAt, setSendLaterOpenedAt] = useState<number | null>(null);
   const [hoveredLink, setHoveredLink] = useState<string | null>(null);
@@ -335,6 +341,11 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
             setLinkCard(openLinkCard(true));
             return true;
           }
+          if (isSnippetShortcut(event)) {
+            event.preventDefault();
+            setSnippetsOpen(true);
+            return true;
+          }
           return false;
         },
         handleClick: (view, position, event) => {
@@ -412,6 +423,11 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         if (isSendLaterShortcut(event)) {
           event.preventDefault();
           setSendLaterOpenedAt(Date.now());
+          return;
+        }
+        if (isSnippetShortcut(event)) {
+          event.preventDefault();
+          setSnippetsOpen(true);
         }
       }}
       onKeyUp={(event) => {
@@ -555,6 +571,8 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           attempted={attempted}
           linkOpen={linkCard !== null}
           onLinkOpenChange={(open) => setLinkCard(open ? openLinkCard(true) : null)}
+          snippetsOpen={snippetsOpen}
+          onSnippetsOpenChange={setSnippetsOpen}
           remindOpenedAt={remindOpenedAt}
           onRemindOpenChange={(open) => setRemindOpenedAt(open ? Date.now() : null)}
           sendLaterOpenedAt={sendLaterOpenedAt}

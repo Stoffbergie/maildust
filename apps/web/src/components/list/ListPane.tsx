@@ -22,6 +22,12 @@ import { loadMore, refreshList, visibleListFamily } from "~/state/lists";
 import { rememberScroll, rememberedScroll } from "~/state/placeMemory";
 import { useSeenLine } from "~/state/seenLine";
 import { visibleMailboxesAtom } from "~/state/mail";
+import {
+  type InboxFilter,
+  filterInboxRows,
+  inboxFilterAtom,
+  setInboxFilter,
+} from "~/state/inboxFilter";
 import { isInboxSource, pinnedCount } from "~/state/inboxOrder";
 import { accountNamesAtom, triageCountsAtom } from "~/state/places";
 import { scheduledForSource, scheduledSendsAtom } from "~/state/scheduledSends";
@@ -138,6 +144,46 @@ function ListHeader() {
         <SquarePenIcon {...ICON} />
       </IconButton>
     </header>
+  );
+}
+
+const INBOX_FILTERS: ReadonlyArray<{ readonly id: InboxFilter; readonly label: string }> = [
+  { id: "all", label: "All" },
+  { id: "people", label: "People" },
+  { id: "automated", label: "Automated" },
+];
+
+/** Quiet inbox filter between all mail, people, and automated/newsletters. */
+function InboxFilterBar({ listKey }: { readonly listKey: ListKey }) {
+  const searching = useAtomValue(searchAtom).active;
+  const active = useAtomValue(inboxFilterAtom);
+  if (searching || !isInboxSource(listSourceFromKey(listKey))) return null;
+  return (
+    <div
+      className="flex shrink-0 items-center gap-1.5 px-6 pt-1 pb-2"
+      role="group"
+      aria-label="Filter inbox"
+      data-inbox-filters=""
+    >
+      {INBOX_FILTERS.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          aria-pressed={active === option.id}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => setInboxFilter(option.id)}
+          className={cn(
+            "flex h-chip shrink-0 items-center rounded-full px-3 text-ui transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) active:[scale:var(--motion-press-scale)]",
+            active === option.id
+              ? "bg-popover-chosen text-fg ring-1 ring-inset ring-pill-border"
+              : "bg-soft text-fg-read hover:text-fg",
+          )}
+          data-inbox-filter={option.id}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -395,16 +441,19 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
   const allUnsentDrafts = useAtomValue(unsentDraftsAtom);
   const allScheduled = useAtomValue(scheduledSendsAtom);
   const openDraftId = useAtomValue(openDraftIdAtom);
+  const inboxFilter = useAtomValue(inboxFilterAtom);
   const seenAt = useSeenLine(listKey);
   const source = listSourceFromKey(listKey);
-  const leadingDrafts = draftsForSource(allUnsentDrafts, source);
-  const leadingScheduled = scheduledForSource(allScheduled, source);
-  const pinned = isInboxSource(source) ? pinnedCount(list.rows) : 0;
-  const items = listItems(leadingDrafts, leadingScheduled, list.rows, pinned, seenAt);
+  const visibleRows = filterInboxRows(list.rows, source, inboxFilter);
+  const hideLeading = isInboxSource(source) && inboxFilter === "automated";
+  const leadingDrafts = hideLeading ? [] : draftsForSource(allUnsentDrafts, source);
+  const leadingScheduled = hideLeading ? [] : scheduledForSource(allScheduled, source);
+  const pinned = isInboxSource(source) ? pinnedCount(visibleRows) : 0;
+  const items = listItems(leadingDrafts, leadingScheduled, visibleRows, pinned, seenAt);
   const legendRef = useRef<LegendListRef | null>(null);
-  const revealDataRef = useRef({ rows: list.rows, items });
+  const revealDataRef = useRef({ rows: visibleRows, items });
   useLayoutEffect(() => {
-    revealDataRef.current = { rows: list.rows, items };
+    revealDataRef.current = { rows: visibleRows, items };
   });
   useEffect(() => {
     registerListReveal((index) => {
@@ -444,7 +493,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
   const menuDraftId = rowMenu.open && rowMenu.kind === "draft" ? rowMenu.draft.id : null;
   const menuScheduledId = rowMenu.open && rowMenu.kind === "scheduled" ? rowMenu.item.id : null;
 
-  if (list.rows.length === 0 && leadingDrafts.length === 0 && leadingScheduled.length === 0) {
+  if (visibleRows.length === 0 && leadingDrafts.length === 0 && leadingScheduled.length === 0) {
     if (list.status === "loading") return <SkeletonRows />;
     if (list.status === "failed") {
       return (
@@ -458,6 +507,17 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
       return (
         <ListMessage>
           <p className="wrap-anywhere">No conversation has “{source.query}”.</p>
+        </ListMessage>
+      );
+    }
+    if (isInboxSource(source) && inboxFilter !== "all" && list.rows.length > 0) {
+      return (
+        <ListMessage>
+          <p>
+            {inboxFilter === "people"
+              ? "No conversations from people right now."
+              : "No automated mail right now."}
+          </p>
         </ListMessage>
       );
     }
@@ -534,7 +594,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
 
   return (
     <RowMenu
-      listRows={list.rows}
+      listRows={visibleRows}
       drafts={leadingDrafts}
       scheduled={leadingScheduled}
       picked={picked}
@@ -559,6 +619,7 @@ export function ListPane() {
       <div className="px-2.5">
         <ListHeader />
       </div>
+      <InboxFilterBar listKey={shownKey} />
       <SearchChips />
       <ListBanners />
       <ListBody key={shownKey} listKey={shownKey} />

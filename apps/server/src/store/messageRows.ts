@@ -29,7 +29,9 @@ const STAND_IN_KEY_DOMAIN = "@mailbridge.invalid>";
 const UNKNOWN_SENDER = "unknown";
 
 /** Everything a list row needs, from Mail's index and the search index's snippets. */
-export const SUMMARY_COLUMNS = `
+export function summaryColumns(hasListIdHash: boolean): string {
+  const listIdColumn = hasListIdHash ? "(COALESCE(m.list_id_hash, 0) != 0)" : "0";
+  return `
   m.ROWID AS rowId,
   m.global_message_id AS globalId,
   m.conversation_id AS conversationId,
@@ -44,8 +46,10 @@ export const SUMMARY_COLUMNS = `
   m.flagged AS isFlagged,
   EXISTS (SELECT 1 FROM attachments att WHERE att.message = m.ROWID) AS hasAttachments,
   EXISTS (SELECT 1 FROM attachments att WHERE att.message = m.ROWID AND att.name LIKE '%.ics') AS hasInvite,
+  ${listIdColumn} AS hasListId,
   (SELECT group_concat(l.mailbox_id) FROM labels l WHERE l.message_id = m.ROWID) AS labelIds,
   g.message_id_header AS messageIdHeader`;
+}
 
 /** What a conversation's other messages in a list need: enough to act on them and count them. */
 export const MEMBER_COLUMNS = `
@@ -204,6 +208,7 @@ export function toSummary(row: SqlRow, catalog: MailboxCatalog): MessageSummary 
     isFlagged: numberColumn(row, "isFlagged") !== 0,
     hasAttachments: numberColumn(row, "hasAttachments") !== 0,
     ...(numberColumn(row, "hasInvite") === 0 ? {} : { hasInvite: true }),
+    ...(numberColumn(row, "hasListId") === 0 ? {} : { isAutomated: true }),
     labels: labelsOf(row),
   };
 }

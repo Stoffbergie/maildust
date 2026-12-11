@@ -23,6 +23,7 @@ import { startFollowingMessageLinks } from "~/state/messageLinks";
 import { startNotificationBridge } from "~/state/notifications";
 import { listKeyFor } from "~/state/scopes";
 import { flushDeferredOpen, startKeepingConversationOpen } from "~/state/selection";
+import { snippetDialogAtom } from "~/state/snippets";
 import { paletteAtom, shortcutsOpenAtom, sidebarCollapsedAtom } from "~/state/ui";
 
 import { EngineGate } from "./EngineGate";
@@ -42,6 +43,7 @@ const LazyLocalConnectionDialogs = lazyNamed(
 );
 const LazyQuestionDialog = lazyNamed(() => import("./QuestionDialog"), "QuestionDialog");
 const LazyShortcutsDialog = lazyNamed(() => import("./ShortcutsDialog"), "ShortcutsDialog");
+const LazySnippetDialog = lazyNamed(() => import("./SnippetDialog"), "SnippetDialog");
 const LazyImageViewer = lazyNamed(() => import("./reader/ImageViewer"), "ImageViewer");
 
 function ComposerSlot() {
@@ -87,6 +89,15 @@ function ShortcutsDialogSlot() {
   return (
     <LazyMount active={open}>
       <LazyShortcutsDialog />
+    </LazyMount>
+  );
+}
+
+function SnippetDialogSlot() {
+  const open = useAtomValue(snippetDialogAtom).open;
+  return (
+    <LazyMount active={open}>
+      <LazySnippetDialog />
     </LazyMount>
   );
 }
@@ -170,6 +181,7 @@ export function AppShell() {
           <LocalConnectionDialogsSlot />
           <QuestionDialogSlot />
           <ShortcutsDialogSlot />
+          <SnippetDialogSlot />
           <WindowDrop />
           <ImageViewerSlot />
         </EngineGate>

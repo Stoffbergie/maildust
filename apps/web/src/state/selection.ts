@@ -12,6 +12,7 @@ import { Atom } from "effect/reactivity";
 import { showToast } from "../lib/toasts";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { actOnMessages } from "./actions";
+import { filterInboxRows, inboxFilterAtom } from "./inboxFilter";
 import { isInboxSource } from "./inboxOrder";
 import { visibleListFamily, hasMore, isOutsideList, loadMore, setActiveListKey } from "./lists";
 import { engineStatusAtom } from "./mail";
@@ -150,7 +151,9 @@ function pickedAmong(
 /** The selection matched against the list as it is now. */
 export const resolvedSelectionAtom = Atom.make((get): ResolvedSelection => {
   const listKey = get(currentListKeyAtom);
-  const rows = get(visibleListFamily(listKey)).rows;
+  const filter = get(inboxFilterAtom);
+  const rawRows = get(visibleListFamily(listKey)).rows;
+  const rows = filterInboxRows(rawRows, listSourceFromKey(listKey), filter);
   const selection = get(selectionAtom);
   const focusId = selection.focusByList.get(listKey) ?? null;
   let focusIndex = -1;
@@ -437,7 +440,7 @@ export function startKeepingConversationOpen(): () => void {
     const resolved = readResolved();
     const open = appAtomRegistry.get(openConversationAtom);
     const list = appAtomRegistry.get(visibleListFamily(resolved.listKey));
-    const listIsEmpty = list.status === "ready" && list.rows.length === 0;
+    const listIsEmpty = list.status === "ready" && resolved.rows.length === 0;
     if (listIsEmpty) {
       if (open !== null) closeConversation();
       return;

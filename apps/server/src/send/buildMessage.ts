@@ -114,6 +114,10 @@ export const buildMessage = Effect.fn("buildMessage")(function* (options: {
     references: threading.length === 0 ? undefined : [...threading],
     text: bodyPart(draft.text),
     html: draft.html === null || draft.html === "" ? undefined : bodyPart(draft.html),
+    icalEvent:
+      draft.calendarReply === undefined
+        ? undefined
+        : { method: "REPLY", filename: "invite.ics", content: draft.calendarReply },
     attachments: draft.attachments.map((attachment) => composerAttachment(attachment, draft.html)),
     newline: "linux",
     disableFileAccess: true,

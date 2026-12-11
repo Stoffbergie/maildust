@@ -94,6 +94,8 @@ export const MessageSummary = Schema.Struct({
   hasAttachments: Schema.Boolean,
   /** Set when the message carries a calendar invite. */
   hasInvite: Schema.optionalKey(Schema.Boolean),
+  /** Set when Mail's index marks the message as belonging to a mailing list or automated sender. */
+  isAutomated: Schema.optionalKey(Schema.Boolean),
   /** Other mailboxes this message appears in, such as Gmail labels. */
   labels: Schema.Array(MailboxId),
 });

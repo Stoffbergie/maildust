@@ -28,7 +28,7 @@ import {
   numberColumn,
   readableName,
   textColumn,
-  SUMMARY_COLUMNS,
+  summaryColumns,
   SUMMARY_JOINS,
   toMember,
   toSummary,
@@ -306,7 +306,7 @@ function readWalkRows(store: OpenMailStore, plan: Plan, page: PageRequest) {
 
 function readRows(store: OpenMailStore, plan: Plan, page: PageRequest) {
   const walk = walkQuery(store, plan, page);
-  const sql = `SELECT ${SUMMARY_COLUMNS}
+  const sql = `SELECT ${summaryColumns(store.hasListIdHash)}
     FROM (${walk.sql}) page
     CROSS JOIN messages m ON m.ROWID = page.rowId
     ${SUMMARY_JOINS}
@@ -793,7 +793,7 @@ function rowsByIds(store: OpenMailStore, rowIds: ReadonlyArray<number>) {
   if (rowIds.length === 0) return rows;
   const found = store
     .statement(
-      `SELECT ${SUMMARY_COLUMNS} FROM messages m ${SUMMARY_JOINS} WHERE m.ROWID IN (SELECT value FROM json_each(?))`,
+      `SELECT ${summaryColumns(store.hasListIdHash)} FROM messages m ${SUMMARY_JOINS} WHERE m.ROWID IN (SELECT value FROM json_each(?))`,
     )
     .all(JSON.stringify(rowIds));
   for (const row of found) rows.set(numberColumn(row, "rowId"), row);
@@ -1159,7 +1159,7 @@ export function conversationRows(
   const storage = isTrashScope(catalog, scope)
     ? visibleStorage(catalog)
     : storageOutsideTrash(catalog);
-  const sql = `SELECT ${SUMMARY_COLUMNS}
+  const sql = `SELECT ${summaryColumns(store.hasListIdHash)}
     FROM messages m INDEXED BY messages_conversation_id_index
     ${SUMMARY_JOINS}
     WHERE m.conversation_id = ? AND m.deleted = 0 AND m.mailbox IN (${idList(storage)})
@@ -1170,7 +1170,7 @@ export function conversationRows(
 export function rowById(store: OpenMailStore, rowId: number): SqlRow | undefined {
   return store
     .statement(
-      `SELECT ${SUMMARY_COLUMNS}, m.deleted AS deleted FROM messages m ${SUMMARY_JOINS} WHERE m.ROWID = ?`,
+      `SELECT ${summaryColumns(store.hasListIdHash)}, m.deleted AS deleted FROM messages m ${SUMMARY_JOINS} WHERE m.ROWID = ?`,
     )
     .get(rowId);
 }
@@ -1178,7 +1178,7 @@ export function rowById(store: OpenMailStore, rowId: number): SqlRow | undefined
 export function rowsByMessageIdHash(store: OpenMailStore, hash: bigint): ReadonlyArray<SqlRow> {
   return store
     .statement(
-      `SELECT ${SUMMARY_COLUMNS} FROM messages m INDEXED BY messages_message_id_mailbox_index ${SUMMARY_JOINS} WHERE m.message_id = ? AND m.deleted = 0`,
+      `SELECT ${summaryColumns(store.hasListIdHash)} FROM messages m INDEXED BY messages_message_id_mailbox_index ${SUMMARY_JOINS} WHERE m.message_id = ? AND m.deleted = 0`,
     )
     .all(hash);
 }
@@ -1186,7 +1186,7 @@ export function rowsByMessageIdHash(store: OpenMailStore, hash: bigint): Readonl
 export function rowsByGlobalId(store: OpenMailStore, globalId: number): ReadonlyArray<SqlRow> {
   return store
     .statement(
-      `SELECT ${SUMMARY_COLUMNS} FROM messages m INDEXED BY messages_global_message_id_mailbox_index ${SUMMARY_JOINS} WHERE m.global_message_id = ? AND m.deleted = 0`,
+      `SELECT ${summaryColumns(store.hasListIdHash)} FROM messages m INDEXED BY messages_global_message_id_mailbox_index ${SUMMARY_JOINS} WHERE m.global_message_id = ? AND m.deleted = 0`,
     )
     .all(globalId);
 }

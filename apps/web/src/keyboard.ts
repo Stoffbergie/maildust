@@ -5,6 +5,7 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
 import { openDraftIdAtom } from "./state/compose";
 import { enlargedImageAtom } from "./state/messageView";
 import { isQuestionOpen } from "./state/questions";
+import { snippetDialogAtom } from "./state/snippets";
 import { GO_KEYS, goToPlace } from "./state/places";
 import { searchAtom } from "./state/search";
 import { searchChipsAtom } from "./state/searchChips";
@@ -39,6 +40,7 @@ function panelOpen(): boolean {
   return (
     appAtomRegistry.get(paletteAtom).open ||
     appAtomRegistry.get(shortcutsOpenAtom) ||
+    appAtomRegistry.get(snippetDialogAtom).open ||
     appAtomRegistry.get(snoozeMenuAtom).open ||
     appAtomRegistry.get(enlargedImageAtom) !== null ||
     isQuestionOpen() ||

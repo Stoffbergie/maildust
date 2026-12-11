@@ -34,12 +34,20 @@ function toStoredValue(value: unknown): unknown {
   return JSON.parse(json);
 }
 
+let currentEntries: Map<string, unknown> | null = null;
+
+/** Reads a UI state entry in the main process without opening the file again. */
+export function readUiStateValue(key: string): unknown {
+  return currentEntries?.get(key) ?? null;
+}
+
 /**
  * A small key-value store the UI keeps its own state in across relaunches, such as the open
  * place and conversation. It lives in the user data folder; the UI never sees where.
  */
 export function handleUiState(isTrustedSender: IsTrustedSender): void {
   const entries = readEntries();
+  currentEntries = entries;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const save = () => {
     if (timer === null) return;

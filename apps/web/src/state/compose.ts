@@ -152,7 +152,7 @@ export const UNDO_SEND_MILLIS = 5_000;
 const LAST_SENDER_KEY = "mailbridge:last-sender";
 const FOLLOW_RETRY_MILLIS = 1_000;
 
-const SEND_FAILURE_MESSAGES: Record<SendFailureReason, string> = {
+export const SEND_FAILURE_MESSAGES: Record<SendFailureReason, string> = {
   mailNotRunning: "Apple Mail is not running. Open Mail and try again.",
   automationDenied:
     "Maildust is not allowed to control Apple Mail. Allow it in System Settings, Privacy & Security, Automation.",
@@ -163,7 +163,7 @@ const SEND_FAILURE_MESSAGES: Record<SendFailureReason, string> = {
   lostTrack: "Maildust lost track of this message while sending.",
 };
 
-const MAY_HAVE_SENT_MESSAGE =
+export const MAY_HAVE_SENT_MESSAGE =
   "This message may already have gone out. Check Sent in Mail before writing it again.";
 
 export function readDraft(id: string): ComposeDraft | undefined {
