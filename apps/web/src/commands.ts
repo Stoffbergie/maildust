@@ -764,6 +764,8 @@ export const COMPOSE_SHORTCUTS: ReadonlyArray<{
 }> = [
   { title: "Send", keys: [MOD, "↩"] },
   { title: "Send and keep in the inbox", keys: [MOD, "⇧", "↩"] },
+  { title: "Send later", keys: [MOD, "⇧", "L"] },
+  { title: "Remind if no reply", keys: [MOD, "⇧", "H"] },
   { title: "Send anyway, after a concern", keys: [MOD, "↩"] },
   { title: "Attach the latest screenshot", keys: [MOD, "⇧", "S"] },
   { title: "Attach the latest download", keys: [MOD, "⇧", "D"] },

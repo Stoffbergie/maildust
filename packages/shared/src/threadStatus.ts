@@ -52,6 +52,7 @@ export type ThreadEvent =
       readonly keys: ReadonlyArray<MessageKey>;
     }
   | { readonly _tag: "undoneByOwner" }
+  | { readonly _tag: "clearedByOwner" }
   | { readonly _tag: "wokenByOwner"; readonly at: IsoDateTime }
   | { readonly _tag: "openedByOwner" }
   | { readonly _tag: "cameDue"; readonly at: IsoDateTime }
@@ -74,6 +75,7 @@ const STEPS = {
   none: {
     snoozedByOwner: "snoozed",
     undoneByOwner: "unchanged",
+    clearedByOwner: "unchanged",
     wokenByOwner: "unchanged",
     openedByOwner: "unchanged",
     cameDue: "unchanged",
@@ -87,6 +89,7 @@ const STEPS = {
   snoozed: {
     snoozedByOwner: "snoozed",
     undoneByOwner: "restorePrevious",
+    clearedByOwner: "forget",
     wokenByOwner: "returned",
     openedByOwner: "unchanged",
     cameDue: "returned",
@@ -100,6 +103,7 @@ const STEPS = {
   returned: {
     snoozedByOwner: "snoozed",
     undoneByOwner: "unchanged",
+    clearedByOwner: "forget",
     wokenByOwner: "unchanged",
     openedByOwner: "seen",
     cameDue: "unchanged",
@@ -113,6 +117,7 @@ const STEPS = {
   seen: {
     snoozedByOwner: "snoozed",
     undoneByOwner: "unchanged",
+    clearedByOwner: "forget",
     wokenByOwner: "unchanged",
     openedByOwner: "unchanged",
     cameDue: "unchanged",
@@ -186,6 +191,7 @@ function heldAfter(
       return { ...inInbox, state, wakeAt: event.at, keys };
     }
     case "undoneByOwner":
+    case "clearedByOwner":
     case "openedByOwner":
     case "cameDueOutsideInbox":
     case "expiredUnopened":

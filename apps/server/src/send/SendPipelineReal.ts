@@ -341,14 +341,19 @@ const make = Effect.gen(function* () {
         ),
       );
     if (!reply.startsWith("true")) return yield* notSent("rejectedByMail");
-    yield* setState({ _tag: "accepted", acceptedAt: DateTime.formatIso(yield* DateTime.now) });
+    const sentKey = messageIdKey(messageId);
+    yield* setState({
+      _tag: "accepted",
+      acceptedAt: DateTime.formatIso(yield* DateTime.now),
+      messageKey: sentKey,
+    });
 
     yield* runScript(deleteImportedScript(importedPath)).pipe(
       Effect.catch((stopped) =>
         Effect.logWarning(`Could not delete the imported copy: ${stopped.reason}.`),
       ),
     );
-    return messageIdKey(messageId);
+    return sentKey;
   });
 
   /** Deletes the draft Mail autosaved from the redirect, which an Exchange account keeps. */
@@ -390,7 +395,11 @@ const make = Effect.gen(function* () {
       yield* setState({ _tag: "unconfirmed", acceptedAt });
     } else {
       yield* Effect.logInfo(`The sent copy appeared ${waited} ms after Mail accepted the message.`);
-      yield* setState({ _tag: "delivered", deliveredAt: DateTime.formatIso(yield* DateTime.now) });
+      yield* setState({
+        _tag: "delivered",
+        deliveredAt: DateTime.formatIso(yield* DateTime.now),
+        messageKey,
+      });
     }
     const sinceAccepted = (yield* Clock.currentTimeMillis) - startedWaiting;
     if (sinceAccepted < AUTOSAVED_DRAFT_WAIT_MILLIS) {

@@ -9,10 +9,11 @@ export const MAX_SNOOZE_KEYS = 200;
 export const LocalDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
 export type LocalDate = typeof LocalDate.Type;
 
-/** Why a snooze ends when it does: a time the owner chose, or the day before a deadline. */
+/** Why a snooze ends when it does: a time the owner chose, the day before a deadline, or a follow-up if nobody replies. */
 export const SnoozeReason = Schema.TaggedUnion({
   time: {},
   beforeDue: { dueOn: LocalDate },
+  noReply: {},
 });
 export type SnoozeReason = typeof SnoozeReason.Type;
 
@@ -39,13 +40,14 @@ export type SnoozeTarget = typeof SnoozeTarget.Type;
 /**
  * `snooze` hides conversations until `wakeAt`; `cancel` forgets a snooze as if it never happened;
  * `wake` brings snoozed ones back now; `dismiss` takes the mark off returned ones and keeps them
- * where they came back.
+ * where they came back; `clear` removes a returned or seen hold completely.
  */
 export const SnoozeCommand = Schema.TaggedUnion({
   snooze: { wakeAt: IsoDateTime, reason: SnoozeReason },
   cancel: {},
   wake: {},
   dismiss: {},
+  clear: {},
 });
 export type SnoozeCommand = typeof SnoozeCommand.Type;
 

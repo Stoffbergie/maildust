@@ -10,7 +10,7 @@ import { clearUndo, setUndo } from "./actions";
 import { isInboxSource } from "./inboxOrder";
 import { dropConversations, refreshAllLists } from "./lists";
 import { visibleMailboxesAtom } from "./mail";
-import { heldBackAmong, sendSnoozeCommand } from "./snoozeCommands";
+import { clearSnoozeHold, heldBackAmong, sendSnoozeCommand } from "./snoozeCommands";
 import { addOverride, removeOverride, settleOverride } from "./snoozeOverrides";
 import { listSourceFromKey, locationOf } from "./scopes";
 import { currentListKeyAtom, stepPastRows, targetListKey, targetRows } from "./selection";
@@ -61,8 +61,47 @@ export function canSnoozeRows(
   );
 }
 
+/**
+ * Whether conversations outside the inbox can carry a follow-up reminder ("if no reply"): each
+ * must hold a Sent or Settled message rather than Trash, Junk or Drafts.
+ */
+export function canFollowUpRows(
+  rows: ReadonlyArray<ConversationSummary>,
+  allMailboxes: ReadonlyArray<Mailbox>,
+): boolean {
+  const allowedIds = new Set(
+    allMailboxes
+      .filter((mailbox) => mailbox.role === "sent" || mailbox.role === "archive")
+      .map((mailbox) => mailbox.id),
+  );
+  return (
+    rows.length > 0 &&
+    rows.every((row) =>
+      row.members.some(
+        (member) =>
+          allowedIds.has(member.mailboxId) || member.labels.some((label) => allowedIds.has(label)),
+      ),
+    )
+  );
+}
+
+export type SnoozeMode = "snooze" | "noReply" | "none";
+
+/** What the snooze menu offers for these rows: regular snooze, follow-up reminder, or neither. */
+export function snoozeModeFor(
+  rows: ReadonlyArray<ConversationSummary>,
+  allMailboxes: ReadonlyArray<Mailbox>,
+): SnoozeMode {
+  if (rows.length === 0) return "none";
+  if (canSnoozeRows(rows, allMailboxes)) return "snooze";
+  if (canFollowUpRows(rows, allMailboxes)) return "noReply";
+  return "none";
+}
+
 export function canSnoozeTargets(): boolean {
-  return canSnoozeRows(targetRows(), appAtomRegistry.get(visibleMailboxesAtom).value ?? []);
+  return (
+    snoozeModeFor(targetRows(), appAtomRegistry.get(visibleMailboxesAtom).value ?? []) !== "none"
+  );
 }
 
 function isSnoozedSource(source: ReturnType<typeof listSourceFromKey>): boolean {
@@ -71,8 +110,12 @@ function isSnoozedSource(source: ReturnType<typeof listSourceFromKey>): boolean 
   return location._tag === "place" && location.place === "snoozed";
 }
 
-function snoozedLabel(count: number, wakeAt: Date): string {
+function snoozedLabel(count: number, wakeAt: Date, reason: SnoozeReason): string {
   const until = longWakeTime(wakeAt);
+  if (reason._tag === "noReply") {
+    if (count === 1) return `Reminder if no reply, ${until}`;
+    return `${count.toLocaleString()} reminders set for ${until}`;
+  }
   if (count === 1) return `Snoozed until ${until}`;
   return `${count.toLocaleString()} conversations snoozed until ${until}`;
 }
@@ -111,7 +154,7 @@ export async function snoozeConversations(
   }
   dropConversations(await heldBackAmong(conversationIds), isInboxSource);
   refreshAllLists();
-  const label = snoozedLabel(rows.length, wakeAt);
+  const label = snoozedLabel(rows.length, wakeAt, reason);
   let undone = false;
   const run = () => {
     if (undone) return;
@@ -153,6 +196,22 @@ export async function returnToInbox(rows: ReadonlyArray<ConversationSummary>) {
     return;
   }
   dropConversations(conversationIds, isSnoozedSource);
+}
+
+/** Cancels follow-up reminders or snoozes completely so they leave Snoozed without returning to Inbox. */
+export async function cancelSnoozes(rows: ReadonlyArray<ConversationSummary>) {
+  const snoozed = rows.filter((row) => isHeldBack(stateOf(row.snooze)));
+  if (snoozed.length === 0) return;
+  const conversationIds = new Set(snoozed.map((row) => row.conversationId));
+  const source = listSourceFromKey(appAtomRegistry.get(currentListKeyAtom));
+  if (isSnoozedSource(source)) stepPastRows(conversationIds);
+  const problem = await clearSnoozeHold(snoozed);
+  if (problem !== null) {
+    showToast({ title: "Couldn't cancel reminder", description: problem, tone: "error" });
+    return;
+  }
+  dropConversations(conversationIds, isSnoozedSource);
+  showToast({ title: snoozed.length === 1 ? "Reminder cancelled" : "Reminders cancelled" });
 }
 
 /** Whether every one of these conversations is snoozed, so they can go back to the inbox. */

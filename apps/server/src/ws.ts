@@ -21,6 +21,7 @@ import { LocalActivity } from "./localAccess/LocalActivity.ts";
 import { LocalDrafts } from "./localAccess/LocalDrafts.ts";
 import { makeNotificationSettingsReader } from "./notifications/notificationSettings.ts";
 import * as MailSignatures from "./signatures/MailSignatures.ts";
+import * as ScheduledSends from "./send/ScheduledSends.ts";
 import * as SendPipeline from "./send/SendPipeline.ts";
 import * as MailStore from "./store/MailStore.ts";
 import * as MailStoreWatcher from "./store/MailStoreWatcher.ts";
@@ -38,6 +39,7 @@ const layerHandlers = MailRpcGroup.toLayer(
     const watcher = yield* MailStoreWatcher.MailStoreWatcher;
     const settlingApply = yield* makeSettlingApply;
     const send = yield* SendPipeline.SendPipeline;
+    const scheduledSends = yield* ScheduledSends.ScheduledSends;
     const engine = yield* MailEngine.MailEngine;
     const identities = yield* IdentityHistory.IdentityHistory;
     const unsubscriber = yield* Unsubscriber.Unsubscriber;
@@ -88,8 +90,13 @@ const layerHandlers = MailRpcGroup.toLayer(
       [MAIL_METHODS.messagesAttachment]: (input) =>
         store.getAttachment(input.message, input.attachmentId),
       [MAIL_METHODS.messagesAct]: (input) => settlingApply(input),
-      [MAIL_METHODS.sendSubmit]: (input) => send.submit(input),
+      [MAIL_METHODS.sendSubmit]: (input) =>
+        send.submit(input).pipe(Effect.tap(() => scheduledSends.attachFollowUp(input))),
       [MAIL_METHODS.sendSubscribeStatus]: (input) => send.statusChanges(input.sendId),
+      [MAIL_METHODS.sendSchedule]: (input) => scheduledSends.schedule(input),
+      [MAIL_METHODS.sendScheduledList]: () => scheduledSends.list,
+      [MAIL_METHODS.sendScheduledCancel]: (input) => scheduledSends.cancel(input.id),
+      [MAIL_METHODS.sendScheduledSubscribe]: () => scheduledSends.changes,
       [MAIL_METHODS.changesSubscribe]: () =>
         Stream.merge(watcher.changes, blockedMail.invalidations),
       [MAIL_METHODS.identityHistory]: (input) => identities.history(input),

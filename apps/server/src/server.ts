@@ -25,6 +25,7 @@ import * as MessagePictureRoute from "./messagePicture/messagePictureRoute.ts";
 import * as MessageResourceRoute from "./messageResource/messageResourceRoute.ts";
 import * as SendActivity from "./send/SendActivity.ts";
 import * as SendLayer from "./send/SendLayer.ts";
+import * as ScheduledSends from "./send/ScheduledSends.ts";
 import * as SenderIconLayer from "./senderIcon/SenderIconLayer.ts";
 import * as SenderIconRoute from "./senderIcon/senderIconRoute.ts";
 import * as ThemeBackgroundRoute from "./themes/themeBackgroundRoute.ts";
@@ -66,7 +67,9 @@ const layerFeatureBase = Layer.mergeAll(
   layerTriage,
 ).pipe(Layer.provideMerge(layerMailServices));
 
-const layerFeatureServices = LocalChanges.layer.pipe(Layer.provideMerge(layerFeatureBase));
+const layerFeatureServices = Layer.mergeAll(LocalChanges.layer, ScheduledSends.layer).pipe(
+  Layer.provideMerge(layerFeatureBase),
+);
 
 const layerHttpServer = Layer.unwrap(
   Effect.gen(function* () {

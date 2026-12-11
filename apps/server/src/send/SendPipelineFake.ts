@@ -140,10 +140,11 @@ const make = Effect.gen(function* () {
       yield* SubscriptionRef.set(status, yield* statusAt(input.sendId, { _tag: step }));
     }
     yield* Effect.sleep(STEP_DELAY);
+    const sentKey = MessageKey.make(`<sent-${input.sendId}@mailbridge.example>`);
     const acceptedAt = isoAt(yield* Clock.currentTimeMillis);
     yield* SubscriptionRef.set(
       status,
-      yield* statusAt(input.sendId, { _tag: "accepted", acceptedAt }),
+      yield* statusAt(input.sendId, { _tag: "accepted", acceptedAt, messageKey: sentKey }),
     );
     yield* Effect.sleep(SENT_COPY_DELAY);
     const now = yield* Clock.currentTimeMillis;
@@ -162,7 +163,11 @@ const make = Effect.gen(function* () {
     });
     yield* SubscriptionRef.set(
       status,
-      yield* statusAt(input.sendId, { _tag: "delivered", deliveredAt: isoAt(now) }),
+      yield* statusAt(input.sendId, {
+        _tag: "delivered",
+        deliveredAt: isoAt(now),
+        messageKey: sentKey,
+      }),
     );
   });
 

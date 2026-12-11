@@ -39,6 +39,7 @@ import {
   Snoozes,
   afterMail,
   entryFor,
+  hasNewMail,
   isSameEntry,
 } from "./Snoozes.ts";
 
@@ -124,6 +125,8 @@ function applyCommand(
       return applyToTouched(entries, touched, { _tag: "wokenByOwner", at });
     case "dismiss":
       return applyToTouched(entries, touched, { _tag: "openedByOwner" });
+    case "clear":
+      return applyToTouched(entries, touched, { _tag: "clearedByOwner" });
   }
 }
 
@@ -253,9 +256,13 @@ const make = Effect.gen(function* () {
     return [...readNewer, ...seenUnread, ...olderKeys];
   });
 
-  /** Each target's inbox messages' keys now, newest first, or a refusal when one is in no inbox. */
+  /**
+   * Each target's inbox messages' keys now, newest first, or a refusal when one is in no inbox.
+   * Follow-up reminders (`noReply`) also apply to sent or settled threads outside the inbox.
+   */
   const inboxKeysOf = Effect.fn("Snoozes.inboxKeysOf")(function* (
     targets: ReadonlyArray<SnoozeTarget>,
+    allowOutsideInbox: boolean,
   ) {
     const groups = yield* store.conversationIdsForKeys(targets.map((target) => target.keys));
     const rows = yield* store.conversationsByIds(UNIFIED_INBOX, [...new Set(groups.flat())]).pipe(
@@ -272,7 +279,16 @@ const make = Effect.gen(function* () {
         const row = byId.get(conversationId);
         return row === undefined ? [] : [row];
       });
-      if (found.length === 0) return yield* new SnoozeRefusedError({ reason: "notInInbox" });
+      if (found.length === 0) {
+        if (!allowOutsideInbox) return yield* new SnoozeRefusedError({ reason: "notInInbox" });
+        recorded.push(target.keys);
+        continue;
+      }
+      if (allowOutsideInbox) {
+        const allInboxKeys = found.flatMap((row) => row.members.map((member) => member.key));
+        recorded.push([...allInboxKeys, ...target.keys]);
+        continue;
+      }
       const seen = yield* Effect.forEach(found, (row) => keysSeenIn(row, target));
       recorded.push([...seen.flat(), ...target.keys]);
     }
@@ -294,10 +310,18 @@ const make = Effect.gen(function* () {
     const happened = new Map<SnoozeEntry, ThreadEvent>();
     for (const entry of stale) happened.set(entry, { _tag: "expiredUnopened" });
     const at = isoAt(now);
-    for (const { entry, rows } of resolved) {
+    for (const { entry, rows, fromInbox } of resolved) {
+      if (entry.reason._tag === "noReply") {
+        const replied = fromInbox && rows.some((row) => hasNewMail(entry, row));
+        let event: ThreadEvent = { _tag: "cameDue", at };
+        if (replied) event = { _tag: "newMail" };
+        else if (rows.length === 0) event = { _tag: "cameDueOutsideInbox" };
+        happened.set(entry, event);
+        continue;
+      }
       happened.set(
         entry,
-        rows.length === 0 ? { _tag: "cameDueOutsideInbox" } : { _tag: "cameDue", at },
+        !fromInbox || rows.length === 0 ? { _tag: "cameDueOutsideInbox" } : { _tag: "cameDue", at },
       );
     }
     const next = entries.flatMap((entry): ReadonlyArray<SnoozeEntry> => {
@@ -320,14 +344,15 @@ const make = Effect.gen(function* () {
     const nowIso = isoAt(yield* Clock.currentTimeMillis);
     const changed = new Map<SnoozeEntry, SnoozeEntry | null>();
     const shown = new Map<SnoozeEntry, SnoozeEntry | null>();
-    for (const { entry, rows } of resolved) {
-      const afterItsMail = afterMail(entry, rows, startsAt, nowIso);
+    for (const { entry, rows, fromInbox } of resolved) {
+      if (entry.reason._tag === "noReply" && !fromInbox) continue;
+      const afterItsMail = afterMail(entry, fromInbox ? rows : [], startsAt, nowIso);
       if (afterItsMail !== entry) {
         changed.set(entry, afterItsMail);
         shown.set(entry, afterItsMail);
         continue;
       }
-      if (rows.length === 0) continue;
+      if (!fromInbox || rows.length === 0) continue;
       const inInbox = holdAfterAbsenceCheck(entry, true, nowIso);
       if (inInbox !== entry) changed.set(entry, inInbox);
     }
@@ -421,7 +446,10 @@ const make = Effect.gen(function* () {
   return Snoozes.of({
     entries: Ref.get(book),
     apply: Effect.fn("Snoozes.apply")(function* (input) {
-      const recorded = input.command._tag === "snooze" ? yield* inboxKeysOf(input.targets) : [];
+      const recorded =
+        input.command._tag === "snooze"
+          ? yield* inboxKeysOf(input.targets, input.command.reason._tag === "noReply")
+          : [];
       const now = yield* Clock.currentTimeMillis;
       const entries = yield* Ref.get(book);
       const next = applyCommand(entries, input, now, recorded);
