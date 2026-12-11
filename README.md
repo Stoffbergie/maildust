@@ -49,6 +49,14 @@ Maildust has no accounts or servers of its own. Apple Mail stays signed in and s
 | Unified inbox (100 threads)                  |             **9.0 ms** |      >15 s |
 | Subject search                               |             **8.0 ms** |      >15 s |
 
+## Everyday workflow
+
+- **People vs. automated triage:** Switch the inbox between **All**, **People**, and **Automated** (using Apple Mail's `List-Id` signal and conservative sender rules), and enable **Notifications: people only** in `⌘K`.
+- **Send Later & follow-up reminders:** Schedule mail with `⌘⇧L`, or set a follow-up reminder (`⌘⇧H` in the composer, `H` on sent mail) so a thread comes back to your inbox if nobody replies.
+- **Drafts at the top of your inbox:** Active drafts and scheduled sends sit above Flagged in the inbox, including drafts queued via the CLI or MCP while Maildust is closed.
+- **Snippets & inline invite RSVP:** Insert or save reusable reply snippets with `⌘;` (or `⌘K → Snippets`), and **Accept**, **Maybe**, or **Decline** calendar invites right on the invite card.
+- **Zero-wait triage:** Optimistic updates keep lists and counts instant across Inbox, Snoozed, Settled, and Sent, with 5-second local undo on sends and pre-send checks for missing attachments or wrong recipients.
+
 ## Install
 
 Requires a Mac with Apple silicon and Apple Mail set up with your accounts (built and tested on macOS 27).
@@ -73,12 +81,14 @@ Use `maildust` with the desktop app or completely standalone without Electron:
 
 ```sh
 maildust init          # create, update, or revoke your local token interactively
-maildust status        # check installed bundles, running server owner, and runtime
+maildust doctor        # verify bundles, permissions, token health, and runtime
 maildust overview
 maildust list --unread
 maildust search 'lease renewal'
 maildust update <handle> --action settle --dry-run
 ```
+
+The CLI and MCP server expose the same 18 compact tools with dry-run previews, undo by id, and background draft queuing when Maildust is closed.
 
 For MCP clients (`2.9 MB` peak native Rust binary, `2.3 ms` CLI startup; use `/opt/homebrew/bin/maildust` if you installed `maildust-cli` via Homebrew):
 

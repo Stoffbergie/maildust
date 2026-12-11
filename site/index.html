@@ -414,11 +414,13 @@
             </p>
             <ul class="feature-list">
               <li>
-                <strong>Pre-send care.</strong> Catches missing attachments, wrong names, or an
-                unusual From address.
+                <strong>Send Later &amp; follow-ups.</strong> Schedule with <kbd>⌘⇧L</kbd>, or press
+                <kbd>⌘⇧H</kbd> to bring a thread back if nobody replies.
               </li>
               <li>
-                <strong>5-second undo.</strong> Holds mail locally so <kbd>Z</kbd> cancels cleanly.
+                <strong>Snippets &amp; 5-second undo.</strong> Insert saved replies with
+                <kbd>⌘;</kbd>, catch missing attachments before sending, and cancel with
+                <kbd>Z</kbd>.
               </li>
               <li>
                 <strong>Instant attachments.</strong> <kbd>⌘⇧S</kbd> latest screenshot,
@@ -492,8 +494,9 @@
             </p>
             <ul class="feature-list">
               <li>
-                <strong>Zero on day one.</strong> Settle older mail locally without moving anything
-                on the server.
+                <strong>People first, invites inline.</strong> Filter your inbox by
+                <strong>People</strong> or <strong>Automated</strong>, keep notifications to people
+                only, and RSVP to calendar invites on the card.
               </li>
               <li>
                 <strong>Built-in &amp; custom themes.</strong>
@@ -507,7 +510,7 @@
               </li>
               <li>
                 <strong>One-key helpers.</strong> <kbd>Y</kbd> copy code, <kbd>B</kbd> unsubscribe,
-                <kbd>W</kbd> sweep, <kbd>L</kbd> open link.
+                <kbd>W</kbd> sweep, <kbd>H</kbd> snooze or follow up.
               </li>
             </ul>
           </div>
@@ -594,10 +597,10 @@
                 </p>
               </li>
               <li>
-                <strong>Dry-run and undo by default</strong>
+                <strong>Dry-run, undo, and queued drafts</strong>
                 <p>
-                  Preview bulk changes with <code>--dry-run</code>, undo by id, or restrict sends to
-                  known contacts.
+                  Preview bulk changes with <code>--dry-run</code>, undo by id, or queue drafts to
+                  the top of your inbox even while Maildust is closed.
                 </p>
               </li>
             </ul>
@@ -651,7 +654,7 @@
                   tabindex="0"
                 ><span class="tok-dim"># Install standalone CLI &amp; MCP (or ⌘K → Connect an agent in the app)</span>
 <span class="tok-hi">brew</span> install <span class="tok-flag">stoffbergie/tap/maildust-cli</span>
-<span class="tok-hi">maildust</span> init
+<span class="tok-hi">maildust</span> init &amp;&amp; <span class="tok-hi">maildust</span> doctor
 
 <span class="tok-dim"># Inspect your scoped connection and unread inbox</span>
 <span class="tok-hi">maildust</span> overview
@@ -685,12 +688,12 @@
                   tabindex="0"
                   hidden
                 ><span class="tok-dim"># Connection with appearance-only access (sees zero mail)</span>
-<span class="tok-hi">maildust</span> theme-guide
-<span class="tok-hi">maildust</span> publish-theme midnight <span class="tok-flag">--path</span> ~/midnight.json
-<span class="tok-hi">maildust</span> choose-theme <span class="tok-flag">--theme</span> midnight
+<span class="tok-hi">maildust</span> theme guide
+<span class="tok-hi">maildust</span> theme publish <span class="tok-flag">--theme</span> midnight <span class="tok-flag">--path</span> ~/midnight.json
+<span class="tok-hi">maildust</span> theme choose <span class="tok-flag">--theme</span> midnight
 
 <span class="tok-dim"># Always one command back to the default</span>
-<span class="tok-hi">maildust</span> choose-theme <span class="tok-flag">--theme</span> maildust</pre>
+<span class="tok-hi">maildust</span> theme choose <span class="tok-flag">--theme</span> maildust</pre>
               </div>
             </div>
           </div>
