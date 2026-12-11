@@ -1358,6 +1358,113 @@ async function runMutationAndSystemChecks(
         "doctor reports V10 store and live summary with zero connection name or email address leaks",
     };
   });
+
+  await ctx.runCheck("cli.initMcpClients", async () => {
+    const claudePath = NodePath.join(
+      ctx.tmpHome,
+      "Library/Application Support/Claude/claude_desktop_config.json",
+    );
+    const claudeCodePath = NodePath.join(ctx.tmpHome, ".claude.json");
+    const cursorPath = NodePath.join(ctx.tmpHome, ".cursor/mcp.json");
+    const codexPath = NodePath.join(ctx.tmpHome, ".codex/config.toml");
+    const dotfilesDir = NodePath.join(ctx.tmpHome, "dotfiles");
+    const claudeCodeTarget = NodePath.join(dotfilesDir, "claude.json");
+    const codexTarget = NodePath.join(dotfilesDir, "codex.toml");
+    const tokenPath = NodePath.join(ctx.tmpHome, ".config/maildust/token");
+
+    NodeFS.mkdirSync(NodePath.dirname(claudePath), { recursive: true });
+    NodeFS.writeFileSync(
+      claudePath,
+      JSON.stringify({ theme: "dark", mcpServers: { existing: { command: "foo", args: [] } } }),
+    );
+    NodeFS.mkdirSync(dotfilesDir, { recursive: true });
+    NodeFS.writeFileSync(claudeCodeTarget, JSON.stringify({ theme: "auto" }));
+    NodeFS.symlinkSync(claudeCodeTarget, claudeCodePath);
+    NodeFS.mkdirSync(NodePath.dirname(codexPath), { recursive: true });
+    NodeFS.writeFileSync(
+      codexTarget,
+      'model = "gpt-5"\n\n[mcp_servers.maildust]\ncommand = "/old"\nargs = ["mcp"]\n\n[mcp_servers.other]\ncommand = "other"\nargs = []\n',
+    );
+    NodeFS.symlinkSync(codexTarget, codexPath);
+
+    const first = ctx.runCliJson<{ readonly clients?: ReadonlyArray<{ readonly client: string }> }>(
+      ["init", "--claude", "--claude-code", "--cursor", "--codex", "--json"],
+    );
+    const second = ctx.runCliJson<{
+      readonly clients?: ReadonlyArray<{ readonly client: string }>;
+    }>(["init", "--client", "claude,codex", "--json"]);
+    const badClient = ctx.runCli(["init", "--client", "unknown-app"]);
+    const badRevoke = ctx.runCli(["init", "--revoke", "--claude"]);
+
+    const claudeJson = JSON.parse(NodeFS.readFileSync(claudePath, "utf8")) as {
+      readonly theme?: string;
+      readonly mcpServers?: Record<
+        string,
+        { readonly command?: string; readonly args?: ReadonlyArray<string> }
+      >;
+    };
+    const claudeCodeJson = JSON.parse(NodeFS.readFileSync(claudeCodeTarget, "utf8")) as {
+      readonly theme?: string;
+      readonly mcpServers?: Record<string, { readonly args?: ReadonlyArray<string> }>;
+    };
+    const cursorJson = JSON.parse(NodeFS.readFileSync(cursorPath, "utf8")) as {
+      readonly mcpServers?: Record<string, { readonly args?: ReadonlyArray<string> }>;
+    };
+    const codexToml = NodeFS.readFileSync(codexTarget, "utf8");
+    const maildustHeaderCount = (codexToml.match(/^\[mcp_servers\.maildust\]$/gm) ?? []).length;
+    const symlinksPreserved =
+      NodeFS.lstatSync(claudeCodePath).isSymbolicLink() &&
+      NodeFS.lstatSync(codexPath).isSymbolicLink();
+    const blankLineBeforeOther = codexToml.includes('args = ["mcp"]\n\n[mcp_servers.other]');
+
+    const tokenBeforeBadForce = NodeFS.readFileSync(tokenPath, "utf8");
+    const claudeCodeBeforeBadForce = NodeFS.readFileSync(claudeCodeTarget, "utf8");
+    NodeFS.writeFileSync(cursorPath, "{corrupt json");
+    const badForce = ctx.runCli(["init", "--force", "--claude-code", "--cursor"]);
+    const tokenUnchangedOnBadForce = NodeFS.readFileSync(tokenPath, "utf8") === tokenBeforeBadForce;
+    const claudeCodeUnchangedOnBadForce =
+      NodeFS.readFileSync(claudeCodeTarget, "utf8") === claudeCodeBeforeBadForce;
+
+    NodeFS.writeFileSync(
+      codexTarget,
+      '[mcp_servers]\nmaildust = { command = "old", args = ["mcp"] }\n',
+    );
+    const badInlineToml = ctx.runCli(["init", "--codex"]);
+    const inlineTomlUntouched =
+      NodeFS.readFileSync(codexTarget, "utf8") ===
+      '[mcp_servers]\nmaildust = { command = "old", args = ["mcp"] }\n';
+
+    const passed =
+      (first.clients?.length ?? 0) === 4 &&
+      (second.clients?.length ?? 0) === 2 &&
+      badClient.status === 2 &&
+      badRevoke.status === 2 &&
+      symlinksPreserved &&
+      blankLineBeforeOther &&
+      claudeJson.theme === "dark" &&
+      claudeJson.mcpServers?.["existing"]?.command === "foo" &&
+      claudeJson.mcpServers?.["maildust"]?.args?.[0] === "mcp" &&
+      claudeCodeJson.theme === "auto" &&
+      claudeCodeJson.mcpServers?.["maildust"]?.args?.[0] === "mcp" &&
+      cursorJson.mcpServers?.["maildust"]?.args?.[0] === "mcp" &&
+      codexToml.includes('model = "gpt-5"') &&
+      codexToml.includes("[mcp_servers.other]") &&
+      codexToml.includes('args = ["mcp"]') &&
+      !codexToml.includes('command = "/old"') &&
+      maildustHeaderCount === 1 &&
+      badForce.status === 8 &&
+      badForce.stderr.includes("not valid JSON") &&
+      tokenUnchangedOnBadForce &&
+      claudeCodeUnchangedOnBadForce &&
+      badInlineToml.status === 8 &&
+      badInlineToml.stderr.includes("inline or dotted key") &&
+      inlineTomlUntouched;
+
+    return {
+      passed,
+      detail: `clients=${first.clients?.length ?? 0}, symlinks=${symlinksPreserved}, badForceAtomic=${tokenUnchangedOnBadForce && claudeCodeUnchangedOnBadForce}, inlineTomlRejected=${badInlineToml.status === 8}`,
+    };
+  });
 }
 
 async function main(): Promise<void> {

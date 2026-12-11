@@ -80,7 +80,7 @@ Use `maildust` with the desktop app or completely standalone without Electron:
 - **Seamless migration:** `Maildust Helper.app` cold-starts in `579 ms` (`1.4 MB` launcher memory footprint, `0.0%` idle CPU, `0` idle wakeups, no Electron/GPU/renderer) and exits cleanly to `0 MB` after 5 minutes idle. If you later open `Maildust.app`, it takes over the local endpoint automatically with the same tokens and handles; quitting `Maildust.app` falls back to `Maildust Helper.app` transparently.
 
 ```sh
-maildust init          # create, update, or revoke your local token interactively
+maildust init --claude # create local token and register Claude Desktop MCP (also --claude-code, --cursor, --codex)
 maildust doctor        # verify bundles, permissions, token health, and runtime
 maildust overview
 maildust list --unread

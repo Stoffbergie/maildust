@@ -16,6 +16,7 @@ use crate::{
 };
 
 const VALID_GROUPS: &[&str] = &["read", "organise", "draft", "send", "appearance"];
+const VALID_CLIENTS: &[&str] = &["claude", "claude-code", "cursor", "codex"];
 const TOKEN_PREFIX: &str = "mdc_";
 const OWNER_ONLY_MODE: u32 = 0o600;
 
@@ -252,6 +253,555 @@ fn mcp_snippet(command_path: &str) -> Value {
     })
 }
 
+fn resolve_write_target(path: &Path) -> Result<PathBuf, String> {
+    let mut current = path.to_path_buf();
+    for _ in 0..40 {
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                let target = fs::read_link(&current).map_err(|e| {
+                    format!("Could not read symlink {}: {e}", current.display())
+                })?;
+                current = if target.is_absolute() {
+                    target
+                } else {
+                    current
+                        .parent()
+                        .unwrap_or_else(|| Path::new("."))
+                        .join(target)
+                };
+            }
+            Ok(_) => {
+                return Ok(fs::canonicalize(&current).unwrap_or(current));
+            }
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                return Ok(current);
+            }
+            Err(err) => {
+                return Err(format!("Could not inspect {}: {err}", current.display()));
+            }
+        }
+    }
+    Err(format!(
+        "Too many symlink levels while resolving {}.",
+        path.display()
+    ))
+}
+
+fn write_config_atomic(target_path: &Path, content: &str) -> Result<(), String> {
+    if let Some(parent) = target_path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+    }
+    let mode = fs::metadata(target_path)
+        .map(|m| m.permissions().mode() & 0o777)
+        .unwrap_or(OWNER_ONLY_MODE);
+    let mut tmp_name = target_path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
+    tmp_name.push(format!(".tmp.{}", std::process::id()));
+    let tmp = target_path.with_file_name(tmp_name);
+    {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(mode)
+            .open(&tmp)
+            .map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
+        file.write_all(content.as_bytes())
+            .map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
+        let _ = file.sync_all();
+    }
+    let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(mode));
+    fs::rename(&tmp, target_path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Could not save {}: {e}", target_path.display())
+    })
+}
+
+fn client_config_path(home: &Path, client: &str) -> PathBuf {
+    match client {
+        "claude" => home.join("Library/Application Support/Claude/claude_desktop_config.json"),
+        "claude-code" => home.join(".claude.json"),
+        "cursor" => home.join(".cursor/mcp.json"),
+        "codex" => home.join(".codex/config.toml"),
+        _ => home.join(".config/maildust/mcp.json"),
+    }
+}
+
+fn escape_toml_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\u{0008}' => out.push_str("\\b"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\u{000c}' => out.push_str("\\f"),
+            '\r' => out.push_str("\\r"),
+            c if (c as u32) < 0x20 || c == '\u{007f}' => {
+                out.push_str(&format!("\\u{:04X}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+struct PreparedClientWrite {
+    client: String,
+    display_path: PathBuf,
+    target_path: PathBuf,
+    content: String,
+}
+
+fn prepare_json_mcp_client(
+    display_path: &Path,
+    target_path: &Path,
+    command_path: &str,
+) -> Result<String, String> {
+    let mut root = match fs::read_to_string(target_path) {
+        Ok(raw) if raw.trim().is_empty() => json!({}),
+        Ok(raw) => serde_json::from_str::<Value>(&raw)
+            .map_err(|e| format!("{} is not valid JSON: {e}", display_path.display()))?,
+        Err(err) if err.kind() == ErrorKind::NotFound => json!({}),
+        Err(err) => return Err(format!("Could not read {}: {err}", display_path.display())),
+    };
+    let Some(root_obj) = root.as_object_mut() else {
+        return Err(format!(
+            "{} must contain a JSON object.",
+            display_path.display()
+        ));
+    };
+    if !root_obj.contains_key("mcpServers") {
+        root_obj.insert("mcpServers".to_string(), json!({}));
+    }
+    let Some(servers) = root_obj.get_mut("mcpServers").and_then(Value::as_object_mut) else {
+        return Err(format!(
+            "{} has a non-object mcpServers field.",
+            display_path.display()
+        ));
+    };
+    servers.insert(
+        "maildust".to_string(),
+        json!({
+            "command": command_path,
+            "args": ["mcp"]
+        }),
+    );
+    Ok(format!("{}\n", render_json(&root)))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TomlMultiline {
+    Basic,
+    Literal,
+}
+
+fn scan_toml_line(
+    line: &str,
+    state: &mut Option<TomlMultiline>,
+    bracket_depth: &mut usize,
+) -> Option<String> {
+    let started_inside = state.is_some() || *bracket_depth > 0;
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    let mut code_end = bytes.len();
+    let mut in_single_basic = false;
+    let mut in_single_literal = false;
+
+    while i < bytes.len() {
+        match *state {
+            Some(TomlMultiline::Basic) => {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i..].starts_with(b"\"\"\"") {
+                    while i + 3 < bytes.len() && bytes[i + 3] == b'"' {
+                        i += 1;
+                    }
+                    *state = None;
+                    i += 3;
+                    continue;
+                }
+                i += 1;
+            }
+            Some(TomlMultiline::Literal) => {
+                if bytes[i..].starts_with(b"'''") {
+                    while i + 3 < bytes.len() && bytes[i + 3] == b'\'' {
+                        i += 1;
+                    }
+                    *state = None;
+                    i += 3;
+                    continue;
+                }
+                i += 1;
+            }
+            None => {
+                if in_single_basic {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == b'"' {
+                        in_single_basic = false;
+                    }
+                    i += 1;
+                } else if in_single_literal {
+                    if bytes[i] == b'\'' {
+                        in_single_literal = false;
+                    }
+                    i += 1;
+                } else if bytes[i] == b'#' {
+                    code_end = i;
+                    break;
+                } else if bytes[i..].starts_with(b"\"\"\"") {
+                    *state = Some(TomlMultiline::Basic);
+                    i += 3;
+                } else if bytes[i..].starts_with(b"'''") {
+                    *state = Some(TomlMultiline::Literal);
+                    i += 3;
+                } else if bytes[i] == b'"' {
+                    in_single_basic = true;
+                    i += 1;
+                } else if bytes[i] == b'\'' {
+                    in_single_literal = true;
+                    i += 1;
+                } else {
+                    if bytes[i] == b'[' {
+                        *bracket_depth += 1;
+                    } else if bytes[i] == b']' {
+                        *bracket_depth = bracket_depth.saturating_sub(1);
+                    }
+                    i += 1;
+                }
+            }
+        }
+    }
+
+    if started_inside {
+        None
+    } else {
+        Some(line[..code_end].trim().to_string())
+    }
+}
+
+fn parse_toml_dotted_key(input: &str) -> Result<Vec<String>, ()> {
+    let bytes = input.as_bytes();
+    let mut i = 0;
+    let mut parts = Vec::new();
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            return Err(());
+        }
+        let seg = if bytes[i] == b'"' {
+            i += 1;
+            let mut val = String::new();
+            let mut closed = false;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' {
+                    if i + 1 >= bytes.len() {
+                        return Err(());
+                    }
+                    i += 1;
+                    val.push(match bytes[i] {
+                        b'"' => '"',
+                        b'\\' => '\\',
+                        b'n' => '\n',
+                        b't' => '\t',
+                        b'r' => '\r',
+                        other => other as char,
+                    });
+                    i += 1;
+                } else if bytes[i] == b'"' {
+                    closed = true;
+                    i += 1;
+                    break;
+                } else {
+                    let ch = input[i..].chars().next().ok_or(())?;
+                    val.push(ch);
+                    i += ch.len_utf8();
+                }
+            }
+            if !closed {
+                return Err(());
+            }
+            val
+        } else if bytes[i] == b'\'' {
+            i += 1;
+            let start = i;
+            while i < bytes.len() && bytes[i] != b'\'' {
+                i += 1;
+            }
+            if i >= bytes.len() {
+                return Err(());
+            }
+            let val = input[start..i].to_string();
+            i += 1;
+            val
+        } else {
+            let start = i;
+            while i < bytes.len()
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'-')
+            {
+                i += 1;
+            }
+            if i == start {
+                return Err(());
+            }
+            input[start..i].to_string()
+        };
+        parts.push(seg);
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i == bytes.len() {
+            break;
+        }
+        if bytes[i] != b'.' {
+            return Err(());
+        }
+        i += 1;
+    }
+    if parts.is_empty() {
+        Err(())
+    } else {
+        Ok(parts)
+    }
+}
+
+fn find_unquoted_equals(code: &str) -> Option<usize> {
+    let bytes = code.as_bytes();
+    let mut i = 0;
+    let mut in_basic = false;
+    let mut in_literal = false;
+    while i < bytes.len() {
+        if in_basic {
+            if bytes[i] == b'\\' {
+                i += 2;
+                continue;
+            }
+            if bytes[i] == b'"' {
+                in_basic = false;
+            }
+        } else if in_literal {
+            if bytes[i] == b'\'' {
+                in_literal = false;
+            }
+        } else if bytes[i] == b'"' {
+            in_basic = true;
+        } else if bytes[i] == b'\'' {
+            in_literal = true;
+        } else if bytes[i] == b'=' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn parse_toml_header(code: &str) -> Option<Result<(bool, Vec<String>), ()>> {
+    if !code.starts_with('[') {
+        return None;
+    }
+    if code.starts_with("[[") {
+        if !code.ends_with("]]") || code.len() < 4 {
+            return Some(Err(()));
+        }
+        let inner = &code[2..code.len() - 2];
+        return Some(parse_toml_dotted_key(inner).map(|parts| (true, parts)));
+    }
+    if !code.ends_with(']') || code.len() < 2 {
+        return Some(Err(()));
+    }
+    let inner = &code[1..code.len() - 1];
+    Some(parse_toml_dotted_key(inner).map(|parts| (false, parts)))
+}
+
+fn is_maildust_table(parts: &[String]) -> bool {
+    parts.len() == 2 && parts[0] == "mcp_servers" && parts[1] == "maildust"
+}
+
+fn is_maildust_subtable(parts: &[String]) -> bool {
+    parts.len() > 2 && parts[0] == "mcp_servers" && parts[1] == "maildust"
+}
+
+fn prepare_codex_toml(
+    display_path: &Path,
+    target_path: &Path,
+    command_path: &str,
+) -> Result<String, String> {
+    let existing = match fs::read_to_string(target_path) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == ErrorKind::NotFound => String::new(),
+        Err(err) => return Err(format!("Could not read {}: {err}", display_path.display())),
+    };
+    let escaped = escape_toml_string(command_path);
+    let block = format!("[mcp_servers.maildust]\ncommand = \"{escaped}\"\nargs = [\"mcp\"]");
+
+    let mut out: Vec<String> = Vec::new();
+    let mut replaced = false;
+    let mut skipping_section = false;
+    let mut multiline: Option<TomlMultiline> = None;
+    let mut bracket_depth: usize = 0;
+    let mut current_table: Vec<String> = Vec::new();
+
+    for line in existing.lines() {
+        let code = scan_toml_line(line, &mut multiline, &mut bracket_depth);
+        if let Some(ref stripped) = code {
+            if let Some(header_result) = parse_toml_header(stripped) {
+                let (is_array, parts) = header_result.map_err(|_| {
+                    format!(
+                        "{} contains an invalid TOML header: {stripped}",
+                        display_path.display()
+                    )
+                })?;
+                if is_maildust_subtable(&parts) || (is_array && is_maildust_table(&parts)) {
+                    return Err(format!(
+                        "{} defines a custom mcp_servers.maildust table ({stripped}); update it manually.",
+                        display_path.display()
+                    ));
+                }
+                if skipping_section {
+                    skipping_section = false;
+                    if !out.is_empty() && !out.last().map(|l| l.is_empty()).unwrap_or(false) {
+                        out.push(String::new());
+                    }
+                }
+                current_table = parts.clone();
+                if !is_array && is_maildust_table(&parts) {
+                    if replaced {
+                        return Err(format!(
+                            "{} declares [mcp_servers.maildust] more than once; fix it manually.",
+                            display_path.display()
+                        ));
+                    }
+                    out.push(block.clone());
+                    replaced = true;
+                    skipping_section = true;
+                    continue;
+                }
+            } else if !skipping_section && !stripped.is_empty() {
+                if let Some(eq_idx) = find_unquoted_equals(stripped) {
+                    let lhs = stripped[..eq_idx].trim();
+                    if let Ok(key_parts) = parse_toml_dotted_key(lhs) {
+                        let mut full_key = current_table.clone();
+                        full_key.extend(key_parts);
+                        if full_key.len() >= 2
+                            && full_key[0] == "mcp_servers"
+                            && full_key[1] == "maildust"
+                        {
+                            return Err(format!(
+                                "{} already defines mcp_servers.maildust as an inline or dotted key; update or remove it manually.",
+                                display_path.display()
+                            ));
+                        }
+                        if full_key.len() == 1 && full_key[0] == "mcp_servers" {
+                            return Err(format!(
+                                "{} defines mcp_servers as an inline table; update it manually.",
+                                display_path.display()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        if !skipping_section {
+            out.push(line.to_string());
+        }
+    }
+
+    if multiline.is_some() {
+        return Err(format!(
+            "{} has an unterminated multi-line TOML string.",
+            display_path.display()
+        ));
+    }
+
+    if !replaced {
+        while out.last().map(|l| l.trim().is_empty()).unwrap_or(false) {
+            out.pop();
+        }
+        if !out.is_empty() {
+            out.push(String::new());
+        }
+        out.push(block);
+    }
+    let mut rendered = out.join("\n");
+    if !rendered.ends_with('\n') {
+        rendered.push('\n');
+    }
+    Ok(rendered)
+}
+
+fn prepare_mcp_clients(
+    home: &Path,
+    clients: &[String],
+    command_path: &str,
+) -> Result<Vec<PreparedClientWrite>, String> {
+    let mut prepared = Vec::new();
+    for client in clients {
+        let display_path = client_config_path(home, client);
+        let target_path = resolve_write_target(&display_path)?;
+        let content = match client.as_str() {
+            "claude" | "claude-code" | "cursor" => {
+                prepare_json_mcp_client(&display_path, &target_path, command_path)?
+            }
+            "codex" => prepare_codex_toml(&display_path, &target_path, command_path)?,
+            other => return Err(format!("Unknown MCP client '{other}'.")),
+        };
+        prepared.push(PreparedClientWrite {
+            client: client.clone(),
+            display_path,
+            target_path,
+            content,
+        });
+    }
+    Ok(prepared)
+}
+
+fn commit_mcp_clients(prepared: &[PreparedClientWrite]) -> Result<Vec<Value>, String> {
+    let mut configured = Vec::new();
+    let mut written_names: Vec<&str> = Vec::new();
+    for item in prepared {
+        if let Err(err) = write_config_atomic(&item.target_path, &item.content) {
+            if written_names.is_empty() {
+                return Err(err);
+            }
+            return Err(format!(
+                "{err} (already updated: {})",
+                written_names.join(", ")
+            ));
+        }
+        written_names.push(item.client.as_str());
+        configured.push(json!({
+            "client": item.client,
+            "path": item.display_path.display().to_string(),
+            "status": "configured",
+        }));
+    }
+    Ok(configured)
+}
+
+fn format_configured_clients(configured: &[Value]) -> String {
+    if configured.is_empty() {
+        return String::new();
+    }
+    let mut lines = vec!["Configured MCP clients:".to_string()];
+    for entry in configured {
+        let name = entry.get("client").and_then(Value::as_str).unwrap_or("");
+        let path = entry.get("path").and_then(Value::as_str).unwrap_or("");
+        lines.push(format!("  - {name}: {path}"));
+    }
+    lines.join("\n")
+}
+
 fn read_existing_connections(path: &Path) -> Result<Vec<Value>, String> {
     let raw = match fs::read_to_string(path) {
         Ok(content) => content,
@@ -282,6 +832,7 @@ pub(crate) fn run_init(
     let mut groups_override: Option<Vec<String>> = None;
     let mut send_to_override: Option<String> = None;
     let mut accounts_override: Option<(bool, Vec<String>)> = None;
+    let mut clients: Vec<String> = Vec::new();
     let mut force = false;
     let mut revoke = false;
     let mut json_mode = false;
@@ -298,6 +849,11 @@ pub(crate) fn run_init(
                  --send-to <known|anyone>  Who send may reach when send is granted (default: known)\n  \
                  --accounts <csv>          Limit to specific account ids instead of all accounts\n  \
                  --no-all-accounts         Start with no accounts granted yet\n  \
+                 --client <csv>            Configure MCP client(s): claude,claude-code,cursor,codex\n  \
+                 --claude                  Shorthand for --client claude (Claude Desktop)\n  \
+                 --claude-code             Shorthand for --client claude-code (~/.claude.json)\n  \
+                 --cursor                  Shorthand for --client cursor (~/.cursor/mcp.json)\n  \
+                 --codex                   Shorthand for --client codex (~/.codex/config.toml)\n  \
                  --force                   Rotate the token in place (revoking the previous token)\n  \
                  --revoke                  Revoke the connection matching ~/.config/maildust/token\n  \
                  --json                    Print JSON output",
@@ -309,6 +865,65 @@ pub(crate) fn run_init(
             force = true;
         } else if arg == "--revoke" {
             revoke = true;
+        } else if arg == "--claude" {
+            if !clients.iter().any(|c| c == "claude") {
+                clients.push("claude".to_string());
+            }
+        } else if arg == "--claude-code" {
+            if !clients.iter().any(|c| c == "claude-code") {
+                clients.push("claude-code".to_string());
+            }
+        } else if arg == "--cursor" {
+            if !clients.iter().any(|c| c == "cursor") {
+                clients.push("cursor".to_string());
+            }
+        } else if arg == "--codex" {
+            if !clients.iter().any(|c| c == "codex") {
+                clients.push("codex".to_string());
+            }
+        } else if arg == "--client" || arg.starts_with("--client=") {
+            let raw = if let Some(v) = arg.strip_prefix("--client=") {
+                v.to_string()
+            } else {
+                i += 1;
+                match args.get(i) {
+                    Some(v) if !v.starts_with("--") => v.clone(),
+                    _ => {
+                        return print_err(
+                            "invalid",
+                            "Missing value for --client.",
+                            "Choose from claude, claude-code, cursor, codex.",
+                            json_mode,
+                        );
+                    }
+                }
+            };
+            let parsed: Vec<String> = raw
+                .split(',')
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if parsed.is_empty() {
+                return print_err(
+                    "invalid",
+                    "--client cannot be empty.",
+                    "Choose from claude, claude-code, cursor, codex.",
+                    json_mode,
+                );
+            }
+            for c in parsed {
+                if !VALID_CLIENTS.contains(&c.as_str()) {
+                    return print_err(
+                        "invalid",
+                        &format!("Unknown client '{c}'."),
+                        "Choose from claude, claude-code, cursor, codex.",
+                        json_mode,
+                    );
+                }
+                if !clients.iter().any(|existing| existing == &c) {
+                    clients.push(c);
+                }
+            }
         } else if arg == "--no-all-accounts" {
             accounts_override = Some((false, Vec::new()));
         } else if arg == "--name" || arg.starts_with("--name=") {
@@ -438,6 +1053,15 @@ pub(crate) fn run_init(
         i += 1;
     }
 
+    if revoke && !clients.is_empty() {
+        return print_err(
+            "invalid",
+            "--revoke cannot be combined with --client flags.",
+            "Run maildust init --revoke on its own.",
+            json_mode,
+        );
+    }
+
     if !is_fake_mode() && !is_interactive_terminal() {
         return print_err(
             "notPermitted",
@@ -538,6 +1162,18 @@ pub(crate) fn run_init(
         return 0;
     }
 
+    let mut prepared_clients = match prepare_mcp_clients(&home, &clients, &cmd_path) {
+        Ok(list) => list,
+        Err(detail) => {
+            return print_err(
+                "failed",
+                &detail,
+                "Fix the MCP client config file and try again.",
+                json_mode,
+            );
+        }
+    };
+
     let has_modifiers = name_override.is_some()
         || groups_override.is_some()
         || send_to_override.is_some()
@@ -545,13 +1181,24 @@ pub(crate) fn run_init(
 
     if let Some(idx) = matching_index {
         if !force && !has_modifiers {
+            let configured_clients = match commit_mcp_clients(&prepared_clients) {
+                Ok(list) => list,
+                Err(detail) => {
+                    return print_err(
+                        "failed",
+                        &detail,
+                        "Check the MCP client config file and try again.",
+                        json_mode,
+                    );
+                }
+            };
             let existing = &connections[idx];
             let conn_name = existing
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or("Local CLI");
             let conn_groups = existing.get("groups").cloned().unwrap_or_else(|| json!([]));
-            let payload = json!({
+            let mut payload = json!({
                 "created": false,
                 "updated": false,
                 "connection": {
@@ -564,12 +1211,23 @@ pub(crate) fn run_init(
                 "connectionsPath": conn_path.display().to_string(),
                 "mcpConfig": snippet,
             });
+            if !configured_clients.is_empty() {
+                if let Some(obj) = payload.as_object_mut() {
+                    obj.insert("clients".to_string(), Value::Array(configured_clients.clone()));
+                }
+            }
             if json_mode {
                 let _ = write_stdout(&render_json(&payload));
+            } else if !configured_clients.is_empty() {
+                let _ = write_stdout(&format!(
+                    "Using existing Maildust connection \"{conn_name}\" ({}).\n{}",
+                    tok_path.display(),
+                    format_configured_clients(&configured_clients)
+                ));
             } else {
                 let _ = write_stdout(&format!(
                     "Already initialised: connection \"{conn_name}\" matches {}.\n\
-                     Pass flags (e.g. --groups) to update it, --force to rotate the token, or --revoke to remove it.\n\n\
+                     Pass flags (e.g. --groups) to update it, --client <claude|claude-code|cursor|codex> to configure an MCP client, --force to rotate the token, or --revoke to remove it.\n\n\
                      MCP config:\n{}",
                     tok_path.display(),
                     render_json(&snippet)
@@ -640,6 +1298,17 @@ pub(crate) fn run_init(
                     "failed",
                     &detail,
                     "Fix or back up the connections file before running maildust init.",
+                    json_mode,
+                );
+            }
+        };
+        prepared_clients = match prepare_mcp_clients(&home, &clients, &cmd_path) {
+            Ok(list) => list,
+            Err(detail) => {
+                return print_err(
+                    "failed",
+                    &detail,
+                    "Fix the MCP client config file and try again.",
                     json_mode,
                 );
             }
@@ -718,7 +1387,19 @@ pub(crate) fn run_init(
             }
         }
 
-        let payload = json!({
+        let configured_clients = match commit_mcp_clients(&prepared_clients) {
+            Ok(list) => list,
+            Err(detail) => {
+                return print_err(
+                    "failed",
+                    &detail,
+                    "Check the MCP client config file and try again.",
+                    json_mode,
+                );
+            }
+        };
+
+        let mut payload = json!({
             "created": false,
             "updated": true,
             "rotated": force,
@@ -734,6 +1415,11 @@ pub(crate) fn run_init(
             "connectionsPath": conn_path.display().to_string(),
             "mcpConfig": snippet,
         });
+        if !configured_clients.is_empty() {
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("clients".to_string(), Value::Array(configured_clients.clone()));
+            }
+        }
         if json_mode {
             let _ = write_stdout(&render_json(&payload));
         } else {
@@ -742,8 +1428,13 @@ pub(crate) fn run_init(
             } else {
                 "Updated"
             };
+            let suffix = if configured_clients.is_empty() {
+                String::new()
+            } else {
+                format!("\n{}", format_configured_clients(&configured_clients))
+            };
             let _ = write_stdout(&format!(
-                "{verb} Maildust connection \"{next_name}\" ({}).",
+                "{verb} Maildust connection \"{next_name}\" ({}).{suffix}",
                 next_groups.join(", ")
             ));
         }
@@ -770,6 +1461,17 @@ pub(crate) fn run_init(
                     "failed",
                     &detail,
                     "Fix or back up the connections file before running maildust init.",
+                    json_mode,
+                );
+            }
+        };
+        prepared_clients = match prepare_mcp_clients(&home, &clients, &cmd_path) {
+            Ok(list) => list,
+            Err(detail) => {
+                return print_err(
+                    "failed",
+                    &detail,
+                    "Fix the MCP client config file and try again.",
                     json_mode,
                 );
             }
@@ -821,7 +1523,19 @@ pub(crate) fn run_init(
         );
     }
 
-    let payload = json!({
+    let configured_clients = match commit_mcp_clients(&prepared_clients) {
+        Ok(list) => list,
+        Err(detail) => {
+            return print_err(
+                "failed",
+                &detail,
+                "Check the MCP client config file and try again.",
+                json_mode,
+            );
+        }
+    };
+
+    let mut payload = json!({
         "created": true,
         "connection": {
             "id": id,
@@ -835,6 +1549,11 @@ pub(crate) fn run_init(
         "connectionsPath": conn_path.display().to_string(),
         "mcpConfig": snippet,
     });
+    if !configured_clients.is_empty() {
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert("clients".to_string(), Value::Array(configured_clients.clone()));
+        }
+    }
 
     if json_mode {
         let _ = write_stdout(&render_json(&payload));
@@ -844,16 +1563,28 @@ pub(crate) fn run_init(
         } else {
             "selected accounts"
         };
-        let _ = write_stdout(&format!(
-            "Initialised Maildust connection \"{name}\" ({}, {scope_label}).\n\
-             Token saved (0600): {}\n\n\
-             Next steps:\n  \
-             1. Run `maildust overview` to verify mail access (starts Maildust or Maildust Helper automatically).\n  \
-             2. For MCP clients (Claude Desktop, Cursor, T3 Code), add:\n{}",
-            groups.join(", "),
-            tok_path.display(),
-            render_json(&snippet)
-        ));
+        if !configured_clients.is_empty() {
+            let _ = write_stdout(&format!(
+                "Initialised Maildust connection \"{name}\" ({}, {scope_label}).\n\
+                 Token saved (0600): {}\n\
+                 {}\n\n\
+                 Next step: run `maildust overview` (or restart your MCP client to load Maildust).",
+                groups.join(", "),
+                tok_path.display(),
+                format_configured_clients(&configured_clients)
+            ));
+        } else {
+            let _ = write_stdout(&format!(
+                "Initialised Maildust connection \"{name}\" ({}, {scope_label}).\n\
+                 Token saved (0600): {}\n\n\
+                 Next steps:\n  \
+                 1. Run `maildust overview` to verify mail access (starts Maildust or Maildust Helper automatically).\n  \
+                 2. Run `maildust init --claude` (or --claude-code, --cursor, --codex) to register MCP automatically, or add:\n{}",
+                groups.join(", "),
+                tok_path.display(),
+                render_json(&snippet)
+            ));
+        }
     }
     0
 }
