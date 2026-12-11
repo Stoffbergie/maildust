@@ -4,6 +4,7 @@ import { Atom } from "effect/reactivity";
 import { shortAccountNames } from "../lib/accountNames";
 import { readUiState, writeUiState } from "../lib/uiState";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { unsentDraftCountAtom } from "./draftMarkers";
 import { visibleMailboxesAtom } from "./mail";
 import { accounts, inboxUnread, scopeCounts } from "./mailData";
 import { movedOutOfInbox, pendingActionsAtom } from "./pending";
@@ -188,6 +189,7 @@ export const triageCountsAtom = Atom.make((get) => {
 export const placeEntriesAtom = Atom.make((get): ReadonlyArray<PlaceEntry> => {
   const allMailboxes = get(visibleMailboxesAtom).value ?? [];
   const triage = get(triageCountsAtom);
+  const localDraftCount = get(unsentDraftCountAtom);
   return NAV_PLACES.map((place) => {
     if (place === "inbox") {
       return { place, label: PLACE_NAMES.inbox, count: triage.inbox, countIsUnread: false };
@@ -199,7 +201,7 @@ export const placeEntriesAtom = Atom.make((get): ReadonlyArray<PlaceEntry> => {
       return {
         place,
         label: PLACE_NAMES.drafts,
-        count: totalIn(allMailboxes, "drafts"),
+        count: totalIn(allMailboxes, "drafts") + localDraftCount,
         countIsUnread: false,
       };
     }

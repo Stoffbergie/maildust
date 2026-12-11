@@ -12,8 +12,12 @@ import { mailboxName } from "~/lib/mailboxOrder";
 import { longWakeTime } from "~/lib/snoozeWords";
 import { cn } from "~/lib/utils";
 import { useCheckingForMail } from "~/state/checkMail";
-import { startNewMessage } from "~/state/compose";
-import { conversationsWithDraftsAtom } from "~/state/draftMarkers";
+import { type ComposeDraft, openDraftIdAtom, startNewMessage } from "~/state/compose";
+import {
+  conversationsWithDraftsAtom,
+  draftsForSource,
+  unsentDraftsAtom,
+} from "~/state/draftMarkers";
 import { loadMore, refreshList, visibleListFamily } from "~/state/lists";
 import { rememberScroll, rememberedScroll } from "~/state/placeMemory";
 import { useSeenLine } from "~/state/seenLine";
@@ -39,6 +43,7 @@ import { Button } from "../ui/button";
 import { ICON } from "../ui/icons";
 import { IconButton } from "../ui/icon-button";
 import { ConversationRow, ROW_SLOT_HEIGHT } from "./ConversationRow";
+import { DraftRow } from "./DraftRow";
 import { ListBanners } from "./ListBanners";
 import { CLOSED_ROW_MENU, RowMenu } from "./RowMenu";
 
@@ -228,34 +233,51 @@ function SkeletonRows() {
   );
 }
 
-const SEEN_LINE = { seenLine: true } as const;
+const SEEN_LINE = { kind: "seenLine" } as const;
 const SEEN_LINE_HEIGHT = 32;
-const GROUP_LINE = { groupLine: true } as const;
+const DRAFT_GROUP_LINE = { kind: "groupLine", id: "draft-group-line" } as const;
+const FLAG_GROUP_LINE = { kind: "groupLine", id: "flag-group-line" } as const;
 const GROUP_LINE_HEIGHT = 12;
 
-type ListItem = ConversationSummary | typeof SEEN_LINE | typeof GROUP_LINE;
+interface DraftItem {
+  readonly kind: "draft";
+  readonly draft: ComposeDraft;
+}
+
+type ListItem =
+  | ConversationSummary
+  | DraftItem
+  | typeof SEEN_LINE
+  | typeof DRAFT_GROUP_LINE
+  | typeof FLAG_GROUP_LINE;
 
 function isSeenLine(item: ListItem): item is typeof SEEN_LINE {
   return item === SEEN_LINE;
 }
 
-function isGroupLine(item: ListItem): item is typeof GROUP_LINE {
-  return item === GROUP_LINE;
+function isGroupLine(item: ListItem): item is typeof DRAFT_GROUP_LINE | typeof FLAG_GROUP_LINE {
+  return item === DRAFT_GROUP_LINE || item === FLAG_GROUP_LINE;
+}
+
+function isDraftItem(item: ListItem): item is DraftItem {
+  return "kind" in item && item.kind === "draft";
 }
 
 function isRow(item: ListItem): item is ConversationSummary {
-  return !isSeenLine(item) && !isGroupLine(item);
+  return !isSeenLine(item) && !isGroupLine(item) && !isDraftItem(item);
 }
 
 function keyOf(item: ListItem): string {
   if (isSeenLine(item)) return "seen-line";
-  if (isGroupLine(item)) return "group-line";
+  if (isGroupLine(item)) return item.id;
+  if (isDraftItem(item)) return `draft:${item.draft.id}`;
   return item.conversationId;
 }
 
 function typeOf(item: ListItem): string {
   if (isSeenLine(item)) return "seen-line";
   if (isGroupLine(item)) return "group-line";
+  if (isDraftItem(item)) return "draft";
   return "row";
 }
 
@@ -265,7 +287,7 @@ function heightOf(item: ListItem): number {
   return ROW_SLOT_HEIGHT;
 }
 
-/** The hairline under the inbox's flagged conversations, between them and everything else. */
+/** The hairline separating top pinned groups (drafts, flagged) from what follows. */
 function GroupLine() {
   return (
     <div className="flex h-3 items-center px-3.5" aria-hidden="true" data-group-line="">
@@ -275,21 +297,29 @@ function GroupLine() {
 }
 
 /**
- * The list's rows with its lines: the hairline after an inbox's flagged group, and the seen line
- * before the first ordinary row the user had already seen.
+ * The list's rows with its lines: unsent drafts first (above flagged), a hairline after them,
+ * flagged conversations next, a hairline after them, and the seen line before the first ordinary
+ * row the user had already seen.
  */
 function listItems(
+  drafts: ReadonlyArray<ComposeDraft>,
   rows: ReadonlyArray<ConversationSummary>,
   pinned: number,
   seenAt: number | null,
 ): ReadonlyArray<ListItem> {
+  const draftItems: ReadonlyArray<ListItem> = drafts.map((draft) => ({ kind: "draft", draft }));
   const top = rows.slice(0, pinned);
   const rest = rows.slice(pinned);
   const lineIndex = seenLineIndex(rest, seenAt);
   const restItems: ReadonlyArray<ListItem> =
     lineIndex === -1 ? rest : [...rest.slice(0, lineIndex), SEEN_LINE, ...rest.slice(lineIndex)];
-  if (top.length === 0 || rest.length === 0) return [...top, ...restItems];
-  return [...top, GROUP_LINE, ...restItems];
+  const rowItems: ReadonlyArray<ListItem> =
+    top.length === 0 || rest.length === 0
+      ? [...top, ...restItems]
+      : [...top, FLAG_GROUP_LINE, ...restItems];
+  if (draftItems.length === 0) return rowItems;
+  if (rowItems.length === 0) return draftItems;
+  return [...draftItems, DRAFT_GROUP_LINE, ...rowItems];
 }
 
 /**
@@ -344,10 +374,13 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
   const highlightedId =
     pendingOpen !== null && pendingOpen.listKey === listKey ? pendingOpen.conversationId : openId;
   const withDrafts = useAtomValue(conversationsWithDraftsAtom);
+  const allUnsentDrafts = useAtomValue(unsentDraftsAtom);
+  const openDraftId = useAtomValue(openDraftIdAtom);
   const seenAt = useSeenLine(listKey);
   const source = listSourceFromKey(listKey);
+  const leadingDrafts = draftsForSource(allUnsentDrafts, source);
   const pinned = isInboxSource(source) ? pinnedCount(list.rows) : 0;
-  const items = listItems(list.rows, pinned, seenAt);
+  const items = listItems(leadingDrafts, list.rows, pinned, seenAt);
   const legendRef = useRef<LegendListRef | null>(null);
   const revealDataRef = useRef({ rows: list.rows, items });
   useLayoutEffect(() => {
@@ -372,7 +405,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
       });
     });
     return () => registerListReveal(null);
-  }, []);
+  }, [legendRef, revealDataRef]);
   const ownsSelection = resolved.listKey === listKey;
   const focusedId = ownsSelection ? (resolved.focus?.conversationId ?? null) : null;
   const picked = ownsSelection ? resolved.picked : null;
@@ -385,9 +418,12 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
   });
   const [atTop, setAtTop] = useState(initialOffset <= 4);
   const [rowMenu, setRowMenu] = useState(CLOSED_ROW_MENU);
-  const menuIds = new Set(rowMenu.open ? rowMenu.rows.map((row) => row.conversationId) : []);
+  const menuIds = new Set(
+    rowMenu.open && rowMenu.kind === "rows" ? rowMenu.rows.map((row) => row.conversationId) : [],
+  );
+  const menuDraftId = rowMenu.open && rowMenu.kind === "draft" ? rowMenu.draft.id : null;
 
-  if (list.rows.length === 0) {
+  if (list.rows.length === 0 && leadingDrafts.length === 0) {
     if (list.status === "loading") return <SkeletonRows />;
     if (list.status === "failed") {
       return (
@@ -444,10 +480,19 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
         }}
         onEndReached={() => void loadMore(listKey)}
         onEndReachedThreshold={2}
-        extraData={[highlightedId, focusedId, picked, withDrafts, rowMenu]}
+        extraData={[highlightedId, focusedId, picked, withDrafts, openDraftId, rowMenu]}
         renderItem={({ item }) => {
           if (isSeenLine(item)) return <SeenLine />;
           if (isGroupLine(item)) return <GroupLine />;
+          if (isDraftItem(item)) {
+            return (
+              <DraftRow
+                draft={item.draft}
+                active={item.draft.id === openDraftId}
+                menuTarget={item.draft.id === menuDraftId}
+              />
+            );
+          }
           return (
             <ConversationRow
               row={item}
@@ -464,7 +509,13 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
   );
 
   return (
-    <RowMenu listRows={list.rows} picked={picked} target={rowMenu} onTargetChange={setRowMenu}>
+    <RowMenu
+      listRows={list.rows}
+      drafts={leadingDrafts}
+      picked={picked}
+      target={rowMenu}
+      onTargetChange={setRowMenu}
+    >
       {listbox}
     </RowMenu>
   );

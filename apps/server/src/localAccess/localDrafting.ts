@@ -67,18 +67,17 @@ export const makeLocalDrafting = Effect.gen(function* () {
       body: input.body ?? "",
       attachments,
     });
-    const result: LocalDraft =
-      outcome === "opened"
-        ? {
-            outcome,
-            detail:
-              "The draft is open in Maildust for the owner to check and send. Nothing was sent.",
-          }
-        : {
-            outcome,
-            detail:
-              "The owner is already writing a reply in this conversation, so Maildust showed theirs and added nothing.",
-          };
+    let detail: string;
+    if (outcome === "opened") {
+      detail = "The draft is open in Maildust for the owner to check and send. Nothing was sent.";
+    } else if (outcome === "queued") {
+      detail =
+        "Maildust's window is closed, so the draft was saved to the top of the owner's inbox for them to review and send. Nothing was sent.";
+    } else {
+      detail =
+        "The owner is already writing a reply in this conversation, so Maildust left theirs as it is and added nothing.";
+    }
+    const result: LocalDraft = { outcome, detail };
     return result;
   });
 
