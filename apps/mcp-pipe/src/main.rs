@@ -2,6 +2,7 @@ mod cli;
 mod init;
 mod node_runtime;
 mod render;
+mod update_swap;
 
 use serde_json::{Value, json};
 use std::env;
@@ -869,6 +870,9 @@ fn main() {
         .and_then(|s| Path::new(&s).file_name().map(|f| f.to_string_lossy().into_owned()))
         .map(|name| name == "maildust-mcp")
         .unwrap_or(false);
+    if args.first().map(String::as_str) == Some("__apply-update") {
+        std::process::exit(update_swap::run_apply_update(&args[1..]));
+    }
     if (args.is_empty() && invoked_as_mcp) || (args.len() == 1 && args[0] == "mcp") {
         run_mcp();
         return;

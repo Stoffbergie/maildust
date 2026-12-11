@@ -1,9 +1,10 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- A plain Node build script that reports to its terminal.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off -- A plain Node build script that reports to its terminal.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { buildUpdatePack, sha256File } from "../apps/desktop/src/updates/updatePack.ts";
 import { buildIcns } from "./lib/icon.ts";
 import {
   configuredDeveloperIdentity,
@@ -107,10 +108,11 @@ function main(): void {
   const electronVersion = String(
     readJson(NodePath.join(electronDirectory, "package.json")).version,
   );
+  const version = String(desktopPackage.version ?? "0.1.0");
   writeJson(NodePath.join(stageDirectory, "package.json"), {
     name: "maildust",
     productName: PRODUCT_NAME,
-    version: String(desktopPackage.version ?? "0.1.0"),
+    version,
     description: "A fast mail client for Apple Mail's own mailbox.",
     main: "dist-electron/main.cjs",
   });
@@ -220,6 +222,35 @@ function main(): void {
   ]);
   if (releaseMode) {
     copyReleaseUpdaterArtifacts(packDirectory);
+    const zipFileName = `Maildust-${version}-arm64.zip`;
+    const zipPath = NodePath.join(releaseDirectory, zipFileName);
+    const packFileName = `Maildust-${version}-arm64.pack.zst`;
+    const packPath = NodePath.join(releaseDirectory, packFileName);
+    const pack = buildUpdatePack({
+      newAppPath: appPath,
+      pristineElectronPath: NodePath.join(electronDirectory, "dist", "Electron.app"),
+      version,
+      electronVersion,
+      outPackPath: packPath,
+    });
+    console.log(
+      `[build:desktop] Built ${packPath} (${(pack.size / 1_000_000).toFixed(2)} MB; reused=${pack.reusedFiles}, patched=${pack.patchedFiles}, shipped=${pack.shippedFiles})`,
+    );
+    writeJson(NodePath.join(releaseDirectory, "update-arm64.json"), {
+      version,
+      releaseDate: new Date().toISOString(),
+      electronVersion,
+      pack: {
+        url: packFileName,
+        size: pack.size,
+        sha256: pack.sha256,
+      },
+      zip: {
+        url: zipFileName,
+        size: NodeFS.statSync(zipPath).size,
+        sha256: sha256File(zipPath),
+      },
+    });
   }
   NodeFS.rmSync(packDirectory, { recursive: true, force: true });
   console.log(`[build:desktop] Built ${appPath}`);
