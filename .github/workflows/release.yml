@@ -87,6 +87,41 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: pnpm run build:desktop -- --release
 
+      - name: Verify update pack reconstruction and code signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PACK_FILE="$(ls release/Maildust-*-arm64.pack.zst | head -n 1)"
+          node scripts/verify-update-pack.ts \
+            --pack "$PACK_FILE" \
+            --installed release/mac-arm64/Maildust.app \
+            --expected release/mac-arm64/Maildust.app \
+            --verify-codesign
+
+          PREV_TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')"
+          if [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$GITHUB_REF_NAME" ]; then
+            PREV_DIR="$RUNNER_TEMP/prev-release"
+            mkdir -p "$PREV_DIR"
+            if gh release download "$PREV_TAG" --repo "$GITHUB_REPOSITORY" --pattern "Maildust-*-arm64.zip" --dir "$PREV_DIR"; then
+              PREV_ZIP="$(ls "$PREV_DIR"/Maildust-*-arm64.zip | head -n 1)"
+              ditto -x -k "$PREV_ZIP" "$PREV_DIR/unpacked"
+              PREV_ELECTRON="$(plutil -extract CFBundleVersion raw "$PREV_DIR/unpacked/Maildust.app/Contents/Frameworks/Electron Framework.framework/Resources/Info.plist" 2>/dev/null || true)"
+              NEW_ELECTRON="$(plutil -extract CFBundleVersion raw release/mac-arm64/Maildust.app/Contents/Frameworks/Electron Framework.framework/Resources/Info.plist 2>/dev/null || true)"
+              if [ -n "$PREV_ELECTRON" ] && [ "$PREV_ELECTRON" = "$NEW_ELECTRON" ]; then
+                echo "Verifying cross-version update pack from $PREV_TAG (Electron $PREV_ELECTRON)..."
+                node scripts/verify-update-pack.ts \
+                  --pack "$PACK_FILE" \
+                  --installed "$PREV_DIR/unpacked/Maildust.app" \
+                  --expected release/mac-arm64/Maildust.app \
+                  --verify-codesign
+              else
+                echo "Skipping cross-version pack check: Electron changed ($PREV_ELECTRON -> $NEW_ELECTRON)."
+              fi
+            fi
+            rm -rf "$PREV_DIR"
+          fi
+
       - name: Build standalone helper bundle
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -165,8 +200,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          cp Maildust-arm64.dmg maildust-cli-arm64.tar.gz release/latest-mac.yml release-assets/
-          cp release/Maildust-*.zip release/Maildust-*.zip.blockmap release-assets/
+          cp Maildust-arm64.dmg maildust-cli-arm64.tar.gz release/latest-mac.yml release/update-arm64.json release-assets/
+          cp release/Maildust-*.zip release/Maildust-*.zip.blockmap release/Maildust-*.pack.zst release-assets/
           ls -la release-assets/
 
       - uses: actions/upload-artifact@v7
@@ -188,7 +223,7 @@ jobs:
       - run: |
           set -euo pipefail
           cd release-assets
-          sha256sum Maildust-arm64.dmg Maildust-*.zip maildust-cli-arm64.tar.gz > SHA256SUMS
+          sha256sum Maildust-arm64.dmg Maildust-*.zip Maildust-*.pack.zst maildust-cli-arm64.tar.gz > SHA256SUMS
 
       - uses: softprops/action-gh-release@v3
         with:
