@@ -1,9 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Builds and applies deterministic macOS app bundle update packs.
 import * as NodeCrypto from "node:crypto";
-import * as NodeFS from "node:fs";
-import * as NodeFSPromises from "node:fs/promises";
+import type * as NodeFS from "node:fs";
+import type * as NodeFSPromises from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
+import { rawFs, rawFsPromises } from "./rawFs.ts";
 
 export const APP_BUNDLE_ID = "dev.stoff.maildust";
 export const APPLE_TEAM_ID = "8HFP39249L";
@@ -173,14 +174,14 @@ export function sha256Buffer(buffer: Buffer): string {
 
 export function sha256FileRange(filePath: string, offset: number, length: number): string {
   const hash = NodeCrypto.createHash("sha256");
-  const fd = NodeFS.openSync(filePath, "r");
+  const fd = rawFs.openSync(filePath, "r");
   try {
     const chunk = Buffer.allocUnsafe(Math.min(HASH_CHUNK_BYTES, Math.max(1, length)));
     let remaining = length;
     let position = offset;
     while (remaining > 0) {
       const toRead = Math.min(chunk.length, remaining);
-      const bytesRead = NodeFS.readSync(fd, chunk, 0, toRead, position);
+      const bytesRead = rawFs.readSync(fd, chunk, 0, toRead, position);
       if (bytesRead <= 0) {
         throw new Error(`Unexpected EOF reading ${filePath} at offset ${position}`);
       }
@@ -189,13 +190,13 @@ export function sha256FileRange(filePath: string, offset: number, length: number
       remaining -= bytesRead;
     }
   } finally {
-    NodeFS.closeSync(fd);
+    rawFs.closeSync(fd);
   }
   return hash.digest("hex");
 }
 
 export function sha256File(filePath: string): string {
-  const size = NodeFS.statSync(filePath).size;
+  const size = rawFs.statSync(filePath).size;
   return sha256FileRange(filePath, 0, size);
 }
 
@@ -205,7 +206,7 @@ export async function sha256FileRangeAsync(
   length: number,
 ): Promise<string> {
   const hash = NodeCrypto.createHash("sha256");
-  const handle = await NodeFSPromises.open(filePath, "r");
+  const handle = await rawFsPromises.open(filePath, "r");
   try {
     const chunk = Buffer.allocUnsafe(Math.min(HASH_CHUNK_BYTES, Math.max(1, length)));
     let remaining = length;
@@ -227,7 +228,7 @@ export async function sha256FileRangeAsync(
 }
 
 export async function sha256FileAsync(filePath: string): Promise<string> {
-  const stat = await NodeFSPromises.stat(filePath);
+  const stat = await rawFsPromises.stat(filePath);
   return sha256FileRangeAsync(filePath, 0, stat.size);
 }
 
@@ -249,28 +250,28 @@ function zstdDecompressAsync(buffer: Buffer): Promise<Buffer> {
 
 function readExactSlice(filePath: string, offset: number, length: number): Buffer {
   const out = Buffer.allocUnsafe(length);
-  const fd = NodeFS.openSync(filePath, "r");
+  const fd = rawFs.openSync(filePath, "r");
   try {
     let written = 0;
     while (written < length) {
-      const bytesRead = NodeFS.readSync(fd, out, written, length - written, offset + written);
+      const bytesRead = rawFs.readSync(fd, out, written, length - written, offset + written);
       if (bytesRead <= 0) {
         throw new Error(`Unexpected EOF reading slice from ${filePath}`);
       }
       written += bytesRead;
     }
   } finally {
-    NodeFS.closeSync(fd);
+    rawFs.closeSync(fd);
   }
   return out;
 }
 
 export function inspectMachoSignature(filePath: string, fileSize: number): MachoSplit | null {
   if (fileSize < MIN_PATCHABLE_BINARY_BYTES) return null;
-  const fd = NodeFS.openSync(filePath, "r");
+  const fd = rawFs.openSync(filePath, "r");
   try {
     const machHeader = Buffer.allocUnsafe(32);
-    if (NodeFS.readSync(fd, machHeader, 0, 32, 0) < 32) return null;
+    if (rawFs.readSync(fd, machHeader, 0, 32, 0) < 32) return null;
     if (machHeader.readUInt32LE(0) !== MACHO_64_LE_MAGIC) return null;
     const ncmds = machHeader.readUInt32LE(16);
     const sizeofcmds = machHeader.readUInt32LE(20);
@@ -278,7 +279,7 @@ export function inspectMachoSignature(filePath: string, fileSize: number): Macho
     if (sizeofcmds === 0 || headerLen >= fileSize || headerLen > 256 * 1024) return null;
 
     const commandsBuf = Buffer.allocUnsafe(sizeofcmds);
-    if (NodeFS.readSync(fd, commandsBuf, 0, sizeofcmds, 32) < sizeofcmds) return null;
+    if (rawFs.readSync(fd, commandsBuf, 0, sizeofcmds, 32) < sizeofcmds) return null;
 
     let offset = 0;
     let dataoff: number | null = null;
@@ -308,7 +309,7 @@ export function inspectMachoSignature(filePath: string, fileSize: number): Macho
       bodySha256,
     };
   } finally {
-    NodeFS.closeSync(fd);
+    rawFs.closeSync(fd);
   }
 }
 
@@ -391,7 +392,7 @@ async function assertNoSymlinkAncestorsOnDisk(rootDir: string, relPath: string):
     const full = resolveInsideRoot(rootDir, ancestor);
     let stat: NodeFS.Stats;
     try {
-      stat = await NodeFSPromises.lstat(full);
+      stat = await rawFsPromises.lstat(full);
     } catch {
       continue;
     }
@@ -403,12 +404,12 @@ async function assertNoSymlinkAncestorsOnDisk(rootDir: string, relPath: string):
 
 function collectSortedPaths(rootDir: string, currentRel = ""): Array<string> {
   const dirPath = currentRel === "" ? rootDir : NodePath.join(rootDir, currentRel);
-  const names = NodeFS.readdirSync(dirPath).sort();
+  const names = rawFs.readdirSync(dirPath).sort();
   const out: Array<string> = [];
   for (const name of names) {
     const rel = currentRel === "" ? name : `${currentRel}/${name}`;
     const full = NodePath.join(rootDir, rel);
-    const stat = NodeFS.lstatSync(full);
+    const stat = rawFs.lstatSync(full);
     out.push(rel);
     if (stat.isDirectory()) {
       out.push(...collectSortedPaths(rootDir, rel));
@@ -419,10 +420,10 @@ function collectSortedPaths(rootDir: string, currentRel = ""): Array<string> {
 
 function collectPristineHashes(pristineRoot: string): Set<string> {
   const hashes = new Set<string>();
-  if (!NodeFS.existsSync(pristineRoot)) return hashes;
+  if (!rawFs.existsSync(pristineRoot)) return hashes;
   for (const rel of collectSortedPaths(pristineRoot)) {
     const full = NodePath.join(pristineRoot, rel);
-    const stat = NodeFS.lstatSync(full);
+    const stat = rawFs.lstatSync(full);
     if (stat.isFile()) {
       hashes.add(sha256File(full));
     }
@@ -435,21 +436,21 @@ async function copyFileCloneExclusiveAsync(
   destinationPath: string,
 ): Promise<void> {
   try {
-    await NodeFSPromises.copyFile(
+    await rawFsPromises.copyFile(
       sourcePath,
       destinationPath,
-      NodeFS.constants.COPYFILE_FICLONE | NodeFS.constants.COPYFILE_EXCL,
+      rawFs.constants.COPYFILE_FICLONE | rawFs.constants.COPYFILE_EXCL,
     );
   } catch (error: unknown) {
     const code = (error as NodeJS.ErrnoException | null)?.code;
     if (code === "EEXIST") throw error;
-    await NodeFSPromises.copyFile(sourcePath, destinationPath, NodeFS.constants.COPYFILE_EXCL);
+    await rawFsPromises.copyFile(sourcePath, destinationPath, rawFs.constants.COPYFILE_EXCL);
   }
 }
 
 async function assertPathDoesNotExist(targetPath: string, relPath: string): Promise<void> {
   try {
-    await NodeFSPromises.lstat(targetPath);
+    await rawFsPromises.lstat(targetPath);
   } catch (error: unknown) {
     const code = (error as NodeJS.ErrnoException | null)?.code;
     if (code === "ENOENT") return;
@@ -463,11 +464,11 @@ async function assertSymlinkResolvesInsideRoot(
   symlinkPath: string,
   relPath: string,
 ): Promise<void> {
-  const initialTarget = await NodeFSPromises.readlink(symlinkPath);
+  const initialTarget = await rawFsPromises.readlink(symlinkPath);
   if (initialTarget === "" || initialTarget.startsWith("/") || initialTarget.includes("\0")) {
     throw new Error(`Unsafe symlink target at ${relPath}`);
   }
-  let current = await NodeFSPromises.realpath(NodePath.dirname(symlinkPath));
+  let current = await rawFsPromises.realpath(NodePath.dirname(symlinkPath));
   const queue = initialTarget.split("/");
   let hops = 0;
 
@@ -487,7 +488,7 @@ async function assertSymlinkResolvesInsideRoot(
     const next = NodePath.join(current, segment);
     let stat: NodeFS.Stats | null = null;
     try {
-      stat = await NodeFSPromises.lstat(next);
+      stat = await rawFsPromises.lstat(next);
     } catch (error: unknown) {
       const code = (error as NodeJS.ErrnoException | null)?.code;
       if (code !== "ENOENT") throw error;
@@ -497,7 +498,7 @@ async function assertSymlinkResolvesInsideRoot(
       if (hops > 40) {
         throw new Error(`Symlink loop detected at ${relPath}`);
       }
-      const nextTarget = await NodeFSPromises.readlink(next);
+      const nextTarget = await rawFsPromises.readlink(next);
       if (nextTarget === "" || nextTarget.startsWith("/") || nextTarget.includes("\0")) {
         throw new Error(`Unsafe chained symlink target at ${relPath}`);
       }
@@ -693,14 +694,14 @@ export function buildUpdatePack(options: BuildUpdatePackOptions): BuildUpdatePac
   for (const rel of collectSortedPaths(options.newAppPath)) {
     assertSafeRelativePath(rel);
     const full = NodePath.join(options.newAppPath, rel);
-    const stat = NodeFS.lstatSync(full);
+    const stat = rawFs.lstatSync(full);
     if (stat.isDirectory()) {
       entries.push({ kind: "dir", path: rel, mode: stat.mode & 0o777 });
       dirCount += 1;
       continue;
     }
     if (stat.isSymbolicLink()) {
-      const target = NodeFS.readlinkSync(full);
+      const target = rawFs.readlinkSync(full);
       assertSafeSymlinkTarget(rel, target);
       entries.push({ kind: "symlink", path: rel, target });
       symlinkCount += 1;
@@ -737,7 +738,7 @@ export function buildUpdatePack(options: BuildUpdatePackOptions): BuildUpdatePac
       reusedFiles += 1;
       continue;
     }
-    const fileBytes = NodeFS.readFileSync(full);
+    const fileBytes = rawFs.readFileSync(full);
     entries.push({ kind: "file", path: rel, mode, size: fileBytes.length, sha256: fileSha });
     dataChunks.push(fileBytes);
     shippedFiles += 1;
@@ -761,8 +762,8 @@ export function buildUpdatePack(options: BuildUpdatePackOptions): BuildUpdatePac
     },
   });
 
-  NodeFS.mkdirSync(NodePath.dirname(options.outPackPath), { recursive: true });
-  NodeFS.writeFileSync(options.outPackPath, compressed);
+  rawFs.mkdirSync(NodePath.dirname(options.outPackPath), { recursive: true });
+  rawFs.writeFileSync(options.outPackPath, compressed);
   return {
     packPath: options.outPackPath,
     size: compressed.length,
@@ -780,7 +781,7 @@ async function writeFullyAndSyncAsync(
   bytes: Buffer,
   mode: number,
 ): Promise<void> {
-  const handle = await NodeFSPromises.open(filePath, "wx", mode);
+  const handle = await rawFsPromises.open(filePath, "wx", mode);
   try {
     let written = 0;
     while (written < bytes.length) {
@@ -791,7 +792,7 @@ async function writeFullyAndSyncAsync(
   } finally {
     await handle.close();
   }
-  await NodeFSPromises.chmod(filePath, mode);
+  await rawFsPromises.chmod(filePath, mode);
 }
 
 async function writeAllAtOffsetAsync(
@@ -828,7 +829,7 @@ export async function applyUpdatePack(
       const installedPath = resolveInsideRoot(options.installedAppPath, entry.path);
       let stat: NodeFS.Stats;
       try {
-        stat = await NodeFSPromises.lstat(installedPath);
+        stat = await rawFsPromises.lstat(installedPath);
       } catch {
         return { ok: false, reason: `Missing reusable file: ${entry.path}` };
       }
@@ -847,7 +848,7 @@ export async function applyUpdatePack(
       const installedPath = resolveInsideRoot(options.installedAppPath, entry.path);
       let stat: NodeFS.Stats;
       try {
-        stat = await NodeFSPromises.lstat(installedPath);
+        stat = await rawFsPromises.lstat(installedPath);
       } catch {
         return { ok: false, reason: `Missing patchable binary: ${entry.path}` };
       }
@@ -861,9 +862,9 @@ export async function applyUpdatePack(
     }
   }
 
-  await NodeFSPromises.rm(options.stagedAppPath, { recursive: true, force: true });
-  await NodeFSPromises.mkdir(options.stagedAppPath, { recursive: true, mode: 0o755 });
-  const stagedRealRoot = await NodeFSPromises.realpath(options.stagedAppPath);
+  await rawFsPromises.rm(options.stagedAppPath, { recursive: true, force: true });
+  await rawFsPromises.mkdir(options.stagedAppPath, { recursive: true, mode: 0o755 });
+  const stagedRealRoot = await rawFsPromises.realpath(options.stagedAppPath);
 
   let cursor = dataOffset;
   let reusedFiles = 0;
@@ -881,8 +882,8 @@ export async function applyUpdatePack(
       const dest = resolveInsideRoot(options.stagedAppPath, entry.path);
       await assertNoSymlinkAncestorsOnDisk(options.stagedAppPath, entry.path);
       const parentDir = NodePath.dirname(dest);
-      await NodeFSPromises.mkdir(parentDir, { recursive: true, mode: 0o755 });
-      const parentReal = await NodeFSPromises.realpath(parentDir);
+      await rawFsPromises.mkdir(parentDir, { recursive: true, mode: 0o755 });
+      const parentReal = await rawFsPromises.realpath(parentDir);
       if (
         parentReal !== stagedRealRoot &&
         !parentReal.startsWith(`${stagedRealRoot}${NodePath.sep}`)
@@ -893,7 +894,7 @@ export async function applyUpdatePack(
       switch (entry.kind) {
         case "dir": {
           await assertPathDoesNotExist(dest, entry.path);
-          await NodeFSPromises.mkdir(dest, { recursive: false, mode: 0o755 });
+          await rawFsPromises.mkdir(dest, { recursive: false, mode: 0o755 });
           dirModes.push({ path: dest, mode: entry.mode });
           break;
         }
@@ -901,7 +902,7 @@ export async function applyUpdatePack(
           await assertPathDoesNotExist(dest, entry.path);
           const installedPath = resolveInsideRoot(options.installedAppPath, entry.path);
           await copyFileCloneExclusiveAsync(installedPath, dest);
-          await NodeFSPromises.chmod(dest, entry.mode);
+          await rawFsPromises.chmod(dest, entry.mode);
           reusedFiles += 1;
           break;
         }
@@ -917,7 +918,7 @@ export async function applyUpdatePack(
           await assertPathDoesNotExist(dest, entry.path);
           const installedPath = resolveInsideRoot(options.installedAppPath, entry.path);
           await copyFileCloneExclusiveAsync(installedPath, dest);
-          const handle = await NodeFSPromises.open(dest, "r+");
+          const handle = await rawFsPromises.open(dest, "r+");
           try {
             await writeAllAtOffsetAsync(handle, headerBytes, 0);
             await writeAllAtOffsetAsync(handle, tailBytes, entry.bodyOffset + entry.bodyLen);
@@ -926,7 +927,7 @@ export async function applyUpdatePack(
           } finally {
             await handle.close();
           }
-          await NodeFSPromises.chmod(dest, entry.mode);
+          await rawFsPromises.chmod(dest, entry.mode);
           if ((await sha256FileAsync(dest)) !== entry.fullSha256) {
             throw new Error(`Patched file checksum mismatch: ${entry.path}`);
           }
@@ -958,8 +959,8 @@ export async function applyUpdatePack(
       const dest = resolveInsideRoot(options.stagedAppPath, symlinkEntry.path);
       await assertNoSymlinkAncestorsOnDisk(options.stagedAppPath, symlinkEntry.path);
       const parentDir = NodePath.dirname(dest);
-      await NodeFSPromises.mkdir(parentDir, { recursive: true, mode: 0o755 });
-      const parentReal = await NodeFSPromises.realpath(parentDir);
+      await rawFsPromises.mkdir(parentDir, { recursive: true, mode: 0o755 });
+      const parentReal = await rawFsPromises.realpath(parentDir);
       if (
         parentReal !== stagedRealRoot &&
         !parentReal.startsWith(`${stagedRealRoot}${NodePath.sep}`)
@@ -967,7 +968,7 @@ export async function applyUpdatePack(
         throw new Error(`Staged symlink parent escapes root: ${symlinkEntry.path}`);
       }
       await assertPathDoesNotExist(dest, symlinkEntry.path);
-      await NodeFSPromises.symlink(symlinkEntry.target, dest);
+      await rawFsPromises.symlink(symlinkEntry.target, dest);
     }
 
     for (const symlinkEntry of pendingSymlinks) {
@@ -978,13 +979,13 @@ export async function applyUpdatePack(
     for (let index = dirModes.length - 1; index >= 0; index -= 1) {
       const dir = dirModes[index];
       if (dir !== undefined) {
-        await NodeFSPromises.chmod(dir.path, dir.mode);
+        await rawFsPromises.chmod(dir.path, dir.mode);
       }
     }
   } catch (error: unknown) {
-    await NodeFSPromises.rm(options.stagedAppPath, { recursive: true, force: true }).catch(
-      () => undefined,
-    );
+    await rawFsPromises
+      .rm(options.stagedAppPath, { recursive: true, force: true })
+      .catch(() => undefined);
     throw error;
   }
 
