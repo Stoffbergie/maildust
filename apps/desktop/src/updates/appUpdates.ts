@@ -658,7 +658,11 @@ export function handleAppUpdates(isTrustedSender: IsTrustedSender): () => void {
   Electron.ipcMain.handle(INSTALL_APP_UPDATE_CHANNEL, async (event) => {
     if (!isTrustedSender(event)) return false;
     await initPromise;
-    if (!enabled || state.status !== "downloaded" || stagedUpdate === null || installStarted) {
+    if (!enabled || state.status !== "downloaded" || installStarted) {
+      return false;
+    }
+    if (stagedUpdate === null) {
+      setState(onUpdateError(state, "Staged update is no longer available."));
       return false;
     }
     installStarted = true;

@@ -173,9 +173,14 @@ export async function installAppUpdate(): Promise<void> {
   if (desktop === undefined) return;
   const started = await desktop.installAppUpdate();
   if (!started) {
+    const fresh = await desktop.getAppUpdateState().catch(() => null);
+    if (fresh !== null) {
+      appAtomRegistry.set(appUpdateAtom, fresh);
+    }
     showToast({
+      id: UPDATE_TOAST_ID,
       title: "Couldn't install the update",
-      description: "Try checking for updates again.",
+      description: fresh?.message ?? "Try checking for updates again.",
       tone: "error",
     });
   }
