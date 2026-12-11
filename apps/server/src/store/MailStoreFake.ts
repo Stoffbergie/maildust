@@ -20,6 +20,7 @@ import {
   type SearchFilters,
   type ConversationId,
 } from "@maildust/contracts";
+import { isAutomatedMessage } from "@maildust/shared/senderKind";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -192,6 +193,8 @@ function matchesFilters(message: FakeMessage, filters: SearchFilters | undefined
   }
   if (filters.hasAttachment === true && !message.summary.hasAttachments) return false;
   if (filters.unread === true && message.summary.isRead) return false;
+  if (filters.automated === true && !isAutomatedMessage(message.summary)) return false;
+  if (filters.automated === false && isAutomatedMessage(message.summary)) return false;
   const receivedAt = Date.parse(message.summary.receivedAt);
   if (filters.receivedAfter !== undefined && receivedAt < Date.parse(filters.receivedAfter)) {
     return false;

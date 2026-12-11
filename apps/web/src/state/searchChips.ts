@@ -7,16 +7,18 @@ import { accounts } from "./mailData";
 import { accountNamesAtom } from "./places";
 import { currentScopeAtom, listKeyFor } from "./scopes";
 import {
+  effectiveAutomatedOf,
   isSearching,
   searchAtom,
   toggleAccountFilter,
   toggleAttachmentFilter,
+  toggleAutomatedFilter,
   toggleSenderFilter,
   toggleUnreadFilter,
 } from "./search";
 
 const MAX_SENDER_CHIPS = 3;
-const MAX_ACCOUNT_CHIPS = 3;
+const MAX_ACCOUNT_CHIPS = 2;
 
 export interface SearchChip {
   readonly id: string;
@@ -59,12 +61,13 @@ function rankedAccounts(rows: ReadonlyArray<ConversationSummary>): ReadonlyArray
 export const searchChipsAtom = Atom.make((get): ReadonlyArray<SearchChip> => {
   const search = get(searchAtom);
   if (!isSearching(search)) return [];
+  const automated = effectiveAutomatedOf(search);
   const scopeKey = get(currentScopeAtom);
   const baseKey = listKeyFor({
     _tag: "search",
     query: search.query,
     scopeKey: search.everywhere ? null : scopeKey,
-    filters: {},
+    filters: search.query === "" && automated !== null ? { automated } : {},
   });
   const baseRows = get(visibleListFamily(baseKey)).rows;
   const everyAccount = get(accounts.atom).value ?? [];
@@ -82,18 +85,18 @@ export const searchChipsAtom = Atom.make((get): ReadonlyArray<SearchChip> => {
   }
   const accountId = search.accountId;
   return [
-    ...senders.map((sender) => ({
-      id: `sender:${sender.address}`,
-      label: `From ${sender.name}`,
-      active: search.senders.includes(sender.address),
-      toggle: () => toggleSenderFilter(sender.address),
-    })),
-    ...accountIds.map((id) => ({
-      id: `account:${id}`,
-      label: `In ${names.get(id) ?? "account"}`,
-      active: accountId === id,
-      toggle: () => toggleAccountFilter(id),
-    })),
+    {
+      id: "people",
+      label: "People",
+      active: automated === false,
+      toggle: () => toggleAutomatedFilter(false),
+    },
+    {
+      id: "automated",
+      label: "Automated",
+      active: automated === true,
+      toggle: () => toggleAutomatedFilter(true),
+    },
     {
       id: "attachments",
       label: "Has attachment",
@@ -106,5 +109,17 @@ export const searchChipsAtom = Atom.make((get): ReadonlyArray<SearchChip> => {
       active: search.unread,
       toggle: toggleUnreadFilter,
     },
+    ...senders.map((sender) => ({
+      id: `sender:${sender.address}`,
+      label: `From ${sender.name}`,
+      active: search.senders.includes(sender.address),
+      toggle: () => toggleSenderFilter(sender.address),
+    })),
+    ...accountIds.map((id) => ({
+      id: `account:${id}`,
+      label: `In ${names.get(id) ?? "account"}`,
+      active: accountId === id,
+      toggle: () => toggleAccountFilter(id),
+    })),
   ];
 });

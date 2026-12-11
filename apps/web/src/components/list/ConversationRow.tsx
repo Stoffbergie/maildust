@@ -1,8 +1,16 @@
 import type { ConversationSummary } from "@maildust/contracts";
 import { headerDisplayText } from "@maildust/shared/encodedWords";
 import { rowSubject } from "@maildust/shared/rowSubject";
+import { isAutomatedConversation } from "@maildust/shared/senderKind";
 import { isHeldBack, saysItIsBack } from "@maildust/shared/threadStatus";
-import { CalendarIcon, CheckIcon, FlagIcon, PaperclipIcon, SquarePenIcon } from "lucide-react";
+import {
+  BotIcon,
+  CalendarIcon,
+  CheckIcon,
+  FlagIcon,
+  PaperclipIcon,
+  SquarePenIcon,
+} from "lucide-react";
 import { memo } from "react";
 import type * as React from "react";
 
@@ -127,6 +135,38 @@ function PickedMark() {
   );
 }
 
+function RowAvatar({
+  row,
+  open,
+  picked,
+  automated,
+}: {
+  readonly row: ConversationSummary;
+  readonly open: boolean;
+  readonly picked: boolean;
+  readonly automated: boolean;
+}) {
+  if (picked) return <PickedMark />;
+  if (!automated) return <SenderAvatar address={leadingAddress(row)} size={28} />;
+  return (
+    <span className="relative inline-flex shrink-0">
+      <SenderAvatar address={leadingAddress(row)} size={28} />
+      <span
+        role="img"
+        title="Automated"
+        aria-label="Automated sender"
+        className={cn(
+          "absolute -right-0.5 -bottom-0.5 flex size-3.5 items-center justify-center rounded-full ring-1 ring-hairline-strong",
+          open ? "bg-open" : "bg-ground",
+        )}
+        data-automated-badge=""
+      >
+        <BotIcon size={8.5} strokeWidth={2.3} className="text-secondary" aria-hidden="true" />
+      </span>
+    </span>
+  );
+}
+
 /**
  * One conversation in two lines beside the sender's icon: who and when, then the subject. Unread
  * rows are brighter throughout. The open conversation is filled; that is the whole selected state. Picked rows trade the sender's icon
@@ -151,6 +191,7 @@ export const ConversationRow = memo(function ConversationRow({
   const unread = row.unreadCount > 0;
   const subject = subjectLine(row);
   const filled = open || picked;
+  const automated = row.recipients === undefined && isAutomatedConversation(row);
   return (
     <div className="h-row-slot pb-0.5">
       <div
@@ -176,7 +217,7 @@ export const ConversationRow = memo(function ConversationRow({
           !filled && !focused && !menuTarget && "hover:bg-faint",
         )}
       >
-        {picked ? <PickedMark /> : <SenderAvatar address={leadingAddress(row)} size={28} />}
+        <RowAvatar row={row} open={open} picked={picked} automated={automated} />
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex h-5 items-center gap-2">
             <span className="flex min-w-0 flex-1 items-baseline overflow-hidden whitespace-nowrap text-row">

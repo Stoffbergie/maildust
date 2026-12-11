@@ -51,7 +51,7 @@ Maildust has no accounts or servers of its own. Apple Mail stays signed in and s
 
 ## Everyday workflow
 
-- **People vs. automated triage:** Switch the inbox between **All**, **People**, and **Automated** (using Apple Mail's `List-Id` signal and conservative sender rules), and enable **Notifications: people only** in `⌘K`.
+- **Automated mail recognition:** Automated senders carry a small corner badge on their avatar (using Apple Mail's `List-Id` signal and conservative sender rules), filter cleanly in Search (`People` / `Automated` chips or `is:people` / `is:automated`), and can be muted with **Notifications: people only** in `⌘K`.
 - **Send Later & follow-up reminders:** Schedule mail with `⌘⇧L`, or set a follow-up reminder (`⌘⇧H` in the composer, `H` on sent mail) so a thread comes back to your inbox if nobody replies.
 - **Drafts at the top of your inbox:** Active drafts and scheduled sends sit above Flagged in the inbox, including drafts queued via the CLI or MCP while Maildust is closed.
 - **Snippets & inline invite RSVP:** Insert or save reusable reply snippets with `⌘;` (or `⌘K → Snippets`), and **Accept**, **Maybe**, or **Decline** calendar invites right on the invite card.

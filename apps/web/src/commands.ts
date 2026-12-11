@@ -60,12 +60,7 @@ import {
 import { inInboxOnly, sweepOpenSender } from "./state/sweep";
 import { askToUnsubscribe, openMessageOffersUnsubscribe } from "./state/unsubscribe";
 import { askToDelete } from "./state/blocking";
-import {
-  inboxFilterAtom,
-  peopleOnlyNotificationsState,
-  setInboxFilter,
-  togglePeopleOnlyNotifications,
-} from "./state/inboxFilter";
+import { peopleOnlyNotificationsState, togglePeopleOnlyNotifications } from "./state/notifications";
 import { changeInboxStart, freshStartTime } from "./state/inboxStart";
 import { canSnoozeTargets, setSnoozeMenuOpen } from "./state/snooze";
 import { type ListKey, PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
@@ -712,39 +707,6 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     group: "App",
     keys: [],
     run: () => void changeInboxStart(null, "The inbox shows everything"),
-  },
-  {
-    id: "inbox-filter-people",
-    title: "Inbox: people only",
-    group: "App",
-    keys: [],
-    state: () => (appAtomRegistry.get(inboxFilterAtom) === "people" ? "On" : null),
-    run: () => {
-      goToPlace("inbox");
-      setInboxFilter("people");
-    },
-  },
-  {
-    id: "inbox-filter-automated",
-    title: "Inbox: automated mail",
-    group: "App",
-    keys: [],
-    state: () => (appAtomRegistry.get(inboxFilterAtom) === "automated" ? "On" : null),
-    run: () => {
-      goToPlace("inbox");
-      setInboxFilter("automated");
-    },
-  },
-  {
-    id: "inbox-filter-all",
-    title: "Inbox: all mail",
-    group: "App",
-    keys: [],
-    state: () => (appAtomRegistry.get(inboxFilterAtom) === "all" ? "On" : null),
-    run: () => {
-      goToPlace("inbox");
-      setInboxFilter("all");
-    },
   },
   {
     id: "notifications-people-only",
