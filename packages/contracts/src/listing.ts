@@ -158,6 +158,7 @@ export const SearchFilters = Schema.Struct({
   accountId: Schema.optionalKey(AccountId),
   hasAttachment: Schema.optionalKey(Schema.Boolean),
   unread: Schema.optionalKey(Schema.Boolean),
+  automated: Schema.optionalKey(Schema.Boolean),
   receivedAfter: Schema.optionalKey(IsoDateTime),
   receivedBefore: Schema.optionalKey(IsoDateTime),
 });
@@ -165,7 +166,7 @@ export type SearchFilters = typeof SearchFilters.Type;
 
 /** Conversations with a matching message, each grouped over its matching messages only. */
 export const SearchConversationsInput = Schema.Struct({
-  query: Schema.String.check(Schema.isNonEmpty()),
+  query: Schema.String,
   /** Omitted means subject, sender and body. */
   fields: Schema.optionalKey(Schema.Array(SearchField)),
   /** Omitted means every mailbox. */

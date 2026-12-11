@@ -2,6 +2,7 @@ import type { DesktopNotificationSetup } from "@maildust/contracts";
 import { Atom } from "effect/reactivity";
 
 import { openSystemSettings } from "../lib/desktop";
+import { showToast } from "../lib/toasts";
 import { readUiState, writeUiState } from "../lib/uiState";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { goToPlace } from "./places";
@@ -100,4 +101,24 @@ export function startNotificationBridge(): () => void {
     stopReporting();
     stopOpening();
   };
+}
+
+const PEOPLE_ONLY_NOTIFICATIONS_KEY = "notifications.peopleOnly";
+
+/** Whether desktop new-mail notifications skip automated/bulk senders. */
+export const peopleOnlyNotificationsAtom = Atom.make<boolean>(
+  readUiState(PEOPLE_ONLY_NOTIFICATIONS_KEY) === true,
+).pipe(Atom.keepAlive);
+
+export function togglePeopleOnlyNotifications(): void {
+  const next = !appAtomRegistry.get(peopleOnlyNotificationsAtom);
+  appAtomRegistry.set(peopleOnlyNotificationsAtom, next);
+  writeUiState(PEOPLE_ONLY_NOTIFICATIONS_KEY, next);
+  showToast({
+    title: next ? "Notifications set to people only" : "Notifications set to all inbox mail",
+  });
+}
+
+export function peopleOnlyNotificationsState(): string {
+  return appAtomRegistry.get(peopleOnlyNotificationsAtom) ? "On" : "Off";
 }

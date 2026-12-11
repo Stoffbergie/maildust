@@ -17,6 +17,7 @@ import {
 } from "@maildust/contracts";
 
 import { headerDisplayText } from "@maildust/shared/encodedWords";
+import { isAutomatedAddress } from "@maildust/shared/senderKind";
 
 import { encodedHeaders } from "./encodedHeaders.ts";
 import type { CatalogMailbox, MailboxCatalog } from "./mailboxCatalog.ts";
@@ -559,8 +560,31 @@ function matchingSenderIds(
   return [...new Set([...stored, ...decoded])];
 }
 
+interface AutomatedSendersCache {
+  lastRowId: number;
+  readonly ids: Array<number>;
+}
+
+const automatedSendersByStore = new WeakMap<OpenMailStore, AutomatedSendersCache>();
+
+function automatedSenderIds(store: OpenMailStore): ReadonlyArray<number> {
+  const known = automatedSendersByStore.get(store) ?? { lastRowId: 0, ids: [] };
+  automatedSendersByStore.set(store, known);
+  const rows = store
+    .statement("SELECT ROWID AS id, address FROM addresses WHERE ROWID > ? ORDER BY ROWID")
+    .all(known.lastRowId);
+  for (const row of rows) {
+    const id = numberColumn(row, "id");
+    known.lastRowId = id;
+    const address = textColumn(row, "address");
+    if (address !== null && isAutomatedAddress(address)) known.ids.push(id);
+  }
+  return known.ids;
+}
+
 /** Filters that narrow a search in the store; each one given must hold. */
 function narrowingFilters(
+  store: OpenMailStore,
   catalog: MailboxCatalog,
   filters: SearchFilters | undefined,
 ): ReadonlyArray<Filter> {
@@ -579,6 +603,35 @@ function narrowingFilters(
     narrowing.push({ sql: `m.mailbox IN (${idList(own)})`, params: [] });
   }
   if (filters.unread === true) narrowing.push({ sql: "m.read = 0", params: [] });
+  if (filters.automated === true) {
+    const autoIds = automatedSenderIds(store);
+    if (store.hasListIdHash && autoIds.length > 0) {
+      narrowing.push({
+        sql: "(COALESCE(m.list_id_hash, 0) != 0 OR m.sender IN (SELECT value FROM json_each(?)))",
+        params: [JSON.stringify(autoIds)],
+      });
+    } else if (store.hasListIdHash) {
+      narrowing.push({ sql: "COALESCE(m.list_id_hash, 0) != 0", params: [] });
+    } else if (autoIds.length > 0) {
+      narrowing.push({
+        sql: "m.sender IN (SELECT value FROM json_each(?))",
+        params: [JSON.stringify(autoIds)],
+      });
+    } else {
+      narrowing.push({ sql: "0", params: [] });
+    }
+  } else if (filters.automated === false) {
+    if (store.hasListIdHash) {
+      narrowing.push({ sql: "COALESCE(m.list_id_hash, 0) = 0", params: [] });
+    }
+    const autoIds = automatedSenderIds(store);
+    if (autoIds.length > 0) {
+      narrowing.push({
+        sql: "(m.sender IS NULL OR m.sender NOT IN (SELECT value FROM json_each(?)))",
+        params: [JSON.stringify(autoIds)],
+      });
+    }
+  }
   if (filters.receivedAfter !== undefined) {
     narrowing.push({
       sql: "m.date_received >= ?",
@@ -625,7 +678,7 @@ function searchPlan(
   const scope = scopePlan(catalog, input.scope);
   const within = withinMessages(input.messageIds);
   if (input.query.trim() === "") {
-    const filters = [...scope.filters, ...narrowingFilters(catalog, input.filters)];
+    const filters = [...scope.filters, ...narrowingFilters(store, catalog, input.filters)];
     if (within !== null) {
       return {
         filters: [...filters, within],
@@ -675,7 +728,7 @@ function searchPlan(
     sql: `(${matchers.map((filter) => filter.sql).join(" OR ")})`,
     params: matchers.flatMap((filter) => filter.params),
   };
-  const filters = [...scope.filters, matcher, ...narrowingFilters(catalog, input.filters)];
+  const filters = [...scope.filters, matcher, ...narrowingFilters(store, catalog, input.filters)];
   if (within !== null) {
     const shownMessages = { sql: "SELECT value AS id FROM json_each(?)", params: within.params };
     return {
@@ -720,7 +773,7 @@ function searchMembers(
   const within = withinMessages(input.messageIds);
   const filters = [
     ...scopePlan(catalog, input.scope).filters,
-    ...narrowingFilters(catalog, input.filters),
+    ...narrowingFilters(store, catalog, input.filters),
     ...(within === null ? [] : [within]),
   ];
   if (input.query.trim() === "") {
