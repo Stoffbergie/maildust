@@ -63,3 +63,14 @@ export function dismissReturned(rows: ReadonlyArray<ConversationSummary>) {
     settleOverride(id, problem === null),
   );
 }
+
+/** Clears a snooze or follow-up hold completely, removing it from Inbox and Snoozed. */
+export async function clearSnoozeHold(
+  rows: ReadonlyArray<ConversationSummary>,
+): Promise<string | null> {
+  if (rows.length === 0) return null;
+  const id = addOverride("clearedByOwner", rows, null);
+  const problem = await sendSnoozeCommand({ _tag: "clear" }, rows);
+  settleOverride(id, problem === null);
+  return problem;
+}

@@ -69,7 +69,17 @@ import {
   MessageRef,
   MessageSummary,
 } from "./mail.ts";
-import { SendMessageInput, SendStatus, SubscribeSendStatusInput } from "./send.ts";
+import {
+  CancelScheduledSendInput,
+  CancelScheduledSendResult,
+  ScheduleSendInput,
+  ScheduledSend,
+  ScheduledSendList,
+  ScheduledSendRefusedError,
+  SendMessageInput,
+  SendStatus,
+  SubscribeSendStatusInput,
+} from "./send.ts";
 import { IdentityHistory, IdentityHistoryInput } from "./identity.ts";
 import {
   GreetingInput,
@@ -108,6 +118,10 @@ export const MAIL_METHODS = {
   messagesAct: "messages.act",
   sendSubmit: "send.submit",
   sendSubscribeStatus: "send.subscribeStatus",
+  sendSchedule: "send.schedule",
+  sendScheduledList: "send.scheduledList",
+  sendScheduledCancel: "send.scheduledCancel",
+  sendScheduledSubscribe: "send.scheduledSubscribe",
   changesSubscribe: "changes.subscribe",
   identityHistory: "identity.history",
   unsubscribeRun: "unsubscribe.run",
@@ -332,6 +346,33 @@ export const SendSubscribeStatusRpc = Rpc.make(MAIL_METHODS.sendSubscribeStatus,
   payload: SubscribeSendStatusInput,
   success: SendStatus,
   error: SendNotFoundError,
+  stream: true,
+});
+
+/** Saves a message to send automatically at `sendAt`. */
+export const SendScheduleRpc = Rpc.make(MAIL_METHODS.sendSchedule, {
+  payload: ScheduleSendInput,
+  success: ScheduledSend,
+  error: Schema.Union([DraftInvalidError, ScheduledSendRefusedError]),
+});
+
+/** Every scheduled send currently waiting on the server, soonest first. */
+export const SendScheduledListRpc = Rpc.make(MAIL_METHODS.sendScheduledList, {
+  payload: Schema.Struct({}),
+  success: ScheduledSendList,
+});
+
+/** Cancels a scheduled send if it has not been handed to Mail yet, returning the cancelled draft. */
+export const SendScheduledCancelRpc = Rpc.make(MAIL_METHODS.sendScheduledCancel, {
+  payload: CancelScheduledSendInput,
+  success: CancelScheduledSendResult,
+  error: ScheduledSendRefusedError,
+});
+
+/** Emits the current scheduled sends, then every change as sends are scheduled, cancelled, or sent. */
+export const SendScheduledSubscribeRpc = Rpc.make(MAIL_METHODS.sendScheduledSubscribe, {
+  payload: Schema.Struct({}),
+  success: ScheduledSendList,
   stream: true,
 });
 
@@ -573,6 +614,10 @@ export const MailRpcGroup = RpcGroup.make(
   MessagesActRpc,
   SendSubmitRpc,
   SendSubscribeStatusRpc,
+  SendScheduleRpc,
+  SendScheduledListRpc,
+  SendScheduledCancelRpc,
+  SendScheduledSubscribeRpc,
   ChangesSubscribeRpc,
   IdentityHistoryRpc,
   UnsubscribeRunRpc,

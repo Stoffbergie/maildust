@@ -3,6 +3,7 @@ import {
   MAIL_METHODS,
   MAX_DRAFT_ATTACHMENT_BYTES,
   MailControllerUnavailableError,
+  ScheduledSendRefusedError,
   SendId,
   SendNotFoundError,
   type Account,
@@ -11,11 +12,15 @@ import {
   type ConversationId,
   type ConversationSummary,
   type Draft,
+  type IsoDateTime,
   type MessageDetail,
   type MessageKey,
   type MessageSummary,
   type ReplyKind,
+  type ScheduledComposerState,
+  type ScheduledSend,
   type SendFailureReason,
+  type SendMessageInput,
   type SendState,
   type SendStatus,
 } from "@maildust/contracts";
@@ -28,6 +33,7 @@ import {
   sentBodies,
   type SenderChoice as SharedSenderChoice,
 } from "@maildust/shared/replyDraft";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -37,6 +43,7 @@ import { Atom } from "effect/reactivity";
 import { displayName, isValidAddress, shortName } from "../lib/addresses";
 import { htmlToText, textToHtml } from "../lib/html";
 import { parseMailtoLink } from "../lib/links";
+import { longWakeTime } from "../lib/snoozeWords";
 import { showToast } from "../lib/toasts";
 import { readStored, writeStored } from "../lib/storage";
 import { randomId } from "../lib/utils";
@@ -47,6 +54,7 @@ import { actOnMessages, clearUndo, controllerProblemAtom, setUndo } from "./acti
 import { failureOf } from "./loadable";
 import { accounts } from "./mailData";
 import { fetchAttachment } from "./reader";
+import { addScheduledOptimistic, cancelScheduledSend } from "./scheduledSends";
 import { type ScopeKey, currentScopeAtom, locationOf, placeScopeKey, refOf } from "./scopes";
 import { stepPastRows } from "./selection";
 import { conversationsEmptiedBy, inInboxOnly } from "./sweep";
@@ -125,6 +133,8 @@ export interface ComposeDraft {
   readonly inboxAtReply?: ReadonlyArray<MessageKey>;
   /** Set once a greeting was put in, so it is never put in twice. */
   readonly greeted?: boolean;
+  /** When set, brings this conversation back to Inbox at this time if nobody replies. */
+  readonly remindAt?: IsoDateTime | null;
 }
 
 export const draftsAtom = Atom.make<ReadonlyArray<ComposeDraft>>([]).pipe(Atom.keepAlive);
@@ -134,6 +144,7 @@ export const composeInstantAtom = Atom.make(false).pipe(Atom.keepAlive);
 const isDraftInvalid = Schema.is(DraftInvalidError);
 const isControllerUnavailable = Schema.is(MailControllerUnavailableError);
 const isSendNotFound = Schema.is(SendNotFoundError);
+const isScheduledRefused = Schema.is(ScheduledSendRefusedError);
 
 const FOLLOW_ATTEMPTS = 5;
 /** How long a sent message waits in the outbox, where undo is exact, before it goes to Mail. */
@@ -605,7 +616,11 @@ function failDraft(id: string, message: string) {
 }
 
 function announceSent(draft: ComposeDraft) {
-  showToast({ title: "Message sent", description: draft.subject });
+  const description =
+    draft.remindAt !== undefined && draft.remindAt !== null
+      ? `Reminder if no reply, ${longWakeTime(new Date(draft.remindAt))}`
+      : draft.subject;
+  showToast({ title: "Message sent", description });
 }
 
 function finishAccepted(draftId: string, sendId: SendId) {
@@ -816,6 +831,14 @@ export function setToastDismisser(dismiss: (id: string) => void) {
   dismissToast = dismiss;
 }
 
+function existingKeysOf(draft: ComposeDraft): ReadonlyArray<MessageKey> {
+  const keys = new Set<MessageKey>();
+  for (const member of draft.conversationRow?.members ?? []) keys.add(member.key);
+  for (const key of draft.inboxAtReply ?? []) keys.add(key);
+  if (draft.replyContext !== null) keys.add(draft.replyContext.original.key);
+  return [...keys];
+}
+
 /**
  * Hands a message to the server once its undo window passed. The send id was fixed when it was
  * scheduled and is saved before the hand-over, so a retry or a restart never sends it twice.
@@ -833,10 +856,18 @@ async function handToMail(draftId: string, sendId: SendId) {
     reopenDraft(draftId);
     return;
   }
+  const existingKeys = existingKeysOf(draft);
+  const input: SendMessageInput = {
+    sendId,
+    draft: built,
+    ...(draft.remindAt !== undefined && draft.remindAt !== null
+      ? { remindAt: draft.remindAt }
+      : {}),
+    ...(draft.conversationId === null ? {} : { conversationId: draft.conversationId }),
+    ...(existingKeys.length === 0 ? {} : { existingKeys }),
+  };
   const exit = await runMail(
-    MailClient.MailClient.use((client) =>
-      client[MAIL_METHODS.sendSubmit]({ sendId, draft: built }),
-    ),
+    MailClient.MailClient.use((client) => client[MAIL_METHODS.sendSubmit](input)),
   );
   if (Exit.isFailure(exit)) {
     const error = failureOf(exit);
@@ -850,6 +881,134 @@ async function handToMail(draftId: string, sendId: SendId) {
   }
   applySendStatus(draftId, exit.value);
   if (!isSettled(draftId)) void followSend(draftId, sendId);
+}
+
+function composerStateOf(draft: ComposeDraft): ScheduledComposerState {
+  const quoted =
+    draft.quoted === null
+      ? null
+      : {
+          ...(draft.quoted.author === undefined ? {} : { author: draft.quoted.author }),
+          ...(draft.quoted.partial === undefined ? {} : { partial: draft.quoted.partial }),
+          header: draft.quoted.header,
+          html: draft.quoted.html,
+          text: draft.quoted.text,
+        };
+  return { html: draft.html, text: draft.text, quoted };
+}
+
+/** Reopens a cancelled scheduled send as a local draft, optionally opening the composer. */
+export function reopenFromScheduled(item: ScheduledSend, open = true): string {
+  const { draft: stored, composer } = item;
+  let html: string;
+  if (composer !== undefined) html = composer.html;
+  else if (stored.html !== null) html = stored.html;
+  else html = stored.text === "" ? "" : textToHtml(stored.text);
+  const text = composer !== undefined ? composer.text : stored.text;
+  const quoted: QuotedOriginal | null = composer !== undefined ? composer.quoted : null;
+  const status: DraftStatus =
+    item.failure === undefined ? { _tag: "editing" } : { _tag: "failed", message: item.failure };
+  const draft: ComposeDraft = {
+    ...blankDraft(),
+    kind: stored.replyContext?.kind ?? "new",
+    conversationId: item.conversationId,
+    conversationRow: null,
+    accountId: stored.accountId,
+    fromAddress: stored.fromAddress,
+    fromChosen: true,
+    to: stored.to,
+    cc: stored.cc,
+    bcc: stored.bcc,
+    showCcBcc: stored.cc.length + stored.bcc.length > 0,
+    subject: stored.subject,
+    initialHtml: html,
+    html,
+    text,
+    attachments: stored.attachments.map((attachment) => ({
+      id: randomId(),
+      fileName: attachment.fileName,
+      mimeType: attachment.mimeType,
+      size: attachment.data.byteLength,
+      data: attachment.data,
+    })),
+    replyContext: stored.replyContext,
+    quoted,
+    status,
+    remindAt: item.remindAt ?? null,
+  };
+  stageDraft(draft, open);
+  return draft.id;
+}
+
+/** Cancels a scheduled send on the server and reopens it in the composer for editing. */
+export async function cancelScheduledAndReopen(id: SendId): Promise<string | null> {
+  const removed = await cancelScheduledSend(id);
+  if (removed === null) return null;
+  return reopenFromScheduled(removed, true);
+}
+
+/** Cancels a scheduled send and sends it immediately through the normal outbox and status path. */
+export async function sendScheduledNow(item: ScheduledSend): Promise<void> {
+  const removed = await cancelScheduledSend(item.id);
+  if (removed === null) return;
+  const draftId = reopenFromScheduled(removed, false);
+  await sendDraft(draftId);
+}
+
+/** Schedules a draft on the server to be handed to Mail at `sendAt`. */
+export async function scheduleDraftSend(draftId: string, sendAt: Date): Promise<boolean> {
+  const draft = readDraft(draftId);
+  if (draft === undefined || draftProblem(draft) !== null) return false;
+  if (draft.status._tag !== "editing" && draft.status._tag !== "failed") return false;
+  const built = buildDraft(draft);
+  if (built === null) return false;
+  const sendAtIso = DateTime.formatIso(DateTime.makeUnsafe(sendAt.getTime()));
+  const id = SendId.make(randomId());
+  const existingKeys = existingKeysOf(draft);
+  const exit = await runMail(
+    MailClient.MailClient.use((client) =>
+      client[MAIL_METHODS.sendSchedule]({
+        id,
+        sendAt: sendAtIso,
+        draft: built,
+        composer: composerStateOf(draft),
+        conversationId: draft.conversationId,
+        ...(existingKeys.length === 0 ? {} : { existingKeys }),
+        ...(draft.remindAt !== undefined && draft.remindAt !== null
+          ? { remindAt: draft.remindAt }
+          : {}),
+      }),
+    ),
+  );
+  if (Exit.isFailure(exit)) {
+    const error = failureOf(exit);
+    const message =
+      isDraftInvalid(error) || isScheduledRefused(error)
+        ? error.message
+        : "Maildust could not schedule this message.";
+    failDraft(draftId, message);
+    return false;
+  }
+  const scheduled = exit.value;
+  rememberSender(draft);
+  addScheduledOptimistic(scheduled);
+  removeDraft(draftId);
+  const label = `Scheduled for ${longWakeTime(sendAt)}`;
+  let undone = false;
+  const undo = () => {
+    if (undone) return;
+    undone = true;
+    clearUndo(undo);
+    dismissToast(`schedule-${scheduled.id}`);
+    void cancelScheduledAndReopen(scheduled.id);
+  };
+  setUndo({ label, run: undo });
+  showToast({
+    id: `schedule-${scheduled.id}`,
+    title: label,
+    action: { label: "Undo", run: undo },
+  });
+  return true;
 }
 
 /** Whether sending this draft settles the conversation it answers: a reply or reply all does. */

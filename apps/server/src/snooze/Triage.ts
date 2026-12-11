@@ -38,15 +38,20 @@ import { type SnoozeEntry, Snoozes, afterMail, hasNewMail } from "./Snoozes.ts";
 
 interface SnoozedConversations {
   readonly conversations: ReadonlyArray<ConversationSummary>;
+  readonly inInboxHidden: number;
   readonly nextWake: number;
   /** Conversations back from a snooze and still marked. */
   readonly returned: ReadonlyArray<ConversationId>;
+  /** Returned follow-up conversations with no inbox message, counted in Inbox on top of inbox mail. */
+  readonly returnedOutsideInbox: ReadonlyArray<ConversationId>;
 }
 
 const NOTHING_SNOOZED: SnoozedConversations = {
   conversations: [],
+  inInboxHidden: 0,
   nextWake: Infinity,
   returned: [],
+  returnedOutsideInbox: [],
 };
 const UNIFIED_INBOX = { _tag: "unifiedInbox" } as const;
 
@@ -168,7 +173,9 @@ function isShownInSnoozed(
   row: ConversationSummary,
   held: SnoozeEntry,
   startsAt: string | null,
+  fromInbox: boolean,
 ): boolean {
+  if (held.reason._tag === "noReply" && !fromInbox) return held.state === "snoozed";
   const mail = mailPlaceOf(
     { inboxNewestAt: Date.parse(row.latest.receivedAt), archived: false },
     startsAt === null ? null : Date.parse(startsAt),
@@ -211,11 +218,14 @@ function sortEntries(
 ): Sorted {
   const hidden = new Set<ConversationId>();
   const returned: Array<ConversationSummary> = [];
-  for (const { entry, rows } of resolved) {
+  for (const { entry, rows, fromInbox } of resolved) {
     for (const row of rows) {
-      const held = asRead(entry, row, startsAt, nowIso);
+      const held =
+        entry.reason._tag === "noReply" && !fromInbox
+          ? entry
+          : asRead(entry, row, startsAt, nowIso);
       if (held === null) continue;
-      if (isShownInSnoozed(row, held, startsAt)) hidden.add(row.conversationId);
+      if (isShownInSnoozed(row, held, startsAt, fromInbox)) hidden.add(row.conversationId);
       else returned.push({ ...row, snooze: markOf(held) });
     }
   }
@@ -232,9 +242,12 @@ function marksOf(
   nowIso: string,
 ): ReadonlyMap<ConversationId, SnoozeMark> {
   const marks = new Map<ConversationId, SnoozeMark>();
-  for (const { entry, rows } of resolved) {
+  for (const { entry, rows, fromInbox } of resolved) {
     for (const row of rows) {
-      const held = asRead(entry, row, startsAt, nowIso);
+      const held =
+        entry.reason._tag === "noReply" && !fromInbox
+          ? entry
+          : asRead(entry, row, startsAt, nowIso);
       if (held === null || marks.has(row.conversationId)) continue;
       marks.set(row.conversationId, markOf(held));
     }
@@ -480,10 +493,11 @@ const make = Effect.gen(function* () {
     const since = yield* startsAt;
     const seen = new Set<ConversationId>();
     const rows: Array<ConversationSummary> = [];
-    for (const { entry, rows: found } of resolved) {
+    for (const { entry, rows: found, fromInbox } of resolved) {
       for (const row of found) {
-        if (!isShownInSnoozed(row, entry, since)) continue;
-        if (hasNewMail(entry, row) || seen.has(row.conversationId)) continue;
+        if (!isShownInSnoozed(row, entry, since, fromInbox)) continue;
+        if (fromInbox && hasNewMail(entry, row)) continue;
+        if (seen.has(row.conversationId)) continue;
         if (!MailStore.matchesListFilter(row, options)) continue;
         seen.add(row.conversationId);
         rows.push({ ...row, snooze: markOf(entry) });
@@ -503,21 +517,34 @@ const make = Effect.gen(function* () {
       Effect.map(([resolved, since, nowMillis]): SnoozedConversations => {
         const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMillis));
         const conversations = new Map<ConversationId, ConversationSummary>();
+        const inInboxHidden = new Set<ConversationId>();
         const returned = new Set<ConversationId>();
+        const returnedOutsideInbox = new Set<ConversationId>();
         let nextWake = Infinity;
-        for (const { entry, rows } of resolved) {
+        for (const { entry, rows, fromInbox } of resolved) {
           for (const row of rows) {
-            const held = asRead(entry, row, since, nowIso);
+            const held =
+              entry.reason._tag === "noReply" && !fromInbox
+                ? entry
+                : asRead(entry, row, since, nowIso);
             if (held === null) continue;
-            if (!isShownInSnoozed(row, held, since)) {
+            if (!isShownInSnoozed(row, held, since, fromInbox)) {
               returned.add(row.conversationId);
+              if (!fromInbox) returnedOutsideInbox.add(row.conversationId);
               continue;
             }
             conversations.set(row.conversationId, row);
+            if (fromInbox) inInboxHidden.add(row.conversationId);
             nextWake = Math.min(nextWake, Date.parse(held.wakeAt));
           }
         }
-        return { conversations: [...conversations.values()], nextWake, returned: [...returned] };
+        return {
+          conversations: [...conversations.values()],
+          inInboxHidden: inInboxHidden.size,
+          nextWake,
+          returned: [...returned],
+          returnedOutsideInbox: [...returnedOutsideInbox],
+        };
       }),
       Effect.catchTags({
         AccountNotFoundError: () => Effect.succeed(NOTHING_SNOOZED),
@@ -667,8 +694,12 @@ const make = Effect.gen(function* () {
   ) {
     if (since !== null) return (yield* visibleSince(scope, since, snoozed)).size;
     const withInboxMail = yield* store.countInboxConversations(accountOf(scope));
-    const flaggedOnly = yield* flaggedOutsideInboxes(scope);
-    return Math.max(0, withInboxMail - snoozed.conversations.length) + flaggedOnly.length;
+    const snoozedIds = new Set(snoozed.conversations.map((row) => row.conversationId));
+    const flaggedOnly = (yield* flaggedOutsideInboxes(scope)).filter(
+      (conversationId) => !snoozedIds.has(conversationId),
+    );
+    const outsideInbox = new Set([...flaggedOnly, ...snoozed.returnedOutsideInbox]);
+    return Math.max(0, withInboxMail - snoozed.inInboxHidden) + outsideInbox.size;
   });
 
   /**

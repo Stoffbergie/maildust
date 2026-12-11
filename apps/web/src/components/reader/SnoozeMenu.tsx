@@ -12,11 +12,13 @@ import { cn } from "~/lib/utils";
 import { visibleMailboxesAtom } from "~/state/mail";
 import { openLatestDetailAtom } from "~/state/openMessage";
 import {
+  type SnoozeMode,
+  areSnoozed,
+  cancelSnoozes,
   returnToInbox,
   setSnoozeMenuOpen,
-  areSnoozed,
-  canSnoozeRows,
   snoozeMenuAtom,
+  snoozeModeFor,
   snoozeTargets,
   targetKeyOf,
 } from "~/state/snooze";
@@ -64,24 +66,39 @@ function optionsFor(
   now: Date,
   dueOn: string | null,
   canReturn: boolean,
+  mode: SnoozeMode,
 ): ReadonlyArray<SnoozeOption> {
+  const defaultReason: SnoozeReason = mode === "noReply" ? { _tag: "noReply" } : { _tag: "time" };
   if (query.trim() !== "") {
     const typed = parseSnoozeTime(query, now);
     if (typed === null) return [];
-    return [snoozeOption("typed", typedDayLabel(typed, now), typed, { _tag: "time" }, now)];
+    return [snoozeOption("typed", typedDayLabel(typed, now), typed, defaultReason, now)];
   }
-  const options: Array<SnoozeOption> = snoozeChoices(now, dueOn).map((choice) => {
-    const reason: SnoozeReason =
-      choice.dueOn === null ? { _tag: "time" } : { _tag: "beforeDue", dueOn: choice.dueOn };
-    return snoozeOption(choice.id, choice.label, choice.wakeAt, reason, now);
-  });
+  const options: Array<SnoozeOption> = snoozeChoices(now, mode === "noReply" ? null : dueOn).map(
+    (choice) => {
+      let reason: SnoozeReason;
+      if (mode === "noReply") reason = { _tag: "noReply" };
+      else if (choice.dueOn === null) reason = { _tag: "time" };
+      else reason = { _tag: "beforeDue", dueOn: choice.dueOn };
+      return snoozeOption(choice.id, choice.label, choice.wakeAt, reason, now);
+    },
+  );
   if (canReturn) {
-    options.push({
-      id: "back",
-      label: "Back to inbox",
-      time: null,
-      choose: () => void returnToInbox(targetRows()),
-    });
+    if (mode === "noReply") {
+      options.push({
+        id: "cancel-reminder",
+        label: "Cancel reminder",
+        time: null,
+        choose: () => void cancelSnoozes(targetRows()),
+      });
+    } else {
+      options.push({
+        id: "back",
+        label: "Back to inbox",
+        time: null,
+        choose: () => void returnToInbox(targetRows()),
+      });
+    }
   }
   return options;
 }
@@ -103,7 +120,8 @@ export function SnoozeMenu({
   const openConversation = useAtomValue(openConversationAtom);
   const allMailboxes = useAtomValue(visibleMailboxesAtom).value ?? [];
   const targets = targetRowsOf(resolved, openConversation);
-  const refused = !canSnoozeRows(targets, allMailboxes);
+  const mode = snoozeModeFor(targets, allMailboxes);
+  const refused = mode === "none";
   const targetKey = targetKeyOf(targets);
   const open = menu.open && !disabled && !refused && targetKey === menu.targetKey;
   useEffect(() => {
@@ -130,8 +148,9 @@ export function SnoozeMenu({
   const dueOn = deadlineIsTargets ? (detail.deadline?.dueOn ?? null) : null;
   const options =
     (open || mounted) && menu.openedAt !== 0
-      ? optionsFor(query, openedAt, dueOn, areSnoozed(targets))
+      ? optionsFor(query, openedAt, dueOn, areSnoozed(targets), mode)
       : [];
+  const label = mode === "noReply" ? "Remind if no reply" : "Snooze";
   const active = Math.min(highlight, Math.max(0, options.length - 1));
   const activeId = options[active]?.id ?? null;
 
@@ -162,10 +181,10 @@ export function SnoozeMenu({
         if (!isOpen) setMounted(false);
       }}
     >
-      <Tooltip label="Snooze">
+      <Tooltip label={label}>
         <Popover.Trigger
           disabled={disabled || refused}
-          aria-label="Snooze"
+          aria-label={label}
           className="app-no-drag flex size-icon-button shrink-0 items-center justify-center rounded-button text-icon outline-none transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) hover:bg-soft focus-visible:bg-soft active:[scale:var(--motion-press-icon-scale)] disabled:pointer-events-none disabled:opacity-40 data-popup-open:bg-soft"
           data-snooze-trigger=""
         >

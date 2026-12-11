@@ -1,6 +1,9 @@
 import { type Editor, useEditorState } from "@tiptap/react";
+import * as DateTime from "effect/DateTime";
 import {
+  BellIcon,
   BoldIcon,
+  ClockIcon,
   ItalicIcon,
   LinkIcon,
   ListIcon,
@@ -12,12 +15,15 @@ import {
 } from "lucide-react";
 import { useRef } from "react";
 
+import { shortWakeTime } from "~/lib/snoozeWords";
+import { cn } from "~/lib/utils";
 import {
   type ComposeDraft,
   addFilesToDraft,
   discardDraft,
   draftProblem,
   editAsNewDraft,
+  updateDraft,
 } from "~/state/compose";
 import { attachLatest, canAttachLatest } from "~/state/latestFiles";
 
@@ -27,6 +33,7 @@ import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
 import { claimComposerEscape } from "./composerEscape";
+import { TimePickerPopover } from "./TimePickerPopover";
 
 /**
  * Attaching: files from the Mac, and on the desktop the newest screenshot or download in one step.
@@ -81,7 +88,12 @@ export function ComposerToolbar({
   attempted,
   linkOpen,
   onLinkOpenChange,
+  remindOpenedAt,
+  onRemindOpenChange,
+  sendLaterOpenedAt,
+  onSendLaterOpenChange,
   onSend,
+  onSchedule,
   sendLabel,
 }: {
   readonly draft: ComposeDraft;
@@ -89,7 +101,12 @@ export function ComposerToolbar({
   readonly attempted: boolean;
   readonly linkOpen: boolean;
   readonly onLinkOpenChange: (open: boolean) => void;
+  readonly remindOpenedAt: number | null;
+  readonly onRemindOpenChange: (open: boolean) => void;
+  readonly sendLaterOpenedAt: number | null;
+  readonly onSendLaterOpenChange: (open: boolean) => void;
   readonly onSend: (options: { readonly keepInInbox: boolean }) => void;
+  readonly onSchedule: (sendAt: Date) => void;
   readonly sendLabel: string;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
@@ -112,6 +129,9 @@ export function ComposerToolbar({
   }
   const shownProblem = failure ?? (attempted ? problem : null);
   const keepFocus = (event: React.PointerEvent) => event.preventDefault();
+  const hasReminder = draft.remindAt !== undefined && draft.remindAt !== null;
+  const reminderTime = hasReminder ? shortWakeTime(new Date(draft.remindAt)) : null;
+  const sendBusy = draft.status._tag === "submitting" || draft.status._tag === "scheduled";
   return (
     <div
       className="flex h-toolbar shrink-0 items-center gap-0.5 border-t border-composer-divider px-3"
@@ -194,9 +214,61 @@ export function ComposerToolbar({
           </Tooltip>
         )}
       </span>
+      <TimePickerPopover
+        openedAt={remindOpenedAt}
+        onOpenChange={onRemindOpenChange}
+        label="Remind if no reply"
+        menuId="remind"
+        {...(hasReminder
+          ? {
+              clearLabel: "Remove reminder",
+              onClear: () => updateDraft(draft.id, { remindAt: null }),
+            }
+          : {})}
+        onChoose={(when) =>
+          updateDraft(draft.id, {
+            remindAt: DateTime.formatIso(DateTime.makeUnsafe(when.getTime())),
+          })
+        }
+        tooltipLabel={
+          reminderTime === null ? "Remind if no reply" : `Remind if no reply · ${reminderTime}`
+        }
+        triggerAriaLabel={
+          reminderTime === null ? "Remind if no reply" : `Remind if no reply, ${reminderTime}`
+        }
+        triggerDisabled={sendBusy || mayHaveSent}
+        triggerClassName={cn(
+          "app-no-drag flex h-icon-button shrink-0 items-center justify-center gap-1.5 rounded-button outline-none transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) hover:bg-soft focus-visible:bg-soft active:[scale:var(--motion-press-icon-scale)] disabled:pointer-events-none disabled:opacity-40 data-popup-open:bg-soft",
+          hasReminder ? "bg-soft px-2.5 text-label text-fg" : "w-icon-button text-icon",
+        )}
+        triggerDataAttr="data-remind-trigger"
+        triggerContent={
+          <>
+            <BellIcon {...ICON} />
+            {reminderTime === null ? null : (
+              <span className="tabular max-w-28 truncate">{reminderTime}</span>
+            )}
+          </>
+        }
+      />
       <IconButton label="Discard draft" tooltipSide="top" onClick={() => discardDraft(draft.id)}>
         <Trash2Icon {...ICON} />
       </IconButton>
+      {mayHaveSent ? null : (
+        <TimePickerPopover
+          openedAt={sendLaterOpenedAt}
+          onOpenChange={onSendLaterOpenChange}
+          label="Send later"
+          menuId="send-later"
+          onChoose={onSchedule}
+          tooltipLabel="Send later"
+          triggerAriaLabel="Send later"
+          triggerDisabled={sendBusy}
+          triggerClassName="app-no-drag flex size-icon-button shrink-0 items-center justify-center rounded-button text-icon outline-none transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) hover:bg-soft focus-visible:bg-soft active:[scale:var(--motion-press-icon-scale)] disabled:pointer-events-none disabled:opacity-40 data-popup-open:bg-soft"
+          triggerDataAttr="data-send-later-trigger"
+          triggerContent={<ClockIcon {...ICON} />}
+        />
+      )}
       <span className="w-2 shrink-0" />
       {mayHaveSent ? (
         <Button onClick={() => editAsNewDraft(draft.id)} data-edit-as-new="">
@@ -205,7 +277,7 @@ export function ComposerToolbar({
       ) : (
         <Button
           onClick={(event) => onSend({ keepInInbox: event.altKey })}
-          disabled={draft.status._tag === "submitting" || draft.status._tag === "scheduled"}
+          disabled={sendBusy}
           className="pr-3.5 pl-3"
           data-send-button=""
         >

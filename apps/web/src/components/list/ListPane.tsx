@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
-import type { ConversationSummary } from "@maildust/contracts";
+import type { ConversationSummary, ScheduledSend } from "@maildust/contracts";
 import { inboxSortTime } from "@maildust/shared/threadStatus";
 import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -24,6 +24,7 @@ import { useSeenLine } from "~/state/seenLine";
 import { visibleMailboxesAtom } from "~/state/mail";
 import { isInboxSource, pinnedCount } from "~/state/inboxOrder";
 import { accountNamesAtom, triageCountsAtom } from "~/state/places";
+import { scheduledForSource, scheduledSendsAtom } from "~/state/scheduledSends";
 import { type ListKey, PLACE_NAMES, listSourceFromKey, locationOf } from "~/state/scopes";
 import { searchAtom, setSearchInput, startSearch } from "~/state/search";
 import { searchChipsAtom } from "~/state/searchChips";
@@ -46,6 +47,7 @@ import { ConversationRow, ROW_SLOT_HEIGHT } from "./ConversationRow";
 import { DraftRow } from "./DraftRow";
 import { ListBanners } from "./ListBanners";
 import { CLOSED_ROW_MENU, RowMenu } from "./RowMenu";
+import { ScheduledRow } from "./ScheduledRow";
 
 function usePlaceTitle(): { readonly title: string; readonly detail: string | null } {
   const scopeKey = useAtomValue(currentScopeAtom);
@@ -244,9 +246,15 @@ interface DraftItem {
   readonly draft: ComposeDraft;
 }
 
+interface ScheduledItem {
+  readonly kind: "scheduled";
+  readonly item: ScheduledSend;
+}
+
 type ListItem =
   | ConversationSummary
   | DraftItem
+  | ScheduledItem
   | typeof SEEN_LINE
   | typeof DRAFT_GROUP_LINE
   | typeof FLAG_GROUP_LINE;
@@ -263,14 +271,19 @@ function isDraftItem(item: ListItem): item is DraftItem {
   return "kind" in item && item.kind === "draft";
 }
 
+function isScheduledItem(item: ListItem): item is ScheduledItem {
+  return "kind" in item && item.kind === "scheduled";
+}
+
 function isRow(item: ListItem): item is ConversationSummary {
-  return !isSeenLine(item) && !isGroupLine(item) && !isDraftItem(item);
+  return !isSeenLine(item) && !isGroupLine(item) && !isDraftItem(item) && !isScheduledItem(item);
 }
 
 function keyOf(item: ListItem): string {
   if (isSeenLine(item)) return "seen-line";
   if (isGroupLine(item)) return item.id;
   if (isDraftItem(item)) return `draft:${item.draft.id}`;
+  if (isScheduledItem(item)) return `scheduled:${item.item.id}`;
   return item.conversationId;
 }
 
@@ -278,6 +291,7 @@ function typeOf(item: ListItem): string {
   if (isSeenLine(item)) return "seen-line";
   if (isGroupLine(item)) return "group-line";
   if (isDraftItem(item)) return "draft";
+  if (isScheduledItem(item)) return "scheduled";
   return "row";
 }
 
@@ -303,11 +317,15 @@ function GroupLine() {
  */
 function listItems(
   drafts: ReadonlyArray<ComposeDraft>,
+  scheduled: ReadonlyArray<ScheduledSend>,
   rows: ReadonlyArray<ConversationSummary>,
   pinned: number,
   seenAt: number | null,
 ): ReadonlyArray<ListItem> {
-  const draftItems: ReadonlyArray<ListItem> = drafts.map((draft) => ({ kind: "draft", draft }));
+  const leadingItems: ReadonlyArray<ListItem> = [
+    ...drafts.map((draft): DraftItem => ({ kind: "draft", draft })),
+    ...scheduled.map((item): ScheduledItem => ({ kind: "scheduled", item })),
+  ];
   const top = rows.slice(0, pinned);
   const rest = rows.slice(pinned);
   const lineIndex = seenLineIndex(rest, seenAt);
@@ -317,9 +335,9 @@ function listItems(
     top.length === 0 || rest.length === 0
       ? [...top, ...restItems]
       : [...top, FLAG_GROUP_LINE, ...restItems];
-  if (draftItems.length === 0) return rowItems;
-  if (rowItems.length === 0) return draftItems;
-  return [...draftItems, DRAFT_GROUP_LINE, ...rowItems];
+  if (leadingItems.length === 0) return rowItems;
+  if (rowItems.length === 0) return leadingItems;
+  return [...leadingItems, DRAFT_GROUP_LINE, ...rowItems];
 }
 
 /**
@@ -375,12 +393,14 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
     pendingOpen !== null && pendingOpen.listKey === listKey ? pendingOpen.conversationId : openId;
   const withDrafts = useAtomValue(conversationsWithDraftsAtom);
   const allUnsentDrafts = useAtomValue(unsentDraftsAtom);
+  const allScheduled = useAtomValue(scheduledSendsAtom);
   const openDraftId = useAtomValue(openDraftIdAtom);
   const seenAt = useSeenLine(listKey);
   const source = listSourceFromKey(listKey);
   const leadingDrafts = draftsForSource(allUnsentDrafts, source);
+  const leadingScheduled = scheduledForSource(allScheduled, source);
   const pinned = isInboxSource(source) ? pinnedCount(list.rows) : 0;
-  const items = listItems(leadingDrafts, list.rows, pinned, seenAt);
+  const items = listItems(leadingDrafts, leadingScheduled, list.rows, pinned, seenAt);
   const legendRef = useRef<LegendListRef | null>(null);
   const revealDataRef = useRef({ rows: list.rows, items });
   useLayoutEffect(() => {
@@ -422,8 +442,9 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
     rowMenu.open && rowMenu.kind === "rows" ? rowMenu.rows.map((row) => row.conversationId) : [],
   );
   const menuDraftId = rowMenu.open && rowMenu.kind === "draft" ? rowMenu.draft.id : null;
+  const menuScheduledId = rowMenu.open && rowMenu.kind === "scheduled" ? rowMenu.item.id : null;
 
-  if (list.rows.length === 0 && leadingDrafts.length === 0) {
+  if (list.rows.length === 0 && leadingDrafts.length === 0 && leadingScheduled.length === 0) {
     if (list.status === "loading") return <SkeletonRows />;
     if (list.status === "failed") {
       return (
@@ -493,6 +514,9 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
               />
             );
           }
+          if (isScheduledItem(item)) {
+            return <ScheduledRow item={item.item} menuTarget={item.item.id === menuScheduledId} />;
+          }
           return (
             <ConversationRow
               row={item}
@@ -512,6 +536,7 @@ function ListBody({ listKey }: { readonly listKey: ListKey }) {
     <RowMenu
       listRows={list.rows}
       drafts={leadingDrafts}
+      scheduled={leadingScheduled}
       picked={picked}
       target={rowMenu}
       onTargetChange={setRowMenu}

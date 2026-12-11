@@ -27,7 +27,7 @@ const SNOOZE_FALLBACK_MILLIS = 5_000;
 
 /** The events the app's own snooze commands stand for, applied on screen before the server confirms them. */
 type OverrideEvent =
-  | Extract<ThreadEventTag, "snoozedByOwner" | "wokenByOwner" | "openedByOwner">
+  | Extract<ThreadEventTag, "snoozedByOwner" | "wokenByOwner" | "openedByOwner" | "clearedByOwner">
   | "cancelledByOwner";
 
 /** How many conversations the Inbox and Snoozed counts move by. */
@@ -106,15 +106,24 @@ function stepState(
 }
 
 /**
- * Whether a list in this place shows the row with this status; lists elsewhere show every one. A
- * snooze command only applies to inbox mail, so the row is placed as if its mail is in the inbox.
+ * Whether a list in this place shows the row with this status; lists elsewhere show every one.
+ * Follow-up reminders (`noReply`) live outside the inbox when they have no inbox mail, so clearing
+ * one removes it from the inbox and snoozing one from Sent places it in Snoozed.
  */
 function isShownIn(
   place: "inbox" | "snoozed" | null,
   row: ConversationSummary,
   state: ThreadState,
+  mark: SnoozeMark | undefined,
 ): boolean {
   if (place === null) return true;
+  const isNoReply = mark?.reason._tag === "noReply" || row.snooze?.reason._tag === "noReply";
+  if (isNoReply) {
+    if (state === "snoozed") return place === "snoozed";
+    if (state === "returned" || state === "seen") return place === "inbox";
+    const facts = factsOfRow(row, row.isFlagged, "elsewhere");
+    return listOf(placementOf({ ...facts, state: "none" })) === place;
+  }
   return listOf(placementOf({ mail: "recentInbox", state, flagged: row.isFlagged })) === place;
 }
 
@@ -183,7 +192,7 @@ export function applySnoozeOverrides(
       after = stepped.state;
       lastMark = stepped.mark;
     }
-    if (!isShownIn(place, row, after)) {
+    if (!isShownIn(place, row, after, lastMark)) {
       changed = true;
       continue;
     }
@@ -216,7 +225,7 @@ export function applySnoozeOverrides(
   const inserted: Array<ConversationSummary> = [];
   for (const { row, state, mark } of candidates.values()) {
     if (!matchesAccount(row, target.accountId)) continue;
-    if (!isShownIn(target.place, row, state)) continue;
+    if (!isShownIn(target.place, row, state, mark)) continue;
     inserted.push(applyMarkToRow(row, state, mark));
   }
 
@@ -243,17 +252,22 @@ function shiftOf(
   event: OverrideEvent,
   rows: ReadonlyArray<ConversationSummary>,
   source: ListSource | null,
+  mark?: { readonly wakeAt: IsoDateTime; readonly reason: SnoozeReason },
 ): CountShift {
   const byConversation = new Map(rows.map((row) => [row.conversationId, row]));
   const shownIn = listShownBy(source);
   let inbox = 0;
   let snoozed = 0;
   for (const row of byConversation.values()) {
-    const facts = factsOfRow(row, row.isFlagged, "recentInbox");
+    const isNoReply = mark?.reason._tag === "noReply" || row.snooze?.reason._tag === "noReply";
+    const facts = factsOfRow(row, row.isFlagged, isNoReply ? "elsewhere" : "recentInbox");
     const before = shownIn ?? listOf(placementOf(facts));
     const nextState =
       event === "cancelledByOwner" ? stateOf(row.snooze) : stateAfter(facts.state, event);
-    const after = listOf(placementOf({ ...facts, state: nextState }));
+    let after: PlacementList | null;
+    if (isNoReply && nextState === "snoozed") after = "snoozed";
+    else if (isNoReply && (nextState === "returned" || nextState === "seen")) after = "inbox";
+    else after = listOf(placementOf({ ...facts, state: nextState }));
     if (before === after) continue;
     if (before === "inbox") inbox -= 1;
     if (after === "inbox") inbox += 1;
@@ -303,7 +317,7 @@ export function addOverride(
       rows,
       conversationIds,
       ...(snoozeMark === undefined ? {} : { mark: snoozeMark }),
-      shift: shiftOf(event, rows, source),
+      shift: shiftOf(event, rows, source, mark),
       confirmedAt: null,
     },
   ]);

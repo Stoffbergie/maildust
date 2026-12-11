@@ -6,9 +6,10 @@ import type {
   MessageId,
   MessageSummary,
 } from "@maildust/contracts";
-import { saysItIsBack, stateOf } from "@maildust/shared/threadStatus";
+import { isBack, saysItIsBack, stateOf } from "@maildust/shared/threadStatus";
 import { Atom } from "effect/reactivity";
 
+import { showToast } from "../lib/toasts";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { actOnMessages } from "./actions";
 import { isInboxSource } from "./inboxOrder";
@@ -17,7 +18,7 @@ import { engineStatusAtom } from "./mail";
 import { mailboxes } from "./mailData";
 import { isMoveAction, patchSummary } from "./pending";
 import { conversationViewKey, prefetchConversation, setOpenConversationViewKey } from "./reader";
-import { dismissReturned } from "./snoozeCommands";
+import { clearSnoozeHold, dismissReturned } from "./snoozeCommands";
 import {
   type ListKey,
   type ScopeKey,
@@ -625,6 +626,12 @@ function patchOpenRow(
   };
 }
 
+function isReturnedNoReply(row: ConversationSummary): boolean {
+  return (
+    row.snooze !== undefined && isBack(row.snooze._tag) && row.snooze.reason._tag === "noReply"
+  );
+}
+
 /** Whether settling any of `rows` from `listKey` would move mail out of its current home. */
 export function canSettleRows(
   rows: ReadonlyArray<ConversationSummary>,
@@ -633,6 +640,9 @@ export function canSettleRows(
 ): boolean {
   if (rows.length === 0) return false;
   const source = listSourceFromKey(listKey);
+  if (isInboxSource(source) && rows.some(isReturnedNoReply)) {
+    return true;
+  }
   const targets = messagesFor({ _tag: "archive" }, rows, isInboxSource(source));
   if (targets.length === 0) return false;
   const archiveIds = new Set(
@@ -684,21 +694,24 @@ export function actOnRows(
   } else {
     listKey = targetListKey();
   }
-  if (
-    action._tag === "archive" &&
-    !canSettleRows(rows, listKey, appAtomRegistry.get(mailboxes.atom).value ?? [])
-  ) {
+  const allMailboxes = appAtomRegistry.get(mailboxes.atom).value ?? [];
+  if (action._tag === "archive" && !canSettleRows(rows, listKey, allMailboxes)) {
     return;
   }
   const fromInbox = isInboxSource(listSourceFromKey(listKey));
+  const noReplyRows = action._tag === "archive" && fromInbox ? rows.filter(isReturnedNoReply) : [];
+  const noReplyIds = new Set(noReplyRows.map((row) => row.conversationId));
   const targets = messagesFor(action, rows, fromInbox);
-  if (targets.length === 0) return;
+  if (targets.length === 0 && noReplyRows.length === 0) return;
   settleAwaitingFor(rows);
+  if (seenReturn !== null && noReplyIds.has(seenReturn.conversationId)) seenReturn = null;
   const openId = openRowId();
   for (const row of rows) {
-    if (row.conversationId === openId) noteSeen(row);
+    if (row.conversationId === openId && !noReplyIds.has(row.conversationId)) noteSeen(row);
   }
-  dismissReturned(rows.filter((row) => row.conversationId !== openId));
+  dismissReturned(
+    rows.filter((row) => row.conversationId !== openId && !noReplyIds.has(row.conversationId)),
+  );
   let restoreOpenRow: (() => void) | null = null;
   if (isMoveAction(action)) {
     stepPastRows(new Set(rows.map((row) => row.conversationId)), options.openNextAs);
@@ -711,6 +724,16 @@ export function actOnRows(
       stepPastRows(new Set(leaving.map((row) => row.conversationId)), options.openNextAs);
     }
   }
+  if (noReplyRows.length > 0) {
+    void clearSnoozeHold(noReplyRows).then((problem) => {
+      if (problem !== null) {
+        showToast({ title: "Couldn't settle reminder", description: problem, tone: "error" });
+      } else if (targets.length === 0) {
+        showToast({ title: doneLabel(action, noReplyRows.length) ?? "Settled" });
+      }
+    });
+  }
+  if (targets.length === 0) return;
   const label = doneLabel(action, rows.length);
   void actOnMessages(action, targets, {
     rows,

@@ -7,7 +7,7 @@ import { memo } from "react";
 import type * as React from "react";
 
 import { displayName, leadingAddress, shortName } from "~/lib/addresses";
-import { returnedLabel, shortWakeTime } from "~/lib/snoozeWords";
+import { returnedLabel, snoozedTimeLabel } from "~/lib/snoozeWords";
 import { blurActiveElement } from "~/lib/focus";
 import { cn, formatListDate, isMac } from "~/lib/utils";
 import { extendPickedTo, openConversation, togglePicked } from "~/state/selection";
@@ -98,7 +98,7 @@ function TimeSlot({
   if (mark !== undefined && isHeldBack(mark._tag)) {
     return (
       <ExactTime iso={mark.wakeAt} className={className}>
-        {shortWakeTime(new Date(mark.wakeAt))}
+        {snoozedTimeLabel(mark)}
       </ExactTime>
     );
   }

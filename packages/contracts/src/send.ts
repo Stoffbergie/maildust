@@ -1,6 +1,14 @@
 import * as Schema from "effect/Schema";
 
-import { AccountId, Address, EmailAddress, IsoDateTime, SendId } from "./baseSchemas.ts";
+import {
+  AccountId,
+  Address,
+  ConversationId,
+  EmailAddress,
+  IsoDateTime,
+  MessageKey,
+  SendId,
+} from "./baseSchemas.ts";
 import { MessageRef } from "./mail.ts";
 
 export const MAX_DRAFT_ATTACHMENT_BYTES = 20 * 1024 * 1024;
@@ -41,6 +49,10 @@ export type Draft = typeof Draft.Type;
 export const SendMessageInput = Schema.Struct({
   sendId: SendId,
   draft: Draft,
+  /** When set, brings the conversation back to Inbox at this time if nobody replies. */
+  remindAt: Schema.optionalKey(IsoDateTime),
+  conversationId: Schema.optionalKey(ConversationId),
+  existingKeys: Schema.optionalKey(Schema.Array(MessageKey)),
 });
 export type SendMessageInput = typeof SendMessageInput.Type;
 
@@ -68,8 +80,8 @@ export const SendState = Schema.TaggedUnion({
   building: {},
   handingToMail: {},
   sending: {},
-  accepted: { acceptedAt: IsoDateTime },
-  delivered: { deliveredAt: IsoDateTime },
+  accepted: { acceptedAt: IsoDateTime, messageKey: Schema.optionalKey(MessageKey) },
+  delivered: { deliveredAt: IsoDateTime, messageKey: Schema.optionalKey(MessageKey) },
   unconfirmed: { acceptedAt: IsoDateTime },
   failed: { reason: SendFailureReason },
   uncertain: { reason: SendFailureReason },
@@ -99,3 +111,84 @@ export const SubscribeSendStatusInput = Schema.Struct({
   sendId: SendId,
 });
 export type SubscribeSendStatusInput = typeof SubscribeSendStatusInput.Type;
+
+export const MAX_SCHEDULED_SENDS = 100;
+
+/** The original composer text and folded quote, so reopening a scheduled send never duplicates signatures. */
+export const ScheduledQuoted = Schema.Struct({
+  author: Schema.optionalKey(Schema.String),
+  partial: Schema.optionalKey(Schema.Boolean),
+  header: Schema.String,
+  html: Schema.String,
+  text: Schema.String,
+});
+export type ScheduledQuoted = typeof ScheduledQuoted.Type;
+
+export const ScheduledComposerState = Schema.Struct({
+  html: Schema.String,
+  text: Schema.String,
+  quoted: Schema.NullOr(ScheduledQuoted),
+});
+export type ScheduledComposerState = typeof ScheduledComposerState.Type;
+
+/** A draft held on the server to be handed to Mail at `sendAt`. */
+export const ScheduledSend = Schema.Struct({
+  id: SendId,
+  sendAt: IsoDateTime,
+  createdAt: IsoDateTime,
+  draft: Draft,
+  composer: Schema.optionalKey(ScheduledComposerState),
+  conversationId: Schema.NullOr(ConversationId),
+  existingKeys: Schema.Array(MessageKey),
+  remindAt: Schema.optionalKey(IsoDateTime),
+  /** Set when a scheduled send failed to go out; never auto-retried, kept so the owner can reopen it. */
+  failure: Schema.optionalKey(Schema.String),
+});
+export type ScheduledSend = typeof ScheduledSend.Type;
+
+export const ScheduleSendInput = Schema.Struct({
+  id: SendId,
+  sendAt: IsoDateTime,
+  draft: Draft,
+  composer: Schema.optionalKey(ScheduledComposerState),
+  conversationId: Schema.NullOr(ConversationId),
+  existingKeys: Schema.optionalKey(Schema.Array(MessageKey)),
+  remindAt: Schema.optionalKey(IsoDateTime),
+});
+export type ScheduleSendInput = typeof ScheduleSendInput.Type;
+
+export const ScheduledSendList = Schema.Struct({
+  scheduled: Schema.Array(ScheduledSend),
+});
+export type ScheduledSendList = typeof ScheduledSendList.Type;
+
+export const CancelScheduledSendInput = Schema.Struct({
+  id: SendId,
+});
+export type CancelScheduledSendInput = typeof CancelScheduledSendInput.Type;
+
+export const CancelScheduledSendResult = Schema.Struct({
+  cancelled: Schema.Boolean,
+  item: Schema.NullOr(ScheduledSend),
+});
+export type CancelScheduledSendResult = typeof CancelScheduledSendResult.Type;
+
+export class ScheduledSendRefusedError extends Schema.TaggedError<ScheduledSendRefusedError>()(
+  "ScheduledSendRefusedError",
+  {
+    reason: Schema.Literals(["pastTime", "remindBeforeSend", "queueFull", "notSaved"]),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "pastTime":
+        return "Choose a send time in the future.";
+      case "remindBeforeSend":
+        return "Choose a follow-up time after the scheduled send time.";
+      case "queueFull":
+        return `Up to ${MAX_SCHEDULED_SENDS} messages can be scheduled at once.`;
+      case "notSaved":
+        return "Maildust could not save the scheduled message.";
+    }
+  }
+}

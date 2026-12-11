@@ -72,11 +72,22 @@ export function dueLine(dueOn: string, now: Date = new Date()): string | null {
 }
 
 /**
- * What a returned row says in place of its time until it is opened: "Back, due today" or
- * "Back, due tomorrow" when it was snoozed to its deadline and that is close, else
- * "Back from snooze".
+ * What a snoozed row says in its time slot under Snoozed: the wake time, or "If no reply · <time>"
+ * for follow-up reminders.
+ */
+export function snoozedTimeLabel(mark: SnoozeMark, now: Date = new Date()): string {
+  const time = shortWakeTime(new Date(mark.wakeAt), now);
+  if (mark.reason._tag === "noReply") return `If no reply · ${time}`;
+  return time;
+}
+
+/**
+ * What a returned row says in place of its time until it is opened: "No reply" for a follow-up
+ * reminder, "Back, due today" or "Back, due tomorrow" when it was snoozed to its deadline and
+ * that is close, else "Back from snooze".
  */
 export function returnedLabel(mark: SnoozeMark, now: Date = new Date()): string {
+  if (mark.reason._tag === "noReply") return "No reply";
   if (mark.reason._tag === "beforeDue") {
     const due = dateFromKey(mark.reason.dueOn);
     const days = due === null ? -1 : daysBetween(now, due);

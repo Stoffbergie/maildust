@@ -8,6 +8,7 @@ import { unsentDraftCountAtom } from "./draftMarkers";
 import { visibleMailboxesAtom } from "./mail";
 import { accounts, inboxUnread, scopeCounts } from "./mailData";
 import { movedOutOfInbox, pendingActionsAtom } from "./pending";
+import { scheduledCountAtom } from "./scheduledSends";
 import { pendingCountShift, snoozeOverridesAtom } from "./snoozeOverrides";
 import {
   PLACE_NAMES,
@@ -190,6 +191,7 @@ export const placeEntriesAtom = Atom.make((get): ReadonlyArray<PlaceEntry> => {
   const allMailboxes = get(visibleMailboxesAtom).value ?? [];
   const triage = get(triageCountsAtom);
   const localDraftCount = get(unsentDraftCountAtom);
+  const scheduledCount = get(scheduledCountAtom);
   return NAV_PLACES.map((place) => {
     if (place === "inbox") {
       return { place, label: PLACE_NAMES.inbox, count: triage.inbox, countIsUnread: false };
@@ -201,7 +203,7 @@ export const placeEntriesAtom = Atom.make((get): ReadonlyArray<PlaceEntry> => {
       return {
         place,
         label: PLACE_NAMES.drafts,
-        count: totalIn(allMailboxes, "drafts") + localDraftCount,
+        count: totalIn(allMailboxes, "drafts") + localDraftCount + scheduledCount,
         countIsUnread: false,
       };
     }

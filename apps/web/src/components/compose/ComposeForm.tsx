@@ -15,6 +15,7 @@ import {
   draftProblem,
   readDraft,
   removeAttachment,
+  scheduleDraftSend,
   sendDraft,
   updateDraft,
   settlesOnSend,
@@ -82,6 +83,16 @@ function ConcernsStrip({ concerns }: { readonly concerns: ReadonlyArray<string> 
 function isSenderShortcut(event: React.KeyboardEvent) {
   const mod = isMac ? event.metaKey : event.ctrlKey;
   return mod && event.shiftKey && event.key.toLowerCase() === "f";
+}
+
+function isRemindShortcut(event: React.KeyboardEvent) {
+  const mod = isMac ? event.metaKey : event.ctrlKey;
+  return mod && event.shiftKey && !event.altKey && event.key.toLowerCase() === "h";
+}
+
+function isSendLaterShortcut(event: React.KeyboardEvent) {
+  const mod = isMac ? event.metaKey : event.ctrlKey;
+  return mod && event.shiftKey && !event.altKey && event.key.toLowerCase() === "l";
 }
 
 function isLinkShortcut(event: KeyboardEvent) {
@@ -233,6 +244,8 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
   const [showBcc, setShowBcc] = useState(draft.bcc.length > 0);
   const [focusField, setFocusField] = useState<"cc" | "bcc" | null>(null);
   const [linkCard, setLinkCard] = useState<LinkCardRequest | null>(null);
+  const [remindOpenedAt, setRemindOpenedAt] = useState<number | null>(null);
+  const [sendLaterOpenedAt, setSendLaterOpenedAt] = useState<number | null>(null);
   const [hoveredLink, setHoveredLink] = useState<string | null>(null);
   const [concerns, setConcerns] = useState<ShownConcerns | null>(null);
   const [altHeld, setAltHeld] = useState(false);
@@ -264,6 +277,13 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
     }
     updateDraft(draftId, { settleOnSend: settlesOnSend(asked) && !options.keepInInbox });
     void sendDraft(draftId);
+  }
+
+  async function schedule(sendAt: Date) {
+    setAttempted(true);
+    const asked = readDraft(draftId);
+    if (asked === undefined || draftProblem(asked) !== null) return;
+    await scheduleDraftSend(draftId, sendAt);
   }
 
   const latestSend = useRef(send);
@@ -382,6 +402,16 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
         if (isSenderShortcut(event)) {
           event.preventDefault();
           setFromPicker(draft.id);
+          return;
+        }
+        if (isRemindShortcut(event)) {
+          event.preventDefault();
+          setRemindOpenedAt(Date.now());
+          return;
+        }
+        if (isSendLaterShortcut(event)) {
+          event.preventDefault();
+          setSendLaterOpenedAt(Date.now());
         }
       }}
       onKeyUp={(event) => {
@@ -525,7 +555,12 @@ export function ComposeForm({ draft }: { readonly draft: ComposeDraft }) {
           attempted={attempted}
           linkOpen={linkCard !== null}
           onLinkOpenChange={(open) => setLinkCard(open ? openLinkCard(true) : null)}
+          remindOpenedAt={remindOpenedAt}
+          onRemindOpenChange={(open) => setRemindOpenedAt(open ? Date.now() : null)}
+          sendLaterOpenedAt={sendLaterOpenedAt}
+          onSendLaterOpenChange={(open) => setSendLaterOpenedAt(open ? Date.now() : null)}
           onSend={send}
+          onSchedule={(sendAt) => void schedule(sendAt)}
           sendLabel={sendLabelFor(shownConcerns !== null, altHeld && settles)}
         />
       )}

@@ -13,6 +13,7 @@ import { refreshEngineStatus } from "~/state/engine";
 import { listStateFamily } from "~/state/lists";
 import { createdConnectionAtom } from "~/state/localConnections";
 import { localDraftsAtom } from "~/state/localDrafts";
+import { scheduledSendsStreamAtom } from "~/state/scheduledSends";
 import { engineStatusAtom, mailChangesAtom } from "~/state/mail";
 import { enlargedImageAtom } from "~/state/messageView";
 import { splitsAtom } from "~/state/places";
@@ -45,6 +46,7 @@ const LazyImageViewer = lazyNamed(() => import("./reader/ImageViewer"), "ImageVi
 
 function ComposerSlot() {
   useAtomMount(localDraftsAtom);
+  useAtomMount(scheduledSendsStreamAtom);
   const openId = useAtomValue(openDraftIdAtom);
   return (
     <LazyMount active={openId !== null}>
