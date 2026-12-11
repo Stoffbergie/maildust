@@ -494,7 +494,7 @@ export function ReaderPane() {
   const [layerIds, setLayerIds] = useState<ReadonlyArray<ConversationId>>([]);
   const [paintedId, setPaintedId] = useState<ConversationId | null>(null);
   const requestedId = requested?.conversationId ?? null;
-  const listIsEmpty = list.status === "ready" && list.rows.length === 0;
+  const listIsEmpty = list.status === "ready" && rows.length === 0;
   const empty = requested === null && listIsEmpty;
   if (empty && shown !== null) setShown(null);
   const isSameConversation = shown !== null && shown.conversationId === requestedId;

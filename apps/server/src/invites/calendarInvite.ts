@@ -623,6 +623,7 @@ function readEvent(calendar: ReadonlyArray<CalendarComponent>): InviteReading {
   const people = allLines(event, "ATTENDEE")
     .filter((line) => !NOT_PEOPLE.has(line.params.get("CUTYPE")?.toUpperCase() ?? ""))
     .map(attendeeOf);
+  const recurrenceId = firstLine(event, "RECURRENCE-ID")?.value.trim();
   return {
     _tag: "parsed",
     event: {
@@ -638,6 +639,7 @@ function readEvent(calendar: ReadonlyArray<CalendarComponent>): InviteReading {
       attendees: people,
       moreAttendees: 0,
       repeat: repeatOf(event, read.start),
+      ...(recurrenceId !== undefined && recurrenceId !== "" ? { recurrenceId } : {}),
     },
   };
 }

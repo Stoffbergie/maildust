@@ -222,6 +222,7 @@ function openSyntheticStore(): { readonly store: OpenMailStore; readonly close: 
     },
     mail,
     searchWriter,
+    hasListIdHash: false,
     statement: (sql: string) => {
       const cached = cache.get(sql);
       if (cached !== undefined) return cached;

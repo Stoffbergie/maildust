@@ -93,6 +93,8 @@ export interface NewMailOptions {
   readonly earlier?: ReadonlyArray<{ readonly id: string; readonly key: MessageKey }>;
   readonly freshTiming?: BurstTiming;
   readonly lateTiming?: BurstTiming;
+  /** Whether automated/bulk mail should stay quiet instead of posting notifications. */
+  readonly peopleOnly?: () => boolean;
 }
 
 interface Posted {
@@ -165,7 +167,10 @@ export const followNewMail = Effect.fn("desktop.followNewMail")(function* (
       source.readBlocked,
       source.readInbox,
     ]);
-    return { inbox, context: mailboxContextOf(accounts, mailboxes, blocked) };
+    return {
+      inbox,
+      context: mailboxContextOf(accounts, mailboxes, blocked, options.peopleOnly?.() === true),
+    };
   }).pipe(Effect.retry(READ_RETRY));
 
   const stillEligible = Effect.fn("desktop.newMail.stillEligible")(function* (

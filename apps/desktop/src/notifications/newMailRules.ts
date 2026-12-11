@@ -10,6 +10,7 @@ import type {
 } from "@maildust/contracts";
 import { headerDisplayText } from "@maildust/shared/encodedWords";
 import { rowSubject } from "@maildust/shared/rowSubject";
+import { isAutomatedMessage } from "@maildust/shared/senderKind";
 
 import { createMessageLink } from "@maildust/shared/messageLinkFormat";
 import type { MailNotification } from "./notifier.ts";
@@ -29,12 +30,15 @@ export interface MailboxContext {
   readonly quietMailboxIds: ReadonlySet<MailboxId>;
   /** Senders the owner blocked, in lower case, which never notify. */
   readonly blockedAddresses: ReadonlySet<string>;
+  /** When true, automated and bulk senders stay quiet instead of posting notifications. */
+  readonly peopleOnly?: boolean;
 }
 
 export function mailboxContextOf(
   accounts: ReadonlyArray<Account>,
   mailboxes: ReadonlyArray<Mailbox>,
   blocked: BlockedSenders,
+  peopleOnly = false,
 ): MailboxContext {
   const ownAddresses = new Set<string>();
   for (const account of accounts) {
@@ -45,7 +49,7 @@ export function mailboxContextOf(
     if (mailbox.role === "junk" || mailbox.role === "trash") quietMailboxIds.add(mailbox.id);
   }
   const blockedAddresses = new Set(blocked.senders.map((sender) => sender.address.toLowerCase()));
-  return { ownAddresses, quietMailboxIds, blockedAddresses };
+  return { ownAddresses, quietMailboxIds, blockedAddresses, peopleOnly };
 }
 
 function isInQuietMailbox(message: MessageSummary, context: MailboxContext): boolean {
@@ -62,6 +66,7 @@ export function deservesNotice(message: MessageSummary, context: MailboxContext)
   const sender = message.from.address.toLowerCase();
   if (context.ownAddresses.has(sender)) return false;
   if (context.blockedAddresses.has(sender)) return false;
+  if (context.peopleOnly === true && isAutomatedMessage(message)) return false;
   return !isInQuietMailbox(message, context);
 }
 

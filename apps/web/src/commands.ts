@@ -60,6 +60,12 @@ import {
 import { inInboxOnly, sweepOpenSender } from "./state/sweep";
 import { askToUnsubscribe, openMessageOffersUnsubscribe } from "./state/unsubscribe";
 import { askToDelete } from "./state/blocking";
+import {
+  inboxFilterAtom,
+  peopleOnlyNotificationsState,
+  setInboxFilter,
+  togglePeopleOnlyNotifications,
+} from "./state/inboxFilter";
 import { changeInboxStart, freshStartTime } from "./state/inboxStart";
 import { canSnoozeTargets, setSnoozeMenuOpen } from "./state/snooze";
 import { type ListKey, PLACE_NAMES, currentScopeAtom, messageRefFromKey } from "./state/scopes";
@@ -568,6 +574,13 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     run: () => replyToFocused("forward", "thoughtful", { instant: true }),
   },
   {
+    id: "snippets",
+    title: "Snippets",
+    group: "Write",
+    keys: [],
+    run: () => openPalette("snippets"),
+  },
+  {
     id: "go-inbox",
     title: PLACE_NAMES.inbox,
     group: "Go to",
@@ -701,6 +714,47 @@ export const APP_COMMANDS: ReadonlyArray<AppCommand> = [
     run: () => void changeInboxStart(null, "The inbox shows everything"),
   },
   {
+    id: "inbox-filter-people",
+    title: "Inbox: people only",
+    group: "App",
+    keys: [],
+    state: () => (appAtomRegistry.get(inboxFilterAtom) === "people" ? "On" : null),
+    run: () => {
+      goToPlace("inbox");
+      setInboxFilter("people");
+    },
+  },
+  {
+    id: "inbox-filter-automated",
+    title: "Inbox: automated mail",
+    group: "App",
+    keys: [],
+    state: () => (appAtomRegistry.get(inboxFilterAtom) === "automated" ? "On" : null),
+    run: () => {
+      goToPlace("inbox");
+      setInboxFilter("automated");
+    },
+  },
+  {
+    id: "inbox-filter-all",
+    title: "Inbox: all mail",
+    group: "App",
+    keys: [],
+    state: () => (appAtomRegistry.get(inboxFilterAtom) === "all" ? "On" : null),
+    run: () => {
+      goToPlace("inbox");
+      setInboxFilter("all");
+    },
+  },
+  {
+    id: "notifications-people-only",
+    title: "Notifications: people only",
+    group: "App",
+    keys: [],
+    state: peopleOnlyNotificationsState,
+    run: togglePeopleOnlyNotifications,
+  },
+  {
     id: "show-apple-mail",
     title: "Show Apple Mail",
     group: "App",
@@ -766,6 +820,7 @@ export const COMPOSE_SHORTCUTS: ReadonlyArray<{
   { title: "Send and keep in the inbox", keys: [MOD, "⇧", "↩"] },
   { title: "Send later", keys: [MOD, "⇧", "L"] },
   { title: "Remind if no reply", keys: [MOD, "⇧", "H"] },
+  { title: "Insert snippet", keys: [MOD, ";"] },
   { title: "Send anyway, after a concern", keys: [MOD, "↩"] },
   { title: "Attach the latest screenshot", keys: [MOD, "⇧", "S"] },
   { title: "Attach the latest download", keys: [MOD, "⇧", "D"] },

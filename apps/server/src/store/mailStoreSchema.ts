@@ -51,6 +51,7 @@ export interface SchemaInspection {
   readonly missingColumns: ReadonlyArray<string>;
   readonly missingIndexes: ReadonlyArray<string>;
   readonly availableIndexes: ReadonlySet<string>;
+  readonly hasListIdHash: boolean;
 }
 
 /**
@@ -60,8 +61,10 @@ export interface SchemaInspection {
 export function inspectSchema(database: DatabaseSync): SchemaInspection {
   const columnsOf = database.prepare("SELECT name FROM pragma_table_info(?)");
   const missingColumns: Array<string> = [];
+  let hasListIdHash = false;
   for (const [table, columns] of REQUIRED_COLUMNS) {
     const present = new Set(columnsOf.all(table).map((row) => row.name));
+    if (table === "messages") hasListIdHash = present.has("list_id_hash");
     for (const column of columns) {
       if (!present.has(column)) missingColumns.push(`${table}.${column}`);
     }
@@ -76,6 +79,7 @@ export function inspectSchema(database: DatabaseSync): SchemaInspection {
     missingColumns,
     missingIndexes,
     availableIndexes,
+    hasListIdHash,
   };
 }
 

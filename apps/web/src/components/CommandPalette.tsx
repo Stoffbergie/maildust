@@ -14,6 +14,7 @@ import { blockedSendersAtom, refreshBlockedSenders, unblock } from "~/state/bloc
 import { accountNamesAtom, splitsAtom } from "~/state/places";
 import { mailboxScopeKey } from "~/state/scopes";
 import { actOnRows, selectScope, targetRows } from "~/state/selection";
+import { openSnippetDialog, snippetPreview, snippetsAtom } from "~/state/snippets";
 import { type PaletteMode, closePalette, paletteAtom } from "~/state/ui";
 
 import {
@@ -75,6 +76,28 @@ function useBlockedItems(): ReadonlyArray<PaletteItem> {
   }));
 }
 
+function useSnippetItems(): ReadonlyArray<PaletteItem> {
+  const snippets = useAtomValue(snippetsAtom);
+  const items: Array<PaletteItem> = [
+    {
+      id: "snippet:new",
+      title: "New snippet…",
+      section: "Snippets",
+      run: () => openSnippetDialog(),
+    },
+  ];
+  for (const snippet of snippets) {
+    items.push({
+      id: `snippet:${snippet.id}`,
+      title: snippet.title,
+      detail: snippetPreview(snippet.body),
+      section: "Saved snippets",
+      run: () => openSnippetDialog({ editing: snippet }),
+    });
+  }
+  return items;
+}
+
 const PALETTE_WORDS: Record<
   PaletteMode,
   { readonly label: string; readonly placeholder: string; readonly empty: string }
@@ -89,6 +112,11 @@ const PALETTE_WORDS: Record<
     label: "Blocked senders",
     placeholder: "Unblock a sender…",
     empty: "No one is blocked.",
+  },
+  snippets: {
+    label: "Snippets",
+    placeholder: "Find or create a snippet…",
+    empty: "No snippets yet.",
   },
   theme: { label: "Change theme", placeholder: "Change theme…", empty: "No themes." },
   appearance: {
@@ -193,6 +221,7 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
   const commandItems = useCommandItems();
   const moveItems = useMoveItems();
   const blockedItems = useBlockedItems();
+  const snippetItems = useSnippetItems();
   const themeItems = useThemeItems();
   const appearanceItems = useAppearanceItems();
   const connectItems = useConnectItems(query);
@@ -203,6 +232,7 @@ function PaletteBody({ mode }: { readonly mode: PaletteMode }) {
   let items = commandItems;
   if (mode === "move") items = moveItems;
   if (mode === "blocked") items = blockedItems;
+  if (mode === "snippets") items = snippetItems;
   if (mode === "theme") items = themeItems;
   if (mode === "appearance") items = appearanceItems;
   if (mode === "connect") items = connectItems;
@@ -341,6 +371,7 @@ const PALETTE_TITLES: Record<PaletteMode, string> = {
   commands: "Command palette",
   move: "Move to",
   blocked: "Blocked senders",
+  snippets: "Snippets",
   theme: "Change theme",
   appearance: "Change appearance",
   connect: "Connect an agent",

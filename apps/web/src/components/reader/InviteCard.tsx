@@ -1,9 +1,19 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { AttachmentMeta, CalendarInvite, MessageDetail } from "@maildust/contracts";
+import type { InviteRsvpAnswer } from "@maildust/shared/inviteReply";
 import { CalendarCheckIcon, CalendarIcon, CalendarPlusIcon, CalendarXIcon } from "lucide-react";
 
 import { displayName } from "~/lib/addresses";
 import { deliverAttachment } from "~/lib/attachments";
 import { openWebLink } from "~/lib/links";
+import { cn } from "~/lib/utils";
+import {
+  currentRsvpFor,
+  inviteRsvpMapAtom,
+  pendingRsvpAtom,
+  rsvpTargetOf,
+  sendInviteRsvp,
+} from "~/state/inviteRsvp";
 import { refOf } from "~/state/scopes";
 
 import { Button } from "../ui/button";
@@ -86,12 +96,20 @@ function headlineOf(invite: CalendarInvite, title: string, senderName: string): 
   return title;
 }
 
+const RSVP_OPTIONS: ReadonlyArray<{ readonly answer: InviteRsvpAnswer; readonly label: string }> = [
+  { answer: "accepted", label: "Accept" },
+  { answer: "tentative", label: "Maybe" },
+  { answer: "declined", label: "Decline" },
+];
+
 /**
  * A calendar invite above the message body: what, when in the owner's time, where and who, in the
- * attachment chip's quiet fill. Its one action opens the invite in Calendar, which handles the
- * answer; a reply and a cancellation lead with what happened, and a cancellation offers nothing.
+ * attachment chip's quiet fill. Requests offer inline Accept / Maybe / Decline alongside Add to
+ * Calendar; a reply and a cancellation lead with what happened, and a cancellation offers nothing.
  */
 export function InviteCard({ detail }: { readonly detail: MessageDetail }) {
+  const remembered = useAtomValue(inviteRsvpMapAtom);
+  const pending = useAtomValue(pendingRsvpAtom);
   const invite = detail.invite;
   if (invite === undefined) return null;
   const isReply = invite.method === "reply";
@@ -105,6 +123,9 @@ export function InviteCard({ detail }: { readonly detail: MessageDetail }) {
   const when = whenInWords(invite);
   const whenClass = cancelled ? "text-secondary line-through" : "text-fg-body";
   const repeatClass = cancelled ? "text-secondary line-through" : "text-secondary";
+  const rsvpTarget = cancelled ? null : rsvpTargetOf(invite);
+  const chosenRsvp = rsvpTarget === null ? null : currentRsvpFor(invite, remembered);
+  const rsvpBusy = rsvpTarget !== null && pending.has(rsvpTarget.uid);
   return (
     <section
       className="mb-5.5 flex max-w-2xl flex-wrap items-start gap-3 rounded-row bg-soft py-3 pr-3 pl-3.5"
@@ -134,6 +155,35 @@ export function InviteCard({ detail }: { readonly detail: MessageDetail }) {
         {invite.repeat === null ? null : <p className={repeatClass}>{invite.repeat}</p>}
         {cancelled ? null : <Where invite={invite} />}
         {invited === null ? null : <p className="wrap-anywhere text-secondary">{invited}</p>}
+        {rsvpTarget !== null ? (
+          <div
+            className="mt-2.5 flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Respond to invite"
+          >
+            {RSVP_OPTIONS.map((option) => {
+              const selected = chosenRsvp === option.answer;
+              return (
+                <button
+                  key={option.answer}
+                  type="button"
+                  disabled={rsvpBusy}
+                  aria-pressed={selected}
+                  onClick={() => void sendInviteRsvp(detail, invite, option.answer)}
+                  className={cn(
+                    "flex h-chip items-center rounded-full px-3 text-label transition-[scale,background-color,color] duration-120 ease-(--ease-out-quick) active:[scale:var(--motion-press-scale)] disabled:pointer-events-none disabled:opacity-50",
+                    selected
+                      ? "bg-popover-chosen font-medium text-fg ring-1 ring-inset ring-pill-border"
+                      : "bg-chip text-fg-read hover:text-fg",
+                  )}
+                  data-invite-rsvp={option.answer}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
       </div>
       {cancelled ? null : (
         <Button

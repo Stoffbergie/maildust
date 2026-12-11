@@ -48,6 +48,7 @@ export function openStoreReadOnly(): OpenMailStore {
     location: { versionRoot, indexPath, walPath: `${indexPath}-wal`, storeId },
     mail,
     searchWriter: mail,
+    hasListIdHash: false,
     statement,
   };
 }

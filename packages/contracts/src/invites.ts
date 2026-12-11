@@ -61,5 +61,7 @@ export const CalendarInvite = Schema.Struct({
   moreAttendees: NonNegativeInt,
   /** A simple repeat rule in words, such as "Every week on Monday". */
   repeat: Schema.NullOr(Schema.String),
+  /** Present when the event updates a single occurrence of a recurring series. */
+  recurrenceId: Schema.optionalKey(Schema.String),
 });
 export type CalendarInvite = typeof CalendarInvite.Type;

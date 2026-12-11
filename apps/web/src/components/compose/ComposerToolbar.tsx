@@ -33,6 +33,7 @@ import { IconButton } from "../ui/icon-button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
 import { claimComposerEscape } from "./composerEscape";
+import { SnippetPopover } from "./SnippetPopover";
 import { TimePickerPopover } from "./TimePickerPopover";
 
 /**
@@ -88,6 +89,8 @@ export function ComposerToolbar({
   attempted,
   linkOpen,
   onLinkOpenChange,
+  snippetsOpen,
+  onSnippetsOpenChange,
   remindOpenedAt,
   onRemindOpenChange,
   sendLaterOpenedAt,
@@ -101,6 +104,8 @@ export function ComposerToolbar({
   readonly attempted: boolean;
   readonly linkOpen: boolean;
   readonly onLinkOpenChange: (open: boolean) => void;
+  readonly snippetsOpen: boolean;
+  readonly onSnippetsOpenChange: (open: boolean) => void;
   readonly remindOpenedAt: number | null;
   readonly onRemindOpenChange: (open: boolean) => void;
   readonly sendLaterOpenedAt: number | null;
@@ -195,6 +200,13 @@ export function ComposerToolbar({
         <span className="h-4 w-px bg-composer-border" />
       </span>
       <AttachControl draftId={draft.id} onChooseFiles={() => fileInput.current?.click()} />
+      <SnippetPopover
+        open={snippetsOpen}
+        onOpenChange={onSnippetsOpenChange}
+        editor={editor}
+        draftText={draft.text}
+        disabled={sendBusy || mayHaveSent}
+      />
       <input
         ref={fileInput}
         type="file"

@@ -43,6 +43,8 @@ export const Draft = Schema.Struct({
   text: Schema.String,
   attachments: Schema.Array(DraftAttachment),
   replyContext: Schema.NullOr(ReplyContext),
+  /** Optional RFC 5546 `METHOD:REPLY` iCalendar payload for an inline invite RSVP. */
+  calendarReply: Schema.optionalKey(Schema.String),
 });
 export type Draft = typeof Draft.Type;
 
