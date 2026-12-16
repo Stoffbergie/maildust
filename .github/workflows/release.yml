@@ -213,7 +213,7 @@ jobs:
   publish:
     name: Publish release
     needs: [build]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: jog
     steps:
       - uses: actions/download-artifact@v8
         with:
