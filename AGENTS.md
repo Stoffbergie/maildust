@@ -99,6 +99,13 @@ The owner's standard for the interface is high, and generic generated-looking UI
 - Property tests cover pure logic only: `*.test.ts` beside the code, fast-check for inputs, run by `pnpm test`. Add other unit or integration tests only when asked. Prove behaviour by running the real workflow and reporting what you observed.
 - Conventional commit messages in plain language, describing the change only.
 - When a change adds, alters, or removes user-facing behaviour, shortcuts, CLI/MCP commands, performance characteristics, or UI, check whether `README.md`, `site/index.html`, or `site/src/assets/images/` (copy, screenshots, benchmarks, or FAQ) needs updating to stay current.
-- Performance budgets live in `scripts/perf/baseline.json` and run via `pnpm perf:check` (bundles, 116k synthetic SQLite store + query plans + lazy 10 MB PDF MIME + HTML sanitise, and held-key browser navigation). PRs run `checks` and `perf` in `.github/workflows/ci.yml` on the free `blacksmith-2vcpu-ubuntu-2404` runner.
+- Performance budgets live in `scripts/perf/baseline.json` and run via `pnpm perf:check` (bundles, 116k synthetic SQLite store + query plans + lazy 10 MB PDF MIME + HTML sanitise, and held-key browser navigation). PRs run `checks` and `perf` in `.github/workflows/ci.yml` on the `jog` runner.
 - Work in a git worktree, never in the main checkout. Create it in the workspace's `worktrees/` folder as `maildust-<topic>` on a branch named `<topic>`, branched from `main`, and leave it in place when you finish.
 - Do not commit plans, notes or scratch files.
+
+## CI runs on Jog
+
+Jobs whose `runs-on` is `jog`, `jog-4vcpu`, `jog-8vcpu`, `jog-16vcpu`, or `jog-32vcpu` run on Jog (`https://usejog.com`), not on GitHub-hosted machines.
+Keep them on Jog: never switch a failing job back to `ubuntu-latest` to make it pass.
+If a job fails because a tool is missing, add a step that installs it.
+Sizes, prices, and preinstalled tools: https://usejog.com/llms.txt

@@ -15,7 +15,7 @@ concurrency:
 jobs:
   checks:
     name: Checks & unit tests
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ${{ (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch","repository_dispatch","release"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && 'jog' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -45,7 +45,7 @@ jobs:
 
   perf:
     name: Performance regression gate
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ${{ (contains(fromJSON('["push","merge_group","schedule","workflow_dispatch","repository_dispatch","release"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && 'jog' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -66,10 +66,13 @@ jobs:
 
       - name: Cache headless Chromium
         id: playwright-cache
-        uses: actions/cache@v6
+        uses: usejog/cache@v1
         with:
           path: ~/.cache/ms-playwright
           key: playwright-headless-${{ runner.os }}-${{ hashFiles('scripts/package.json') }}
+          share: pr
+          promote: exact
+          compression: zstd-fast
 
       - name: Ensure headless Chromium
         run: |
