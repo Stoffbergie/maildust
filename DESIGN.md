@@ -159,7 +159,7 @@ components:
 
 The owner designed this interface round by round. It is a mail client for one person who lives on the keyboard and reads mail from several accounts all day. The feeling is minimal but not underbaked: three panes on one dark ground, separated only by hairlines, with type doing the work that boxes and colour do elsewhere.
 
-Sidebar, list and message are always on screen. A message is always open; the only time the message pane is empty is when the place is truly empty. The sidebar folds away with its toggle or M, and the choice is remembered.
+Sidebar, list and message are always on screen. A message is always open; the only time the message pane is empty is when the place is truly empty. When only unsent drafts or scheduled sends are listed, the pane stays blank. The sidebar folds away with its toggle or M, and the choice is remembered.
 
 Every action has a key, and no key is printed anywhere: not on buttons, not in tooltips, not in the command palette. The shortcuts reference opens only when asked for from the command palette.
 
