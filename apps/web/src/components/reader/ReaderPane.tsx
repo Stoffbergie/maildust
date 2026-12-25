@@ -29,11 +29,13 @@ import {
   setHoveredLink,
   switchedLookAtom,
 } from "~/state/messageView";
+import { draftsForSource, unsentDraftsAtom } from "~/state/draftMarkers";
 import { conversationDetailAtom, openLatestDetailAtom } from "~/state/openMessage";
 import { visibleListFamily } from "~/state/lists";
 import { mailboxes } from "~/state/mailData";
 import { type ListKey, listSourceFromKey, locationOf, PLACE_NAMES } from "~/state/scopes";
 import { conversationReadyAtom, lightEnoughToPrepareAtom } from "~/state/reader";
+import { scheduledForSource, scheduledSendsAtom } from "~/state/scheduledSends";
 import {
   acknowledgeOpenConversation,
   actOnRows,
@@ -296,10 +298,19 @@ function emptyCopy(listKey: ListKey): { readonly title: string; readonly body: s
   }
 }
 
-/** The one time no message is open: the place is truly empty. Set in type, where the subject goes. */
+/**
+ * What the pane says when the place is truly empty. Set in type, where the subject goes. Unsent
+ * drafts and scheduled sends that lead the list count as something in it, so the pane stays quiet.
+ */
 function EmptyPlace({ listKey }: { readonly listKey: ListKey }) {
+  const unsentDrafts = useAtomValue(unsentDraftsAtom);
+  const scheduledSends = useAtomValue(scheduledSendsAtom);
+  const source = listSourceFromKey(listKey);
+  const leadingCount =
+    draftsForSource(unsentDrafts, source).length +
+    scheduledForSource(scheduledSends, source).length;
   const copy = emptyCopy(listKey);
-  if (copy === null) return null;
+  if (copy === null || leadingCount > 0) return null;
   return (
     <div className="flex flex-col gap-2" data-reader-empty="">
       <h2 className="text-balance text-subject text-fg">{copy.title}</h2>
